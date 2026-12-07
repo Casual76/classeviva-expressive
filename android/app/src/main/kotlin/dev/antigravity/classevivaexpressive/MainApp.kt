@@ -175,6 +175,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHost
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScrollToTopBus
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSweepHost
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBar
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidTabItem
@@ -194,11 +195,13 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
 import dev.antigravity.fluidengine.ui.fluid.ProvideFluidChrome
+import dev.antigravity.fluidengine.ui.fluid.fluidChromePages
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassModalObscured
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidChromeScrollConnection
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidNotificationHostState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidSweepController
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaHeroCard
@@ -365,6 +368,7 @@ fun MainApp(
 
   ClassevivaExpressiveTheme(settings = uiState.settings) {
     val chromeController = rememberFluidChromeController()
+    val sweepController = rememberFluidSweepController()
     LaunchedEffect(chromeController, shortcuts) {
       shortcuts.collect { if (it == KeyboardShortcut.Refresh) chromeController.refreshFront() }
     }
@@ -373,93 +377,100 @@ fun MainApp(
       LocalFluidGlassModalHostState provides glassModalHostState,
     ) {
       FluidScreenSurface(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize()) {
-          // The page under an open glass modal stays visible — that is the point of the material —
-          // so it has to be taken away from accessibility by hand, or TalkBack walks through the
-          // scrim into content the eye can plainly see is behind something.
-          Box(modifier = Modifier.fillMaxSize().fluidGlassModalObscured()) {
-            when {
-              uiState.isLoading -> LoadingScreen()
-              uiState.session == null -> LoginScreen(
-                isLoading = uiState.isAuthenticating,
-                error = uiState.authError,
-                onClearError = viewModel::clearAuthError,
-                onLogin = viewModel::login,
-                onCieLogin = openCieLogin,
-              )
-              else -> AuthenticatedApp(
-                chromeController = chromeController,
-                update = update,
-                onSkipUpdate = { version ->
-                  viewModel.ignoreUpdateVersion(version)
-                  update.reset()
-                },
-                incomingIntents = incomingIntents,
-                onIncomingIntentHandled = { intent ->
-                  appLinkError = null
-                  onIncomingIntentHandled(intent)
-                },
-                studentId = uiState.session?.studentId.orEmpty(),
-                schoolYearId = selectedSchoolYear?.id,
-                onAppLinkRejected = { mismatch ->
-                  appLinkError = when (mismatch) {
+        FluidSweepHost(controller = sweepController, modifier = Modifier.fillMaxSize()) {
+          Box(modifier = Modifier.fillMaxSize()) {
+            // The page under an open glass modal stays visible — that is the point of the material —
+            // so it has to be taken away from accessibility by hand, or TalkBack walks through the
+            // scrim into content the eye can plainly see is behind something.
+            Box(modifier = Modifier.fillMaxSize().fluidGlassModalObscured()) {
+              when (resolveMainAppGate(uiState)) {
+                MainAppGate.Loading -> LoadingScreen()
+                MainAppGate.StorageUnavailable -> StorageUnavailableScreen(
+                  isRetrying = uiState.isAuthenticating,
+                  error = uiState.authError,
+                  onRetry = viewModel::retryStorageRestore,
+                )
+                MainAppGate.Login -> LoginScreen(
+                  isLoading = uiState.isAuthenticating,
+                  error = uiState.authError,
+                  onClearError = viewModel::clearAuthError,
+                  onLogin = viewModel::login,
+                  onCieLogin = openCieLogin,
+                )
+                MainAppGate.Authenticated -> AuthenticatedApp(
+                  chromeController = chromeController,
+                  update = update,
+                  onSkipUpdate = { version ->
+                    viewModel.ignoreUpdateVersion(version)
+                    update.reset()
+                  },
+                  incomingIntents = incomingIntents,
+                  onIncomingIntentHandled = { intent ->
+                    appLinkError = null
+                    onIncomingIntentHandled(intent)
+                  },
+                  studentId = uiState.session?.studentId.orEmpty(),
+                  schoolYearId = selectedSchoolYear?.id,
+                  onAppLinkRejected = { mismatch ->
+                    appLinkError = when (mismatch) {
                       AppLinkScopeMismatch.STUDENT -> "Questa notifica appartiene a un altro account. Accedi con l’account che l’ha ricevuta."
                       AppLinkScopeMismatch.SCHOOL_YEAR -> "Questa notifica riguarda un altro anno scolastico. Seleziona quell’anno nelle impostazioni per consultare i suoi dati."
                       null -> "Non riesco ad aprire questo collegamento. Puoi raggiungere i dati dalla sezione corrispondente."
-                  }
-                },
-                shortcuts = shortcuts,
-                authentication = uiState.authentication,
-                authenticating = uiState.isAuthenticating,
-                onReauthenticate = { viewModel.clearAuthError(); reauthenticationVisible = true },
-                onCieLogin = openCieLogin,
-                onLogout = viewModel::logout,
+                    }
+                  },
+                  shortcuts = shortcuts,
+                  authentication = uiState.authentication,
+                  authenticating = uiState.isAuthenticating,
+                  onReauthenticate = { viewModel.clearAuthError(); reauthenticationVisible = true },
+                  onCieLogin = openCieLogin,
+                  onLogout = viewModel::logout,
+                )
+              }
+            }
+            // This is the direct result of a tap, so explain it immediately even while an older
+            // session/sync notice is waiting in the transient notification queue.
+            appLinkError?.let { message ->
+              FluidAlert(
+                onDismissRequest = { appLinkError = null },
+                title = "Collegamento non disponibile",
+                message = message,
+                actions = listOf(FluidAlertAction("Chiudi", { appLinkError = null }, FluidAlertAction.Emphasis.Preferred)),
               )
             }
-          }
-          // This is the direct result of a tap, so explain it immediately even while an older
-          // session/sync notice is waiting in the transient notification queue.
-          appLinkError?.let { message ->
-            FluidAlert(
-              onDismissRequest = { appLinkError = null },
-              title = "Collegamento non disponibile",
-              message = message,
-              actions = listOf(FluidAlertAction("Chiudi", { appLinkError = null }, FluidAlertAction.Emphasis.Preferred)),
+            AuthenticationSheet(
+              visible = reauthenticationVisible && uiState.session != null,
+              initialUsername = uiState.session?.username.orEmpty(),
+              busy = uiState.isAuthenticating,
+              error = uiState.authError,
+              onDismiss = { viewModel.clearAuthError(); reauthenticationVisible = false },
+              onClearError = viewModel::clearAuthError,
+              onLogin = viewModel::login,
+              onCieLogin = openCieLogin,
+            )
+            // Above the tab bar — the reason the modal lives in-root at all — and below the
+            // notifications, which outrank everything.
+            FluidGlassModalHost(
+              state = glassModalHostState,
+              backdrop = chromeController.activeBackdrop.value,
+            )
+            FluidNotificationHost(
+              state = notificationHostState,
+              backdrop = chromeController.activeBackdrop.value,
+              modifier = Modifier.align(Alignment.TopCenter),
+            )
+            FluidUpdatePromptSheet(
+              state = update.state.takeUnless { updatePromptDismissed },
+              onInstall = update::install,
+              onLater = { updatePromptDismissed = true },
+              onSkip = {
+                update.available?.version?.let { version ->
+                  viewModel.ignoreUpdateVersion(version)
+                  update.reset()
+                }
+                updatePromptDismissed = true
+              },
             )
           }
-          AuthenticationSheet(
-            visible = reauthenticationVisible && uiState.session != null,
-            initialUsername = uiState.session?.username.orEmpty(),
-            busy = uiState.isAuthenticating,
-            error = uiState.authError,
-            onDismiss = { viewModel.clearAuthError(); reauthenticationVisible = false },
-            onClearError = viewModel::clearAuthError,
-            onLogin = viewModel::login,
-            onCieLogin = openCieLogin,
-          )
-          // Above the tab bar — the reason the modal lives in-root at all — and below the
-          // notifications, which outrank everything.
-          FluidGlassModalHost(
-            state = glassModalHostState,
-            backdrop = chromeController.activeBackdrop.value,
-          )
-          FluidNotificationHost(
-            state = notificationHostState,
-            backdrop = chromeController.activeBackdrop.value,
-            modifier = Modifier.align(Alignment.TopCenter),
-          )
-          FluidUpdatePromptSheet(
-            state = update.state.takeUnless { updatePromptDismissed },
-            onInstall = update::install,
-            onLater = { updatePromptDismissed = true },
-            onSkip = {
-              update.available?.version?.let { version ->
-                viewModel.ignoreUpdateVersion(version)
-                update.reset()
-              }
-              updatePromptDismissed = true
-            },
-          )
         }
       }
     }
@@ -511,6 +522,16 @@ private fun Context.copyBugReport(report: String) {
   )
 }
 
+internal enum class MainAppGate { Loading, StorageUnavailable, Login, Authenticated }
+
+internal fun resolveMainAppGate(uiState: MainUiState): MainAppGate = when {
+  uiState.isLoading -> MainAppGate.Loading
+  uiState.session == null && uiState.authentication.rest == RestAuthenticationState.STORAGE_UNAVAILABLE ->
+    MainAppGate.StorageUnavailable
+  uiState.session == null -> MainAppGate.Login
+  else -> MainAppGate.Authenticated
+}
+
 @Composable
 private fun LoadingScreen() {
   Box(
@@ -518,6 +539,57 @@ private fun LoadingScreen() {
     contentAlignment = Alignment.Center,
   ) {
     FluidLoading()
+  }
+}
+
+@Composable
+internal fun StorageUnavailableScreen(
+  isRetrying: Boolean,
+  error: String?,
+  onRetry: () -> Unit,
+) {
+  val systemBars = WindowInsets.systemBars.asPaddingValues()
+  FluidAmbientSurface(ambient = FeatureIdentity.Overview.ambient()) {
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxSize()
+        .fluidReadingWidth(max = LoginMaxWidth)
+        .testTag("storage_unavailable_screen"),
+      contentPadding = PaddingValues(
+        start = 24.dp,
+        end = 24.dp,
+        top = systemBars.calculateTopPadding() + 28.dp,
+        bottom = systemBars.calculateBottomPadding() + 28.dp,
+      ),
+      verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+    ) {
+      item {
+        ClassevivaHeroCard(
+          title = "Archivio di accesso non disponibile",
+          subtitle = "Non è stato possibile aprire l’accesso protetto sul dispositivo. I tuoi dati salvati offline non sono stati modificati.",
+          trailing = { Icon(Icons.Rounded.WarningAmber, contentDescription = null) },
+        )
+      }
+      if (error != null) {
+        item {
+          FluidInlineMessage(
+            message = error,
+            tone = FluidTone.Warning,
+          )
+        }
+      }
+      item {
+        FluidButton(
+          text = "Riprova",
+          onClick = onRetry,
+          modifier = Modifier.testTag("storage_unavailable_retry"),
+          style = FluidButtonStyle.Filled,
+          enabled = !isRetrying,
+          loading = isRetrying,
+          fillWidth = true,
+        )
+      }
+    }
   }
 }
 
@@ -711,7 +783,7 @@ internal fun TopLevelNavigationSuite(
       bottomInset = bottomInset,
       scrollToTop = scrollToTop,
     ) {
-      Box(modifier = Modifier.fillMaxSize()) {
+      Box(modifier = Modifier.fillMaxSize().fluidChromePages()) {
         content()
       }
     }

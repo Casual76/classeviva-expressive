@@ -1,0 +1,33 @@
+# Stato Migrazione Fluid Engine 4.0 (R35) — Classeviva Expressive
+
+> Aggiornato: 2026-12-07 · Branch: `t3/fluid-engine-r35-migration` · Perimetro: solo `android/`
+
+## Riepilogo Rapido
+- **Submodule `android/engine`:** aggiornato al commit R35 **`5616b73c29e1872aaee6a30436ce9ab4d1bf52db`** (`origin/t3/liquid-glass-engine`) ✅
+- **Piano approvato:** [`android/PIANO.md`](PIANO.md) con tutte le decisioni A1–A5 di Alessio ✅
+- **Fase 0:** **COMPLETATA e APPROVATA** (`841/841` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi, review Opus 5.5 + re-check/sign-off GPT-6.2 Sol `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
+- **Stato corrente:** **Fase 1 in corso** (Design System Liquid Glass 4.0, `FluidIcons`, toolbar dichiarative e Salto Estetico R35).
+
+---
+
+## Decisioni Confermate da Alessio (2026-12-07)
+- **A1 (Assistente IA):** Solo **Aria tramite PampAI** — ritiro BYOK locale, migrazione chat Room → PampAI via `assist_import` (`F8.148`), `FluidAskAria` + Perla, `ScopeFile`, `untrusted = true`, 5 `ToolCard` v1, `AiToolWrapper`, preservazione integrale dei 46 tool `cv` e `SourceProofRegistry`.
+- **A2 (Visori):** `engine-viewer` + `engine-viewer-pdf` (PDFium isolato + «Chiedi ad Aria» `F9.17`) + `engine-viewer-office` + `engine-viewer-data`. **Esclusi:** `engine-viewer-ocr`, `engine-ink`.
+- **A3 (Widget & Notifiche):** migrazione del solo `SchoolOverviewWidget` su `engine-widget` (nessun widget aggiuntivo); migrazione notifiche su `engine-notify` **preservando Orario Live Now Bar (`ProgressStyle` Android 16)**.
+- **A4 (Moduli opzionali):** `engine-account` + `engine-account-ui`, `engine-sync` + `engine-revisions`, `engine-vault` + `engine-security`, `engine-feedback` (modalità snella senza `engine-ink`/`engine-diagnostics`). **Escluso:** `engine-search`.
+- **A5 (Hardening & Release):** fix P2 CIE (`STORAGE_UNAVAILABLE`), pulizia file tracciati (`build_log*.txt`, `debug.keystore`), lingua engine bloccata in italiano (`LocalFluidLanguage provides FluidLanguage.Italian`), `minifyEnabled true` (R8) in `release`.
+
+---
+
+## Avanzamento Fasi
+
+| Fase | Descrizione | Stato | Note |
+|---|---|---|---|
+| **Audit & Piano** | Submodule R35, lettura docs engine, audit `android/`, `PIANO.md` & `STATO.md`, conferme A1–A5 | ✅ Completato | Tutte le scelte di prodotto bloccate |
+| **Fase 0** | Fondamenta Engine 4.0 R35, build verde via `gradle-slots`, shell 4.0, fix P2 CIE | ✅ Completato | 841/841 unit test verdi, review Opus 5.5 + sign-off GPT-6.2 Sol `APPROVATA` |
+| **Fase 1** | Design System Liquid Glass 4.0, `FluidIcons`, toolbar dichiarativa, Salto Estetico R35 | 🔄 In corso | 1.1 Tema/Glass/Icone, 1.2 Toolbar+Ricerca, 1.3 Salto Estetico schermata per schermata |
+| **Fase 2** | Solo Aria via PampAI (`FluidAskAria`, `ScopeFile`, `assist_import`, `ToolCard` v1, ritiro BYOK) | ⏳ In attesa | Test con `AiAssistHostFixtures` |
+| **Fase 3** | Visori in-app (`engine-viewer`, `-pdf`, `-office`, `-data` + «Chiedi ad Aria» `F9.17`) | ⏳ In attesa | `FluidPdfIsolation.isIsolatedProcess()` + 16 KB check |
+| **Fase 4** | Widget (`SchoolOverviewWidget` su `engine-widget`) & Notifiche (`engine-notify` + Orario Live) | ⏳ In attesa | Preservazione `ProgressStyle` Android 16 |
+| **Fase 5** | Account Pampa, Sync locale, Vault/Security, Feedback nativo, R8 `minifyEnabled true` | ⏳ In attesa | Migrazione sicura da `security-crypto` alpha |
+| **Fase 6** | QA finale, Tab S9 (`R52X50DKRBW`) su PC locale (GPT-6.2 Sol `xhigh`), video README | ⏳ In attesa | Prenotazione finestra su `Fluid engine v4` |

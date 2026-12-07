@@ -91,6 +91,7 @@ private data class BackgroundSyncState(
   val studentId: String?,
   val identityEpoch: Long,
   val restReady: Boolean,
+  val storageUnavailable: Boolean,
   val periodicSyncEnabled: Boolean,
 )
 
@@ -118,6 +119,7 @@ class MainViewModel @Inject constructor(
   private val authError = MutableStateFlow<String?>(null)
   private val authenticationSuccessVersion = MutableStateFlow(0L)
   private var activeCieEpoch: Long? = null
+  private var storageRetryFailures = 0
   private val authentication = authRepository.authenticationState
     .stateIn(viewModelScope, SharingStarted.Eagerly, AuthenticationState())
   private val canUseRest = combine(authRepository.session, authentication) { session, state ->
@@ -220,14 +222,20 @@ class MainViewModel @Inject constructor(
         authentication,
         settingsRepository.observeSettings().map { it.periodicSyncEnabled }.distinctUntilChanged(),
       ) { session, access, periodicSyncEnabled ->
-        BackgroundSyncState(session?.studentId, authRepository.authenticationEpoch(),
-          access.rest == RestAuthenticationState.READY, periodicSyncEnabled)
+        BackgroundSyncState(
+          studentId = session?.studentId,
+          identityEpoch = authRepository.authenticationEpoch(),
+          restReady = access.rest == RestAuthenticationState.READY,
+          storageUnavailable = access.rest == RestAuthenticationState.STORAGE_UNAVAILABLE,
+          periodicSyncEnabled = periodicSyncEnabled,
+        )
       }.distinctUntilChanged().collect { state ->
         try {
-          if (state.studentId != null && state.restReady && state.periodicSyncEnabled && restIsReady()) {
-            accountSyncScheduler.schedule(state.identityEpoch, state.studentId)
-          } else {
-            accountSyncScheduler.cancel(state.identityEpoch)
+          when {
+            state.storageUnavailable -> Unit
+            state.studentId != null && state.restReady && state.periodicSyncEnabled && restIsReady() ->
+              accountSyncScheduler.schedule(state.identityEpoch, state.studentId)
+            else -> accountSyncScheduler.cancel(state.identityEpoch)
           }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
           throw cancelled
@@ -286,6 +294,10 @@ class MainViewModel @Inject constructor(
   }
 
   fun login(username: String, password: String) {
+    if (authentication.value.rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
+      authError.value = "Impossibile leggere o salvare l’accesso protetto sul dispositivo. Riprova."
+      return
+    }
     if (isLoggingOut.value || !isAuthenticating.compareAndSet(expect = false, update = true)) return
     authError.value = null
     viewModelScope.launch {
@@ -293,8 +305,11 @@ class MainViewModel @Inject constructor(
         authRepository.login(username.trim(), password)
           .onSuccess { authenticationSuccessVersion.value += 1 }
           .onFailure {
-            authError.value = if (it.message == "Per cambiare studente, esci prima dall'account corrente.") it.message
-              else "Accesso non riuscito. Controlla le credenziali e la connessione, poi riprova."
+            authError.value = when (it.message) {
+              "Per cambiare studente, esci prima dall'account corrente.",
+              "Impossibile leggere o salvare l'accesso protetto. Riprova." -> it.message
+              else -> "Accesso non riuscito. Controlla le credenziali e la connessione, poi riprova."
+            }
           }
       } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -306,6 +321,10 @@ class MainViewModel @Inject constructor(
 
   /** The only item passed to the private browser is an opaque, non-sensitive account epoch. */
   fun beginCieLogin(): Long? {
+    if (authentication.value.rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
+      authError.value = "Impossibile leggere o salvare l’accesso protetto sul dispositivo. Riprova."
+      return null
+    }
     if (isRestoring.value || isLoggingOut.value || !isAuthenticating.compareAndSet(expect = false, update = true)) return null
     return try {
       authError.value = null
@@ -315,6 +334,37 @@ class MainViewModel @Inject constructor(
       authError.value = "Impossibile avviare l’accesso con la CIE. Riprova."
       null
     }
+  }
+
+  fun retryStorageRestore() {
+    if (isRestoring.value || isLoggingOut.value || !isAuthenticating.compareAndSet(expect = false, update = true)) return
+    authError.value = null
+    viewModelScope.launch {
+      try {
+        authRepository.restore()
+        if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
+          storageRetryFailures += 1
+          authError.value = storageUnavailableRetryMessage(storageRetryFailures)
+        } else {
+          storageRetryFailures = 0
+        }
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
+          storageRetryFailures += 1
+          authError.value = storageUnavailableRetryMessage(storageRetryFailures)
+        }
+      } finally {
+        isAuthenticating.value = false
+      }
+    }
+  }
+
+  private fun storageUnavailableRetryMessage(failures: Int): String = if (failures >= 2) {
+    "L’archivio di accesso protetto non è ancora disponibile. Prova a chiudere e riaprire l’app."
+  } else {
+    "L’archivio di accesso protetto non è ancora disponibile. Riprova."
   }
 
   fun completeCieLogin(outcome: CieLoginOutcome) {

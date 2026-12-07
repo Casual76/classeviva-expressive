@@ -61,6 +61,9 @@ class SchoolSyncWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
   override suspend fun doWork(): Result {
+    if (sessionStore.captureAuthSnapshot().storageUnavailable && !sessionStore.retryLoad()) {
+      return Result.retry()
+    }
     val work = runCatching { sessionStore.captureAccountWork() }.getOrNull() ?: return Result.success()
     var consecutiveFailures = inputData.getInt(ConsecutiveFailuresKey, 0)
     try {

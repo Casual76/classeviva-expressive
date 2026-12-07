@@ -98,6 +98,67 @@ class SessionStoreTest {
     assertEquals(0, persistence.commits)
   }
 
+  @Test fun storageUnavailableRefusesWritesClearLogoutAndCasWithoutOverwritingArchive() = runTest {
+    val persistence = MemoryPersistence(snapshot = "unreadable-encrypted-archive", failReads = true)
+    val store = SessionStore(persistence)
+    val captured = store.captureAuthSnapshot()
+
+    assertTrue(captured.storageUnavailable)
+    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
+    assertTrue(runCatching { store.writeAuthSnapshot(passwordSnapshot()) }.exceptionOrNull() is SecureSessionStorageException)
+    assertTrue(runCatching { store.writeSession(session()) }.exceptionOrNull() is SecureSessionStorageException)
+    assertTrue(runCatching { store.clear() }.exceptionOrNull() is SecureSessionStorageException)
+    var cleanupRan = false
+    assertTrue(runCatching { store.clearAndRunWithPrevious { cleanupRan = true } }.exceptionOrNull() is SecureSessionStorageException)
+    assertFalse(cleanupRan)
+    assertTrue(runCatching {
+      store.compareAndSetAuthSnapshotAndCapture(null, passwordSnapshot(), captured.lease)
+    }.exceptionOrNull() is SecureSessionStorageException)
+    var beforeCommitRan = false
+    assertTrue(runCatching {
+      store.compareAndSetAuthSnapshotAndCapture(null, passwordSnapshot(), captured.lease) {
+        beforeCommitRan = true
+      }
+    }.exceptionOrNull() is SecureSessionStorageException)
+    assertFalse(beforeCommitRan)
+    assertEquals("unreadable-encrypted-archive", persistence.snapshot)
+    assertEquals(0, persistence.commits)
+    assertNull(store.readCurrentSession())
+    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
+  }
+
+  @Test fun retryLoadRecoversArchiveOnceStorageBecomesReadableAgain() {
+    val validJson = json.encodeToString(passwordSnapshot())
+    val persistence = MemoryPersistence(snapshot = validJson, failReads = true)
+    val store = SessionStore(persistence)
+
+    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
+    assertFalse(store.retryLoad())
+    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
+    assertEquals(0, persistence.commits)
+
+    persistence.failReads = false
+    assertTrue(store.retryLoad())
+    assertFalse(store.captureAuthSnapshot().storageUnavailable)
+    assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
+    assertEquals(passwordSnapshot().session, store.readCurrentSession())
+  }
+
+  @Test fun compareAndSetBeforeCommitFailureNeverCommitsOrPublishes() = runTest {
+    val persistence = MemoryPersistence()
+    val store = SessionStore(persistence)
+    val failure = runCatching {
+      store.compareAndSetAuthSnapshotAndCapture(null, passwordSnapshot(), store.accountGuard.capture()) {
+        assertNull(store.readCurrentSession())
+        throw IllegalStateException("derived-cleanup-failed")
+      }
+    }.exceptionOrNull()
+    assertTrue(failure is IllegalStateException)
+    assertEquals(0, persistence.commits)
+    assertNull(store.readCurrentSession())
+    assertNull(persistence.snapshot)
+  }
+
   @Test fun failedWriteDoesNotPublishUndurableTokenOrReplacePreviousSnapshot() {
     val persistence = MemoryPersistence()
     val store = SessionStore(persistence)

@@ -67,8 +67,13 @@ class DurableSessionPreferencesTest {
     assertNull(reopened.readCurrentSession())
     assertEquals(oldSnapshot, store.readAuthSnapshot())
 
-    // A newly authenticated candidate can recover the boundary only with a verified full commit.
+    // While STORAGE_UNAVAILABLE, direct writes are refused instead of overwriting the archive.
     val recovered = oldSnapshot.copy(session = oldSnapshot.session!!.copy(token = "verified-new"))
+    assertTrue(runCatching { reopened.writeAuthSnapshot(recovered) }.exceptionOrNull() is SecureSessionStorageException)
+
+    // Retrying load flushes the durable rollback image, restores the saved session, and re-enables writes.
+    assertTrue(reopened.retryLoad())
+    assertEquals(oldSnapshot, reopened.readAuthSnapshot())
     reopened.writeAuthSnapshot(recovered)
     assertEquals(recovered, SessionStore(RollbackSessionPersistence(access, monitor)).readAuthSnapshot())
   }

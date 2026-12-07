@@ -15,3 +15,8 @@ local.properties
 # Bundle artifacts
 *.jsbundle
 keystore.properties
+*.jks
+*.keystore
+
+# Local build logs
+build_log*.txt

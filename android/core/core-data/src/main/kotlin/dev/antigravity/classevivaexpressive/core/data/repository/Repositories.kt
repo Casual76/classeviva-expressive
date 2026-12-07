@@ -184,8 +184,13 @@ class SchoolAuthRepository @Inject constructor(
   override fun observeDataEpoch(): Flow<Long> = sessionStore.dataEpoch
 
   override suspend fun restore(): UserSession? {
+    if (sessionStore.captureAuthSnapshot().storageUnavailable) {
+      val recovered = withContext(Dispatchers.IO) { sessionStore.retryLoad() }
+      if (!recovered) return null
+    }
     apiSessionManager.restoreValidSession()
     val captured = sessionStore.captureAuthSnapshot()
+    if (captured.storageUnavailable) return null
     return sessionStore.accountGuard.withCurrentAccount(captured.lease, requireReady = false) {
       sessionStore.readCurrentSession().also(syncCoordinator::attachSession)
     }

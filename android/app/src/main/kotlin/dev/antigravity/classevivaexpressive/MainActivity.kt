@@ -1,6 +1,10 @@
 package dev.antigravity.classevivaexpressive
 
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +23,7 @@ class MainActivity : ComponentActivity() {
     // delivery, including scope validation and waiting for login; it must never be applied twice.
     setIntent(android.content.Intent(this, MainActivity::class.java))
     enableEdgeToEdge()
+    disableNavigationBarContrast()
     setContent {
       MainApp(
         incomingIntents = incomingIntents.intents,
@@ -95,5 +100,33 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: android.content.Intent) {
     super.onNewIntent(intent)
     incomingIntents.offer(intent)
+  }
+}
+
+/**
+ * Spegne il velo di contrasto di sistema sotto la barra a 3 tasti e lo rispegne dopo ogni cambio
+ * di configurazione, inclusi i ridimensionamenti multi-finestra su Android 12+ che notificano la
+ * vista interna di `enableEdgeToEdge()` senza chiamare `Activity.onConfigurationChanged`.
+ */
+internal fun ComponentActivity.disableNavigationBarContrast() {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+  val clear = { window.isNavigationBarContrastEnforced = false }
+  clear()
+  val decor = window.decorView as? ViewGroup
+  if (decor != null) {
+    val guard = object : View(this) {
+      override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        clear()
+        decor.post(clear)
+      }
+    }.apply {
+      isFocusable = false
+      isClickable = false
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    decor.addView(guard, ViewGroup.LayoutParams(0, 0))
+  } else {
+    addOnConfigurationChangedListener { window.decorView.post(clear) }
   }
 }

@@ -473,6 +473,84 @@ class MainViewModelTest {
     }
   }
 
+  @Test
+  fun storageUnavailableBlocksLoginAndCieKeepsSyncChainAndAllowsRetryRestore() = runTest {
+    val auth = FakeAuthRepository(initialSession = null)
+    auth.authenticationState.value = AuthenticationState(rest = RestAuthenticationState.STORAGE_UNAVAILABLE)
+    val recovered = session()
+    var restoreAttempts = 0
+    auth.restoreAction = {
+      restoreAttempts++
+      if (restoreAttempts >= 3) {
+        auth.session.value = recovered
+        auth.authenticationState.value = AuthenticationState(rest = RestAuthenticationState.READY)
+        recovered
+      } else {
+        null
+      }
+    }
+    val viewModel = mainViewModel(auth)
+    testScheduler.advanceUntilIdle()
+
+    coVerify(exactly = 0) { accountSyncScheduler.cancel(any()) }
+
+    viewModel.login("student", "secret")
+    assertEquals(null, viewModel.beginCieLogin())
+    assertEquals(0, auth.loginCount)
+
+    // First manual retry still fails and reports an error without cancelling periodic sync.
+    viewModel.retryStorageRestore()
+    testScheduler.advanceUntilIdle()
+    val failedState = viewModel.uiState.filter { !it.isLoading }.first()
+    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, failedState.authentication.rest)
+    assertEquals("L’archivio di accesso protetto non è ancora disponibile. Riprova.", failedState.authError)
+    coVerify(exactly = 0) { accountSyncScheduler.cancel(any()) }
+
+    // Second manual retry recovers the session and clears the error.
+    viewModel.retryStorageRestore()
+    testScheduler.advanceUntilIdle()
+    val state = viewModel.uiState.filter { !it.isLoading }.first()
+    assertEquals(3, restoreAttempts)
+    assertSame(recovered, state.session)
+    assertEquals(RestAuthenticationState.READY, state.authentication.rest)
+    assertEquals(null, state.authError)
+  }
+
+  @Test
+  fun resolveMainAppGate_routesStorageUnavailableAwayFromLogin() {
+    assertEquals(MainAppGate.Loading, resolveMainAppGate(MainUiState(isLoading = true)))
+    assertEquals(
+      MainAppGate.StorageUnavailable,
+      resolveMainAppGate(
+        MainUiState(
+          isLoading = false,
+          session = null,
+          authentication = AuthenticationState(rest = RestAuthenticationState.STORAGE_UNAVAILABLE),
+        ),
+      ),
+    )
+    assertEquals(
+      MainAppGate.Login,
+      resolveMainAppGate(
+        MainUiState(
+          isLoading = false,
+          session = null,
+          authentication = AuthenticationState(rest = RestAuthenticationState.SIGNED_OUT),
+        ),
+      ),
+    )
+    assertEquals(
+      MainAppGate.Authenticated,
+      resolveMainAppGate(
+        MainUiState(
+          isLoading = false,
+          session = session(),
+          authentication = AuthenticationState(rest = RestAuthenticationState.READY),
+        ),
+      ),
+    )
+  }
+
   private fun mainViewModel(
     auth: FakeAuthRepository,
     settings: FakeSettingsRepository = FakeSettingsRepository(AppSettings()),
@@ -495,11 +573,12 @@ private class FakeAuthRepository(
   ))
   var loginCount = 0
   var loginGate: CompletableDeferred<Result<UserSession>>? = null
+  var restoreAction: (suspend () -> UserSession?)? = null
   var logoutAction: (suspend () -> Unit)? = null
   var logoutCount = 0
   var epoch: Long = 42L
   override fun authenticationEpoch(): Long = epoch
-  override suspend fun restore(): UserSession? = null
+  override suspend fun restore(): UserSession? = restoreAction?.invoke()
   override suspend fun login(username: String, password: String): Result<UserSession> {
     loginCount++
     return loginGate?.await() ?: Result.failure(UnsupportedOperationException())

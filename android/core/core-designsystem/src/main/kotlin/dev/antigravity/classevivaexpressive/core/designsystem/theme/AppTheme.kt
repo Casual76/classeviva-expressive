@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.theme.AccentPoles
 import dev.antigravity.fluidengine.ui.theme.AccentPreset
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
@@ -53,13 +55,12 @@ val BrandAccent = AccentPreset(
  * la scelta per nome e la confrontano con `preset.name`, quindi rinominare "expressive" in "fluid"
  * farebbe apparire nessun preset come selezionato a chiunque abbia gia' scelto il blu.
  *
- * Questa lista viene passata a `FluidTheme(presets = ...)`, quindi i nomi si risolvono davvero:
- * niente piu' fallback fortuito sul primo preset dell'engine.
+ * Dalla 4.0 (F8.91d) il preset di famiglia Iris (`#504CC7`/`#8A89E2`) è aggiunto automaticamente
+ * dall'engine al selettore e i vecchi nomi salvati (`"ocean"`, `"indaco"`) si risolvono in Iris.
  */
 val expressiveAccentPresets: List<AccentPreset> = listOf(
   AccentPreset("expressive", "Blu", Color(0xFF007AFF), Color(0xFF0A84FF)),
   AccentPreset("ember", "Arancio", Color(0xFFFF9500), Color(0xFFFF9F0A)),
-  AccentPreset("ocean", "Indaco", Color(0xFF5856D6), Color(0xFF7D7AFF)),
   AccentPreset("jade", "Verde", Color(0xFF34C759), Color(0xFF30D158)),
 )
 
@@ -90,7 +91,13 @@ fun ClassevivaExpressiveTheme(
     val subjects = remember(settings.subjectColors, isDark, scheme.surface, scheme.onSurface) {
       SubjectPalette(settings.subjectColors, isDark, scheme.surface, scheme.onSurface)
     }
-    CompositionLocalProvider(LocalSubjectPalette provides subjects, content = content)
+    // F8.53/F8.119: fissare LocalFluidLanguage su Italian mantiene le risorse Android e i plurali
+    // su dispositivi italiani e usa FluidLabels.of(Italian) su dispositivi con altra lingua.
+    CompositionLocalProvider(
+      LocalSubjectPalette provides subjects,
+      LocalFluidLanguage provides FluidLanguage.Italian,
+      content = content,
+    )
   }
 }
 

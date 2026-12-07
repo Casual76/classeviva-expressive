@@ -37,6 +37,16 @@ internal class RollbackSessionPersistence(
     return if (username.isBlank() || password.isBlank()) null else StoredCredentials(username, password)
   }
 
+  override fun recoverBeforeRead(): Boolean = synchronized(monitor.lock) {
+    val pending = monitor.rollbackImage ?: return@synchronized true
+    if (runCatching { access.commitValues(pending) }.getOrDefault(false)) {
+      monitor.rollbackImage = null
+      true
+    } else {
+      false
+    }
+  }
+
   override fun commit(snapshot: String?): Boolean = synchronized(monitor.lock) {
     // Keep the original rollback image across failed recovery attempts; current cache may be unsafe.
     val before = monitor.rollbackImage ?: access.readValues().toMap()

@@ -50,6 +50,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import dev.antigravity.classevivaexpressive.disableNavigationBarContrast
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaExpressiveTheme
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
@@ -134,6 +135,7 @@ class CieLoginActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    disableNavigationBarContrast()
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     attemptEpoch = intent.getLongExtra(AttemptEpoch, -1L)
     onBackPressedDispatcher.addCallback(this) { finishWith(CieLoginOutcome.Cancelled) }

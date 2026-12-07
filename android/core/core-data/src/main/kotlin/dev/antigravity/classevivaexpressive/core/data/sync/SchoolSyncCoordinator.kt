@@ -48,6 +48,7 @@ import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCache
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
+import dev.antigravity.classevivaexpressive.core.datastore.SecureSessionStorageException
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.StoredAuthSnapshot
 import dev.antigravity.classevivaexpressive.core.datastore.StoredCredentials
@@ -220,6 +221,7 @@ class SchoolSyncCoordinator @Inject constructor(
 
   suspend fun login(username: String, password: String): UserSession = authenticate {
     val started = sessionStore.captureAuthSnapshot()
+    if (started.storageUnavailable) throw SecureSessionStorageException()
     val result = restClient.login(username, password)
     currentCoroutineContext().ensureActive()
     val provisional = UserSession(
@@ -239,6 +241,7 @@ class SchoolSyncCoordinator @Inject constructor(
 
   suspend fun loginWithCie(pa: String, portalCookieHeader: String, expectedEpoch: Long?): UserSession = authenticate {
     val started = sessionStore.captureAuthSnapshot()
+    if (started.storageUnavailable) throw SecureSessionStorageException()
     if (expectedEpoch != null && started.authenticationEpoch != expectedEpoch) {
       throw ClassevivaNetworkException("L'accesso è cambiato. Ripeti l'operazione.")
     }
@@ -286,18 +289,14 @@ class SchoolSyncCoordinator @Inject constructor(
       if (admitted != null) return@repeat
       currentCoroutineContext().ensureActive()
       val latest = sessionStore.captureAuthSnapshot()
+      if (latest.storageUnavailable) {
+        throw SecureSessionStorageException()
+      }
       if (latest.authenticationEpoch != started.authenticationEpoch) {
         throw ClassevivaNetworkException("L'accesso è cambiato. Ripeti l'operazione.")
       }
       if (latest.snapshot?.session?.studentId?.let { it != provisional.studentId } == true) {
         throw ClassevivaNetworkException("Per cambiare studente, esci prima dall'account corrente.")
-      }
-      if (latest.snapshot?.session == null) {
-        // Older versions could leave unowned global templates after logout. Active legacy
-        // sessions retain their own templates, including when they need reauthentication.
-        sessionStore.accountGuard.withCurrentAccount(latest.lease, requireReady = false) {
-          clearAccountDerivedState()
-        } ?: throw ClassevivaNetworkException("L'accesso è cambiato. Ripeti l'operazione.")
       }
       val verifiedPortal = latest.snapshot?.portal?.takeIf {
         it.studentId == provisional.studentId && (provisional.ident == null || it.ident == provisional.ident)
@@ -309,7 +308,18 @@ class SchoolSyncCoordinator @Inject constructor(
             else checkNotNull(latest.snapshot).authenticationState.portal,
         ),
       )
-      admitted = sessionStore.compareAndSetAuthSnapshotAndCapture(latest.snapshot, readyCandidate, latest.lease)
+      admitted = if (latest.snapshot?.session == null) {
+        // Older versions could leave unowned global templates after logout. Active legacy
+        // sessions retain their own templates, including when they need reauthentication.
+        // Check storage availability, clean genuinely unowned globals, and commit under the same
+        // mutation gate so STORAGE_UNAVAILABLE never wipes offline data and a crash cannot leave
+        // a newly committed session alongside stale unowned globals.
+        sessionStore.compareAndSetAuthSnapshotAndCapture(latest.snapshot, readyCandidate, latest.lease) {
+          clearAccountDerivedState()
+        }
+      } else {
+        sessionStore.compareAndSetAuthSnapshotAndCapture(latest.snapshot, readyCandidate, latest.lease)
+      }
     }
     val committed = admitted ?: throw ClassevivaNetworkException("L'accesso è cambiato. Ripeti l'operazione.")
     sessionStore.accountGuard.withCurrentAccount(committed.lease) { attachSession(sessionStore.readCurrentSession()) }

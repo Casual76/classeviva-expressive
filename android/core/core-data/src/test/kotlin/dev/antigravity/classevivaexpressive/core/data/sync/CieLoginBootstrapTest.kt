@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.core.data.sync
 import dev.antigravity.classevivaexpressive.core.data.MemorySessionPersistence
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventDao
 import dev.antigravity.classevivaexpressive.core.database.database.StudentScoreDao
+import dev.antigravity.classevivaexpressive.core.datastore.SecureSessionStorageException
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.PortalSessionSnapshot
 import dev.antigravity.classevivaexpressive.core.datastore.StoredPortalCookie
@@ -181,11 +182,32 @@ class CieLoginBootstrapTest {
     verify(exactly = 0) { rest.setSession(any()) }
   }
 
-  private fun coordinator(): SchoolSyncCoordinator {
+  @Test fun storageUnavailableRefusesCieLoginWithoutClearingDerivedDataOrCallingRest() = runTest {
+    val unavailablePersistence = MemorySessionPersistence(initialSnapshot = "encrypted-blob", failRead = true)
+    val unavailableStore = SessionStore(unavailablePersistence)
+    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, unavailableStore.authenticationState.value.rest)
+    val sync = coordinator(unavailableStore)
+
+    val error = runCatching {
+      sync.loginWithCie("original-pa", "a=b", unavailableStore.accountGuard.authenticationEpoch())
+    }.exceptionOrNull()
+
+    assertTrue(error is SecureSessionStorageException)
+    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, unavailableStore.authenticationState.value.rest)
+    assertEquals(0, unavailablePersistence.commits)
+    coVerify(exactly = 0) { rest.loginWithCie(any()) }
+    coVerify(exactly = 0) { templates.writeAllTemplates(any()) }
+    coVerify(exactly = 0) { events.clearAll() }
+    coVerify(exactly = 0) { scores.clearAll() }
+    coVerify(exactly = 0) { portal.importCieCookies(any(), any()) }
+    verify(exactly = 0) { rest.setSession(any()) }
+  }
+
+  private fun coordinator(targetStore: SessionStore = store): SchoolSyncCoordinator {
     coEvery { rest.loginWithCie(any()) } returns result()
     coEvery { rest.getProfile() } throws ClassevivaNetworkException("optional card unavailable")
     return spyk(SchoolSyncCoordinator(
-      json = Json, restClient = rest, portalClient = portal, sessionStore = store,
+      json = Json, restClient = rest, portalClient = portal, sessionStore = targetStore,
       schoolYearStore = mockk(relaxed = true), timetableTemplateStore = templates,
       snapshotCacheDao = mockk(relaxed = true), syncMetadataDao = mockk(relaxed = true),
       gradeDao = mockk(relaxed = true), agendaDao = mockk(relaxed = true), changeHistoryDao = mockk(relaxed = true),

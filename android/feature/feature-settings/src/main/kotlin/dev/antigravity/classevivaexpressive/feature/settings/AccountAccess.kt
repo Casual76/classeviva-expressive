@@ -44,9 +44,9 @@ internal fun AccountAccessActions(
       )
     }
     FluidButton("Accedi con le credenziali", onCredentials, style = FluidButtonStyle.Tinted, fillWidth = true,
-      enabled = !busy, modifier = Modifier.testTag("account_credentials"))
+      enabled = !busy && !storageUnavailable, modifier = Modifier.testTag("account_credentials"))
     FluidButton("Entra con la CIE", onCie, style = FluidButtonStyle.Tinted, fillWidth = true,
-      enabled = !busy, modifier = Modifier.testTag("account_cie"))
+      enabled = !busy && !storageUnavailable, modifier = Modifier.testTag("account_cie"))
     if (busy) Text("Accesso in corso…", style = MaterialTheme.typography.bodySmall)
   }
 }

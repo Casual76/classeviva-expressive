@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.core.designsystem.theme
 import androidx.compose.ui.graphics.Color
 import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.fluidengine.ui.theme.FluidDefaultBrand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,6 +30,27 @@ class AppThemeAccentTest {
         assertEquals(
           "preset ${preset.name} (isDark=$isDark)",
           preset.resolve(isDark),
+          scheme.primary,
+        )
+      }
+    }
+  }
+
+  /** F8.91d: i nomi salvati Indaco/ocean e Iris si risolvono nel preset di famiglia Iris dell'engine. */
+  @Test
+  fun legacyOceanAndIrisPresets_resolveToFamilyIris() {
+    listOf("ocean", "iris").forEach { name ->
+      listOf(false, true).forEach { isDark ->
+        val scheme = classevivaColorScheme(
+          settings = AppSettings(
+            accentMode = AccentMode.CUSTOM_PRESET,
+            customAccentName = name,
+          ),
+          isDark = isDark,
+        )
+        assertEquals(
+          "preset $name (isDark=$isDark)",
+          FluidDefaultBrand.resolve(isDark),
           scheme.primary,
         )
       }

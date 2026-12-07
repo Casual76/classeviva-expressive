@@ -21,6 +21,7 @@ data class AuthSnapshotLease(
   val snapshot: StoredAuthSnapshot?,
   val lease: AccountSessionLease,
   val authenticationEpoch: Long,
+  val storageUnavailable: Boolean = false,
 )
 
 interface SessionStorage {
@@ -73,6 +74,8 @@ interface SecureSessionPersistence {
   fun readSnapshot(): String?
   fun readLegacySession(): String?
   fun readLegacyCredentials(): StoredCredentials?
+  /** Attempt to restore any pending durable rollback image before retrying a read. */
+  fun recoverBeforeRead(): Boolean = true
   /** Commit one snapshot and removal of old keys in the same durable storage transaction. */
   fun commit(snapshot: String?): Boolean
 }
@@ -101,6 +104,7 @@ private class AndroidSecureSessionPersistence(context: Context) : SecureSessionP
   override fun readSnapshot(): String? = durable.readSnapshot()
   override fun readLegacySession(): String? = durable.readLegacySession()
   override fun readLegacyCredentials(): StoredCredentials? = durable.readLegacyCredentials()
+  override fun recoverBeforeRead(): Boolean = durable.recoverBeforeRead()
   override fun commit(snapshot: String?): Boolean = durable.commit(snapshot)
 }
 
@@ -126,19 +130,39 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
 
   init {
     accountGuard.mutateBlocking {
-      try {
-        val stored = persistence.readSnapshot()
-        val loaded = if (stored != null) {
-          json.decodeFromString<StoredAuthSnapshot>(stored).also { it.validate() }
-        } else {
-          migrateLegacySnapshot()
-        }
-        publish(loaded)
-      } catch (_: Exception) {
-        // Never delete an archive on an opening/decryption/parsing failure.
-        authenticationFlow.value = AuthenticationState(rest = RestAuthenticationState.STORAGE_UNAVAILABLE)
-      }
+      loadInitialSnapshot()
     }
+  }
+
+  /**
+   * Re-attempts opening/migrating the encrypted archive after an initial [RestAuthenticationState.STORAGE_UNAVAILABLE]
+   * without deleting or overwriting disk data.
+   */
+  fun retryLoad(): Boolean = accountGuard.mutateBlocking {
+    if (!publication.storageUnavailable) return@mutateBlocking true
+    if (!persistence.recoverBeforeRead()) return@mutateBlocking false
+    loadInitialSnapshot()
+  }
+
+  private fun loadInitialSnapshot(): Boolean = try {
+    val stored = persistence.readSnapshot()
+    val loaded = if (stored != null) {
+      json.decodeFromString<StoredAuthSnapshot>(stored).also { it.validate() }
+    } else {
+      migrateLegacySnapshot()
+    }
+    publish(loaded)
+    true
+  } catch (_: Exception) {
+    // Never delete an archive on an opening/decryption/parsing failure.
+    publication = AuthSnapshotLease(
+      snapshot = null,
+      lease = accountGuard.capture(),
+      authenticationEpoch = accountGuard.authenticationEpoch(),
+      storageUnavailable = true,
+    )
+    authenticationFlow.value = AuthenticationState(rest = RestAuthenticationState.STORAGE_UNAVAILABLE)
+    false
   }
 
   override fun readCurrentSession(): UserSession? = snapshot?.session
@@ -160,11 +184,33 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     lease: AccountSessionLease? = null,
   ): AuthSnapshotLease? =
     accountGuard.mutateBlocking {
+      if (publication.storageUnavailable) throw SecureSessionStorageException()
       if (snapshot != expected || (lease != null && !accountGuard.isCurrent(lease, requireReady = false))) null else {
         persist(updated)
         publication
       }
     }
+
+  /**
+   * Atomically verifies [expected]/[lease], runs [beforeCommit] inside the gate (e.g. cleaning
+   * legacy unowned globals when genuinely signed out), and then durably commits and publishes [updated].
+   * Refuses while [AuthSnapshotLease.storageUnavailable] is true so an unreadable archive or offline
+   * derived data are never touched; if [beforeCommit] throws, nothing is committed to disk.
+   */
+  suspend fun compareAndSetAuthSnapshotAndCapture(
+    expected: StoredAuthSnapshot?,
+    updated: StoredAuthSnapshot,
+    lease: AccountSessionLease? = null,
+    beforeCommit: suspend () -> Unit,
+  ): AuthSnapshotLease? = accountGuard.mutate {
+    if (publication.storageUnavailable) throw SecureSessionStorageException()
+    if (snapshot != expected || (lease != null && !accountGuard.isCurrent(lease, requireReady = false))) {
+      return@mutate null
+    }
+    beforeCommit()
+    persist(updated)
+    publication
+  }
 
   override fun writeSession(session: UserSession) = accountGuard.mutateBlocking {
     persist(updatedSessionSnapshot(session))
@@ -181,7 +227,10 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     persist(previous.copy(credentials = StoredCredentials(username.trim(), password), cie = null))
   }
 
-  override fun clear() = accountGuard.mutateBlocking { persist(null, forceInvalidation = true) }
+  override fun clear() = accountGuard.mutateBlocking {
+    if (publication.storageUnavailable) throw SecureSessionStorageException()
+    persist(null, forceInvalidation = true)
+  }
 
   /** Logout invalidates the account and excludes all old commits until private-data cleanup finishes. */
   suspend fun clearAndRun(cleanup: suspend () -> Unit) = clearAndRunWithPrevious { cleanup() }
@@ -191,6 +240,7 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     expectedAuthenticationEpoch: Long? = null,
     cleanup: suspend (StoredAuthSnapshot?) -> Unit,
   ) = accountGuard.mutate {
+    if (publication.storageUnavailable) throw SecureSessionStorageException()
     if (expectedAuthenticationEpoch != null && accountGuard.authenticationEpoch() != expectedAuthenticationEpoch) {
       throw IllegalStateException("L'account è cambiato. Ripeti l'operazione.")
     }
@@ -211,7 +261,8 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     )
   }
 
-  private fun persist(value: StoredAuthSnapshot?, publishSession: Boolean = true, forceInvalidation: Boolean = false) {
+  private fun commitDurable(value: StoredAuthSnapshot?): StoredAuthSnapshot? {
+    if (publication.storageUnavailable) throw SecureSessionStorageException()
     val canonical: StoredAuthSnapshot?
     try {
       value?.validate()
@@ -223,6 +274,11 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
       // In particular, never publish an in-memory token whose refresh rotation was not persisted.
       throw SecureSessionStorageException()
     }
+    return canonical
+  }
+
+  private fun persist(value: StoredAuthSnapshot?, publishSession: Boolean = true, forceInvalidation: Boolean = false) {
+    val canonical = commitDurable(value)
     publish(canonical, publishSession, forceInvalidation)
   }
 

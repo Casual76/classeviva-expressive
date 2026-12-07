@@ -212,6 +212,28 @@ class MainAppUiTest {
   }
 
   @Test
+  fun storageUnavailableScreen_displaysRecoveryMessageAndInvokesRetry() {
+    var retries = 0
+    composeRule.setContent {
+      ClassevivaExpressiveTheme(settings = AppSettings()) {
+        FluidScreenSurface {
+          StorageUnavailableScreen(
+            isRetrying = false,
+            error = "Archivio bloccato",
+            onRetry = { retries++ },
+          )
+        }
+      }
+    }
+
+    composeRule.onNodeWithTag("storage_unavailable_screen").assertIsDisplayed()
+    composeRule.onNodeWithText("Archivio di accesso non disponibile").assertIsDisplayed()
+    composeRule.onNodeWithText("Archivio bloccato").assertIsDisplayed()
+    composeRule.onNodeWithTag("storage_unavailable_retry").assertIsEnabled().performClick()
+    assertEquals(1, retries)
+  }
+
+  @Test
   fun realNavHost_movesHomeBoardHome_reselectionDoesNotBuildStack() {
     lateinit var navController: NavHostController
     composeRule.setContent {

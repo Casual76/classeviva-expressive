@@ -7,15 +7,23 @@ import dev.antigravity.classevivaexpressive.core.datastore.StoredAuthSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 
-internal class MemorySessionPersistence : SecureSessionPersistence {
-  private var raw: String? = null
+internal class MemorySessionPersistence(
+  initialSnapshot: String? = null,
+  var failRead: Boolean = false,
+) : SecureSessionPersistence {
+  private var raw: String? = initialSnapshot
   var failCommit = false
-  override fun readSnapshot(): String? = raw
+  var commits = 0
+  override fun readSnapshot(): String? {
+    if (failRead) throw IllegalStateException("crypto unavailable")
+    return raw
+  }
   override fun readLegacySession(): String? = null
   override fun readLegacyCredentials(): StoredCredentials? = null
   override fun commit(snapshot: String?): Boolean {
     if (failCommit) return false
     raw = snapshot
+    commits++
     return true
   }
 }

@@ -2,11 +2,14 @@ package dev.antigravity.classevivaexpressive.core.data.sync
 
 import android.content.Context
 import androidx.work.Data
+import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
+import dev.antigravity.classevivaexpressive.core.data.MemorySessionPersistence
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
 import dev.antigravity.classevivaexpressive.core.data.notifications.SyncNotificationDispatcher
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
+import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
@@ -65,5 +68,27 @@ class SchoolSyncWorkerAccountTest {
       verify(exactly = 0) { sync.attachSession(any()) }
       assertTrue(store.readCurrentSession()!!.studentId == "student-b")
     } finally { unmockkObject(SyncWorkScheduler) }
+  }
+
+  @Test fun storageUnavailableRetriesBackgroundWorkWithoutCancellingChain() = runTest {
+    val persistence = MemorySessionPersistence(initialSnapshot = "encrypted-archive", failRead = true)
+    val store = SessionStore(persistence)
+    val worker = SchoolSyncWorker(
+      appContext = mockk(relaxed = true),
+      workerParams = mockk(relaxed = true),
+      sessionStore = store,
+      settingsStore = mockk(relaxed = true),
+      schoolYearStore = mockk(relaxed = true),
+      snapshotCacheDao = mockk(relaxed = true),
+      syncCoordinator = mockk(relaxed = true),
+      notificationDispatcher = mockk(relaxed = true),
+      timetableTemplateStore = mockk(relaxed = true),
+      lessonsRepository = mockk(relaxed = true),
+      externalDashboardInvalidators = emptySet(),
+    )
+
+    val result = worker.doWork()
+
+    assertTrue(result is ListenableWorker.Result.Retry)
   }
 }
