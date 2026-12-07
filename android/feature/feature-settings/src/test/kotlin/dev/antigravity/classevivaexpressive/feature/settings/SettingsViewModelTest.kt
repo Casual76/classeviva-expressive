@@ -139,6 +139,70 @@ class SettingsViewModelTest {
     coVerify(exactly = 0) { settingsRepository.updateAccentMode(AccentMode.CUSTOM_PRESET) }
   }
 
+  @Test
+  fun setGlassPreference_callsRepository() = runTest {
+    val vm = buildViewModel()
+
+    vm.setGlassPreference(0.18f)
+
+    coVerify(exactly = 1) { settingsRepository.setGlassPreference(0.18f) }
+  }
+
+  @Test
+  fun applyEngineAppearance_persistsOnlyChangedFieldsInPartialPatch() = runTest {
+    val vm = buildViewModel()
+    val next = dev.antigravity.fluidengine.foundation.EngineSettings(
+      themeMode = dev.antigravity.fluidengine.foundation.ThemeMode.DARK,
+      accentMode = dev.antigravity.fluidengine.foundation.AccentMode.CUSTOM_PRESET,
+      customAccentName = "jade",
+      dynamicColorEnabled = false,
+      amoledEnabled = true,
+      hapticsEnabled = false,
+    )
+
+    vm.applyEngineAppearance(next)
+
+    coVerify(exactly = 1) {
+      settingsRepository.updateAppearance(
+        dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch(
+          themeMode = ThemeMode.DARK,
+          accentMode = AccentMode.CUSTOM_PRESET,
+          customAccentName = "jade",
+          dynamicColorEnabled = false,
+          amoledEnabled = true,
+          hapticsEnabled = false,
+        ),
+      )
+    }
+  }
+
+  @Test
+  fun applyEngineAppearance_twoRapidUnrelatedChangesSendDisjointPatches() = runTest {
+    val vm = buildViewModel()
+    val baseline = dev.antigravity.fluidengine.foundation.EngineSettings(
+      themeMode = dev.antigravity.fluidengine.foundation.ThemeMode.SYSTEM,
+      accentMode = dev.antigravity.fluidengine.foundation.AccentMode.BRAND,
+      customAccentName = AppSettings().customAccentName,
+      dynamicColorEnabled = AppSettings().dynamicColorEnabled,
+      amoledEnabled = false,
+      hapticsEnabled = true,
+    )
+
+    vm.applyEngineAppearance(baseline.copy(amoledEnabled = true))
+    vm.applyEngineAppearance(baseline.copy(hapticsEnabled = false))
+
+    coVerify(exactly = 1) {
+      settingsRepository.updateAppearance(
+        dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch(amoledEnabled = true),
+      )
+    }
+    coVerify(exactly = 1) {
+      settingsRepository.updateAppearance(
+        dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch(hapticsEnabled = false),
+      )
+    }
+  }
+
   // ─── Notifiche ────────────────────────────────────────────────────────────
 
   @Test

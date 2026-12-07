@@ -5,10 +5,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.theme.AccentPoles
 import dev.antigravity.fluidengine.ui.theme.AccentPreset
@@ -127,7 +129,7 @@ fun classevivaColorScheme(
  * `AppSettings` continuera' a crescere di preferenze che a un design system non servono, e questa
  * funzione e' il punto in cui quella crescita si ferma.
  */
-private fun AppSettings.toEngine(): EngineSettings = EngineSettings(
+fun AppSettings.toEngine(): EngineSettings = EngineSettings(
   themeMode = when (themeMode) {
     AppThemeMode.SYSTEM -> EngineThemeMode.SYSTEM
     AppThemeMode.LIGHT -> EngineThemeMode.LIGHT
@@ -143,4 +145,28 @@ private fun AppSettings.toEngine(): EngineSettings = EngineSettings(
   dynamicColorEnabled = dynamicColorEnabled,
   amoledEnabled = amoledEnabled,
   hapticsEnabled = hapticsEnabled,
+  glassPreference = glassPreference,
+)
+
+/** Stato radice per `FluidFullScreenConfirmation`, montato sopra modali e tab bar in `MainApp`. */
+val LocalFluidConfirmationState = staticCompositionLocalOf<FluidConfirmationState?> { null }
+
+/** Riporta nelle preferenze dell'app le scelte di aspetto prodotte da `fluidAppearanceSection`. */
+fun AppSettings.applyingEngineAppearance(next: EngineSettings): AppSettings = copy(
+  themeMode = when (next.themeMode) {
+    EngineThemeMode.SYSTEM -> AppThemeMode.SYSTEM
+    EngineThemeMode.LIGHT -> AppThemeMode.LIGHT
+    EngineThemeMode.DARK -> AppThemeMode.DARK
+    EngineThemeMode.AMOLED -> AppThemeMode.AMOLED
+  },
+  accentMode = when (next.accentMode) {
+    EngineAccentMode.BRAND -> AppAccentMode.BRAND
+    EngineAccentMode.DYNAMIC -> AppAccentMode.DYNAMIC
+    EngineAccentMode.CUSTOM_PRESET -> AppAccentMode.CUSTOM_PRESET
+  },
+  customAccentName = next.customAccentName,
+  dynamicColorEnabled = next.dynamicColorEnabled,
+  amoledEnabled = next.amoledEnabled,
+  hapticsEnabled = next.hapticsEnabled,
+  glassPreference = next.glassPreference ?: glassPreference,
 )

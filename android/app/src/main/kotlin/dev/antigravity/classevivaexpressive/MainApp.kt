@@ -51,28 +51,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Assignment
-import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Backpack
-import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.CoPresent
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.EventBusy
-import androidx.compose.material.icons.rounded.FolderCopy
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material.icons.rounded.Report
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -114,6 +93,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaExpressiveTheme
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.feature.absences.AbsencesRoute
 import dev.antigravity.classevivaexpressive.feature.agenda.AgendaDetailRoute
@@ -144,7 +125,6 @@ import dev.antigravity.classevivaexpressive.feature.settings.SettingsRoute
 import dev.antigravity.classevivaexpressive.feature.assistant.consent.AssistantConsentRoute
 import dev.antigravity.classevivaexpressive.feature.assistant.history.AssistantConversationRoute
 import dev.antigravity.classevivaexpressive.feature.assistant.history.AssistantHistoryRoute
-import androidx.compose.material.icons.rounded.AutoAwesome
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AppPage
 import dev.antigravity.classevivaexpressive.feature.assistant.bar.AssistantBarButton
 import dev.antigravity.classevivaexpressive.feature.assistant.bar.AssistantBarButtonDefaults
@@ -166,6 +146,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidChromeController
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicyProvider
@@ -175,10 +159,36 @@ import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHost
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScrollToTopBus
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectHost
 import dev.antigravity.fluidengine.ui.fluid.FluidSweepHost
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBar
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidTabBadge
 import dev.antigravity.fluidengine.ui.fluid.FluidTabItem
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidConfirmationState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
+import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
+import dev.antigravity.fluidengine.ui.fluid.icons.Backpack
+import dev.antigravity.fluidengine.ui.fluid.icons.CalendarMonth
+import dev.antigravity.fluidengine.ui.fluid.icons.Campaign
+import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
+import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
+import dev.antigravity.fluidengine.ui.fluid.icons.Error
+import dev.antigravity.fluidengine.ui.fluid.icons.EventBusy
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Folder
+import dev.antigravity.fluidengine.ui.fluid.icons.Forum
+import dev.antigravity.fluidengine.ui.fluid.icons.Gavel
+import dev.antigravity.fluidengine.ui.fluid.icons.Group
+import dev.antigravity.fluidengine.ui.fluid.icons.Home
+import dev.antigravity.fluidengine.ui.fluid.icons.Leaderboard
+import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
+import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
+import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
+import dev.antigravity.fluidengine.ui.fluid.icons.Settings
+import dev.antigravity.fluidengine.ui.fluid.icons.Warning
 import androidx.lifecycle.viewModelScope
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdatePromptSheet
@@ -230,14 +240,15 @@ private data class TopLevelDestination(
   val navigateRoute: String,
   val label: String,
   val icon: ImageVector,
+  val filledIcon: ImageVector,
 )
 
 private val topLevelDestinations = listOf(
-  TopLevelDestination("home", "home", "Home", Icons.Rounded.Home),
-  TopLevelDestination("grades", "grades", "Voti", Icons.Rounded.Leaderboard),
-  TopLevelDestination("agenda", "agenda", "Agenda", Icons.Rounded.CalendarMonth),
-  TopLevelDestination("communications", "communications?tab=board", "Bacheca", Icons.Rounded.Campaign),
-  TopLevelDestination("more", "more", "Altro", Icons.Rounded.Backpack),
+  TopLevelDestination("home", "home", "Home", FluidIcons.Home, FluidIcons.Filled.Home),
+  TopLevelDestination("grades", "grades", "Voti", FluidIcons.Leaderboard, FluidIcons.Filled.Leaderboard),
+  TopLevelDestination("agenda", "agenda", "Agenda", FluidIcons.CalendarMonth, FluidIcons.Filled.CalendarMonth),
+  TopLevelDestination("communications", "communications?tab=board", "Bacheca", FluidIcons.Campaign, FluidIcons.Filled.Campaign),
+  TopLevelDestination("more", "more", "Altro", FluidIcons.Backpack, FluidIcons.Filled.Backpack),
 )
 
 internal val topLevelRouteOrder = topLevelDestinations.map { it.baseRoute }
@@ -253,6 +264,8 @@ fun MainApp(
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val selectedSchoolYear by viewModel.selectedSchoolYear.collectAsStateWithLifecycle()
+  val tabBadges by viewModel.tabBadges.collectAsStateWithLifecycle()
+  val pendingAuthConfirmation by viewModel.pendingAuthConfirmation.collectAsStateWithLifecycle()
   // L'aggiornamento dall'app: un controllore solo, alla radice, cosi' il foglio (qui) e la sezione delle
   // impostazioni (piu' in basso) parlano dello stesso download. Lo scope e' quello del ViewModel: un
   // download non si ferma cambiando pagina.
@@ -271,6 +284,7 @@ fun MainApp(
   }
   val notificationHostState = rememberFluidNotificationHostState()
   val glassModalHostState = rememberFluidGlassModalHostState()
+  val confirmationState = rememberFluidConfirmationState()
   var appLinkError by rememberSaveable { mutableStateOf<String?>(null) }
   LaunchedEffect(uiState.session?.studentId) { appLinkError = null }
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -310,6 +324,15 @@ fun MainApp(
   }
   LaunchedEffect(uiState.authenticationSuccessVersion) {
     if (uiState.authenticationSuccessVersion > 0) reauthenticationVisible = false
+  }
+  LaunchedEffect(pendingAuthConfirmation) {
+    val profileName = pendingAuthConfirmation ?: return@LaunchedEffect
+    confirmationState.show(
+      title = "Accesso completato",
+      subtitle = profileName.takeIf(String::isNotBlank),
+      preset = FluidConfirmationPreset.Success,
+    )
+    viewModel.consumeAuthConfirmation()
   }
   LaunchedEffect(uiState.authError, uiState.session?.studentId, reauthenticationVisible) {
     val error = uiState.authError
@@ -375,101 +398,110 @@ fun MainApp(
     CompositionLocalProvider(
       LocalFluidNotificationHostState provides notificationHostState,
       LocalFluidGlassModalHostState provides glassModalHostState,
+      LocalFluidConfirmationState provides confirmationState,
     ) {
       FluidScreenSurface(modifier = Modifier.fillMaxSize()) {
         FluidSweepHost(controller = sweepController, modifier = Modifier.fillMaxSize()) {
-          Box(modifier = Modifier.fillMaxSize()) {
-            // The page under an open glass modal stays visible — that is the point of the material —
-            // so it has to be taken away from accessibility by hand, or TalkBack walks through the
-            // scrim into content the eye can plainly see is behind something.
-            Box(modifier = Modifier.fillMaxSize().fluidGlassModalObscured()) {
-              when (resolveMainAppGate(uiState)) {
-                MainAppGate.Loading -> LoadingScreen()
-                MainAppGate.StorageUnavailable -> StorageUnavailableScreen(
-                  isRetrying = uiState.isAuthenticating,
-                  error = uiState.authError,
-                  onRetry = viewModel::retryStorageRestore,
-                )
-                MainAppGate.Login -> LoginScreen(
-                  isLoading = uiState.isAuthenticating,
-                  error = uiState.authError,
-                  onClearError = viewModel::clearAuthError,
-                  onLogin = viewModel::login,
-                  onCieLogin = openCieLogin,
-                )
-                MainAppGate.Authenticated -> AuthenticatedApp(
-                  chromeController = chromeController,
-                  update = update,
-                  onSkipUpdate = { version ->
-                    viewModel.ignoreUpdateVersion(version)
-                    update.reset()
-                  },
-                  incomingIntents = incomingIntents,
-                  onIncomingIntentHandled = { intent ->
-                    appLinkError = null
-                    onIncomingIntentHandled(intent)
-                  },
-                  studentId = uiState.session?.studentId.orEmpty(),
-                  schoolYearId = selectedSchoolYear?.id,
-                  onAppLinkRejected = { mismatch ->
-                    appLinkError = when (mismatch) {
-                      AppLinkScopeMismatch.STUDENT -> "Questa notifica appartiene a un altro account. Accedi con l’account che l’ha ricevuta."
-                      AppLinkScopeMismatch.SCHOOL_YEAR -> "Questa notifica riguarda un altro anno scolastico. Seleziona quell’anno nelle impostazioni per consultare i suoi dati."
-                      null -> "Non riesco ad aprire questo collegamento. Puoi raggiungere i dati dalla sezione corrispondente."
-                    }
-                  },
-                  shortcuts = shortcuts,
-                  authentication = uiState.authentication,
-                  authenticating = uiState.isAuthenticating,
-                  onReauthenticate = { viewModel.clearAuthError(); reauthenticationVisible = true },
-                  onCieLogin = openCieLogin,
-                  onLogout = viewModel::logout,
+          FluidSelectHost(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+              // The page under an open glass modal stays visible — that is the point of the material —
+              // so it has to be taken away from accessibility by hand, or TalkBack walks through the
+              // scrim into content the eye can plainly see is behind something.
+              Box(modifier = Modifier.fillMaxSize().fluidGlassModalObscured()) {
+                when (resolveMainAppGate(uiState)) {
+                  MainAppGate.Loading -> LoadingScreen()
+                  MainAppGate.StorageUnavailable -> StorageUnavailableScreen(
+                    isRetrying = uiState.isAuthenticating,
+                    error = uiState.authError,
+                    onRetry = viewModel::retryStorageRestore,
+                  )
+                  MainAppGate.Login -> LoginScreen(
+                    isLoading = uiState.isAuthenticating,
+                    error = uiState.authError,
+                    onClearError = viewModel::clearAuthError,
+                    onLogin = viewModel::login,
+                    onCieLogin = openCieLogin,
+                  )
+                  MainAppGate.Authenticated -> AuthenticatedApp(
+                    chromeController = chromeController,
+                    update = update,
+                    onSkipUpdate = { version ->
+                      viewModel.ignoreUpdateVersion(version)
+                      update.reset()
+                    },
+                    incomingIntents = incomingIntents,
+                    onIncomingIntentHandled = { intent ->
+                      appLinkError = null
+                      onIncomingIntentHandled(intent)
+                    },
+                    studentId = uiState.session?.studentId.orEmpty(),
+                    schoolYearId = selectedSchoolYear?.id,
+                    tabBadges = tabBadges,
+                    onAppLinkRejected = { mismatch ->
+                      appLinkError = when (mismatch) {
+                        AppLinkScopeMismatch.STUDENT -> "Questa notifica appartiene a un altro account. Accedi con l’account che l’ha ricevuta."
+                        AppLinkScopeMismatch.SCHOOL_YEAR -> "Questa notifica riguarda un altro anno scolastico. Seleziona quell’anno nelle impostazioni per consultare i suoi dati."
+                        null -> "Non riesco ad aprire questo collegamento. Puoi raggiungere i dati dalla sezione corrispondente."
+                      }
+                    },
+                    shortcuts = shortcuts,
+                    authentication = uiState.authentication,
+                    authenticating = uiState.isAuthenticating,
+                    onReauthenticate = { viewModel.clearAuthError(); reauthenticationVisible = true },
+                    onCieLogin = openCieLogin,
+                    onLogout = viewModel::logout,
+                  )
+                }
+              }
+              // This is the direct result of a tap, so explain it immediately even while an older
+              // session/sync notice is waiting in the transient notification queue.
+              appLinkError?.let { message ->
+                FluidAlert(
+                  onDismissRequest = { appLinkError = null },
+                  title = "Collegamento non disponibile",
+                  message = message,
+                  actions = listOf(FluidAlertAction("Chiudi", { appLinkError = null }, FluidAlertAction.Emphasis.Preferred)),
                 )
               }
-            }
-            // This is the direct result of a tap, so explain it immediately even while an older
-            // session/sync notice is waiting in the transient notification queue.
-            appLinkError?.let { message ->
-              FluidAlert(
-                onDismissRequest = { appLinkError = null },
-                title = "Collegamento non disponibile",
-                message = message,
-                actions = listOf(FluidAlertAction("Chiudi", { appLinkError = null }, FluidAlertAction.Emphasis.Preferred)),
+              AuthenticationSheet(
+                visible = reauthenticationVisible && uiState.session != null,
+                initialUsername = uiState.session?.username.orEmpty(),
+                busy = uiState.isAuthenticating,
+                error = uiState.authError,
+                onDismiss = { viewModel.clearAuthError(); reauthenticationVisible = false },
+                onClearError = viewModel::clearAuthError,
+                onLogin = viewModel::login,
+                onCieLogin = openCieLogin,
+              )
+              // Above the tab bar — the reason the modal lives in-root at all — and below the
+              // notifications, which outrank everything.
+              FluidGlassModalHost(
+                state = glassModalHostState,
+                backdrop = chromeController.activeBackdrop.value,
+              )
+              FluidNotificationHost(
+                state = notificationHostState,
+                backdrop = chromeController.activeBackdrop.value,
+                modifier = Modifier.align(Alignment.TopCenter),
+              )
+              FluidUpdatePromptSheet(
+                state = update.state.takeUnless { updatePromptDismissed },
+                onInstall = update::install,
+                onLater = { updatePromptDismissed = true },
+                onSkip = {
+                  update.available?.version?.let { version ->
+                    viewModel.ignoreUpdateVersion(version)
+                    update.reset()
+                  }
+                  updatePromptDismissed = true
+                },
+              )
+              FluidFullScreenConfirmation(
+                state = confirmationState,
+                sweepController = sweepController,
+                backdrop = chromeController.activeBackdrop.value,
               )
             }
-            AuthenticationSheet(
-              visible = reauthenticationVisible && uiState.session != null,
-              initialUsername = uiState.session?.username.orEmpty(),
-              busy = uiState.isAuthenticating,
-              error = uiState.authError,
-              onDismiss = { viewModel.clearAuthError(); reauthenticationVisible = false },
-              onClearError = viewModel::clearAuthError,
-              onLogin = viewModel::login,
-              onCieLogin = openCieLogin,
-            )
-            // Above the tab bar — the reason the modal lives in-root at all — and below the
-            // notifications, which outrank everything.
-            FluidGlassModalHost(
-              state = glassModalHostState,
-              backdrop = chromeController.activeBackdrop.value,
-            )
-            FluidNotificationHost(
-              state = notificationHostState,
-              backdrop = chromeController.activeBackdrop.value,
-              modifier = Modifier.align(Alignment.TopCenter),
-            )
-            FluidUpdatePromptSheet(
-              state = update.state.takeUnless { updatePromptDismissed },
-              onInstall = update::install,
-              onLater = { updatePromptDismissed = true },
-              onSkip = {
-                update.available?.version?.let { version ->
-                  viewModel.ignoreUpdateVersion(version)
-                  update.reset()
-                }
-                updatePromptDismissed = true
-              },
-            )
           }
         }
       }
@@ -567,7 +599,7 @@ internal fun StorageUnavailableScreen(
         ClassevivaHeroCard(
           title = "Archivio di accesso non disponibile",
           subtitle = "Non è stato possibile aprire l’accesso protetto sul dispositivo. I tuoi dati salvati offline non sono stati modificati.",
-          trailing = { Icon(Icons.Rounded.WarningAmber, contentDescription = null) },
+          trailing = { FluidIcon(FluidIcons.Warning, contentDescription = null) },
         )
       }
       if (error != null) {
@@ -629,7 +661,7 @@ internal fun LoginScreen(
       ClassevivaHeroCard(
         title = "Classeviva Expressive",
         subtitle = "Accedi con le credenziali del registro Classeviva oppure con la CIE.",
-        trailing = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+        trailing = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
       )
     }
     item {
@@ -646,6 +678,8 @@ internal fun LoginScreen(
             .contentType(ContentType.Username + ContentType.EmailAddress),
           label = "Username o codice studente",
           enabled = !isLoading,
+          isError = error != null,
+          clearDroplet = true,
           singleLine = true,
           keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Text,
@@ -664,6 +698,8 @@ internal fun LoginScreen(
             .contentType(ContentType.Password),
           label = "Password",
           enabled = !isLoading,
+          isError = error != null,
+          clearDroplet = true,
           singleLine = true,
           keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Password,
@@ -673,21 +709,21 @@ internal fun LoginScreen(
           secret = true,
         )
         if (error != null) {
-          Text(
-            text = error,
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
+          FluidInlineMessage(message = error, tone = FluidTone.Danger)
+        }
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+          FluidDropletActionButton(
+            label = "Accedi",
+            pendingLabel = "Accesso in corso…",
+            state = if (isLoading) FluidActionState.Working() else FluidActionState.Idle,
+            onClick = ::submit,
+            enabled = username.isNotBlank() && password.isNotBlank(),
+            style = FluidGlassButtonStyle.Prominent,
+            modifier = Modifier
+              .fluidSweepOrigin(key = "login_submit")
+              .testTag("login_submit"),
           )
         }
-        FluidButton(
-          text = "Accedi",
-          onClick = ::submit,
-          modifier = Modifier.testTag("login_submit"),
-          style = FluidButtonStyle.Filled,
-          enabled = username.isNotBlank() && password.isNotBlank() && !isLoading,
-          loading = isLoading,
-          fillWidth = true,
-        )
         FluidButton(
           text = "Entra con la CIE",
           onClick = onCieLogin,
@@ -732,6 +768,7 @@ internal fun TopLevelNavigationSuite(
    * (`FluidPageHostState.fractionToward`), mai in composizione.
    */
   barHidden: () -> Float = { if (showNavigationSuite) 0f else 1f },
+  tabBadges: MainTabBadges = MainTabBadges(),
   /** Il tasto "Chiedi all'AI" sopra la pillola; null quando l'assistente e' spento. */
   assistant: AssistantBarState? = null,
   /** L'overlay dell'assistente: sopra la pagina e la barra, sotto i modali della radice. */
@@ -752,8 +789,35 @@ internal fun TopLevelNavigationSuite(
     controller = chromeController,
     enabled = showNavigationSuite,
   )
-  val tabItems = remember {
-    topLevelDestinations.map { FluidTabItem(it.baseRoute, it.label, it.icon) }
+  val tabItems = remember(tabBadges) {
+    topLevelDestinations.map { destination ->
+      val badge = when (destination.baseRoute) {
+        "grades" -> tabBadges.unseenGrades.takeIf { it > 0 }?.let { count ->
+          FluidTabBadge(count = count, contentDescription = countLabel(count, "nuovo voto", "nuovi voti"))
+        }
+        "communications" -> tabBadges.unreadCommunications.takeIf { it > 0 }?.let { count ->
+          FluidTabBadge(
+            count = count,
+            contentDescription = countLabel(count, "comunicazione da leggere", "comunicazioni da leggere"),
+            showsWhenFolded = true,
+          )
+        }
+        "more" -> tabBadges.unjustifiedAbsences.takeIf { it > 0 }?.let { count ->
+          FluidTabBadge(
+            count = count,
+            contentDescription = countLabel(count, "assenza da giustificare", "assenze da giustificare"),
+          )
+        }
+        else -> null
+      }
+      FluidTabItem(
+        route = destination.baseRoute,
+        label = destination.label,
+        icon = destination.icon,
+        badge = badge,
+        filledIcon = destination.filledIcon,
+      )
+    }
   }
   val routeOf = remember {
     topLevelDestinations.associate { it.baseRoute to it.navigateRoute }
@@ -909,7 +973,7 @@ internal fun BugReportScreen(
       FluidInlineMessage(
         message = "La segnalazione sarà pubblica su GitHub e attribuita all'account GitHub con cui la invii. Non è anonima: non inserire credenziali o dati scolastici personali.",
         tone = FluidTone.Warning,
-        leading = { Icon(Icons.Rounded.WarningAmber, contentDescription = null) },
+        leading = { FluidIcon(FluidIcons.Warning, contentDescription = null) },
       )
     }
     item {
@@ -964,7 +1028,7 @@ internal fun BugReportScreen(
           onClick = { context.copyBugReport(reportBody); copied = true },
           modifier = Modifier.weight(1f),
           style = FluidButtonStyle.Tinted,
-          leading = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+          leading = { FluidIcon(FluidIcons.ContentCopy, contentDescription = null) },
         )
         FluidButton(
           text = "Apri GitHub",
@@ -975,7 +1039,7 @@ internal fun BugReportScreen(
           modifier = Modifier.weight(1f),
           style = FluidButtonStyle.Filled,
           enabled = title.isNotBlank() && description.isNotBlank(),
-          leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
+          leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
         )
       }
     }
@@ -1116,6 +1180,7 @@ private fun AuthenticatedApp(
   onIncomingIntentHandled: (Intent) -> Unit,
   studentId: String,
   schoolYearId: String?,
+  tabBadges: MainTabBadges = MainTabBadges(),
   onAppLinkRejected: suspend (AppLinkScopeMismatch?) -> Unit,
   shortcuts: Flow<KeyboardShortcut> = emptyFlow(),
   authentication: AuthenticationState = AuthenticationState(),
@@ -1226,6 +1291,7 @@ private fun AuthenticatedApp(
       currentRoute = currentRoute?.takeIf { it in topLevelRoutes },
       showNavigationSuite = showNavigationSuite,
       barHidden = barHidden,
+      tabBadges = tabBadges,
       onNavigateRoute = { targetRoute ->
         navigateTopLevelRoute(targetRoute)
       },
@@ -1464,7 +1530,7 @@ private fun AuthenticatedApp(
             ambient = FeatureIdentity.Materials.ambient(),
             emptyTitle = "Nessun materiale aperto",
             emptyMessage = "Scegli un file o un link dall'elenco per vederlo qui.",
-            emptyIcon = Icons.Rounded.FolderCopy,
+            emptyIcon = FluidIcons.Folder,
             onOpenPage = { itemId -> navigateRoute("material-detail/${Uri.encode(itemId)}") },
             list = { inPane, selectedId, onOpen ->
               MaterialsRoute(
@@ -1530,7 +1596,7 @@ private fun AuthenticatedApp(
             ambient = FeatureIdentity.Homework.ambient(),
             emptyTitle = "Nessun compito aperto",
             emptyMessage = "Scegli un compito dall'elenco per leggerne consegna e scadenza qui.",
-            emptyIcon = Icons.AutoMirrored.Rounded.Assignment,
+            emptyIcon = FluidIcons.Checklist,
             onOpenPage = { homeworkId -> navigateRoute("homework-detail/${Uri.encode(homeworkId)}") },
             openRequest = paneRequest ?: pendingHomeworkId,
             onOpenRequestConsumed = { homeworkId ->
@@ -1588,7 +1654,7 @@ private fun AuthenticatedApp(
             ambient = FeatureIdentity.Documents.ambient(),
             emptyTitle = "Nessun documento aperto",
             emptyMessage = "Scegli una pagella o un documento dall'elenco per vederlo qui.",
-            emptyIcon = Icons.AutoMirrored.Rounded.LibraryBooks,
+            emptyIcon = FluidIcons.MenuBook,
             onOpenPage = { documentId -> navigateRoute("document-detail/${Uri.encode(documentId)}") },
             list = { inPane, selectedId, onOpen ->
               DocumentsRoute(
@@ -1675,7 +1741,7 @@ private fun AuthenticatedApp(
             ambient = FeatureIdentity.People.ambient(),
             emptyTitle = "Nessun docente aperto",
             emptyMessage = "Scegli un docente dall'elenco per vederne materie, voti e presenza qui.",
-            emptyIcon = Icons.Rounded.CoPresent,
+            emptyIcon = FluidIcons.Group,
             onOpenPage = { teacherName -> navigateRoute("professor-detail/${Uri.encode(teacherName)}") },
             list = { inPane, selectedId, onOpen ->
               ProfessorsRoute(
@@ -1813,16 +1879,16 @@ private fun MoreHubScreen(
   onOpenAssistant: (() -> Unit)? = null,
 ) {
   val registerActions = listOf(
-    MoreHubAction("Orario", "Lezioni di oggi e della settimana.", "Lezioni", FluidTone.Info, Icons.Rounded.Schedule, onOpenLessons),
-    MoreHubAction("Compiti", "Attività assegnate e scadenze.", "Agenda", FluidTone.Warning, Icons.AutoMirrored.Rounded.Assignment, onOpenHomework),
-    MoreHubAction("Didattica", "File, link e cartelle dei docenti.", "Materiali", FluidTone.Info, Icons.Rounded.FolderCopy, onOpenMaterials),
-    MoreHubAction("Documenti e libri", "Pagelle, documenti e testi adottati.", "Archivio", FluidTone.Info, Icons.AutoMirrored.Rounded.LibraryBooks, onOpenDocuments),
+    MoreHubAction("Orario", "Lezioni di oggi e della settimana.", "Lezioni", FluidTone.Info, FluidIcons.Schedule, onOpenLessons),
+    MoreHubAction("Compiti", "Attività assegnate e scadenze.", "Agenda", FluidTone.Warning, FluidIcons.Checklist, onOpenHomework),
+    MoreHubAction("Didattica", "File, link e cartelle dei docenti.", "Materiali", FluidTone.Info, FluidIcons.Folder, onOpenMaterials),
+    MoreHubAction("Documenti e libri", "Pagelle, documenti e testi adottati.", "Archivio", FluidTone.Info, FluidIcons.MenuBook, onOpenDocuments),
   )
   val peopleActions = listOf(
-    MoreHubAction("Note disciplinari", "Note e sanzioni del registro.", "Bacheca", FluidTone.Danger, Icons.Rounded.Report, onOpenNotes),
-    MoreHubAction("Assenze", "Assenze, ritardi e uscite.", "Presenze", FluidTone.Warning, Icons.Rounded.EventBusy, onOpenAbsences),
-    MoreHubAction("Colloqui", "Disponibilità e prenotazioni.", "Incontri", FluidTone.Info, Icons.Rounded.Forum, onOpenMeetings),
-    MoreHubAction("Docenti", "Presenza, valutazioni e materie di ognuno.", "Classe", FluidTone.Neutral, Icons.Rounded.CoPresent, onOpenProfessors),
+    MoreHubAction("Note disciplinari", "Note e sanzioni del registro.", "Bacheca", FluidTone.Danger, FluidIcons.Gavel, onOpenNotes),
+    MoreHubAction("Assenze", "Assenze, ritardi e uscite.", "Presenze", FluidTone.Warning, FluidIcons.EventBusy, onOpenAbsences),
+    MoreHubAction("Colloqui", "Disponibilità e prenotazioni.", "Incontri", FluidTone.Info, FluidIcons.Forum, onOpenMeetings),
+    MoreHubAction("Docenti", "Presenza, valutazioni e materie di ognuno.", "Classe", FluidTone.Neutral, FluidIcons.Group, onOpenProfessors),
   )
 
   val metrics = rememberFluidScreenMetrics()
@@ -1855,7 +1921,7 @@ private fun MoreHubScreen(
                   subtitle = "Le conversazioni salvate, da rileggere o continuare.",
                   eyebrow = "IA",
                   tone = FluidTone.Primary,
-                  leading = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                  leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
                   onClick = onOpenAssistant,
                 )
                 FluidListDivider()
@@ -1865,7 +1931,7 @@ private fun MoreHubScreen(
                 subtitle = "Una segnalazione pubblica su GitHub, con una diagnostica che puoi rivedere.",
                 eyebrow = "Feedback",
                 tone = FluidTone.Info,
-                leading = { Icon(Icons.Rounded.BugReport, contentDescription = null) },
+                leading = { FluidIcon(FluidIcons.Error, contentDescription = null) },
                 onClick = onOpenBugReport,
               )
               FluidListDivider()
@@ -1873,7 +1939,7 @@ private fun MoreHubScreen(
                 title = "Impostazioni",
                 subtitle = "Account, aspetto, notifiche, dati e aggiornamenti.",
                 eyebrow = "Profilo",
-                leading = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                leading = { FluidIcon(FluidIcons.Settings, contentDescription = null) },
                 onClick = onOpenSettings,
               )
             }
@@ -1907,7 +1973,7 @@ private fun MoreHubActionGroup(actions: List<MoreHubAction>) {
         subtitle = action.subtitle,
         eyebrow = action.eyebrow,
         tone = action.tone,
-        leading = { Icon(action.icon, contentDescription = null) },
+        leading = { FluidIcon(action.icon, contentDescription = null) },
         onClick = action.onClick,
       )
       if (index != actions.lastIndex) FluidListDivider()

@@ -1,11 +1,10 @@
 package dev.antigravity.classevivaexpressive.feature.grades
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,25 +13,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Grade
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -50,75 +39,89 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeCard
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeDetailContent
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradePaneTint
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradePill
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeBand
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeVividColors
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradePaneTint
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeTone
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeVividColors
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
-import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
-import dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage
-import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
+import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
+import dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage
 import dev.antigravity.classevivaexpressive.core.domain.util.parseDecimal
+import dev.antigravity.fluidengine.ui.fluid.FluidBarChart
+import dev.antigravity.fluidengine.ui.fluid.FluidBarGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidChartSeries
+import dev.antigravity.fluidengine.ui.fluid.FluidChip
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
+import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
+import dev.antigravity.fluidengine.ui.fluid.FluidLineChart
+import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchBehavior
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
+import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
+import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
+import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
+import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
+import dev.antigravity.fluidengine.ui.fluid.fluidGridItems
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Insights
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Save
+import dev.antigravity.fluidengine.ui.fluid.icons.Settings
+import dev.antigravity.fluidengine.ui.fluid.icons.Share
+import dev.antigravity.fluidengine.ui.fluid.icons.Star
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
+import dev.antigravity.fluidengine.ui.theme.FluidEditorialCard
+import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
+import dev.antigravity.fluidengine.ui.theme.FluidMetricTile
+import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
+import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
-import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
-import dev.antigravity.fluidengine.ui.fluid.FluidRadius
-import dev.antigravity.fluidengine.ui.fluid.FluidScreen
-import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
-import dev.antigravity.fluidengine.ui.fluid.fluidGridItems
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
-import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
-import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
-import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
-import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
-import dev.antigravity.fluidengine.ui.fluid.FluidTextField
-import dev.antigravity.fluidengine.ui.theme.FluidEditorialCard
-import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
-import dev.antigravity.fluidengine.ui.theme.FluidListDivider
-import dev.antigravity.fluidengine.ui.theme.FluidListGroup
-import dev.antigravity.fluidengine.ui.theme.FluidListRow
-import dev.antigravity.fluidengine.ui.theme.FluidMetricTile
-import dev.antigravity.fluidengine.ui.theme.FluidMiniChart
-import dev.antigravity.fluidengine.ui.theme.FluidPillTabs
-import dev.antigravity.fluidengine.ui.fluid.FluidChip
-import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
-import dev.antigravity.fluidengine.ui.theme.FluidSyncAction
-import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
-import dev.antigravity.fluidengine.ui.theme.FluidTone
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 
 private const val TAB_RECENT = "Ultimi"
 private const val TAB_SUBJECTS = "Per materia"
 private val italianLocale: Locale = Locale.forLanguageTag("it-IT")
+private val gradeChartDateFormatter = DateTimeFormatter.ofPattern("d MMM", italianLocale)
 private val historyDateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", italianLocale)
 
 data class GradesUiState(
@@ -165,6 +168,8 @@ class GradesViewModel @Inject constructor(
   private val selectedPeriodCode = MutableStateFlow<String?>(null)
   private val selectedGradeId = MutableStateFlow<String?>(null)
   private val isRefreshing = MutableStateFlow(false)
+  private val goalSave = MutableStateFlow<FluidActionState>(FluidActionState.Idle)
+  internal val goalSaveState = goalSave.asStateFlow()
 
   private val contentState = combine(
     gradesRepository.observeGrades(),
@@ -234,6 +239,31 @@ class GradesViewModel @Inject constructor(
     viewModelScope.launch { gradesRepository.saveSubjectGoal(subject, periodCode, targetAverage) }
   }
 
+  internal fun saveGoalWithFeedback(subject: String, periodCode: String?, targetAverage: Double) {
+    val previous = goalSave.value
+    if (previous is FluidActionState.Working || previous == FluidActionState.Succeeded) return
+    if (!goalSave.compareAndSet(previous, FluidActionState.Working())) return
+    viewModelScope.launch {
+      try {
+        gradesRepository.saveSubjectGoal(subject, periodCode, targetAverage)
+        goalSave.value = FluidActionState.Succeeded
+      } catch (cancelled: CancellationException) {
+        goalSave.value = FluidActionState.Idle
+        throw cancelled
+      } catch (_: Exception) {
+        goalSave.value = FluidActionState.Failed
+      }
+    }
+  }
+
+  internal fun clearGoalSaveFailure() {
+    goalSave.compareAndSet(FluidActionState.Failed, FluidActionState.Idle)
+  }
+
+  internal fun dismissGoalSaved() {
+    goalSave.compareAndSet(FluidActionState.Succeeded, FluidActionState.Idle)
+  }
+
   fun clearGoal(subject: String, periodCode: String?) {
     viewModelScope.launch { gradesRepository.removeSubjectGoal(subject, periodCode) }
   }
@@ -262,7 +292,9 @@ fun GradesRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = androidx.compose.ui.platform.LocalContext.current
   var selectedTab by rememberSaveable { mutableStateOf(TAB_RECENT) }
+  var searchQuery by rememberSaveable { mutableStateOf("") }
   var goalDialogSubject by rememberSaveable { mutableStateOf<String?>(null) }
+  val goalSaveState by viewModel.goalSaveState.collectAsStateWithLifecycle()
   var detailSubject by rememberSaveable { mutableStateOf<String?>(null) }
 
   // Da dove nasce la finestra. Fluid-physics fa viaggiare la silhouette dal rettangolo della riga
@@ -302,17 +334,29 @@ fun GradesRoute(
     state.grades.firstOrNull { it.id == state.selectedGradeId }
   }
 
-  val chartPoints = remember(filteredGrades) {
-    filteredGrades.sortedBy { it.date }.mapNotNull { it.numericValue?.toFloat() }
+  val query = searchQuery.trim()
+  val recentGrades = remember(filteredGrades, query) {
+    filteredGrades.filter { grade ->
+      query.isEmpty() || listOfNotNull(
+        grade.subject, grade.valueLabel, grade.type, grade.description, grade.notes, grade.teacher,
+      ).any { it.contains(query, ignoreCase = true) }
+    }.sortedByDescending { it.date }
   }
-  val recentGrades = remember(filteredGrades) {
-    filteredGrades.sortedByDescending { it.date }
+  val visibleSubjects = remember(subjectRows, query) {
+    subjectRows.filter { it.subject.contains(query, ignoreCase = true) }
   }
   val periodUnseen = remember(filteredGrades, state.seenGradeIds) {
     filteredGrades.filterNot { state.seenGradeIds.contains(it.id) }
   }
   val openGrade: (String) -> Unit = { gradeId ->
     if (onOpenGrade != null) onOpenGrade(gradeId) else viewModel.openGrade(gradeId)
+  }
+
+  LaunchedEffect(goalSaveState) {
+    if (goalSaveState == FluidActionState.Succeeded) {
+      goalDialogSubject = null
+      viewModel.dismissGoalSaved()
+    }
   }
 
   LaunchedEffect(initialGradeId, state.grades) {
@@ -342,13 +386,20 @@ fun GradesRoute(
     ambient = FeatureIdentity.Grades.ambient(),
     subtitle = state.syncStatus.lastSyncLabel(),
     titleFacets = titleFacets,
-    actions = {
-      FluidSyncAction(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
+    toolbar = {
+      sync(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
+      button("refresh", FluidIcons.Refresh, "Aggiorna", onClick = viewModel::refresh)
+    },
+    search = if (state.grades.isNotEmpty() || searchQuery.isNotBlank()) {
+      FluidSearchSpec.search(
+        query = searchQuery,
+        onQueryChange = { searchQuery = it },
+        prompt = "Cerca voti o materie",
+        placement = FluidSearchPlacement.TopBar,
+        behavior = FluidSearchBehavior.CollapseToButton,
       )
+    } else {
+      null
     },
     isRefreshing = state.isRefreshing,
     onRefresh = viewModel::refresh,
@@ -361,89 +412,52 @@ fun GradesRoute(
         FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
       }
     }
-    item {
-      FeatureHero(
-        identity = FeatureIdentity.Grades,
-        eyebrow = effectivePeriodLabel(state.periods, effectivePeriodCode),
-        value = periodAverage?.format2() ?: "--",
-        label = "media del periodo",
-        icon = Icons.Rounded.Insights,
-      )
-    }
-    // I fatti secondari del vecchio pannello, come superfici della pagina. Il tono della media
-    // annuale dice gia' da solo se l'anno regge; le materie a rischio si accendono solo quando
-    // esistono.
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        FluidMetricTile(
-          label = "Media annuale",
-          value = overallAverage?.format2() ?: "--",
-          detail = "tutto l'anno",
-          modifier = Modifier.weight(1f),
-          tone = gradeTone(overallAverage),
-          glass = true,
-        )
-        FluidMetricTile(
-          label = "Valutazioni",
-          value = filteredGrades.size.toString(),
-          detail = "nel periodo",
-          modifier = Modifier.weight(1f),
-          glass = true,
-        )
-        FluidMetricTile(
-          label = "A rischio",
-          value = riskSubjectsCount.toString(),
-          detail = if (riskSubjectsCount == 1) "materia" else "materie",
-          modifier = Modifier.weight(1f),
-          tone = if (riskSubjectsCount > 0) FluidTone.Warning else FluidTone.Neutral,
-          glass = true,
+    if (query.isEmpty()) {
+      item {
+        FeatureHero(
+          identity = FeatureIdentity.Grades,
+          eyebrow = effectivePeriodLabel(state.periods, effectivePeriodCode),
+          value = periodAverage?.format2() ?: "--",
+          label = "media del periodo",
+          icon = FluidIcons.Insights,
         )
       }
-    }
-    
-    if (chartPoints.isNotEmpty()) {
+      // I fatti secondari del vecchio pannello, come superfici della pagina. Il tono della media
+      // annuale dice gia' da solo se l'anno regge; le materie a rischio si accendono solo quando
+      // esistono.
       item {
-        FluidEditorialCard {
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-              Text(
-                text = "ANDAMENTO",
-                style = FluidTextStyles.uppercaseCaption,
-                color = MaterialTheme.colorScheme.primary,
-              )
-              val latestValue = chartPoints.lastOrNull()
-              if (latestValue != null) {
-                  Text(
-                    text = "Ultimo: ${latestValue.toDouble().format1()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-              }
-          }
-          // Il grafico si autoscala sui voti che ha (e sulla soglia del 6), quindi le etichette
-          // dell'asse si ricavano dagli stessi numeri: scritte a mano dicevano sempre 10 e 2, e
-          // una serie fra 6 e 8 si leggeva come un crollo.
-          val shownPoints = chartPoints.takeLast(15)
-          val axisBottom = minOf(shownPoints.min(), 6f)
-          val axisTop = axisBottom + maxOf(maxOf(shownPoints.max(), 1f) - axisBottom, 1f)
-          Box(modifier = Modifier.fillMaxWidth()) {
-              FluidMiniChart(
-                points = shownPoints,
-                color = MaterialTheme.colorScheme.primary,
-                threshold = 6f,
-                modifier = Modifier.height(110.dp)
-              )
-              Column(
-                modifier = Modifier.align(Alignment.TopStart).height(110.dp).padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-              ) {
-                  Text(axisTop.toDouble().format1(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                  Text(axisBottom.toDouble().format1(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-              }
-          }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          FluidMetricTile(
+            label = "Media annuale",
+            value = overallAverage?.format2() ?: "--",
+            detail = "tutto l'anno",
+            modifier = Modifier.weight(1f),
+            tone = gradeTone(overallAverage),
+            glass = true,
+          )
+          FluidMetricTile(
+            label = "Valutazioni",
+            value = filteredGrades.size.toString(),
+            detail = "nel periodo",
+            modifier = Modifier.weight(1f),
+            glass = true,
+          )
+          FluidMetricTile(
+            label = "A rischio",
+            value = riskSubjectsCount.toString(),
+            detail = if (riskSubjectsCount == 1) "materia" else "materie",
+            modifier = Modifier.weight(1f),
+            tone = if (riskSubjectsCount > 0) FluidTone.Warning else FluidTone.Neutral,
+            glass = true,
+          )
         }
+      }
+
+      if (selectedTab == TAB_RECENT && filteredGrades.isNotEmpty()) {
+        item(key = "grades:trend") { GradeTrendChart(filteredGrades) }
       }
     }
 
@@ -470,10 +484,11 @@ fun GradesRoute(
             }
           }
           Box(modifier = Modifier.weight(1f)) {
-            FluidPillTabs(
+            FluidGlassTabs(
               options = listOf(TAB_RECENT, TAB_SUBJECTS),
               selected = selectedTab,
               onSelect = { selectedTab = it },
+              label = { it },
             )
           }
           if (!choosablePeriods) Spacer(modifier = Modifier.weight(1f))
@@ -491,15 +506,16 @@ fun GradesRoute(
       }
 
       item {
-        FluidPillTabs(
+        FluidGlassTabs(
           options = listOf(TAB_RECENT, TAB_SUBJECTS),
           selected = selectedTab,
           onSelect = { selectedTab = it },
+          label = { it },
         )
       }
     }
 
-    if (periodUnseen.isNotEmpty()) {
+    if (query.isEmpty() && periodUnseen.isNotEmpty()) {
       item {
         FluidChip(
           label = "Segna tutto come già visto",
@@ -511,7 +527,9 @@ fun GradesRoute(
 
     when (selectedTab) {
       TAB_RECENT -> {
-        if (filteredGrades.isEmpty()) {
+        if (recentGrades.isEmpty() && query.isNotEmpty()) {
+          item { FluidEmptyState(title = "Nessun voto trovato", detail = "Prova con un'altra ricerca.") }
+        } else if (filteredGrades.isEmpty()) {
           item {
             FluidEmptyState(
               title = "Nessun voto in questo periodo",
@@ -557,12 +575,12 @@ fun GradesRoute(
                 listOf(
                   FluidContextAction(
                     label = "Dettaglio",
-                    icon = Icons.Rounded.Grade,
+                    icon = FluidIcons.Star,
                     onClick = { gradeOrigin = rowBounds; openGrade(grade.id) },
                   ),
                   FluidContextAction(
                     label = "Condividi",
-                    icon = Icons.Rounded.Share,
+                    icon = FluidIcons.Share,
                     onClick = { shareGrade(context, grade) },
                   ),
                 )
@@ -573,7 +591,9 @@ fun GradesRoute(
       }
 
       TAB_SUBJECTS -> {
-        if (subjectRows.isEmpty()) {
+        if (visibleSubjects.isEmpty() && query.isNotEmpty()) {
+          item { FluidEmptyState(title = "Nessuna materia trovata", detail = "Prova con un'altra ricerca.") }
+        } else if (subjectRows.isEmpty()) {
           item {
             // Senza nessun voto il motivo non e' che mancano quelli numerici: non c'e' niente.
             if (filteredGrades.isEmpty()) {
@@ -592,8 +612,11 @@ fun GradesRoute(
           // La media di una materia e' un voto come gli altri: stessa card, stesso colore, stessa
           // scala. Erano righe grigie con una pill, cioe' il vecchio vocabolario sopravvissuto in
           // una scheda sola.
+          if (query.isEmpty()) {
+            item(key = "grades:subject-averages") { SubjectAveragesChart(visibleSubjects) }
+          }
           fluidGridItems(
-            items = subjectRows,
+            items = visibleSubjects,
             columns = metrics.columns(minColumn = FluidColumnsDefaults.MinCard),
             key = SubjectRow::subject,
           ) { row ->
@@ -613,7 +636,7 @@ fun GradesRoute(
                 listOf(
                   FluidContextAction(
                     label = "Dettaglio materia",
-                    icon = Icons.AutoMirrored.Rounded.ShowChart,
+                    icon = FluidIcons.Insights,
                     onClick = { subjectOrigin = rowBounds; detailSubject = row.subject },
                   ),
                 )
@@ -637,13 +660,18 @@ fun GradesRoute(
       subject = subject,
       grades = filteredGrades.filter { it.subject == subject },
       onOpenGrade = openGrade,
-      onSetGoal = { goalDialogSubject = subject },
+      onSetGoal = {
+        viewModel.clearGoalSaveFailure()
+        goalDialogSubject = subject
+      },
     )
   }
 
   FluidGlassModalPortal(
     item = goalDialogSubject,
-    onDismissRequest = { goalDialogSubject = null },
+    onDismissRequest = {
+      if (goalSaveState !is FluidActionState.Working) goalDialogSubject = null
+    },
     paneTitle = "Obiettivo materia",
   ) { subject ->
     val selectedGoal = state.subjectGoals.firstOrNull { it.subject == subject && it.periodCode == effectivePeriodCode }
@@ -653,15 +681,14 @@ fun GradesRoute(
       subject = subject,
       initialValue = selectedGoal?.targetAverage ?: 6.0,
       periodLabel = effectivePeriodLabel(state.periods, effectivePeriodCode),
+      actionState = goalSaveState,
+      onEdit = viewModel::clearGoalSaveFailure,
       onDismiss = { goalDialogSubject = null },
       onClear = {
         viewModel.clearGoal(subject, effectivePeriodCode)
         goalDialogSubject = null
       },
-      onSave = { target ->
-        viewModel.saveGoal(subject, effectivePeriodCode, target)
-        goalDialogSubject = null
-      },
+      onSave = { target -> viewModel.saveGoalWithFeedback(subject, effectivePeriodCode, target) },
     )
   }
 
@@ -758,7 +785,7 @@ private fun SubjectDetailContent(
             overflow = TextOverflow.Ellipsis,
           )
           IconButton(onClick = onSetGoal) {
-              Icon(Icons.Rounded.Settings, contentDescription = "Obiettivo")
+              FluidIcon(FluidIcons.Settings, contentDescription = "Obiettivo")
           }
         }
       }
@@ -794,6 +821,7 @@ private fun SubjectDetailContent(
           FluidMetricTile(label = "Pratico", value = practicalAvg?.format1() ?: "--", detail = "Media", modifier = Modifier.weight(1f), tone = gradeTone(practicalAvg), glass = true)
         }
       }
+      item { GradeTrendChart(grades) }
       item { FluidSectionHeader("Tutti i voti") }
       items(grades.sortedByDescending { it.date }, key = Grade::id) { grade ->
         GradeCard(
@@ -813,13 +841,65 @@ private fun SubjectDetailContent(
   }
 }
 
-/**
- * Il periodo: una scelta fra poche alternative che si escludono, cioe' un controllo segmentato.
- *
- * Era una riga di pastiglie che scorreva di lato, e quella forma dice un'altra cosa — che le voci
- * sono tante, che sono filtri che si sommano, che ce n'e' altre fuori dallo schermo. Un trimestre e
- * un pentamestre sono due, e o sei in uno o sei nell'altro.
- */
+@Composable
+private fun GradeTrendChart(grades: List<Grade>) {
+  val trend = remember(grades) {
+    grades.mapNotNull { grade ->
+      val value = grade.numericValue?.takeIf { it in 0.0..10.0 } ?: return@mapNotNull null
+      val date = grade.date.toLocalDateOrNull() ?: return@mapNotNull null
+      date to value
+    }.sortedBy { it.first }.takeLast(15)
+  }
+  val latest = trend.lastOrNull()?.second ?: return
+  FluidEditorialCard {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text("ANDAMENTO", style = FluidTextStyles.uppercaseCaption, color = MaterialTheme.colorScheme.primary)
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("Ultimo:", style = MaterialTheme.typography.labelSmall)
+        GradePill(value = latest.format1(), numericValue = latest, glass = false)
+      }
+    }
+    FluidLineChart(
+      series = listOf(FluidChartSeries("Voto", MaterialTheme.colorScheme.primary)),
+      points = listOf(trend.map { it.second.toFloat() }),
+      xLabels = trend.map { it.first.format(gradeChartDateFormatter) },
+      startAtZero = false,
+      height = 156.dp,
+      valueText = { it.toDouble().format1() },
+      contentDescription = "Andamento dei voti",
+      scrubbing = true,
+    )
+  }
+}
+
+@Composable
+private fun SubjectAveragesChart(subjects: List<SubjectRow>) {
+  val groups = remember(subjects) {
+    subjects.mapNotNull { row ->
+      row.average?.takeIf { it in 0.0..10.0 }?.let { FluidBarGroup(row.subject, listOf(it.toFloat())) }
+    }
+  }
+  if (groups.isEmpty() || groups.all { it.values.single() == 0f }) return
+  FluidEditorialCard {
+    Text("Medie per materia", style = MaterialTheme.typography.titleMedium)
+    FluidBarChart(
+      groups = groups,
+      series = listOf(FluidChartSeries("Media", MaterialTheme.colorScheme.primary)),
+      horizontal = true,
+      maxValue = 10f,
+      valueText = { it.toDouble().format1() },
+      contentDescription = "Medie per materia",
+    )
+  }
+}
+
 @Composable
 private fun PeriodSelector(
   periods: List<Period>,
@@ -829,23 +909,35 @@ private fun PeriodSelector(
 ) {
   val ordered = remember(periods) { periods.sortedBy { it.order } }
   if (ordered.isEmpty()) return
-  val selected = remember(ordered, selectedCode) {
-    ordered.firstOrNull { it.code == selectedCode } ?: ordered.first()
+  val selected = ordered.firstOrNull { it.code == selectedCode }
+  if (ordered.size <= 3) {
+    FluidGlassTabs(
+      options = ordered,
+      selected = selected ?: ordered.first(),
+      onSelect = { onSelect(it.code) },
+      modifier = modifier,
+      label = { it.label.ifBlank { it.description } },
+    )
+  } else {
+    FluidSelect(
+      options = ordered.map { FluidSelectOption(it.code, it.label.ifBlank { it.description }) },
+      selected = selected?.code,
+      onSelect = onSelect,
+      label = "Periodo",
+      placeholder = "Scegli periodo",
+      modifier = modifier.fillMaxWidth(),
+    )
   }
-  FluidSegmentedControl(
-    options = ordered,
-    selected = selected,
-    onSelect = { onSelect(it.code) },
-    modifier = modifier,
-    label = { it.label.ifBlank { it.description } },
-  )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoalContent(
   subject: String,
   initialValue: Double,
   periodLabel: String,
+  actionState: FluidActionState,
+  onEdit: () -> Unit,
   onDismiss: () -> Unit,
   onClear: () -> Unit,
   onSave: (Double) -> Unit,
@@ -853,7 +945,14 @@ private fun GoalContent(
   var valueText by rememberSaveable(subject, initialValue) {
     mutableStateOf(initialValue.format1())
   }
-  val numeric = valueText.parseDecimal()
+  var validationAttempts by rememberSaveable(subject) { mutableStateOf(0) }
+  val numeric = valueText.parseDecimal()?.takeIf { it in 1.0..10.0 }
+  val working = actionState is FluidActionState.Working || actionState == FluidActionState.Succeeded
+  val error = when {
+    validationAttempts > 0 && numeric == null -> "Inserisci una media da 1 a 10."
+    actionState == FluidActionState.Failed -> "Impossibile salvare l'obiettivo."
+    else -> null
+  }
 
   Box {
     Column(
@@ -864,28 +963,48 @@ private fun GoalContent(
       Text(text = "Periodo: $periodLabel", style = MaterialTheme.typography.bodyMedium)
       FluidTextField(
         value = valueText,
-        onValueChange = { valueText = it },
+        onValueChange = {
+          valueText = it
+          onEdit()
+        },
         modifier = Modifier.fillMaxWidth(),
         label = "Media desiderata",
-        singleLine = true,
+        enabled = !working,
+        isError = error != null,
+        errorTrigger = validationAttempts,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        clearDroplet = true,
       )
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+      FluidInputErrorPill(message = error, trigger = validationAttempts)
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+      ) {
         FluidButton(
           text = "Rimuovi",
           onClick = onClear,
           style = FluidButtonStyle.Plain,
+          enabled = !working,
         )
-        Spacer(Modifier.weight(1f))
         FluidButton(
           text = "Annulla",
           onClick = onDismiss,
           style = FluidButtonStyle.Plain,
+          enabled = !working,
         )
-        FluidButton(
-          text = "Salva",
-          onClick = { onSave(numeric ?: 6.0) },
-          style = FluidButtonStyle.Filled,
-          enabled = numeric != null,
+        FluidDropletActionButton(
+          label = "Salva",
+          pendingLabel = "Salvataggio…",
+          errorLabel = "Riprova",
+          icon = FluidIcons.Save,
+          state = actionState,
+          style = FluidGlassButtonStyle.Prominent,
+          enabled = actionState != FluidActionState.Succeeded,
+          onClick = {
+            if (numeric == null) validationAttempts++ else onSave(numeric)
+          },
         )
       }
     }

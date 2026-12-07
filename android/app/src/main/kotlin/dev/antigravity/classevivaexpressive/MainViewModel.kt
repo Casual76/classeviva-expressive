@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.channels.Channel
 import java.time.LocalDate
@@ -77,6 +78,12 @@ private fun SyncStatus.toFailureNotification(): FluidNotification? {
   )
 }
 
+data class MainTabBadges(
+  val unseenGrades: Int = 0,
+  val unreadCommunications: Int = 0,
+  val unjustifiedAbsences: Int = 0,
+)
+
 data class MainUiState(
   val isLoading: Boolean = true,
   val isAuthenticating: Boolean = false,
@@ -118,6 +125,8 @@ class MainViewModel @Inject constructor(
   private val accountNotifications = Channel<FluidNotification>(Channel.BUFFERED)
   private val authError = MutableStateFlow<String?>(null)
   private val authenticationSuccessVersion = MutableStateFlow(0L)
+  private val _pendingAuthConfirmation = MutableStateFlow<String?>(null)
+  val pendingAuthConfirmation = _pendingAuthConfirmation.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
   private var activeCieEpoch: Long? = null
   private var storageRetryFailures = 0
   private val authentication = authRepository.authenticationState
@@ -130,6 +139,20 @@ class MainViewModel @Inject constructor(
 
   val selectedSchoolYear = schoolYearRepository.observeSelectedSchoolYear()
     .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+  private val sharedDashboard = dashboardRepository.observeDashboard()
+    .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+  val tabBadges = sharedDashboard
+    .map { snapshot ->
+      MainTabBadges(
+        unseenGrades = snapshot.unseenGrades.size,
+        unreadCommunications = snapshot.unreadCommunications.size,
+        unjustifiedAbsences = snapshot.pendingAbsenceJustificationsCount,
+      )
+    }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainTabBadges())
 
   private val baseState = combine(
     authRepository.session,
@@ -174,7 +197,7 @@ class MainViewModel @Inject constructor(
    * The first status is dropped: on a cold start it describes a sync that finished before the app
    * was open, which is history rather than news. The page itself carries that one, permanently.
    */
-  private val syncFailureNotifications = dashboardRepository.observeDashboard()
+  private val syncFailureNotifications = sharedDashboard
     .map { it.syncStatus }
     .distinctUntilChangedBy { it.state to it.message }
     .drop(1)
@@ -303,7 +326,10 @@ class MainViewModel @Inject constructor(
     viewModelScope.launch {
       try {
         authRepository.login(username.trim(), password)
-          .onSuccess { authenticationSuccessVersion.value += 1 }
+          .onSuccess { session ->
+            authenticationSuccessVersion.value += 1
+            _pendingAuthConfirmation.value = session.profile.name
+          }
           .onFailure {
             authError.value = when (it.message) {
               "Per cambiare studente, esci prima dall'account corrente.",
@@ -375,7 +401,14 @@ class MainViewModel @Inject constructor(
     activeCieEpoch = null
     isAuthenticating.value = false
     authError.value = outcome.message
-    if (outcome == CieLoginOutcome.Success) authenticationSuccessVersion.value += 1
+    if (outcome == CieLoginOutcome.Success) {
+      authenticationSuccessVersion.value += 1
+      _pendingAuthConfirmation.value = authRepository.session.value?.profile?.name.orEmpty()
+    }
+  }
+
+  fun consumeAuthConfirmation() {
+    _pendingAuthConfirmation.value = null
   }
 
   fun completeCieLogin(result: CieLoginResult) {

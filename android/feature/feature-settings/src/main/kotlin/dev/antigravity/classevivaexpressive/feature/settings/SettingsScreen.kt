@@ -24,6 +24,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,18 +36,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,15 +69,16 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.LiveTimetabl
 import dev.antigravity.classevivaexpressive.core.data.notifications.NotesChannelId
 import dev.antigravity.classevivaexpressive.core.data.notifications.TestChannelId
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.classevivaBrandAccent
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.applyingEngineAppearance
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.expressiveAccentPresets
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectBlock
-import androidx.compose.material.icons.rounded.Palette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatchDot
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatches
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.toEngine
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
@@ -103,6 +96,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupImportSummary
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityResolver
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapability
@@ -121,6 +115,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -128,17 +124,24 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
+import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.BrandAccent
-import dev.antigravity.fluidengine.ui.fluid.FluidAccentChoice
-import dev.antigravity.fluidengine.ui.fluid.FluidAccentPicker
 import dev.antigravity.fluidengine.ui.fluid.FluidColorDot
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassPreference
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
+import dev.antigravity.fluidengine.ui.fluid.fluidAppearanceSection
+import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
 import dev.antigravity.fluidengine.ui.fluid.fluidUpdateSection
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
@@ -146,9 +149,15 @@ import dev.antigravity.fluidengine.ui.fluid.FluidDetailContent
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
 import dev.antigravity.fluidengine.ui.page.FluidPageHost
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection
 import dev.antigravity.fluidengine.ui.fluid.FluidSwitch
+import dev.antigravity.fluidengine.ui.fluid.icons.CloudUpload
+import dev.antigravity.fluidengine.ui.fluid.icons.Download
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.NotificationsActive
+import dev.antigravity.fluidengine.ui.fluid.icons.Palette
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Sync
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaHeroCard
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
@@ -221,6 +230,11 @@ private val DefaultSubjectFamilies = listOf(
   SubjectKeys.Religione,
 )
 
+data class BackupConfirmation(
+  val title: String,
+  val subtitle: String? = null,
+)
+
 data class SettingsUiState(
   val settings: AppSettings = AppSettings(),
   val runtimeState: NotificationRuntimeState = NotificationRuntimeState(),
@@ -247,6 +261,12 @@ class SettingsViewModel @Inject constructor(
   private val lastMessage = MutableStateFlow<String?>(null)
   private val isRefreshing = MutableStateFlow(false)
   private val isChangingSchoolYear = MutableStateFlow(false)
+  private val glassPreferenceUpdates = MutableSharedFlow<Float>(
+    extraBufferCapacity = 1,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST,
+  )
+  private val _backupConfirmation = MutableStateFlow<BackupConfirmation?>(null)
+  val backupConfirmation: StateFlow<BackupConfirmation?> = _backupConfirmation
 
   private val contentState = combine(
     settingsRepository.observeSettings(),
@@ -299,6 +319,11 @@ class SettingsViewModel @Inject constructor(
 
   init {
     refresh(showIndicator = false)
+    viewModelScope.launch {
+      glassPreferenceUpdates.collect { preference ->
+        settingsRepository.setGlassPreference(preference)
+      }
+    }
   }
 
   fun refresh() {
@@ -337,6 +362,31 @@ class SettingsViewModel @Inject constructor(
 
   fun setHaptics(enabled: Boolean) {
     viewModelScope.launch { settingsRepository.setHapticsEnabled(enabled) }
+  }
+
+  fun setGlassPreference(preference: Float) {
+    glassPreferenceUpdates.tryEmit(preference)
+  }
+
+  fun applyEngineAppearance(next: EngineSettings) {
+    val before = state.value.settings
+    val mapped = before.applyingEngineAppearance(next)
+    val patch = AppearancePatch(
+      themeMode = mapped.themeMode.takeIf { it != before.themeMode },
+      accentMode = mapped.accentMode.takeIf { it != before.accentMode },
+      customAccentName = mapped.customAccentName.takeIf { it != before.customAccentName },
+      dynamicColorEnabled = mapped.dynamicColorEnabled.takeIf { it != before.dynamicColorEnabled },
+      amoledEnabled = mapped.amoledEnabled.takeIf { it != before.amoledEnabled },
+      hapticsEnabled = mapped.hapticsEnabled.takeIf { it != before.hapticsEnabled },
+    )
+    if (patch == AppearancePatch()) return
+    viewModelScope.launch {
+      settingsRepository.updateAppearance(patch)
+    }
+  }
+
+  fun dismissBackupConfirmation() {
+    _backupConfirmation.value = null
   }
 
   fun setSubjectColor(key: String, argb: Int?) {
@@ -436,6 +486,10 @@ class SettingsViewModel @Inject constructor(
           }
         }.getOrThrow()
         lastMessage.value = "Backup esportato correttamente."
+        _backupConfirmation.value = BackupConfirmation(
+          title = "Backup esportato",
+          subtitle = "Il file di backup è stato salvato sul dispositivo.",
+        )
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
@@ -455,7 +509,12 @@ class SettingsViewModel @Inject constructor(
             } ?: error("Impossibile aprire il file selezionato.")
           }
         }.getOrThrow()
-        lastMessage.value = summary.describe()
+        val description = summary.describe()
+        lastMessage.value = description
+        _backupConfirmation.value = BackupConfirmation(
+          title = "Backup ripristinato",
+          subtitle = description,
+        )
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
@@ -484,7 +543,20 @@ fun SettingsRoute(
   assistantViewModel: AssistantSettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val backupConfirmation by viewModel.backupConfirmation.collectAsStateWithLifecycle()
+  val rootConfirmation = LocalFluidConfirmationState.current
   val assistantState by assistantViewModel.state.collectAsStateWithLifecycle()
+  LaunchedEffect(backupConfirmation, rootConfirmation) {
+    val confirmation = backupConfirmation ?: return@LaunchedEffect
+    if (rootConfirmation != null) {
+      rootConfirmation.show(
+        title = confirmation.title,
+        subtitle = confirmation.subtitle,
+        preset = FluidConfirmationPreset.Saved,
+      )
+      viewModel.dismissBackupConfirmation()
+    }
+  }
   var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
   val section = sectionName?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
   // Su uno schermo largo l'indice sta a sinistra e la sezione accanto, come nelle impostazioni di
@@ -564,14 +636,17 @@ fun SettingsRoute(
         section == null -> onBack
         else -> null
       },
-      actions = {
-        if (section == SettingsSection.Diagnostics) {
-          FluidBarAction(
-            icon = Icons.Rounded.Refresh,
-            contentDescription = "Aggiorna diagnostica",
+      toolbar = if (section == SettingsSection.Diagnostics) {
+        {
+          button(
+            id = "refresh_diagnostics",
+            icon = FluidIcons.Refresh,
+            label = "Aggiorna diagnostica",
             onClick = viewModel::refresh,
           )
         }
+      } else {
+        null
       },
       isRefreshing = state.isRefreshing,
       onRefresh = viewModel::refresh,
@@ -644,14 +719,27 @@ fun SettingsRoute(
         }
         item { FluidSectionHeader(title = "Anno scolastico") }
         item {
-          // Gli anni si escludono a vicenda: e' un controllo segmentato, non una nuvola di filtri.
-          FluidSegmentedControl(
-            options = state.availableSchoolYears,
-            selected = state.selectedSchoolYear,
-            onSelect = viewModel::selectSchoolYear,
-            enabled = !state.isRefreshing && !state.isChangingSchoolYear,
-            label = { it.label },
-          )
+          if (state.availableSchoolYears.size > 3) {
+            FluidSelect(
+              options = state.availableSchoolYears.map { year ->
+                FluidSelectOption(value = year, label = year.label)
+              },
+              selected = state.selectedSchoolYear,
+              onSelect = viewModel::selectSchoolYear,
+              enabled = !state.isRefreshing && !state.isChangingSchoolYear,
+              label = "Anno scolastico",
+              placeholder = state.selectedSchoolYear.label,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          } else {
+            FluidGlassTabs(
+              options = state.availableSchoolYears,
+              selected = state.selectedSchoolYear,
+              onSelect = viewModel::selectSchoolYear,
+              enabled = !state.isRefreshing && !state.isChangingSchoolYear,
+              label = { it.label },
+            )
+          }
         }
         item {
           FluidButton(
@@ -665,69 +753,23 @@ fun SettingsRoute(
       }
 
       if (section == SettingsSection.Appearance) {
-        val dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        item { FluidSectionHeader(title = "Tema") }
-        item {
-          // Four mutually exclusive options that all fit on one row: exactly what a segmented
-          // control is for. As a row of chips it read as four independent toggles.
-          FluidSegmentedControl(
-            options = ThemeMode.entries,
-            selected = state.settings.themeMode,
-            onSelect = viewModel::setThemeMode,
-            label = { it.label() },
-          )
-        }
-        item { FluidSectionHeader(title = "Accento") }
-        item {
-          // Il colore e' il punto di questo controllo, quindi la pastiglia *e'* il controllo: una fila
-          // di chip con un nome obbligava a mappare una parola su un colore che non si vedeva. Il
-          // selettore e' quello dell'engine, con i preset e il marchio dell'app: le impostazioni
-          // salvano la scelta per nome ("expressive", "ember"...), la lista dell'engine no.
-          FluidAccentPicker(
-            selected = when (
-              effectiveAccentMode(settings = state.settings, dynamicColorSupported = dynamicColorSupported)
-            ) {
-              AccentMode.BRAND -> FluidAccentChoice.Brand
-              AccentMode.DYNAMIC -> FluidAccentChoice.Dynamic
-              AccentMode.CUSTOM_PRESET -> FluidAccentChoice.Preset(state.settings.customAccentName)
-            },
-            onSelect = { choice ->
-              when (choice) {
-                FluidAccentChoice.Brand -> viewModel.setAccentMode(AccentMode.BRAND)
-                FluidAccentChoice.Dynamic -> viewModel.setDynamicColor(true)
-                is FluidAccentChoice.Preset -> viewModel.setAccentPreset(choice.name)
-              }
-            },
-            brand = BrandAccent,
-            presets = expressiveAccentPresets,
-            brandLabel = "Classeviva",
-            dynamicLabel = "Colori di sistema",
-          )
-        }
-        item {
-          FluidListGroup(glass = true) {
-            FluidToggleRow(
-              title = "Nero AMOLED",
-              subtitle = "Usa superfici nere nel tema scuro.",
-              checked = state.settings.amoledEnabled,
-              onCheckedChange = viewModel::setAmoled,
-            )
-            FluidListDivider()
-            FluidToggleRow(
-              title = "Aptica",
-              subtitle = "Le vibrazioni che accompagnano i tocchi.",
-              checked = state.settings.hapticsEnabled,
-              onCheckedChange = viewModel::setHaptics,
-            )
-          }
-        }
+        fluidAppearanceSection(
+          settings = state.settings.toEngine(),
+          onSettingsChange = viewModel::applyEngineAppearance,
+          brand = BrandAccent,
+          presets = expressiveAccentPresets,
+          glass = true,
+          title = null,
+          glassPreference = state.settings.glassPreference ?: FluidGlassPreference.Default,
+          onGlassPreferenceChange = viewModel::setGlassPreference,
+        )
         item { FluidSectionHeader(title = "Materie") }
         item {
           FluidListGroup(glass = true) {
             FluidListRow(
               title = SettingsSection.SubjectColors.title,
               subtitle = SettingsSection.SubjectColors.subtitle,
-              leading = { Icon(Icons.Rounded.Palette, contentDescription = null) },
+              leading = { FluidIcon(FluidIcons.Palette, contentDescription = null) },
               onClick = { sectionName = SettingsSection.SubjectColors.name },
             )
           }
@@ -781,7 +823,7 @@ fun SettingsRoute(
                   permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
               },
-              leading = { Icon(Icons.Rounded.NotificationsActive, contentDescription = null) },
+              leading = { FluidIcon(FluidIcons.NotificationsActive, contentDescription = null) },
             )
             FluidListDivider()
             FluidToggleRow(
@@ -789,7 +831,7 @@ fun SettingsRoute(
               subtitle = "Aggiorna i dati in background con frequenza adattiva.",
               checked = state.settings.periodicSyncEnabled,
               onCheckedChange = viewModel::setPeriodicSync,
-              leading = { Icon(Icons.Rounded.Sync, contentDescription = null) },
+              leading = { FluidIcon(FluidIcons.Sync, contentDescription = null) },
             )
           }
         }
@@ -833,9 +875,10 @@ fun SettingsRoute(
                 exportBackupLauncher.launch(viewModel.backupFileName())
               }
             },
+            modifier = Modifier.fluidSweepOrigin(key = "export_backup"),
             style = FluidButtonStyle.Tinted,
             fillWidth = true,
-            leading = { Icon(Icons.Rounded.FileDownload, contentDescription = null) },
+            leading = { FluidIcon(FluidIcons.Download, contentDescription = null) },
           )
         }
         item {
@@ -847,9 +890,10 @@ fun SettingsRoute(
                 importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
               }
             },
+            modifier = Modifier.fluidSweepOrigin(key = "import_backup"),
             style = FluidButtonStyle.Filled,
             fillWidth = true,
-            leading = { Icon(Icons.Rounded.FileUpload, contentDescription = null) },
+            leading = { FluidIcon(FluidIcons.CloudUpload, contentDescription = null) },
           )
         }
       }
@@ -954,44 +998,56 @@ fun SettingsRoute(
     }
   }
 
-  FluidListDetailScaffold(
-    ambient = FeatureIdentity.Settings.ambient(),
-    modifier = modifier,
-    list = { isTwoPane ->
-      if (twoPane != isTwoPane) twoPane = isTwoPane
-      if (isTwoPane) {
-        settingsPage(null, true)
-      } else {
-        // Una sezione e' una pagina figlia vera: stessa pila opaca delle rotte, e il back (tasto, gesto
-        // dal bordo, back di sistema) sta sotto il dito. La sezione si chiude quando l'host chiama onBack.
-        FluidPageHost(
-          stack = listOfNotNull(SettingsRootPage, sectionName),
-          onBack = { sectionName = null },
-          modifier = Modifier.fillMaxSize(),
-        ) { page ->
-          settingsPage(SettingsSection.entries.firstOrNull { it.name == page }, false)
+  Box(modifier = modifier.fillMaxSize()) {
+    FluidListDetailScaffold(
+      ambient = FeatureIdentity.Settings.ambient(),
+      modifier = Modifier.fillMaxSize(),
+      list = { isTwoPane ->
+        if (twoPane != isTwoPane) twoPane = isTwoPane
+        if (isTwoPane) {
+          settingsPage(null, true)
+        } else {
+          // Una sezione e' una pagina figlia vera: stessa pila opaca delle rotte, e il back (tasto, gesto
+          // dal bordo, back di sistema) sta sotto il dito. La sezione si chiude quando l'host chiama onBack.
+          FluidPageHost(
+            stack = listOfNotNull(SettingsRootPage, sectionName),
+            onBack = { sectionName = null },
+            modifier = Modifier.fillMaxSize(),
+          ) { page ->
+            settingsPage(SettingsSection.entries.firstOrNull { it.name == page }, false)
+          }
         }
-      }
-    },
-    detail = {
-      FluidDetailContent(item = paneSection, order = { it.ordinal }) { shown ->
-        settingsPage(shown, true)
-      }
-    },
-  )
-
-  // Dichiarato sempre, visibile a comando, come ogni pop-up che nasce da una riga.
-  FluidGlassModalPortal(
-    item = editingSubject,
-    onDismissRequest = { editingSubject = null },
-    origin = { editingOrigin },
-    paneTitle = "Colore della materia",
-  ) { row ->
-    SubjectColorPicker(
-      row = row,
-      onSelect = { color -> viewModel.setSubjectColor(row.key, color.toArgb()) },
-      onReset = { viewModel.setSubjectColor(row.key, null) },
+      },
+      detail = {
+        FluidDetailContent(item = paneSection, order = { it.ordinal }) { shown ->
+          settingsPage(shown, true)
+        }
+      },
     )
+
+    // Dichiarato sempre, visibile a comando, come ogni pop-up che nasce da una riga.
+    FluidGlassModalPortal(
+      item = editingSubject,
+      onDismissRequest = { editingSubject = null },
+      origin = { editingOrigin },
+      paneTitle = "Colore della materia",
+    ) { row ->
+      SubjectColorPicker(
+        row = row,
+        onSelect = { color -> viewModel.setSubjectColor(row.key, color.toArgb()) },
+        onReset = { viewModel.setSubjectColor(row.key, null) },
+      )
+    }
+
+    if (rootConfirmation == null) {
+      FluidFullScreenConfirmation(
+        visible = backupConfirmation != null,
+        title = backupConfirmation?.title.orEmpty(),
+        subtitle = backupConfirmation?.subtitle,
+        preset = FluidConfirmationPreset.Saved,
+        onDismiss = viewModel::dismissBackupConfirmation,
+      )
+    }
   }
 }
 

@@ -9,17 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -50,10 +47,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
 import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidLoadingBlock
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Group
+import dev.antigravity.fluidengine.ui.fluid.icons.Person
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
@@ -420,6 +422,14 @@ fun ProfessorsRoute(
   viewModel: ProfessorsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  var query by rememberSaveable { mutableStateOf("") }
+  val visibleProfessors = remember(state.professors, query) {
+    val term = query.trim()
+    state.professors.filter { professor ->
+      professor.teacherName.contains(term, ignoreCase = true) ||
+        professor.subjects.any { it.contains(term, ignoreCase = true) }
+    }
+  }
 
   // Il rettangolo della riga toccata: e' da li' che la finestra parte e li' che torna.
   var professorOrigin by remember { mutableStateOf<Rect?>(null) }
@@ -429,13 +439,15 @@ fun ProfessorsRoute(
     ambient = FeatureIdentity.People.ambient(),
     subtitle = "Presenza, rigore e valutazioni per i tuoi docenti — solo i docenti ufficiali della classe.",
     onBack = onBack,
-    actions = {
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
+    toolbar = {
+      button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
     },
+    search = FluidSearchSpec(
+      query = query,
+      onQueryChange = { query = it },
+      placement = FluidSearchPlacement.TopBar,
+      prompt = "Cerca docenti o materie",
+    ),
     isRefreshing = state.isRefreshing,
     onRefresh = viewModel::refresh,
     itemSpacing = 12.dp,
@@ -458,11 +470,14 @@ fun ProfessorsRoute(
           eyebrow = "La classe docente",
           value = state.professors.size.toString(),
           label = if (state.professors.size == 1) "docente rilevato" else "docenti rilevati",
-          icon = Icons.Rounded.Groups,
+          icon = FluidIcons.Group,
         )
       }
       item { FluidSectionHeader("Docenti") }
-      fluidGlassGroups(state.professors) { prof ->
+      if (visibleProfessors.isEmpty()) {
+        item { FluidEmptyState("Nessun docente corrispondente", "Prova con un altro nome o materia.") }
+      }
+      fluidGlassGroups(visibleProfessors) { prof ->
         var rowBounds by remember { mutableStateOf<Rect?>(null) }
         val presenceTone = when {
           prof.presenceRate >= 0.85f -> FluidTone.Success
@@ -486,7 +501,7 @@ fun ProfessorsRoute(
             if (prof.gradeCount == 0) append("Nessun voto assegnato")
           },
           tone = presenceTone,
-          leading = { Icon(Icons.Rounded.Person, contentDescription = null) },
+          leading = { FluidIcon(FluidIcons.Person, contentDescription = null) },
           onClick = {
             professorOrigin = rowBounds
             if (onOpenProfessor != null) onOpenProfessor(prof.teacherName) else viewModel.selectProfessor(prof)
@@ -557,7 +572,7 @@ fun ProfessorDetailRoute(
         eyebrow = "Presenza ${(professor.presenceRate * 100).toInt()}%",
         meta = if (professor.gradeCount > 0) countLabel(professor.gradeCount, "voto", "voti") else "Nessun voto assegnato",
         tone = presenceTone,
-        leading = { Icon(Icons.Rounded.Person, contentDescription = null) },
+        leading = { FluidIcon(FluidIcons.Person, contentDescription = null) },
         labels = { FluidStatusBadge(professor.strictnessLabel.uppercase(), tone = strictnessTone) },
         animatePress = false,
       )

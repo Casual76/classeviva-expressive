@@ -16,15 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Grade
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,11 +76,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Campaign
+import dev.antigravity.fluidengine.ui.fluid.icons.Event
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Today
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
@@ -102,7 +99,6 @@ import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
-import dev.antigravity.fluidengine.ui.theme.FluidSyncAction
 import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
@@ -253,13 +249,9 @@ fun DashboardRoute(
     ambient = FeatureIdentity.Overview.ambient(),
     subtitle = snapshot.syncStatus.lastSyncLabel(),
     titleFacets = titleFacets,
-    actions = {
-      FluidSyncAction(status = snapshot.syncStatus.toFluid(), onRetry = viewModel::refresh)
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
+    toolbar = {
+      sync(status = snapshot.syncStatus.toFluid(), onRetry = viewModel::refresh)
+      button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
     },
     isRefreshing = state.isRefreshing,
     onRefresh = viewModel::refresh,
@@ -300,7 +292,7 @@ fun DashboardRoute(
           eyebrow = "La tua giornata",
           value = snapshot.todayLessons.size.toString(),
           label = if (snapshot.todayLessons.size == 1) "lezione oggi" else "lezioni oggi",
-          icon = Icons.Rounded.Today,
+          icon = FluidIcons.Today,
         )
       }
       item {
@@ -616,7 +608,7 @@ private fun TodayHero(lessons: List<Lesson>, moment: TodayMoment, onOpen: () -> 
       eyebrow = if (moment == TodayMoment.Over) "Giornata finita" else "La tua giornata",
       value = lessons.size.toString(),
       label = if (lessons.size == 1) "lezione oggi" else "lezioni oggi",
-      icon = Icons.Rounded.Today,
+      icon = FluidIcons.Today,
     )
   }
 }
@@ -755,7 +747,7 @@ private fun UpcomingRow(item: AgendaItem, onClick: () -> Unit) {
     eyebrow = listOfNotNull(nearDayLabel(item.date), item.time?.takeIf(String::isNotBlank)).joinToString(" · "),
     meta = item.detail,
     tone = badgeTone,
-    leading = { Icon(Icons.Rounded.Event, contentDescription = null) },
+    leading = { FluidIcon(FluidIcons.Event, contentDescription = null) },
     onClick = onClick,
     labels = { FluidStatusBadge(badgeLabel, tone = badgeTone) },
     animatePress = true,
@@ -771,7 +763,7 @@ private fun UnreadCommunicationRow(communication: Communication, onClick: () -> 
     eyebrow = nearDayLabel(communication.date),
     meta = communication.contentPreview,
     tone = FluidTone.Warning,
-    leading = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
+    leading = { FluidIcon(FluidIcons.Campaign, contentDescription = null) },
     onClick = onClick,
     labels = { FluidStatusBadge("NUOVA", tone = FluidTone.Warning) },
     animatePress = true,

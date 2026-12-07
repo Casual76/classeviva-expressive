@@ -1,27 +1,18 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import dev.antigravity.fluidengine.ui.fluid.FluidColumnSection
-import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
-import dev.antigravity.fluidengine.ui.fluid.fluidColumns
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.EventBusy
-import androidx.compose.material.icons.automirrored.rounded.FactCheck
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,43 +35,68 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.dangerVividColors
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
+import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidChartEntry
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnSection
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidDonutChart
+import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
+import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
+import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
+import dev.antigravity.fluidengine.ui.fluid.FluidSweepOrigin
+import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
+import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidSweepController
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
+import dev.antigravity.fluidengine.ui.fluid.fluidColumns
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
+import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
+import dev.antigravity.fluidengine.ui.fluid.icons.ArrowBack
+import dev.antigravity.fluidengine.ui.fluid.icons.ArrowForward
+import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
+import dev.antigravity.fluidengine.ui.fluid.icons.EventBusy
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Send
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
+import dev.antigravity.fluidengine.ui.theme.FluidEditorialCard
+import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
+import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
+import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
+import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CancellationException
-import dev.antigravity.fluidengine.ui.fluid.FluidAlert
-import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
-import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
-import dev.antigravity.fluidengine.ui.fluid.FluidScreen
-import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
-import dev.antigravity.fluidengine.ui.fluid.FluidRadius
-import dev.antigravity.fluidengine.ui.fluid.FluidTextField
-import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
-import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
-import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
-import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
-import dev.antigravity.fluidengine.ui.theme.FluidMetricTile
-import dev.antigravity.fluidengine.ui.theme.FluidListDivider
-import dev.antigravity.fluidengine.ui.theme.FluidListGroup
-import dev.antigravity.fluidengine.ui.theme.FluidListRow
-import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
-import dev.antigravity.fluidengine.ui.theme.FluidTone
 
 private val italianLocale: Locale = Locale.forLanguageTag("it-IT")
 
@@ -90,6 +106,14 @@ data class AbsencesUiState(
   val lastMessage: String? = null,
   val isSubmitting: Boolean = false,
   val isRefreshing: Boolean = false,
+  val justificationSent: Boolean = false,
+  val justificationErrorAbsenceId: String? = null,
+)
+
+private data class AbsencesNotice(
+  val message: String,
+  val justificationSent: Boolean = false,
+  val justificationErrorAbsenceId: String? = null,
 )
 
 @HiltViewModel
@@ -97,23 +121,25 @@ class AbsencesViewModel @Inject constructor(
   private val absencesRepository: AbsencesRepository,
 ) : ViewModel() {
   private val selectedAbsence = MutableStateFlow<AbsenceRecord?>(null)
-  private val lastMessage = MutableStateFlow<String?>(null)
+  private val notice = MutableStateFlow<AbsencesNotice?>(null)
   private val isSubmitting = MutableStateFlow(false)
   private val isRefreshing = MutableStateFlow(false)
 
   val state = combine(
     absencesRepository.observeAbsences(),
     selectedAbsence,
-    lastMessage,
+    notice,
     isSubmitting,
     isRefreshing,
-  ) { absences, selected, message, submitting, refreshing ->
+  ) { absences, selected, notice, submitting, refreshing ->
     AbsencesUiState(
       absences = absences,
       selectedAbsence = selected,
-      lastMessage = message,
+      lastMessage = notice?.message,
       isSubmitting = submitting,
       isRefreshing = refreshing,
+      justificationSent = notice?.justificationSent == true,
+      justificationErrorAbsenceId = notice?.justificationErrorAbsenceId,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AbsencesUiState())
 
@@ -130,24 +156,33 @@ class AbsencesViewModel @Inject constructor(
   }
 
   fun dismissJustification() {
+    val dismissedId = selectedAbsence.value?.id
     selectedAbsence.value = null
+    if (dismissedId != null && notice.value?.justificationErrorAbsenceId == dismissedId) {
+      notice.value = null
+    }
   }
 
   fun justify(reason: String) {
     val target = selectedAbsence.value ?: return
     if (isSubmitting.value) return
     isSubmitting.value = true
+    if (notice.value?.justificationErrorAbsenceId == target.id) notice.value = null
     viewModelScope.launch {
       try {
         absencesRepository.justifyAbsence(target, reason.ifBlank { null })
           .onSuccess {
             if (selectedAbsence.value?.id == target.id) selectedAbsence.value = null
-            lastMessage.value = "Giustificazione inviata."
+            notice.value = AbsencesNotice("Giustificazione inviata.", justificationSent = true)
           }
-          .onFailure {
-            if (it is CancellationException) throw it
-            lastMessage.value = it.message ?: "Non sono riuscito a giustificare l'assenza."
-          }
+          .getOrThrow()
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: Exception) {
+        notice.value = AbsencesNotice(
+          message = failure.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza.",
+          justificationErrorAbsenceId = target.id,
+        )
       } finally {
         isSubmitting.value = false
       }
@@ -155,7 +190,7 @@ class AbsencesViewModel @Inject constructor(
   }
 
   fun clearMessage() {
-    lastMessage.value = null
+    notice.value = null
   }
 
   private fun requestRefresh(force: Boolean, showIndicator: Boolean) {
@@ -164,7 +199,7 @@ class AbsencesViewModel @Inject constructor(
         isRefreshing.value = true
       }
       absencesRepository.refreshAbsences(force = force)
-        .onFailure { lastMessage.value = it.message ?: "Impossibile aggiornare le assenze." }
+        .onFailure { notice.value = AbsencesNotice(it.message ?: "Impossibile aggiornare le assenze.") }
       isRefreshing.value = false
     }
   }
@@ -186,6 +221,22 @@ fun AbsencesRoute(
   val history = remember(state.absences) { state.absences.sortedByDescending { it.date } }
   var consumedInitialAbsenceId by rememberSaveable { mutableStateOf<String?>(null) }
   var linkedAbsenceId by rememberSaveable { mutableStateOf<String?>(null) }
+  var submitOrigin by remember { mutableStateOf<FluidSweepOrigin?>(null) }
+  val sweepController = LocalFluidSweepController.current
+  val rootConfirmation = LocalFluidConfirmationState.current
+  val submitButtonKey = remember { Any() }
+  val modalHost = LocalFluidGlassModalHostState.current
+
+  LaunchedEffect(state.justificationSent, rootConfirmation) {
+    if (state.justificationSent && rootConfirmation != null) {
+      rootConfirmation.show(
+        title = "Giustificazione inviata.",
+        preset = FluidConfirmationPreset.Sent,
+        sweepOrigin = submitOrigin,
+      )
+      viewModel.clearMessage()
+    }
+  }
 
   LaunchedEffect(initialAbsenceId, state.absences) {
     val target = state.absences.firstOrNull {
@@ -198,211 +249,297 @@ fun AbsencesRoute(
 
   val metrics = rememberFluidScreenMetrics()
 
-  FluidScreen(
-    modifier = modifier,
-    title = "Assenze",
-    contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
-    metrics = metrics,
-    // Rosso sotto la pagina quando c'e' qualcosa da giustificare, esattamente come l'intestazione:
-    // l'urgenza di questa sezione e' un fatto sulla sezione, non una decorazione del riquadro in
-    // cima.
-    ambient = FeatureIdentity.Attendance.ambient(urgent = pending.isNotEmpty()),
-    subtitle = "Cosa c'è da giustificare e tutto quello che è già stato registrato.",
-    onBack = onBack,
-    actions = {
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
-    },
-    isRefreshing = state.isRefreshing,
-    onRefresh = viewModel::refresh,
-    itemSpacing = 18.dp,
-  ) {
-    item {
-      FeatureHero(
-        identity = FeatureIdentity.Attendance,
-        eyebrow = "Presenze",
-        value = pending.size.toString(),
-        label = "da giustificare",
-        icon = if (pending.isEmpty()) Icons.AutoMirrored.Rounded.FactCheck else Icons.Rounded.EventBusy,
-        // Niente `urgent` qui quando c'e' la card sotto: sarebbero due bande rosse impilate che
-        // dicono lo stesso numero. Il rosso lo tiene la superficie su cui si puo' agire, e il
-        // fondale della pagina resta urgente lo stesso — quello e' una velatura, non una superficie.
-        urgent = false,
-      )
-    }
-    if (pending.isNotEmpty()) {
-      item(key = "absences:pending") {
-        PendingJustificationsCard(
-          pending = pending,
-          onJustify = viewModel::requestJustification,
-        )
-      }
-    }
-    item {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        FluidMetricTile(
-          label = "Assenze",
-          value = absenceCount.toString(),
-          detail = "nell'anno",
-          modifier = Modifier.weight(1f),
-          glass = true,
-        )
-        FluidMetricTile(
-          label = "Ritardi",
-          value = lateCount.toString(),
-          detail = "nell'anno",
-          modifier = Modifier.weight(1f),
-          glass = true,
-        )
-        FluidMetricTile(
-          label = "Uscite",
-          value = exitCount.toString(),
-          detail = "anticipate",
-          modifier = Modifier.weight(1f),
-          glass = true,
-        )
-      }
-    }
-    if (state.isSubmitting) {
+  Box(modifier = modifier.fillMaxSize()) {
+    FluidScreen(
+      title = "Assenze",
+      contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
+      metrics = metrics,
+      // Rosso sotto la pagina quando c'e' qualcosa da giustificare, esattamente come l'intestazione:
+      // l'urgenza di questa sezione e' un fatto sulla sezione, non una decorazione del riquadro in
+      // cima.
+      ambient = FeatureIdentity.Attendance.ambient(urgent = pending.isNotEmpty()),
+      subtitle = "Cosa c'è da giustificare e tutto quello che è già stato registrato.",
+      onBack = onBack,
+      toolbar = {
+        button("refresh", FluidIcons.Refresh, "Aggiorna", onClick = viewModel::refresh)
+      },
+      isRefreshing = state.isRefreshing,
+      onRefresh = viewModel::refresh,
+      itemSpacing = 18.dp,
+    ) {
       item {
-        FluidIndeterminateBar(modifier = Modifier.fillMaxWidth())
+        FeatureHero(
+          identity = FeatureIdentity.Attendance,
+          eyebrow = "Presenze",
+          value = pending.size.toString(),
+          label = "da giustificare",
+          icon = if (pending.isEmpty()) FluidIcons.Checklist else FluidIcons.EventBusy,
+          // Niente `urgent` qui quando c'e' la card sotto: sarebbero due bande rosse impilate che
+          // dicono lo stesso numero. Il rosso lo tiene la superficie su cui si puo' agire, e il
+          // fondale della pagina resta urgente lo stesso — quello e' una velatura, non una superficie.
+          urgent = false,
+        )
       }
-    }
-    val columns = metrics.columns(maxColumns = 2)
-    if (columns > 1) {
-      // Largo, quello che aspetta un gesto e la cronologia stanno affiancati: a sinistra cosa fare,
-      // a destra cosa e' gia' successo.
-      fluidColumns(
-        key = "absences:columns",
-        columns = columns,
-        sections = listOf(
-          FluidColumnSection(key = "absences:pending-section") {
-            AbsencesSection("Da giustificare") {
-              if (pending.isEmpty()) {
-                FluidEmptyState(
-                  title = "Nessuna giustificazione in sospeso",
-                  detail = "Assenze, ritardi e uscite sono tutti a posto.",
-                )
-              } else {
-                FluidGlassGroup(pending) { absence ->
-                  AbsenceRow(
-                    absence = absence,
-                    onJustify = { viewModel.requestJustification(absence) },
+      val inlineRefreshError = state.lastMessage?.takeIf {
+        !state.justificationSent && state.justificationErrorAbsenceId == null
+      }
+      if (inlineRefreshError != null) {
+        item(key = "absences:refresh-error") {
+          FluidInlineMessage(
+            title = "Assenze",
+            message = inlineRefreshError,
+            tone = FluidTone.Warning,
+            onDismiss = viewModel::clearMessage,
+          )
+        }
+      }
+      if (pending.isNotEmpty()) {
+        item(key = "absences:pending") {
+          PendingJustificationsCard(
+            pending = pending,
+            onJustify = viewModel::requestJustification,
+          )
+        }
+      }
+      val total = absenceCount + lateCount + exitCount
+      if (total > 0) {
+        item(key = "absences:summary") {
+          FluidEditorialCard {
+            Text("Riepilogo dell'anno", style = MaterialTheme.typography.titleMedium)
+            FluidDonutChart(
+              entries = listOf(
+                FluidChartEntry("Assenze", absenceCount.toFloat(), MaterialTheme.colorScheme.error),
+                FluidChartEntry("Ritardi", lateCount.toFloat(), MaterialTheme.colorScheme.primary),
+                FluidChartEntry("Uscite", exitCount.toFloat(), MaterialTheme.colorScheme.tertiary),
+              ),
+              centerValue = total.toString(),
+              centerLabel = "Registrazioni",
+              groupBelow = 0f,
+              contentDescription = "Assenze, ritardi e uscite",
+            )
+          }
+        }
+      }
+      if (state.isSubmitting) {
+        item {
+          FluidIndeterminateBar(modifier = Modifier.fillMaxWidth())
+        }
+      }
+      val columns = metrics.columns(maxColumns = 2)
+      if (columns > 1) {
+        // Largo, quello che aspetta un gesto e la cronologia stanno affiancati: a sinistra cosa fare,
+        // a destra cosa e' gia' successo.
+        fluidColumns(
+          key = "absences:columns",
+          columns = columns,
+          sections = listOf(
+            FluidColumnSection(key = "absences:pending-section") {
+              AbsencesSection("Da giustificare") {
+                if (pending.isEmpty()) {
+                  FluidEmptyState(
+                    title = "Nessuna giustificazione in sospeso",
+                    detail = "Assenze, ritardi e uscite sono tutti a posto.",
                   )
+                } else {
+                  FluidGlassGroup(pending) { absence ->
+                    AbsenceRow(
+                      absence = absence,
+                      onJustify = { viewModel.requestJustification(absence) },
+                    )
+                  }
                 }
               }
-            }
-          },
-          FluidColumnSection(key = "absences:history-section") {
-            AbsencesSection("Storico") {
-              if (history.isEmpty()) {
-                FluidEmptyState(
-                  title = "Nessuna registrazione disponibile",
-                  detail = "Quando il registro pubblica assenze, ritardi e uscite, li trovi qui in ordine.",
-                )
-              } else {
-                FluidGlassGroup(history) { absence ->
-                  AbsenceRow(
-                    absence = absence,
-                    onJustify = if (!absence.justified && absence.canJustify) ({ viewModel.requestJustification(absence) }) else null,
+            },
+            FluidColumnSection(key = "absences:history-section") {
+              AbsencesSection("Storico") {
+                if (history.isEmpty()) {
+                  FluidEmptyState(
+                    title = "Nessuna registrazione disponibile",
+                    detail = "Quando il registro pubblica assenze, ritardi e uscite, li trovi qui in ordine.",
                   )
+                } else {
+                  FluidGlassGroup(history) { absence ->
+                    AbsenceRow(
+                      absence = absence,
+                      onJustify = if (!absence.justified && absence.canJustify) ({ viewModel.requestJustification(absence) }) else null,
+                    )
+                  }
                 }
               }
-            }
-          },
-        ),
-      )
-    } else {
-      item { FluidSectionHeader("Da giustificare") }
-      if (pending.isEmpty()) {
-        item {
-          FluidEmptyState(
-            title = "Nessuna giustificazione in sospeso",
-            detail = "Assenze, ritardi e uscite sono tutti a posto.",
-          )
-        }
-      } else {
-        fluidGlassGroups(pending) { absence ->
-          AbsenceRow(
-            absence = absence,
-            onJustify = { viewModel.requestJustification(absence) },
-          )
-        }
-      }
-      item { FluidSectionHeader("Storico") }
-      if (history.isEmpty()) {
-        item {
-          FluidEmptyState(
-            title = "Nessuna registrazione disponibile",
-            detail = "Quando il registro pubblica assenze, ritardi e uscite, li trovi qui in ordine.",
-          )
-        }
-      } else {
-        fluidGlassGroups(history) { absence ->
-          AbsenceRow(
-            absence = absence,
-            onJustify = if (!absence.justified && absence.canJustify) ({ viewModel.requestJustification(absence) }) else null,
-          )
-        }
-      }
-    }
-    if (!state.lastMessage.isNullOrBlank()) {
-      item {
-        FluidInlineMessage(
-          message = state.lastMessage.orEmpty(),
-          title = "Assenze",
-          onDismiss = viewModel::clearMessage,
+            },
+          ),
         )
+      } else {
+        item { FluidSectionHeader("Da giustificare") }
+        if (pending.isEmpty()) {
+          item {
+            FluidEmptyState(
+              title = "Nessuna giustificazione in sospeso",
+              detail = "Assenze, ritardi e uscite sono tutti a posto.",
+            )
+          }
+        } else {
+          fluidGlassGroups(pending) { absence ->
+            AbsenceRow(
+              absence = absence,
+              onJustify = { viewModel.requestJustification(absence) },
+            )
+          }
+        }
+        item { FluidSectionHeader("Storico") }
+        if (history.isEmpty()) {
+          item {
+            FluidEmptyState(
+              title = "Nessuna registrazione disponibile",
+              detail = "Quando il registro pubblica assenze, ritardi e uscite, li trovi qui in ordine.",
+            )
+          }
+        } else {
+          fluidGlassGroups(history) { absence ->
+            AbsenceRow(
+              absence = absence,
+              onJustify = if (!absence.justified && absence.canJustify) ({ viewModel.requestJustification(absence) }) else null,
+            )
+          }
+        }
       }
     }
-  }
 
-  state.selectedAbsence?.let { absence ->
-    var reason by rememberSaveable(absence.id) { mutableStateOf(absence.justificationReason.orEmpty()) }
     FluidAlert(
-      onDismissRequest = viewModel::dismissJustification,
-      title = "Giustifica ${absenceLabel(absence.type).lowercase(italianLocale)}",
-      actions = listOf(
-        FluidAlertAction("Annulla", viewModel::dismissJustification, FluidAlertAction.Emphasis.Normal, enabled = !state.isSubmitting),
-        FluidAlertAction("Invia", { viewModel.justify(reason) }, FluidAlertAction.Emphasis.Preferred, enabled = !state.isSubmitting),
-      ),
-      content = {
-        FluidTextField(
-          value = reason,
-          onValueChange = { reason = it },
-          modifier = Modifier.fillMaxWidth(),
-          label = "Motivazione opzionale",
-          minLines = 3,
+      item = state.selectedAbsence,
+      onDismissRequest = {
+        if (!state.isSubmitting) viewModel.dismissJustification()
+      },
+      title = { "Giustifica ${absenceLabel(it.type).lowercase(italianLocale)}" },
+      actions = { emptyList() },
+      content = { absence ->
+        val reasonError = state.lastMessage.takeIf { state.justificationErrorAbsenceId == absence.id }
+        JustificationContent(
+          absence = absence,
+          error = reasonError,
+          isSubmitting = state.isSubmitting,
+          onClearError = viewModel::clearMessage,
+          onDismiss = viewModel::dismissJustification,
+          submitModifier = Modifier.fluidSweepOrigin(key = submitButtonKey),
+          onSubmit = { reason ->
+            submitOrigin = sweepController?.resolveButtonOrigin(submitButtonKey)
+            viewModel.justify(reason)
+          },
         )
       },
     )
+
+    state.absences.firstOrNull { it.id == linkedAbsenceId }?.let { absence ->
+      FluidAlert(
+        onDismissRequest = { linkedAbsenceId = null },
+        title = "${absenceLabel(absence.type)} del ${absence.date.toReadableDate()}",
+        actions = listOf(FluidAlertAction("Chiudi", { linkedAbsenceId = null }, FluidAlertAction.Emphasis.Preferred)),
+        content = {
+          Text(
+            listOfNotNull(
+              if (absence.justified) "Giustificata" else "Da controllare",
+              absence.hours?.let { hoursLabel(absence.type, it) },
+              absence.justificationReason?.takeIf(String::isNotBlank),
+              absence.justificationDate?.let { "Giustificata il ${it.toReadableDate()}" },
+              if (!absence.justified && !absence.canJustify) "La scuola non permette di giustificare dall’app." else null,
+            ).joinToString("\n"),
+            style = MaterialTheme.typography.bodyLarge,
+          )
+        },
+      )
+    }
+
+    if (rootConfirmation == null) {
+      FluidFullScreenConfirmation(
+        visible = state.justificationSent && modalHost?.isOnScreen != true,
+        title = "Giustificazione inviata.",
+        preset = FluidConfirmationPreset.Sent,
+        sweepOrigin = submitOrigin,
+        onDismiss = viewModel::clearMessage,
+      )
+    }
+  }
+}
+
+private val JustificationReasonPresets = listOf(
+  "Malattia",
+  "Motivi di famiglia",
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JustificationContent(
+  absence: AbsenceRecord,
+  error: String?,
+  isSubmitting: Boolean,
+  onClearError: () -> Unit,
+  onDismiss: () -> Unit,
+  submitModifier: Modifier,
+  onSubmit: (String) -> Unit,
+) {
+  var reason by rememberSaveable(absence.id) { mutableStateOf(absence.justificationReason.orEmpty()) }
+  val updateReason: (String) -> Unit = {
+    reason = it
+    if (error != null) onClearError()
   }
 
-  state.absences.firstOrNull { it.id == linkedAbsenceId }?.let { absence ->
-    FluidAlert(
-      onDismissRequest = { linkedAbsenceId = null },
-      title = "${absenceLabel(absence.type)} del ${absence.date.toReadableDate()}",
-      actions = listOf(FluidAlertAction("Chiudi", { linkedAbsenceId = null }, FluidAlertAction.Emphasis.Preferred)),
-      content = {
-        Text(
-          listOfNotNull(
-            if (absence.justified) "Giustificata" else "Da controllare",
-            absence.hours?.let { hoursLabel(absence.type, it) },
-            absence.justificationReason?.takeIf(String::isNotBlank),
-            absence.justificationDate?.let { "Giustificata il ${it.toReadableDate()}" },
-            if (!absence.justified && !absence.canJustify) "La scuola non permette di giustificare dall’app." else null,
-          ).joinToString("\n"),
-          style = MaterialTheme.typography.bodyLarge,
+  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      JustificationReasonPresets.forEach { preset ->
+        FluidButton(
+          text = preset,
+          onClick = { updateReason(preset) },
+          style = if (reason == preset) FluidButtonStyle.Filled else FluidButtonStyle.Tinted,
+          enabled = !isSubmitting,
         )
-      },
+      }
+    }
+    FluidTextField(
+      value = reason,
+      onValueChange = updateReason,
+      modifier = Modifier.fillMaxWidth(),
+      label = "Motivazione opzionale",
+      enabled = !isSubmitting,
+      isError = error != null,
+      supportingText = error,
+      singleLine = false,
+      minLines = 3,
+      showClearButton = true,
+      clearDroplet = true,
+      glass = false,
     )
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    ) {
+      FluidButton(
+        text = "Annulla",
+        onClick = onDismiss,
+        style = FluidButtonStyle.Plain,
+        enabled = !isSubmitting,
+      )
+      FluidDropletActionButton(
+        label = "Invia",
+        pendingLabel = "Invio…",
+        errorLabel = "Riprova",
+        icon = FluidIcons.Send,
+        state = when {
+          isSubmitting -> FluidActionState.Working()
+          error != null -> FluidActionState.Failed
+          else -> FluidActionState.Idle
+        },
+        onClick = { onSubmit(reason) },
+        modifier = submitModifier,
+        style = FluidGlassButtonStyle.Prominent,
+      )
+    }
   }
+
 }
 
 @Composable
@@ -496,11 +633,11 @@ private fun AbsenceRow(
     },
     tone = absenceTone(absence),
     leading = {
-      Icon(
+      FluidIcon(
         imageVector = when (absence.type) {
-          AbsenceType.ABSENCE -> Icons.Rounded.EventBusy
-          AbsenceType.LATE -> Icons.AutoMirrored.Rounded.Login
-          AbsenceType.EXIT -> Icons.AutoMirrored.Rounded.Logout
+          AbsenceType.ABSENCE -> FluidIcons.EventBusy
+          AbsenceType.LATE -> FluidIcons.ArrowForward
+          AbsenceType.EXIT -> FluidIcons.ArrowBack
         },
         contentDescription = null,
       )

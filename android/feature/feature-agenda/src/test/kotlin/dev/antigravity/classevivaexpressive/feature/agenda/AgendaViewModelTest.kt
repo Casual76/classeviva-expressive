@@ -10,10 +10,12 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaViewMode
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.ViewPreferencesRepository
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -122,6 +124,59 @@ class AgendaViewModelTest {
         },
       )
     }
+  }
+
+  @Test
+  fun customEventSaveReportsSuccessAfterPersistenceAndKeepsTheChosenCategory() = runTest(testDispatcher) {
+    val persisted = CompletableDeferred<Unit>()
+    coEvery { agendaRepository.addCustomEvent(any()) } coAnswers { persisted.await() }
+    val vm = buildViewModel()
+
+    vm.eventSaveState.test {
+      assertEquals(FluidActionState.Idle, awaitItem())
+      repeat(2) {
+        vm.saveCustomEvent(
+          title = " Ripasso ",
+          description = " Esercizi ",
+          subject = " Matematica ",
+          date = "2026-04-05",
+          time = " ",
+          category = AgendaCategory.HOMEWORK,
+        )
+      }
+
+      coVerify(exactly = 1) {
+        agendaRepository.addCustomEvent(
+          match {
+            it.title == "Ripasso" && it.description == "Esercizi" && it.subject == "Matematica" &&
+              it.date == "2026-04-05" && it.time == null && it.category == AgendaCategory.HOMEWORK
+          },
+        )
+      }
+      assertTrue(awaitItem() is FluidActionState.Working)
+      expectNoEvents()
+      persisted.complete(Unit)
+      assertEquals(FluidActionState.Succeeded, awaitItem())
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun customEventSaveCanBeRetriedAfterRepositoryFailure() = runTest(testDispatcher) {
+    coEvery { agendaRepository.addCustomEvent(any()) } throws IllegalStateException("Salvataggio non riuscito")
+    val vm = buildViewModel()
+
+    vm.saveCustomEvent("Ripasso", "", "", "2026-04-05", null, AgendaCategory.CUSTOM)
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(FluidActionState.Failed, vm.eventSaveState.value)
+
+    coEvery { agendaRepository.addCustomEvent(any()) } returns Unit
+    vm.saveCustomEvent("Ripasso", "", "", "2026-04-05", null, AgendaCategory.CUSTOM)
+    testDispatcher.scheduler.runCurrent()
+    assertEquals(FluidActionState.Succeeded, vm.eventSaveState.value)
+
+    vm.resetEventSaveState()
+    assertEquals(FluidActionState.Idle, vm.eventSaveState.value)
   }
 
   @Test

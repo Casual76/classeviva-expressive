@@ -551,6 +551,79 @@ class MainViewModelTest {
     )
   }
 
+  @Test fun tabBadges_reflectUnseenGradesUnreadCommunicationsAndUnjustifiedAbsences() = runTest {
+    val dashboard = FakeDashboardRepository()
+    dashboard.publish(
+      DashboardSnapshot(
+        unseenGrades = listOf(
+          dev.antigravity.classevivaexpressive.core.domain.model.Grade(
+            id = "g1",
+            subject = "Matematica",
+            valueLabel = "8",
+            numericValue = 8.0,
+            date = "2026-04-01",
+            type = "Scritto",
+          ),
+        ),
+        unreadCommunications = listOf(
+          dev.antigravity.classevivaexpressive.core.domain.model.Communication(
+            id = "c1",
+            pubId = "1",
+            evtCode = "CF",
+            title = "Circolare",
+            contentPreview = "",
+            sender = "Segreteria",
+            date = "2026-04-01",
+            read = false,
+          ),
+          dev.antigravity.classevivaexpressive.core.domain.model.Communication(
+            id = "c2",
+            pubId = "2",
+            evtCode = "CF",
+            title = "Circolare 2",
+            contentPreview = "",
+            sender = "Segreteria",
+            date = "2026-04-02",
+            read = false,
+          ),
+        ),
+        pendingAbsenceJustificationsCount = 4,
+      ),
+    )
+    val model = MainViewModel(
+      authRepository = FakeAuthRepository(session()),
+      settingsRepository = FakeSettingsRepository(AppSettings()),
+      updater = RecordingAppUpdater(),
+      schoolYearRepository = FakeSchoolYearRepository(),
+      dashboardRepository = dashboard,
+      accountSyncScheduler = accountSyncScheduler,
+    )
+
+    model.tabBadges.test {
+      testScheduler.advanceUntilIdle()
+      val badges = expectMostRecentItem()
+      assertEquals(1, badges.unseenGrades)
+      assertEquals(2, badges.unreadCommunications)
+      assertEquals(4, badges.unjustifiedAbsences)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test fun authConfirmationEmitsOnceOnLoginSuccessAndClearsWhenConsumed() = runTest {
+    val auth = FakeAuthRepository()
+    auth.loginGate = CompletableDeferred(Result.success(session()))
+    val model = mainViewModel(auth)
+
+    model.pendingAuthConfirmation.test {
+      assertEquals(null, awaitItem())
+      model.login("studente", "synthetic-pass")
+      assertEquals("Studente", awaitItem())
+      model.consumeAuthConfirmation()
+      assertEquals(null, awaitItem())
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
   private fun mainViewModel(
     auth: FakeAuthRepository,
     settings: FakeSettingsRepository = FakeSettingsRepository(AppSettings()),
@@ -613,6 +686,8 @@ private class FakeSettingsRepository(
   override suspend fun setDynamicColorEnabled(enabled: Boolean) = Unit
   override suspend fun setAmoledEnabled(enabled: Boolean) = Unit
   override suspend fun setHapticsEnabled(enabled: Boolean) = Unit
+  override suspend fun setGlassPreference(preference: Float?) = Unit
+  override suspend fun updateAppearance(patch: dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch) = Unit
   override suspend fun setNotificationsEnabled(enabled: Boolean) = Unit
   override suspend fun setPeriodicSyncEnabled(enabled: Boolean) = Unit
   override suspend fun updateNotificationPreferences(
@@ -676,6 +751,10 @@ private class FakeDashboardRepository : DashboardRepository {
 
   fun publish(status: SyncStatus) {
     snapshots.value = snapshots.value.copy(syncStatus = status)
+  }
+
+  fun publish(snapshot: DashboardSnapshot) {
+    snapshots.value = snapshot
   }
 
   override fun observeDashboard(): Flow<DashboardSnapshot> = snapshots

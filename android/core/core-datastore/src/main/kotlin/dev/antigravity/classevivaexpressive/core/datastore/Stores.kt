@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dagger.Module
@@ -44,6 +45,7 @@ private val SettingsCustomAccentKey = stringPreferencesKey("custom_accent")
 private val SettingsDynamicColorKey = booleanPreferencesKey("dynamic_color")
 private val SettingsAmoledKey = booleanPreferencesKey("amoled")
 private val SettingsHapticsKey = booleanPreferencesKey("haptics")
+private val SettingsGlassPreferenceKey = floatPreferencesKey("glass_preference")
 private val SettingsNotificationsEnabledKey = booleanPreferencesKey("notifications")
 private val SettingsNotificationsHomeworkKey = booleanPreferencesKey("notifications_homework")
 private val SettingsNotificationsCommunicationsKey = booleanPreferencesKey("notifications_communications")
@@ -126,6 +128,7 @@ class SettingsStore internal constructor(
       dynamicColorEnabled = prefs[SettingsDynamicColorKey] ?: true,
       amoledEnabled = prefs[SettingsAmoledKey] ?: false,
       hapticsEnabled = prefs[SettingsHapticsKey] ?: true,
+      glassPreference = prefs[SettingsGlassPreferenceKey],
       notificationPreferences = NotificationPreferences(
         enabled = prefs[SettingsNotificationsEnabledKey] ?: true,
         homework = prefs[SettingsNotificationsHomeworkKey] ?: true,
@@ -153,6 +156,12 @@ class SettingsStore internal constructor(
     this[SettingsDynamicColorKey] = next.dynamicColorEnabled
     this[SettingsAmoledKey] = next.amoledEnabled
     this[SettingsHapticsKey] = next.hapticsEnabled
+    val glassPreference = next.glassPreference
+    if (glassPreference == null) {
+      remove(SettingsGlassPreferenceKey)
+    } else {
+      this[SettingsGlassPreferenceKey] = glassPreference
+    }
     this[SettingsNotificationsEnabledKey] = next.notificationPreferences.enabled
     this[SettingsNotificationsHomeworkKey] = next.notificationPreferences.homework
     this[SettingsNotificationsCommunicationsKey] = next.notificationPreferences.communications

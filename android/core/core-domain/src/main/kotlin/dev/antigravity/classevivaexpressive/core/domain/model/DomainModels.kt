@@ -842,6 +842,7 @@ data class DashboardSnapshot(
   val unreadCommunications: List<Communication> = emptyList(),
   val highlightedNotes: List<Note> = emptyList(),
   val recentAbsences: List<AbsenceRecord> = emptyList(),
+  val pendingAbsenceJustificationsCount: Int = 0,
   val schoolDocuments: List<DocumentItem> = emptyList(),
   val syncStatus: SyncStatus = SyncStatus(),
 )
@@ -912,6 +913,8 @@ data class AppSettings(
   val amoledEnabled: Boolean = false,
   /** Le vibrazioni dei tocchi (aptica dell'engine). Acceso di serie: prima non c'era modo di spegnerle. */
   val hapticsEnabled: Boolean = true,
+  /** F8.134: chiarezza del vetro (0 = trasparente, 0.5 = di serie, null = profilo di serie dell'engine). */
+  val glassPreference: Float? = null,
   val notificationPreferences: NotificationPreferences = NotificationPreferences(),
   val periodicSyncEnabled: Boolean = true,
   val networkConfig: NetworkConfig = NetworkConfig(),
@@ -1147,6 +1150,15 @@ interface ViewPreferencesRepository {
   suspend fun setAgendaViewMode(mode: AgendaViewMode)
 }
 
+data class AppearancePatch(
+  val themeMode: ThemeMode? = null,
+  val accentMode: AccentMode? = null,
+  val customAccentName: String? = null,
+  val dynamicColorEnabled: Boolean? = null,
+  val amoledEnabled: Boolean? = null,
+  val hapticsEnabled: Boolean? = null,
+)
+
 interface SettingsRepository {
   fun observeSettings(): Flow<AppSettings>
   fun observeNotificationRuntimeState(): Flow<NotificationRuntimeState>
@@ -1156,6 +1168,8 @@ interface SettingsRepository {
   suspend fun setDynamicColorEnabled(enabled: Boolean)
   suspend fun setAmoledEnabled(enabled: Boolean)
   suspend fun setHapticsEnabled(enabled: Boolean)
+  suspend fun setGlassPreference(preference: Float?)
+  suspend fun updateAppearance(patch: AppearancePatch)
   suspend fun setNotificationsEnabled(enabled: Boolean)
   suspend fun setPeriodicSyncEnabled(enabled: Boolean)
   suspend fun updateNotificationPreferences(preferences: NotificationPreferences)

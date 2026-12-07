@@ -123,6 +123,8 @@ class AbsencesViewModelTest {
 
       assertNull(afterJustify.selectedAbsence)
       assertEquals("Giustificazione inviata.", afterJustify.lastMessage)
+      assertTrue(afterJustify.justificationSent)
+      assertNull(afterJustify.justificationErrorAbsenceId)
       coVerify { absencesRepository.justifyAbsence(absence, "Malattia", any()) }
       cancelAndIgnoreRemainingEvents()
     }
@@ -149,6 +151,14 @@ class AbsencesViewModelTest {
       }
 
       assertEquals("Errore server", afterError.lastMessage)
+      assertEquals(absence.id, afterError.justificationErrorAbsenceId)
+      assertEquals(false, afterError.justificationSent)
+
+      vm.dismissJustification()
+      testDispatcher.scheduler.advanceUntilIdle()
+      assertNull(vm.state.value.selectedAbsence)
+      assertNull(vm.state.value.lastMessage)
+      assertNull(vm.state.value.justificationErrorAbsenceId)
       cancelAndIgnoreRemainingEvents()
     }
   }

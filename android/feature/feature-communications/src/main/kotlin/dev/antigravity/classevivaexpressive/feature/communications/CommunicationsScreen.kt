@@ -17,19 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.MarkEmailRead
-import androidx.compose.material.icons.rounded.MarkEmailUnread
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -55,6 +45,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -70,6 +61,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import org.jsoup.Jsoup
+import org.jsoup.safety.Safelist
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -81,7 +74,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
@@ -93,6 +85,38 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidCheckbox
+import dev.antigravity.fluidengine.ui.fluid.FluidChip
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassGroupMaxRows
+import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
+import dev.antigravity.fluidengine.ui.fluid.FluidWebContent
+import dev.antigravity.fluidengine.ui.fluid.FluidWebResponse
+import dev.antigravity.fluidengine.ui.fluid.FluidWebSizing
+import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidConfirmationState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidWebContentState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
+import dev.antigravity.fluidengine.ui.fluid.icons.Check
+import dev.antigravity.fluidengine.ui.fluid.icons.Send
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.AttachFile
+import dev.antigravity.fluidengine.ui.fluid.icons.Campaign
+import dev.antigravity.fluidengine.ui.fluid.icons.Edit
+import dev.antigravity.fluidengine.ui.fluid.icons.Forum
+import dev.antigravity.fluidengine.ui.fluid.icons.Gavel
+import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailRead
+import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailUnread
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionAnchor
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionIndex
@@ -104,10 +128,8 @@ import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
-import dev.antigravity.fluidengine.ui.theme.FluidLoading
-import dev.antigravity.fluidengine.ui.theme.FluidPillTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
-import dev.antigravity.fluidengine.ui.theme.FluidSyncAction
 import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
@@ -341,42 +363,48 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   fun openAttachment(attachment: RemoteAttachment, context: Context) {
+    if (isSubmittingAction.value) return
+    isSubmittingAction.value = true
     viewModelScope.launch {
       val fileName = attachment.name.ifBlank { "allegato" }
-      isSubmittingAction.value = true
       attachmentDialog.value = AttachmentDownloadDialogState(
         fileName = fileName,
         title = "Preparazione allegato",
         message = "Controllo la memoria locale. Se il file non è già salvato, lo scarico e lo conservo per 30 giorni.",
         isWorking = true,
       )
-      communicationsRepository.resolveAttachmentLocalPath(attachment)
-        .onSuccess { path ->
-          val file = java.io.File(path)
-          val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-          attachmentDialog.value = AttachmentDownloadDialogState(
-            fileName = fileName,
-            title = "Allegato pronto",
-            message = "Il file è disponibile in memoria locale. Lo apro ora.",
-            isWorking = false,
-          )
-          pendingOpenUri.value = uri
-        }
-        .onFailure {
-          val message = it.message ?: "Impossibile aprire l'allegato."
-          attachmentDialog.value = AttachmentDownloadDialogState(
-            fileName = fileName,
-            title = "Download non riuscito",
-            message = message,
-            isWorking = false,
-            isError = true,
-          )
-          lastMessage.value = CommunicationsMessage(
-            text = message,
-            kind = CommunicationsMessageKind.Error,
-          )
-        }
-      isSubmittingAction.value = false
+      try {
+        communicationsRepository.resolveAttachmentLocalPath(attachment).rethrowCancellation()
+          .onSuccess { path ->
+            runCatching {
+              FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(path))
+            }.onSuccess { uri ->
+              attachmentDialog.value = AttachmentDownloadDialogState(
+                fileName = fileName,
+                title = "Allegato pronto",
+                message = "Il file è disponibile in memoria locale. Lo apro ora.",
+                isWorking = false,
+              )
+              pendingOpenUri.value = uri
+            }.onFailure(::reportAttachmentOpenFailure)
+          }
+          .onFailure {
+            val message = it.message ?: "Impossibile aprire l'allegato."
+            attachmentDialog.value = AttachmentDownloadDialogState(
+              fileName = fileName,
+              title = "Download non riuscito",
+              message = message,
+              isWorking = false,
+              isError = true,
+            )
+            lastMessage.value = CommunicationsMessage(message, CommunicationsMessageKind.Error)
+          }
+      } catch (cancelled: CancellationException) {
+        attachmentDialog.value = null
+        throw cancelled
+      } finally {
+        isSubmittingAction.value = false
+      }
     }
   }
 
@@ -410,8 +438,11 @@ class CommunicationsViewModel @Inject constructor(
     }
   }
 
-  fun acknowledge(detail: CommunicationDetail) {
+  fun acknowledge(detail: CommunicationDetail) = acknowledge(detail, onSent = {})
+
+  internal fun acknowledge(detail: CommunicationDetail, onSent: (String) -> Unit) {
     runCommunicationAction(
+      onSent = onSent,
       successMessage = "Conferma inviata.",
       errorMessage = "Non sono riuscito a confermare la comunicazione.",
     ) {
@@ -419,8 +450,11 @@ class CommunicationsViewModel @Inject constructor(
     }
   }
 
-  fun reply(detail: CommunicationDetail, text: String) {
+  fun reply(detail: CommunicationDetail, text: String) = reply(detail, text, onSent = {})
+
+  internal fun reply(detail: CommunicationDetail, text: String, onSent: (String) -> Unit) {
     runCommunicationAction(
+      onSent = onSent,
       successMessage = "Risposta inviata.",
       errorMessage = "Non sono riuscito a inviare la risposta.",
     ) {
@@ -428,8 +462,11 @@ class CommunicationsViewModel @Inject constructor(
     }
   }
 
-  fun join(detail: CommunicationDetail) {
+  fun join(detail: CommunicationDetail) = join(detail, onSent = {})
+
+  internal fun join(detail: CommunicationDetail, onSent: (String) -> Unit) {
     runCommunicationAction(
+      onSent = onSent,
       successMessage = "Adesione registrata.",
       errorMessage = "Non sono riuscito a completare l'adesione.",
     ) {
@@ -467,7 +504,10 @@ class CommunicationsViewModel @Inject constructor(
    * di lista non ha: lo si recupera e si firma in un gesto solo. Il dettaglio NON viene mostrato —
    * chi voleva leggere avrebbe toccato la riga.
    */
-  fun acknowledgeFromList(pubId: String, evtCode: String) {
+  fun acknowledgeFromList(pubId: String, evtCode: String) =
+    acknowledgeFromList(pubId, evtCode, onSent = {})
+
+  internal fun acknowledgeFromList(pubId: String, evtCode: String, onSent: (String) -> Unit) {
     if (isSubmittingAction.value) return
     isSubmittingAction.value = true
     viewModelScope.launch {
@@ -476,6 +516,7 @@ class CommunicationsViewModel @Inject constructor(
         .onSuccess { detail ->
           communicationsRepository.acknowledgeCommunication(detail).rethrowCancellation()
             .onSuccess {
+              onSent("Conferma inviata.")
               lastMessage.value = CommunicationsMessage(
                 text = "Conferma inviata.",
                 kind = CommunicationsMessageKind.Success,
@@ -501,35 +542,81 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   fun markAllAsRead() {
+    if (isSubmittingAction.value) return
+    isSubmittingAction.value = true
     viewModelScope.launch {
-      communicationsRepository.markAllAsRead()
-        .onSuccess {
-          lastMessage.value = CommunicationsMessage(
-            text = "Tutte le comunicazioni segnate come lette.",
-            kind = CommunicationsMessageKind.Success,
-          )
-        }
-        .onFailure {
-          lastMessage.value = CommunicationsMessage(
-            text = it.message ?: "Errore durante l'operazione.",
-            kind = CommunicationsMessageKind.Error,
-          )
-        }
+      try {
+        communicationsRepository.markAllAsRead().rethrowCancellation()
+          .onSuccess {
+            lastMessage.value = CommunicationsMessage(
+              text = "Tutte le comunicazioni segnate come lette.",
+              kind = CommunicationsMessageKind.Success,
+            )
+          }
+          .onFailure {
+            lastMessage.value = CommunicationsMessage(
+              text = it.message ?: "Errore durante l'operazione.",
+              kind = CommunicationsMessageKind.Error,
+            )
+          }
+      } finally {
+        isSubmittingAction.value = false
+      }
     }
   }
 
   fun markCommunicationRead(id: String) {
+    if (isSubmittingAction.value) return
+    isSubmittingAction.value = true
     viewModelScope.launch {
-      communicationsRepository.markCommunicationRead(id)
-      // Immediately reflect the new read state in the open bottom sheet.
-      val current = selectedCommunication.value
-      if (current != null && current.communication.id == id) {
-        selectedCommunication.value = current.copy(
-          communication = current.communication.copy(read = true),
-        )
+      try {
+        markRead(id).onFailure { error ->
+          lastMessage.value = CommunicationsMessage(
+            error.message ?: "Errore durante l'operazione.",
+            CommunicationsMessageKind.Error,
+          )
+        }
+      } finally {
+        isSubmittingAction.value = false
       }
     }
   }
+
+  internal fun markSelectedAsRead(ids: Set<String>) {
+    if (isSubmittingAction.value) return
+    val unread = state.value.communications.filter { !it.read && it.id in ids }.distinctBy { it.id }
+    if (unread.isEmpty()) return
+    isSubmittingAction.value = true
+    viewModelScope.launch {
+      try {
+        var failed = 0
+        unread.forEach { communication ->
+          currentCoroutineContext().ensureActive()
+          markRead(communication.id).onFailure { failed++ }
+        }
+        lastMessage.value = if (failed == 0) {
+          CommunicationsMessage("Comunicazioni selezionate segnate come lette.", CommunicationsMessageKind.Success)
+        } else {
+          CommunicationsMessage(
+            if (failed == 1) "Impossibile segnare una comunicazione come letta."
+            else "Impossibile segnare $failed comunicazioni come lette.",
+            CommunicationsMessageKind.Error,
+          )
+        }
+      } finally {
+        isSubmittingAction.value = false
+      }
+    }
+  }
+
+  private suspend fun markRead(id: String): Result<Unit> =
+    communicationsRepository.markCommunicationRead(id).rethrowCancellation()
+      .onSuccess {
+        val current = selectedCommunication.value
+        if (current?.communication?.id == id) {
+          selectedCommunication.value = current.copy(communication = current.communication.copy(read = true))
+        }
+      }
 
   fun clearMessage() {
     lastMessage.value = null
@@ -538,6 +625,7 @@ class CommunicationsViewModel @Inject constructor(
   private fun runCommunicationAction(
     successMessage: String,
     errorMessage: String,
+    onSent: (String) -> Unit = {},
     block: suspend () -> Result<CommunicationDetail>,
   ) {
     if (isSubmittingAction.value) return
@@ -557,6 +645,7 @@ class CommunicationsViewModel @Inject constructor(
             ) {
               selectedCommunication.value = it
             }
+            onSent(successMessage)
             lastMessage.value = CommunicationsMessage(
               text = successMessage,
               kind = CommunicationsMessageKind.Success,
@@ -612,6 +701,22 @@ fun CommunicationsRoute(
   val context = androidx.compose.ui.platform.LocalContext.current
   var selectedTab by rememberSaveable { mutableStateOf(tabFromRoute(initialTab)) }
   var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
+  var boardQuery by rememberSaveable { mutableStateOf("") }
+  var noteQuery by rememberSaveable { mutableStateOf("") }
+  var onlyUnreadNotes by rememberSaveable { mutableStateOf(false) }
+  var selecting by rememberSaveable { mutableStateOf(false) }
+  var selectedIdList by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+  val selectedIds = selectedIdList.toSet()
+  val rootConfirmation = LocalFluidConfirmationState.current
+  val localConfirmation = rememberFluidConfirmationState()
+  val confirmation = rootConfirmation ?: localConfirmation
+  val onSent: (String) -> Unit = { message ->
+    confirmation.show(title = message, preset = FluidConfirmationPreset.Sent)
+  }
+  fun stopSelecting() {
+    selecting = false
+    selectedIdList = emptyList()
+  }
   var pendingUploadDetail by remember { mutableStateOf<CommunicationDetail?>(null) }
   // Il rettangolo della riga toccata, in coordinate radice: e' da li' che il pop-up si espande.
   // Un deep link non passa da nessuna riga e lo lascia null, e il modale apre dal centro.
@@ -639,6 +744,7 @@ fun CommunicationsRoute(
   LaunchedEffect(launchRequest.stableKey, launchRequestConsumed) {
     if (launchRequestConsumed) return@LaunchedEffect
     selectedTab = launchRequest.tab
+    stopSelecting()
     when (launchRequest) {
       is CommunicationsLaunchRequest.Communication -> {
         viewModel.openCommunication(launchRequest.pubId, launchRequest.evtCode)
@@ -654,7 +760,7 @@ fun CommunicationsRoute(
   LaunchedEffect(state.lastMessage) {
     val feedback = state.lastMessage
     if (feedback != null) {
-      if (feedback.text.isNotBlank()) {
+      if (feedback.text.isNotBlank() && !(confirmation.visible && feedback.text == confirmation.title)) {
         notificationHostState?.show(
           FluidNotification(
             id = "communications:${feedback.kind}:${feedback.text.hashCode()}",
@@ -716,33 +822,59 @@ fun CommunicationsRoute(
     }
   }
 
-  val filteredCommunications = remember(state.communications, selectedFilter) {
+  val filteredCommunications = remember(state.communications, selectedFilter, boardQuery) {
     state.communications.filter { communication ->
-      when (selectedFilter) {
-        FILTER_UNREAD -> !communication.read
-        else -> true
-      }
+      (selectedFilter != FILTER_UNREAD || !communication.read) && matchesArchiveSearch(
+        boardQuery, communication.title, communication.contentPreview, communication.sender, communication.category,
+      )
     }
   }
-  val totalUnreadCount = remember(state.communications) { state.communications.count { !it.read } }
+  val filteredNotes = remember(state.notes, onlyUnreadNotes, noteQuery) {
+    state.notes.filter { note ->
+      (!onlyUnreadNotes || !note.read) && matchesArchiveSearch(
+        noteQuery, note.title, note.contentPreview, note.author, note.categoryLabel,
+      )
+    }
+  }
+  val unreadIds = remember(state.communications) {
+    state.communications.filterNot(Communication::read).mapTo(mutableSetOf(), Communication::id)
+  }
+  val visibleUnreadIds = remember(filteredCommunications) {
+    filteredCommunications.filterNot(Communication::read).mapTo(mutableSetOf(), Communication::id)
+  }
+  val eligibleSelection = selectedIds.intersect(visibleUnreadIds)
+  LaunchedEffect(visibleUnreadIds, selectedIds) {
+    if (selectedIds.isNotEmpty() && eligibleSelection.isEmpty()) stopSelecting()
+    else if (selectedIds != eligibleSelection) selectedIdList = eligibleSelection.toList()
+  }
+  val totalUnreadCount = unreadIds.size
   val boardSections = remember(filteredCommunications) {
     archiveMonthSections(filteredCommunications, Communication::date)
   }
-  val noteSections = remember(state.notes) {
-    archiveMonthSections(state.notes, Note::date)
+  val noteSections = remember(filteredNotes) {
+    archiveMonthSections(filteredNotes, Note::date)
   }
+  val includeMarkAll = !selecting && filteredCommunications.any { !it.read }
+  val includeSyncNotice = state.syncStatus.noticeMessage() != null
   val listState = rememberLazyListState()
   val listScope = rememberCoroutineScope()
   val railSettleOffsetPx = with(LocalDensity.current) { 10.dp.roundToPx() }
-  val sectionAnchors = remember(selectedTab, boardSections, noteSections, selectedFilter) {
+  val sectionAnchors = remember(selectedTab, boardSections, noteSections, includeMarkAll, includeSyncNotice, selectedFilter) {
     if (selectedTab == TAB_BOARD) {
       communicationSectionAnchors(
         sections = boardSections,
-        includeMarkAllReadAction = filteredCommunications.any { !it.read },
+        includeMarkAllReadAction = includeMarkAll,
         includeUnreadAnchor = selectedFilter == FILTER_ALL,
+        groupSize = FluidGlassGroupMaxRows,
+        includeSyncNotice = includeSyncNotice,
       )
     } else {
-      noteSectionAnchors(noteSections)
+      noteSectionAnchors(
+        sections = noteSections,
+        groupSize = FluidGlassGroupMaxRows,
+        includeSyncNotice = includeSyncNotice,
+        includeUnreadFilter = true,
+      )
     }
   }
   val activeSectionKey by remember(listState, sectionAnchors) {
@@ -772,371 +904,430 @@ fun CommunicationsRoute(
     enabled = twoPane && (state.selectedCommunication != null || state.selectedNote != null),
     onBack = viewModel::dismissDetail,
   )
-  FluidListDetailScaffold(
-    ambient = FeatureIdentity.Communications.ambient(),
-    modifier = modifier,
-    list = { isTwoPane ->
-  if (twoPane != isTwoPane) twoPane = isTwoPane
-  Box(modifier = Modifier.fillMaxSize()) {
-    FluidScreen(
-    modifier = Modifier.fillMaxWidth(),
-    title = "Bacheca",
-    ambient = FeatureIdentity.Communications.ambient(),
-    subtitle = state.syncStatus.lastSyncLabel(),
-    titleFacets = titleFacets,
-    onBack = onBack,
-    actions = {
-      FluidSyncAction(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
-    },
-    isRefreshing = state.isRefreshing,
-    onRefresh = viewModel::refresh,
-    itemSpacing = 18.dp,
-    listState = listState,
-    overlay = { backdrop ->
-      FluidSectionIndex(
-        sections = sectionAnchors,
-        activeSectionKey = activeSectionKey,
-        visible = sectionAnchors.size >= 3 &&
-          (listState.canScrollBackward || listState.canScrollForward),
-        backdrop = backdrop,
-        modifier = Modifier.align(Alignment.CenterEnd),
-        onSelectSection = { anchor, motion ->
-          listScope.launch {
-            listState.stopScroll()
-            val currentIndex = listState.firstVisibleItemIndex
-            val nearby = kotlin.math.abs(anchor.itemIndex - currentIndex) <= 8
-            if (motion == FluidSectionSelectionMotion.Animated && nearby) {
-              listState.animateScrollToItem(anchor.itemIndex)
+  BackHandler(enabled = selecting, onBack = ::stopSelecting)
+  Box(modifier = modifier.fillMaxSize()) {
+    FluidListDetailScaffold(
+      ambient = FeatureIdentity.Communications.ambient(),
+      modifier = Modifier.fillMaxSize(),
+      list = { isTwoPane ->
+        if (twoPane != isTwoPane) twoPane = isTwoPane
+        FluidScreen(
+          modifier = Modifier.fillMaxWidth(),
+          title = "Bacheca",
+          ambient = FeatureIdentity.Communications.ambient(),
+          subtitle = state.syncStatus.lastSyncLabel(),
+          titleFacets = titleFacets,
+          onBack = onBack.takeUnless { selecting },
+          toolbar = {
+            if (selecting) {
+              text("stop-selecting", "Fine", ::stopSelecting)
+              text(
+                id = "mark-selection-read",
+                text = if (eligibleSelection.isEmpty()) "Segna lette" else "Segna lette (${eligibleSelection.size})",
+                onClick = { viewModel.markSelectedAsRead(eligibleSelection) },
+                enabled = eligibleSelection.isNotEmpty() && !state.isSubmittingAction,
+              )
             } else {
-              listState.scrollToItem(anchor.itemIndex, railSettleOffsetPx)
-              if (motion == FluidSectionSelectionMotion.Animated) {
-                listState.animateScrollToItem(anchor.itemIndex)
+              sync(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
+              button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
+              if (selectedTab == TAB_BOARD && totalUnreadCount > 0) {
+                text("select", "Seleziona", onClick = {
+                  viewModel.dismissDetail()
+                  selecting = true
+                }, enabled = !state.isSubmittingAction)
               }
             }
-          }
-        },
-      )
-    },
-  ) {
-    // Whatever the sync could not deliver, said where the missing data would have been. Reserved
-    // only when there is something to say, so an ordinary page keeps its first item at the top.
-    if (state.syncStatus.noticeMessage() != null) {
-      item {
-        FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
-      }
-    }
-    item {
-      FeatureHero(
-        identity = FeatureIdentity.Communications,
-        eyebrow = "Centro messaggi",
-        value = totalUnreadCount.toString(),
-        label = "da leggere",
-        icon = if (totalUnreadCount > 0) Icons.Rounded.MarkEmailUnread else Icons.Rounded.Forum,
-      )
-    }
-    item {
-      FluidPillTabs(
-        options = listOf(TAB_BOARD, TAB_NOTES),
-        selected = selectedTab,
-        onSelect = { selectedTab = it },
-      )
-    }
-    if (selectedTab == TAB_BOARD) {
-      val unreadCount = filteredCommunications.count { !it.read }
-      item {
-        FluidPillTabs(
-          options = listOf(FILTER_ALL, FILTER_UNREAD),
-          selected = selectedFilter,
-          onSelect = { selectedFilter = it },
-        )
-      }
-      if (unreadCount > 0) {
-          item {
-              dev.antigravity.fluidengine.ui.fluid.FluidChip(
-                  label = "Segna tutte come lette",
-                  selected = false,
-                  onClick = viewModel::markAllAsRead
-              )
-          }
-      }
-      if (filteredCommunications.isEmpty()) {
-        item {
-          FluidEmptyState(
-            title = "Nessuna comunicazione visibile",
-            detail = "Nuove circolari e messaggi compariranno qui con stato di lettura, allegati e azioni richieste.",
-          )
-        }
-      } else {
-        boardSections.forEach { section ->
-          item(
-            key = "communication-month:${section.key}",
-            contentType = "archive-month-header",
-          ) {
-            FluidSectionHeader(section.label)
-          }
-          // Un mese e' un pannello, non venti pannelli.
-          //
-          // Le righe erano `items()` separate e senza sfondo: testo appoggiato sulla pagina, che
-          // sopra un fondale colorato non e' piu' una lista ma un elenco che galleggia. Il vetro
-          // pero' va sul contenitore — venti superfici di vetro alte 80 dp costano venti
-          // registrazioni di layer per un effetto che nessuno distingue da una — quindi il gruppo
-          // e' un item solo e il mese intero ci sta dentro.
-          //
-          // Il prezzo e' `animateItem()`, che funziona solo su un item diretto della lista: le
-          // righe non si riordinano piu' con un'animazione propria. Nessuna di queste liste
-          // riordina niente mentre la guardi; arrivano gia' ordinate dal database.
-          fluidGlassGroups(
-            items = section.items,
-            key = "communication-month-group:${section.key}",
-          ) { communication ->
-            var rowBounds by remember { mutableStateOf<Rect?>(null) }
-            FluidListRow(
-              // La riga smette di disegnarsi mentre il suo dettaglio e' aperto: il pannello che ne
-              // esce e' vetro, e la riga si vedeva attraverso — due bordi uno dentro l'altro e il
-              // titolo leggibile due volte.
-              modifier = Modifier.fluidExpandOrigin { rowBounds = it },
-              title = communication.title,
-              subtitle = communication.sender.ifBlank { "Bacheca scuola" },
-              eyebrow = communication.date.toReadableDate(),
-              meta = communication.contentPreview.takeIf { it.isNotBlank() },
-              tone = communicationTone(communication),
-              leading = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
-              labels = {
-                FluidStatusBadge(
-                  label = communicationBadgeLabel(communication),
-                  tone = communicationTone(communication),
+          },
+              search = FluidSearchSpec(
+                query = if (selectedTab == TAB_BOARD) boardQuery else noteQuery,
+                onQueryChange = { if (selectedTab == TAB_BOARD) boardQuery = it else noteQuery = it },
+                placement = FluidSearchPlacement.TopBar,
+                prompt = if (selectedTab == TAB_BOARD) "Cerca comunicazioni" else "Cerca note",
+              ),
+              isRefreshing = state.isRefreshing,
+              onRefresh = viewModel::refresh,
+              itemSpacing = 18.dp,
+              listState = listState,
+              overlay = { backdrop ->
+                FluidSectionIndex(
+                  sections = sectionAnchors,
+                  activeSectionKey = activeSectionKey,
+                  visible = sectionAnchors.size >= 3 &&
+                    (listState.canScrollBackward || listState.canScrollForward),
+                  backdrop = backdrop,
+                  modifier = Modifier.align(Alignment.CenterEnd),
+                  onSelectSection = { anchor, motion ->
+                    listScope.launch {
+                      listState.stopScroll()
+                      val currentIndex = listState.firstVisibleItemIndex
+                      val nearby = kotlin.math.abs(anchor.itemIndex - currentIndex) <= 8
+                      if (motion == FluidSectionSelectionMotion.Animated && nearby) {
+                        listState.animateScrollToItem(anchor.itemIndex)
+                      } else {
+                        listState.scrollToItem(anchor.itemIndex, railSettleOffsetPx)
+                        if (motion == FluidSectionSelectionMotion.Animated) {
+                          listState.animateScrollToItem(anchor.itemIndex)
+                        }
+                      }
+                    }
+                  },
                 )
               },
-              onClick = {
-                detailOrigin = rowBounds
-                viewModel.openCommunication(communication.pubId, communication.evtCode)
-              },
-              selected = twoPane &&
-                state.selectedCommunication?.communication?.id == communication.id,
-              disclosure = !twoPane,
-              // La pressione lunga dice cosa sa fare: aprire, firmare senza aprire (quando il
-              // registro chiede la conferma), andare dritti agli allegati, segnare come letta,
-              // condividere. Le voci condizionali compaiono solo quando l'azione esiste davvero:
-              // un menu che promette cose finte e' peggio di un menu corto.
-              contextActions = {
-                buildList {
-                  add(
-                    FluidContextAction(
-                      label = "Apri",
-                      icon = Icons.Rounded.Campaign,
-                      onClick = {
-                        detailOrigin = rowBounds
-                        viewModel.openCommunication(communication.pubId, communication.evtCode)
-                      },
-                    ),
-                  )
-                  if (communication.needsAck) {
-                    add(
-                      FluidContextAction(
-                        label = "Firma per confermare",
-                        icon = Icons.Rounded.Draw,
-                        onClick = {
-                          viewModel.acknowledgeFromList(communication.pubId, communication.evtCode)
-                        },
-                      ),
-                    )
-                  }
-                  // Direttamente l'allegato, non il dettaglio che lo contiene: una voce "Apri
-                  // allegato" che apriva il pop-up completo era una promessa non mantenuta. Con
-                  // piu' allegati, una voce ciascuno — col nome, cosi' si sceglie dal menu stesso.
-                  val openableAttachments = communication.noticeboardAttachments
-                    .filter { !it.url.isNullOrBlank() }
-                  openableAttachments.take(4).forEach { attachment ->
-                    add(
-                      FluidContextAction(
-                        label = if (openableAttachments.size == 1) {
-                          "Apri allegato"
-                        } else {
-                          "Apri ${attachment.name.ifBlank { "allegato" }}"
-                        },
-                        icon = Icons.Rounded.AttachFile,
-                        onClick = {
-                          viewModel.openAttachment(
-                            RemoteAttachment(
-                              id = attachment.id,
-                              name = attachment.name,
-                              url = attachment.url,
-                              mimeType = attachment.mimeType,
-                              portalOnly = attachment.portalOnly,
-                            ),
-                            context,
-                          )
-                        },
-                      ),
-                    )
-                  }
-                  if (!communication.read) {
-                    add(
-                      FluidContextAction(
-                        label = "Segna come letta",
-                        icon = Icons.Rounded.MarkEmailRead,
-                        onClick = { viewModel.markCommunicationRead(communication.id) },
-                      ),
-                    )
-                  }
-                  add(
-                    FluidContextAction(
-                      label = "Condividi",
-                      icon = Icons.Rounded.Share,
-                      onClick = { shareCommunication(context, communication) },
-                    ),
+            ) {
+              // Whatever the sync could not deliver, said where the missing data would have been. Reserved
+              // only when there is something to say, so an ordinary page keeps its first item at the top.
+              if (includeSyncNotice) {
+                item {
+                  FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
+                }
+              }
+              item {
+                FeatureHero(
+                  identity = FeatureIdentity.Communications,
+                  eyebrow = "Centro messaggi",
+                  value = totalUnreadCount.toString(),
+                  label = "da leggere",
+                  icon = if (totalUnreadCount > 0) FluidIcons.MarkEmailUnread else FluidIcons.Forum,
+                )
+              }
+              item {
+                FluidGlassTabs(
+                  label = { it },
+                  options = listOf(TAB_BOARD, TAB_NOTES),
+                  selected = selectedTab,
+                  onSelect = {
+                    if (selectedTab != it) stopSelecting()
+                    selectedTab = it
+                  },
+                )
+              }
+              if (selectedTab == TAB_BOARD) {
+                item {
+                  FluidGlassTabs(
+                    label = { it },
+                    options = listOf(FILTER_ALL, FILTER_UNREAD),
+                    selected = selectedFilter,
+                    onSelect = { selectedFilter = it },
                   )
                 }
-              },
-              animatePress = true,
-            )
-          }
+                if (includeMarkAll) {
+                  item {
+                    FluidChip(
+                      label = "Segna tutte come lette",
+                      selected = false,
+                      onClick = viewModel::markAllAsRead,
+                    )
+                  }
+                }
+                if (filteredCommunications.isEmpty()) {
+                  item {
+                    FluidEmptyState(
+                      title = "Nessuna comunicazione visibile",
+                      detail = when {
+                        boardQuery.isNotBlank() -> "Prova con un altro titolo, mittente o categoria."
+                        selectedFilter == FILTER_UNREAD -> "Non ci sono comunicazioni da leggere."
+                        else -> "Nuove circolari e messaggi compariranno qui con stato di lettura, allegati e azioni richieste."
+                      },
+                    )
+                  }
+                } else {
+                  boardSections.forEach { section ->
+                    item(
+                      key = "communication-month:${section.key}",
+                      contentType = "archive-month-header",
+                    ) {
+                      FluidSectionHeader(section.label)
+                    }
+                    // Un mese e' un pannello, non venti pannelli.
+                    //
+                    // Le righe erano `items()` separate e senza sfondo: testo appoggiato sulla pagina, che
+                    // sopra un fondale colorato non e' piu' una lista ma un elenco che galleggia. Il vetro
+                    // pero' va sul contenitore — venti superfici di vetro alte 80 dp costano venti
+                    // registrazioni di layer per un effetto che nessuno distingue da una — quindi il gruppo
+                    // e' un item solo e il mese intero ci sta dentro.
+                    //
+                    // Il prezzo e' `animateItem()`, che funziona solo su un item diretto della lista: le
+                    // righe non si riordinano piu' con un'animazione propria. Nessuna di queste liste
+                    // riordina niente mentre la guardi; arrivano gia' ordinate dal database.
+                    fluidGlassGroups(
+                      items = section.items,
+                      key = "communication-month-group:${section.key}",
+                    ) { communication ->
+                      var rowBounds by remember { mutableStateOf<Rect?>(null) }
+                      val toggleSelection = { checked: Boolean ->
+                        selectedIdList = if (checked) {
+                          (selectedIds + communication.id).toList()
+                        } else {
+                          selectedIdList - communication.id
+                        }
+                      }
+                      FluidListRow(
+                        // La riga smette di disegnarsi mentre il suo dettaglio e' aperto: il pannello che ne
+                        // esce e' vetro, e la riga si vedeva attraverso — due bordi uno dentro l'altro e il
+                        // titolo leggibile due volte.
+                        modifier = Modifier.fluidExpandOrigin { rowBounds = it },
+                        title = communication.title,
+                        subtitle = communication.sender.ifBlank { "Bacheca scuola" },
+                        eyebrow = communication.date.toReadableDate(),
+                        meta = communication.contentPreview.takeIf { it.isNotBlank() },
+                        tone = communicationTone(communication),
+                        leading = {
+                          if (selecting && !communication.read) {
+                            FluidCheckbox(
+                              checked = communication.id in eligibleSelection,
+                              onCheckedChange = toggleSelection,
+                              enabled = !state.isSubmittingAction,
+                              contentDescription = "Seleziona ${communication.title}",
+                            )
+                          } else {
+                            FluidIcon(FluidIcons.Campaign, contentDescription = null)
+                          }
+                        },
+                        labels = {
+                          FluidStatusBadge(
+                            label = communicationBadgeLabel(communication),
+                            tone = communicationTone(communication),
+                          )
+                        },
+                        onClick = if (selecting) {
+                          if (communication.read || state.isSubmittingAction) null
+                          else ({ toggleSelection(communication.id !in eligibleSelection) })
+                        } else {
+                          {
+                            detailOrigin = rowBounds
+                            viewModel.openCommunication(communication.pubId, communication.evtCode)
+                          }
+                        },
+                        selected = if (selecting) communication.id in eligibleSelection else
+                          twoPane && state.selectedCommunication?.communication?.id == communication.id,
+                        disclosure = !twoPane && !selecting,
+                        leadingTile = !selecting || communication.read,
+                        // La pressione lunga dice cosa sa fare: aprire, firmare senza aprire (quando il
+                        // registro chiede la conferma), andare dritti agli allegati, segnare come letta,
+                        // condividere. Le voci condizionali compaiono solo quando l'azione esiste davvero:
+                        // un menu che promette cose finte e' peggio di un menu corto.
+                        contextActions = if (selecting) null else ({
+                          buildList {
+                            add(
+                              FluidContextAction(
+                                label = "Apri",
+                                icon = FluidIcons.Campaign,
+                                onClick = {
+                                  detailOrigin = rowBounds
+                                  viewModel.openCommunication(communication.pubId, communication.evtCode)
+                                },
+                              ),
+                            )
+                            if (communication.needsAck) {
+                              add(
+                                FluidContextAction(
+                                  label = "Firma per confermare",
+                                  icon = FluidIcons.Edit,
+                                  onClick = {
+                                    viewModel.acknowledgeFromList(communication.pubId, communication.evtCode, onSent)
+                                  },
+                                ),
+                              )
+                            }
+                            // Direttamente l'allegato, non il dettaglio che lo contiene: una voce "Apri
+                            // allegato" che apriva il pop-up completo era una promessa non mantenuta. Con
+                            // piu' allegati, una voce ciascuno — col nome, cosi' si sceglie dal menu stesso.
+                            val openableAttachments = communication.noticeboardAttachments
+                              .filter { !it.url.isNullOrBlank() }
+                            openableAttachments.take(4).forEach { attachment ->
+                              add(
+                                FluidContextAction(
+                                  label = if (openableAttachments.size == 1) {
+                                    "Apri allegato"
+                                  } else {
+                                    "Apri ${attachment.name.ifBlank { "allegato" }}"
+                                  },
+                                  icon = FluidIcons.AttachFile,
+                                  onClick = {
+                                    viewModel.openAttachment(
+                                      RemoteAttachment(
+                                        id = attachment.id,
+                                        name = attachment.name,
+                                        url = attachment.url,
+                                        mimeType = attachment.mimeType,
+                                        portalOnly = attachment.portalOnly,
+                                      ),
+                                      context,
+                                    )
+                                  },
+                                ),
+                              )
+                            }
+                            if (!communication.read) {
+                              add(
+                                FluidContextAction(
+                                  label = "Segna come letta",
+                                  icon = FluidIcons.MarkEmailRead,
+                                  onClick = { viewModel.markCommunicationRead(communication.id) },
+                                ),
+                              )
+                            }
+                            add(
+                              FluidContextAction(
+                                label = "Condividi",
+                                icon = FluidIcons.Share,
+                                onClick = { shareCommunication(context, communication) },
+                              ),
+                            )
+                          }
+                        }),
+                        animatePress = true,
+                      )
+                    }
 
-        }
+                  }
+                }
+              } else {
+                item(key = "notes:unread-filter") {
+                  FluidChip(
+                    label = FILTER_UNREAD,
+                    selected = onlyUnreadNotes,
+                    onClick = { onlyUnreadNotes = !onlyUnreadNotes },
+                  )
+                }
+                if (filteredNotes.isEmpty()) {
+                  item {
+                    FluidEmptyState(
+                      title = "Nessuna nota disponibile",
+                      detail = when {
+                        noteQuery.isNotBlank() -> "Prova con un altro titolo, autore o categoria."
+                        onlyUnreadNotes -> "Non ci sono note da leggere."
+                        else -> "Note disciplinari, annotazioni e richiami compariranno qui in forma sintetica e chiara."
+                      },
+                    )
+                  }
+                } else {
+                  noteSections.forEach { section ->
+                    item(
+                      key = "note-month:${section.key}",
+                      contentType = "archive-month-header",
+                    ) {
+                      FluidSectionHeader(section.label)
+                    }
+                    fluidGlassGroups(
+                      items = section.items,
+                      key = "note-month-group:${section.key}",
+                    ) { note ->
+                      var rowBounds by remember { mutableStateOf<Rect?>(null) }
+                      FluidListRow(
+                        modifier = Modifier.fluidExpandOrigin { rowBounds = it },
+                        title = note.title.ifBlank { note.author.uppercase(italianLocale) },
+                        subtitle = note.categoryLabel,
+                        eyebrow = note.date.toReadableDate(),
+                        meta = note.contentPreview.takeIf { it.isNotBlank() },
+                        tone = noteTone(note),
+                        leading = { FluidIcon(FluidIcons.Gavel, contentDescription = null) },
+                        labels = {
+                          FluidStatusBadge(
+                            label = if (note.read) "LETTA" else "NOTA",
+                            tone = noteTone(note),
+                          )
+                        },
+                        onClick = {
+                          detailOrigin = rowBounds
+                          viewModel.openNote(note.id, note.categoryCode)
+                        },
+                        selected = twoPane && state.selectedNote?.note?.id == note.id,
+                        disclosure = !twoPane,
+                        contextActions = {
+                          listOf(
+                            FluidContextAction(
+                              label = "Apri",
+                              icon = FluidIcons.Gavel,
+                              onClick = {
+                                detailOrigin = rowBounds
+                                viewModel.openNote(note.id, note.categoryCode)
+                              },
+                            ),
+                            FluidContextAction(
+                              label = "Condividi",
+                              icon = FluidIcons.Share,
+                              onClick = { shareNote(context, note) },
+                            ),
+                          )
+                        },
+                        animatePress = true,
+                      )
+                    }
+
+                  }
+                }
+              }
+            }
+          },
+          detail = {
+            CommunicationsDetailPane(
+              state = state,
+              order = { item ->
+                when (item) {
+                  is CommunicationsPaneItem.Board ->
+                    filteredCommunications.indexOfFirst { it.id == item.detail.communication.id }
+                  is CommunicationsPaneItem.NoteItem ->
+                    filteredNotes.indexOfFirst { it.id == item.detail.note.id }
+                  null -> null
+                }?.takeIf { it >= 0 }
+              },
+              viewModel = viewModel,
+              context = context,
+              onUpload = onUpload,
+              onSent = onSent,
+            )
+          },
+        )
+
+      // Il portale conserva il dettaglio durante l'animazione di uscita e si disegna sull'host radice sopra la tab bar.
+      FluidGlassModalPortal(
+        item = state.selectedCommunication.takeIf { !twoPane },
+        onDismissRequest = viewModel::dismissDetail,
+        origin = { detailOrigin },
+        paneTitle = "Dettaglio comunicazione",
+      ) { detail ->
+        CommunicationDetailContent(
+          detail = detail,
+          isSubmittingAction = state.isSubmittingAction,
+          viewModel = viewModel,
+          context = context,
+          onUpload = onUpload,
+          onSent = onSent,
+        )
       }
-    } else {
-      if (state.notes.isEmpty()) {
-        item {
-          FluidEmptyState(
-            title = "Nessuna nota disponibile",
-            detail = "Note disciplinari, annotazioni e richiami compariranno qui in forma sintetica e chiara.",
+
+      FluidGlassModalPortal(
+        item = state.selectedNote.takeIf { !twoPane },
+        onDismissRequest = viewModel::dismissDetail,
+        origin = { detailOrigin },
+        paneTitle = "Dettaglio nota",
+      ) { noteDetail ->
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          Text(
+            text = noteDetail.note.title.ifBlank { noteDetail.note.categoryLabel },
+            style = MaterialTheme.typography.headlineSmall,
           )
-        }
-      } else {
-        noteSections.forEach { section ->
-          item(
-            key = "note-month:${section.key}",
-            contentType = "archive-month-header",
-          ) {
-            FluidSectionHeader(section.label)
-          }
-          fluidGlassGroups(
-            items = section.items,
-            key = "note-month-group:${section.key}",
-          ) { note ->
-            var rowBounds by remember { mutableStateOf<Rect?>(null) }
-            FluidListRow(
-              modifier = Modifier.fluidExpandOrigin { rowBounds = it },
-              title = note.title.ifBlank { note.author.uppercase(italianLocale) },
-              subtitle = note.categoryLabel,
-              eyebrow = note.date.toReadableDate(),
-              meta = note.contentPreview.takeIf { it.isNotBlank() },
-              tone = noteTone(note),
-              leading = { Icon(Icons.Rounded.Gavel, contentDescription = null) },
-              labels = {
-                FluidStatusBadge(
-                  label = if (note.read) "LETTA" else "NOTA",
-                  tone = noteTone(note),
-                )
-              },
-              onClick = {
-                detailOrigin = rowBounds
-                viewModel.openNote(note.id, note.categoryCode)
-              },
-              selected = twoPane && state.selectedNote?.note?.id == note.id,
-              disclosure = !twoPane,
-              contextActions = {
-                listOf(
-                  FluidContextAction(
-                    label = "Apri",
-                    icon = Icons.Rounded.Gavel,
-                    onClick = {
-                      detailOrigin = rowBounds
-                      viewModel.openNote(note.id, note.categoryCode)
-                    },
-                  ),
-                  FluidContextAction(
-                    label = "Condividi",
-                    icon = Icons.Rounded.Share,
-                    onClick = { shareNote(context, note) },
-                  ),
-                )
-              },
-              animatePress = true,
-            )
-          }
-
+          Text(noteDetail.content)
         }
       }
+
+      state.attachmentDialog?.let { dialog ->
+        AttachmentDownloadDialog(
+          state = dialog,
+          onDismiss = viewModel::dismissAttachmentDialog,
+        )
+      }
+      if (rootConfirmation == null) {
+        FluidFullScreenConfirmation(state = localConfirmation)
+      }
     }
-  }
-  }
-    },
-    detail = {
-      CommunicationsDetailPane(
-        state = state,
-        order = { item ->
-          when (item) {
-            is CommunicationsPaneItem.Board ->
-              filteredCommunications.indexOfFirst { it.id == item.detail.communication.id }
-            is CommunicationsPaneItem.NoteItem ->
-              state.notes.indexOfFirst { it.id == item.detail.note.id }
-            null -> null
-          }?.takeIf { it >= 0 }
-        },
-        viewModel = viewModel,
-        context = context,
-        onUpload = onUpload,
-      )
-    },
-  )
-
-  // Il dettaglio esisteva tre volte — una rotta, uno sheet inline, un terzo sheet per le azioni.
-  // Ora e' questo portale e basta: dichiarato qui, accanto allo stato che legge, e disegnato alla
-  // radice dell'app sopra la tab bar, dove il vetro campiona davvero la pagina.
-  //
-  // La variante con `item` e' quella che sopravvive alla propria chiusura: e' il portale a
-  // conservare l'ultimo dettaglio non-null e a ripassarlo a questa lambda per tutta l'uscita.
-  // Catturare il valore in proprio non bastava — la lambda e' un contenitore mutabile e al primo
-  // frame della chiusura le sue catture erano gia' null, quindi il testo spariva di colpo mentre lo
-  // scrim restava a sfumare da solo.
-  FluidGlassModalPortal(
-    item = state.selectedCommunication.takeIf { !twoPane },
-    onDismissRequest = viewModel::dismissDetail,
-    origin = { detailOrigin },
-    paneTitle = "Dettaglio comunicazione",
-  ) { detail ->
-    CommunicationDetailContent(
-      detail = detail,
-      isSubmittingAction = state.isSubmittingAction,
-      viewModel = viewModel,
-      context = context,
-      onUpload = onUpload,
-    )
-  }
-
-  FluidGlassModalPortal(
-    item = state.selectedNote.takeIf { !twoPane },
-    onDismissRequest = viewModel::dismissDetail,
-    origin = { detailOrigin },
-    paneTitle = "Dettaglio nota",
-  ) { noteDetail ->
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 24.dp, vertical = 20.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      Text(
-        text = noteDetail.note.title.ifBlank { noteDetail.note.categoryLabel },
-        style = MaterialTheme.typography.headlineSmall,
-      )
-      Text(noteDetail.content)
-    }
-  }
-
-  state.attachmentDialog?.let { dialog ->
-    AttachmentDownloadDialog(
-      state = dialog,
-      onDismiss = viewModel::dismissAttachmentDialog,
-    )
-  }
 }
 
 /**
@@ -1153,12 +1344,18 @@ private fun CommunicationDetailContent(
   viewModel: CommunicationsViewModel,
   context: Context,
   onUpload: (CommunicationDetail) -> Unit,
+  onSent: (String) -> Unit,
   // Dentro il pannello di dettaglio scorre la pagina che lo contiene, con i suoi margini: il corpo
   // non deve scorrere per conto suo ne' aggiungerne altri.
   inPane: Boolean = false,
 ) {
   var replyDraft by rememberSaveable(detail.communication.id, detail.replyText) {
     mutableStateOf(detail.replyText.orEmpty())
+  }
+  var replyError by remember(detail.communication.id) { mutableStateOf<String?>(null) }
+  var pendingAction by remember(detail.communication.id) { mutableStateOf<NoticeboardActionType?>(null) }
+  LaunchedEffect(isSubmittingAction) {
+    if (!isSubmittingAction) pendingAction = null
   }
   Column(
     modifier = if (inPane) {
@@ -1197,38 +1394,73 @@ private fun CommunicationDetailContent(
       if (!inPane && !detail.communication.category.isNullOrBlank()) {
         FluidStatusBadge(label = detail.communication.category!!, tone = FluidTone.Info)
       }
+    }
+    val quickAttachment = detail.communication.noticeboardAttachments
+      .filter { !it.url.isNullOrBlank() }.singleOrNull()
+    FluidGlassButtonGroup(
+      label = "Azioni comunicazione",
+      style = if (inPane) FluidGlassButtonStyle.Glass else
+        FluidGlassButtonStyle.Filled(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+      FluidGlassButtonGroupItem(
+        icon = FluidIcons.Share,
+        contentDescription = "Condividi",
+        onClick = { shareCommunication(context, detail.communication) },
+      )
+      if (quickAttachment != null) {
+        FluidGlassButtonGroupSeparator()
+        FluidGlassButtonGroupItem(
+          icon = FluidIcons.AttachFile,
+          contentDescription = "Apri allegato",
+          onClick = {
+            viewModel.openAttachment(
+              RemoteAttachment(
+                id = quickAttachment.id,
+                name = quickAttachment.name,
+                url = quickAttachment.url,
+                mimeType = quickAttachment.mimeType,
+                portalOnly = quickAttachment.portalOnly,
+              ),
+              context,
+            )
+          },
+          enabled = !isSubmittingAction,
+        )
+      }
       if (!detail.communication.read) {
-        FluidButton(
-          text = "Segna come letta",
+        FluidGlassButtonGroupSeparator()
+        FluidGlassButtonGroupItem(
+          icon = FluidIcons.MarkEmailRead,
+          contentDescription = "Segna come letta",
           onClick = { viewModel.markCommunicationRead(detail.communication.id) },
-          style = FluidButtonStyle.Tinted,
-          fillWidth = true,
+          enabled = !isSubmittingAction,
         )
       }
     }
-    val rendered = remember(detail.content, detail.communication.title) {
-      renderCommunicationContent(detail.content, detail.communication.title)
-    }
-    if (rendered.isBlank()) {
-      Text(
-        text = "Nessun contenuto fornito dal registro per questa comunicazione.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    } else {
-      Text(text = rendered)
-    }
+    CommunicationBody(detail, context)
     val canReply = shouldShowReplyComposer(detail)
     if (canReply) {
       FluidSectionHeader("Risposta")
       FluidTextField(
         value = replyDraft,
-        onValueChange = { replyDraft = it },
+        onValueChange = {
+          replyDraft = it
+          replyError = null
+        },
         modifier = Modifier.fillMaxWidth(),
         label = if (detail.replyText != null) "Risposta inviata" else "Scrivi una risposta",
         readOnly = detail.replyText != null,
+        enabled = !isSubmittingAction,
+        singleLine = false,
         minLines = 3,
+        clearDroplet = true,
+        glass = inPane,
+        isError = replyError != null,
+        supportingText = if (inPane) null else replyError,
       )
+      if (inPane) {
+        FluidInputErrorPill(message = replyError)
+      }
     }
     if (detail.communication.noticeboardAttachments.isNotEmpty()) {
       FluidSectionHeader("Allegati")
@@ -1241,7 +1473,7 @@ private fun CommunicationDetailContent(
       // superficie — cioe' niente che dicesse che erano oggetti, tantomeno oggetti da toccare. E la
       // graffetta stava a destra insieme alla freccia e al badge, che e' il posto dove si mettono
       // gli *stati*, non l'identita' di una cosa: davanti, come tessera, dice cos'e' la riga.
-      FluidListGroup(glass = true) {
+      FluidListGroup(glass = inPane) {
         detail.communication.noticeboardAttachments.forEachIndexed { index, attachment ->
         if (index > 0) FluidListDivider()
         val hasUrl = !attachment.url.isNullOrBlank()
@@ -1252,9 +1484,9 @@ private fun CommunicationDetailContent(
           subtitle = if (hasUrl) "Tocca per aprire" else "Non scaricabile dall'app",
           tone = if (hasUrl) FluidTone.Info else FluidTone.Neutral,
           leading = {
-            Icon(Icons.Rounded.AttachFile, contentDescription = null)
+            FluidIcon(FluidIcons.AttachFile, contentDescription = null)
           },
-          onClick = if (hasUrl) {
+          onClick = if (hasUrl && !isSubmittingAction) {
             {
               viewModel.openAttachment(
                 RemoteAttachment(
@@ -1275,19 +1507,29 @@ private fun CommunicationDetailContent(
         }
       }
     }
-    if (isSubmittingAction) {
-      FluidLoading()
-    } else {
-      CommunicationActions(
-        detail = detail,
-        canReply = canReply,
-        replyDraft = replyDraft,
-        onAcknowledge = { viewModel.acknowledge(detail) },
-        onReply = { viewModel.reply(detail, replyDraft) },
-        onJoin = { viewModel.join(detail) },
-        onUpload = { onUpload(detail) },
-      )
-    }
+    CommunicationActions(
+      detail = detail,
+      canReply = canReply,
+      isSubmitting = isSubmittingAction,
+      pendingAction = pendingAction,
+      onAcknowledge = {
+        pendingAction = NoticeboardActionType.ACKNOWLEDGE
+        viewModel.acknowledge(detail, onSent)
+      },
+      onReply = {
+        if (replyDraft.isBlank()) {
+          replyError = "Scrivi una risposta prima di inviarla."
+        } else {
+          pendingAction = NoticeboardActionType.REPLY
+          viewModel.reply(detail, replyDraft, onSent)
+        }
+      },
+      onJoin = {
+        pendingAction = NoticeboardActionType.JOIN
+        viewModel.join(detail, onSent)
+      },
+      onUpload = { onUpload(detail) },
+    )
     // Niente pulsante "Chiudi": un pop-up che tiene la pagina visibile dietro di se' si chiude
     // come ci si aspetta — toccando la pagina, o con back. Un pulsantone pieno in fondo diceva
     // "questa e' una schermata", che e' esattamente cio' che il modale non e'.
@@ -1322,6 +1564,7 @@ private fun CommunicationsDetailPane(
   viewModel: CommunicationsViewModel,
   context: Context,
   onUpload: (CommunicationDetail) -> Unit,
+  onSent: (String) -> Unit,
 ) {
   val item: CommunicationsPaneItem? = state.selectedCommunication?.let(CommunicationsPaneItem::Board)
     ?: state.selectedNote?.let(CommunicationsPaneItem::NoteItem)
@@ -1334,24 +1577,13 @@ private fun CommunicationsDetailPane(
       null -> FluidDetailPlaceholder(
         title = "Nessuna comunicazione aperta",
         message = "Scegli una circolare o una nota dall'elenco per leggerla qui.",
-        icon = Icons.Rounded.Forum,
+        icon = FluidIcons.Forum,
       )
       is CommunicationsPaneItem.Board -> FluidScreen(
         title = shown.detail.communication.category?.takeIf { it.isNotBlank() } ?: "Circolare",
         subtitle = shown.detail.communication.sender.ifBlank { "Bacheca scuola" },
         ambient = FeatureIdentity.Communications.ambient(),
-        actions = {
-          FluidBarAction(
-            icon = Icons.Rounded.Share,
-            contentDescription = "Condividi",
-            onClick = { shareCommunication(context, shown.detail.communication) },
-          )
-          FluidBarAction(
-            icon = Icons.Rounded.Close,
-            contentDescription = "Chiudi",
-            onClick = viewModel::dismissDetail,
-          )
-        },
+        toolbar = { close(onClick = viewModel::dismissDetail, label = "Chiudi") },
       ) {
         item(key = shown.key) {
           CommunicationDetailContent(
@@ -1360,6 +1592,7 @@ private fun CommunicationsDetailPane(
             viewModel = viewModel,
             context = context,
             onUpload = onUpload,
+            onSent = onSent,
             inPane = true,
           )
         }
@@ -1368,17 +1601,9 @@ private fun CommunicationsDetailPane(
         title = shown.detail.note.categoryLabel.ifBlank { "Nota" },
         subtitle = shown.detail.note.date.toReadableDate(),
         ambient = FeatureIdentity.Communications.ambient(),
-        actions = {
-          FluidBarAction(
-            icon = Icons.Rounded.Share,
-            contentDescription = "Condividi",
-            onClick = { shareNote(context, shown.detail.note) },
-          )
-          FluidBarAction(
-            icon = Icons.Rounded.Close,
-            contentDescription = "Chiudi",
-            onClick = viewModel::dismissDetail,
-          )
+        toolbar = {
+          button("share-note", FluidIcons.Share, "Condividi", onClick = { shareNote(context, shown.detail.note) })
+          close(onClick = viewModel::dismissDetail, label = "Chiudi")
         },
       ) {
         item(key = shown.key) {
@@ -1394,13 +1619,6 @@ private fun CommunicationsDetailPane(
     }
   }
 }
-
-private fun CommunicationDetail.hasTransactionalActions(): Boolean =
-  !communication.read ||
-    shouldShowAcknowledgeAction(this) ||
-    shouldShowReplyComposer(this) ||
-    shouldShowJoinAction(this) ||
-    shouldShowUploadAction(this)
 
 @Composable
 private fun AttachmentDownloadDialog(
@@ -1433,53 +1651,67 @@ private fun AttachmentDownloadDialog(
 private fun CommunicationActions(
   detail: CommunicationDetail,
   canReply: Boolean,
-  replyDraft: String,
+  isSubmitting: Boolean,
+  pendingAction: NoticeboardActionType?,
   onAcknowledge: () -> Unit,
   onReply: () -> Unit,
   onJoin: () -> Unit,
   onUpload: () -> Unit,
 ) {
-  val canAck = shouldShowAcknowledgeAction(detail)
-  val canJoin = shouldShowJoinAction(detail)
-  val canUpload = shouldShowUploadAction(detail)
+  val actionStyle = FluidGlassButtonStyle.Filled(
+    MaterialTheme.colorScheme.secondaryContainer,
+    MaterialTheme.colorScheme.onSecondaryContainer,
+  )
+  fun actionState(action: NoticeboardActionType): FluidActionState =
+    if (isSubmitting && pendingAction == action) FluidActionState.Working() else FluidActionState.Idle
 
-  androidx.compose.foundation.layout.Column(
+  Column(
     modifier = Modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    if (canAck) {
-      val ackLabel = "Conferma lettura"
-      FluidButton(
-        text = ackLabel,
+    if (shouldShowAcknowledgeAction(detail)) {
+      FluidDropletActionButton(
+        label = "Conferma lettura",
+        pendingLabel = "Invio…",
+        state = actionState(NoticeboardActionType.ACKNOWLEDGE),
         onClick = onAcknowledge,
-        style = FluidButtonStyle.Tinted,
-        fillWidth = true,
+        icon = FluidIcons.Edit,
+        enabled = !isSubmitting || pendingAction == NoticeboardActionType.ACKNOWLEDGE,
+        modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
+        style = actionStyle,
       )
     }
     if (canReply) {
-      FluidButton(
-        text = if (detail.replyText != null) "Risposta già inviata" else "Invia risposta",
+      FluidDropletActionButton(
+        label = if (detail.replyText != null) "Risposta già inviata" else "Invia risposta",
+        pendingLabel = "Invio…",
+        state = actionState(NoticeboardActionType.REPLY),
         onClick = onReply,
-        modifier = Modifier.fillMaxWidth(),
-        style = FluidButtonStyle.Tinted,
-        enabled = replyDraft.isNotBlank() && detail.replyText == null,
-        fillWidth = true,
+        icon = FluidIcons.Send,
+        enabled = detail.replyText == null && (!isSubmitting || pendingAction == NoticeboardActionType.REPLY),
+        modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
+        style = actionStyle,
       )
     }
-    if (canJoin) {
-      FluidButton(
-        text = "Aderisci",
+    if (shouldShowJoinAction(detail)) {
+      FluidDropletActionButton(
+        label = "Aderisci",
+        pendingLabel = "Invio…",
+        state = actionState(NoticeboardActionType.JOIN),
         onClick = onJoin,
-        style = FluidButtonStyle.Tinted,
-        fillWidth = true,
+        icon = FluidIcons.Check,
+        enabled = !isSubmitting || pendingAction == NoticeboardActionType.JOIN,
+        modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
+        style = actionStyle,
       )
     }
-    if (canUpload) {
+    if (shouldShowUploadAction(detail)) {
       val uploadLabel = detail.actions.firstOrNull { it.type == NoticeboardActionType.UPLOAD }?.label
         ?: "Carica file"
       FluidButton(
         text = uploadLabel,
         onClick = onUpload,
+        enabled = !isSubmitting,
         style = FluidButtonStyle.Plain,
         fillWidth = true,
       )
@@ -1683,13 +1915,69 @@ internal fun communicationsLaunchRequest(
   else -> CommunicationsLaunchRequest.Tab(tabFromRoute(initialTab))
 }
 
+private fun matchesArchiveSearch(query: String, vararg fields: String?): Boolean =
+  query.isBlank() || fields.any { it?.contains(query.trim(), ignoreCase = true) == true }
+
+private val circularTag = Regex("""</?[A-Za-z][A-Za-z0-9:-]*(?=[\s/>])[^>]*>""")
+
+private val circularHtmlSafelist = Safelist.relaxed()
+  .removeTags("img")
+  .removeProtocols("a", "href", "ftp", "mailto")
+
+internal fun sanitizedCircularHtml(content: String): String? {
+  if (!circularTag.containsMatchIn(content)) return null
+  val sanitized = Jsoup.clean(content, circularHtmlSafelist)
+  return sanitized.takeIf { Jsoup.parseBodyFragment(it).body().childrenSize() > 0 }
+}
+
+@Composable
+private fun CommunicationBody(detail: CommunicationDetail, context: Context) {
+  val html = remember(detail.content) { sanitizedCircularHtml(detail.content) }
+  val rendered = remember(detail.content, detail.communication.title) {
+    renderCommunicationContent(detail.content, detail.communication.title)
+  }
+  val plainBody: @Composable () -> Unit = {
+    if (rendered.isBlank()) {
+      Text(
+        text = "Nessun contenuto fornito dal registro per questa comunicazione.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    } else {
+      Text(text = rendered, style = MaterialTheme.typography.bodyLarge)
+    }
+  }
+  if (html != null) {
+    FluidWebContent(
+      html = html,
+      state = rememberFluidWebContentState(),
+      modifier = Modifier.fillMaxWidth(),
+      sizing = FluidWebSizing.WrapContent(),
+      darkening = isDarkAppearance(),
+      onRequest = { FluidWebResponse.Block },
+      onLinkClick = { link ->
+        val uri = Uri.parse(link.url).normalizeScheme()
+        if ((uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
+          runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        }
+      },
+      failure = { plainBody() },
+    )
+  } else {
+    plainBody()
+  }
+}
+
+@Composable
+private fun isDarkAppearance(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
 internal fun renderCommunicationContent(rawContent: String?, title: String): String {
   val raw = rawContent?.trim().orEmpty()
   if (raw.isEmpty()) return ""
   // Se sembra HTML, estrai il testo via JSoup preservando i ritorni a capo dei <br> e dei <p>.
-  val plain = if (raw.contains('<') && raw.contains('>')) {
+  val plain = if (circularTag.containsMatchIn(raw)) {
     runCatching {
-      val doc = org.jsoup.Jsoup.parse(raw)
+      val doc = Jsoup.parse(raw)
       doc.outputSettings().prettyPrint(false)
       val singleBreak = "[[CVEX_BR_1]]"
       val doubleBreak = "[[CVEX_BR_2]]"

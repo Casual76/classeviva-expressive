@@ -16,6 +16,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -308,6 +309,44 @@ class CommunicationsViewModelTest {
     vm.refresh()
 
     coVerify { communicationsRepository.refreshCommunications(force = true) }
+  }
+
+  @Test
+  fun markSelectedAsReadOnlyAttemptsSelectedUnreadRowsAndReportsPartialFailure() = runTest {
+    val first = buildCommunication("first")
+    val second = buildCommunication("second")
+    val read = buildCommunication("read").copy(read = true)
+    val unselected = buildCommunication("unselected")
+    val listed = MutableStateFlow(listOf(first, second, read, unselected))
+    val request = CompletableDeferred<Result<Unit>>()
+    every { communicationsRepository.observeCommunications() } returns listed
+    every { communicationsRepository.observeNotes() } returns flowOf(emptyList())
+    coEvery { communicationsRepository.markCommunicationRead(first.id) } coAnswers {
+      request.await().onSuccess { listed.value = listOf(first.copy(read = true), second, read, unselected) }
+    }
+    coEvery { communicationsRepository.markCommunicationRead(second.id) } returns
+      Result.failure(IllegalStateException("Offline"))
+    val vm = buildViewModel()
+
+    vm.state.test {
+      var loaded = awaitItem()
+      while (loaded.communications.isEmpty()) loaded = awaitItem()
+      val ids = setOf(first.id, second.id, read.id, "removed")
+      vm.markSelectedAsRead(ids)
+      vm.markSelectedAsRead(ids)
+      request.complete(Result.success(Unit))
+
+      var updated = expectMostRecentItem()
+      while (updated.isSubmittingAction || updated.lastMessage == null || !updated.communications.first().read) {
+        updated = awaitItem()
+      }
+      assertEquals(CommunicationsMessageKind.Error, updated.lastMessage?.kind)
+      assertEquals(listOf(second.id, unselected.id), updated.communications.filterNot { it.read }.map { it.id })
+      coVerify(exactly = 2) { communicationsRepository.markCommunicationRead(any()) }
+      coVerify(exactly = 1) { communicationsRepository.markCommunicationRead(first.id) }
+      coVerify(exactly = 1) { communicationsRepository.markCommunicationRead(second.id) }
+      cancelAndIgnoreRemainingEvents()
+    }
   }
 
   @Test

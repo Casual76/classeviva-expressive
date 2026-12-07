@@ -5,9 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -17,6 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.School
 
 /**
  * Il riquadro lilla che apre una pagina di testo: login, impostazioni, consenso dell'assistente.
@@ -62,8 +62,8 @@ fun ClassevivaHeroCard(
           color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
       }
-      trailing?.invoke() ?: Icon(
-        imageVector = Icons.Rounded.School,
+      trailing?.invoke() ?: FluidIcon(
+        imageVector = FluidIcons.School,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.primary,
       )

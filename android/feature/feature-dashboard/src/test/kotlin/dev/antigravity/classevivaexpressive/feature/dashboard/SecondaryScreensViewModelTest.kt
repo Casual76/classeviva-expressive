@@ -5,12 +5,18 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.RepositoryRefreshMetadata
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolbookCourse
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +103,33 @@ class SecondaryScreensViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertEquals(expected.externalUrl, received?.externalUrl)
+  }
+
+  @Test
+  fun meetingBookingSignalsConfirmationOnlyAfterTheRepositorySucceeds() = runTest(testDispatcher) {
+    val teacher = MeetingTeacher(id = "teacher", name = "Docente")
+    val slot = MeetingSlot(id = "slot", teacherId = teacher.id, date = "2026-12-10", startTime = "10:00")
+    val booking = MeetingBooking(id = "booking", teacher = teacher, slot = slot, status = "confirmed")
+    val repository = mockk<MeetingsRepository>()
+    every { repository.observeMeetingTeachers() } returns MutableStateFlow(listOf(teacher))
+    every { repository.observeMeetingSlots() } returns MutableStateFlow(listOf(slot))
+    every { repository.observeMeetingBookings() } returns MutableStateFlow(emptyList())
+    coEvery { repository.refreshMeetings(false) } returns Result.success(emptyList())
+    val response = CompletableDeferred<Result<MeetingBooking>>()
+    coEvery { repository.bookMeeting(slot) } coAnswers { response.await() }
+    val viewModel = MeetingsViewModel(repository)
+    val confirmed = mutableListOf<MeetingBooking>()
+
+    viewModel.selectSlot(slot)
+    viewModel.bookSelectedSlot { confirmed.add(it) }
+    viewModel.bookSelectedSlot { confirmed.add(it) }
+    assertTrue(confirmed.isEmpty())
+
+    response.complete(Result.success(booking))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertEquals(listOf(booking), confirmed)
+    coVerify(exactly = 1) { repository.bookMeeting(slot) }
   }
 
   private fun material(objectType: String) = MaterialItem(

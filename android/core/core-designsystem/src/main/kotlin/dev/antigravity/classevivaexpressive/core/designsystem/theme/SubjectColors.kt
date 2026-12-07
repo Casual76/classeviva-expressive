@@ -8,24 +8,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Calculate
-import androidx.compose.material.icons.rounded.Church
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.HistoryEdu
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.Icon
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawOutline
@@ -49,9 +31,27 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidVividColors
 import dev.antigravity.fluidengine.ui.fluid.fluidRowPressable
+import dev.antigravity.fluidengine.ui.fluid.icons.AccountBalance
+import dev.antigravity.fluidengine.ui.fluid.icons.Bolt
+import dev.antigravity.fluidengine.ui.fluid.icons.Calculate
+import dev.antigravity.fluidengine.ui.fluid.icons.Computer
+import dev.antigravity.fluidengine.ui.fluid.icons.Description
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Gavel
+import dev.antigravity.fluidengine.ui.fluid.icons.Language
+import dev.antigravity.fluidengine.ui.fluid.icons.Map
+import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
+import dev.antigravity.fluidengine.ui.fluid.icons.Palette
+import dev.antigravity.fluidengine.ui.fluid.icons.Psychology
+import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
+import dev.antigravity.fluidengine.ui.fluid.icons.School
+import dev.antigravity.fluidengine.ui.fluid.icons.Science
+import dev.antigravity.fluidengine.ui.fluid.icons.Speed
+import dev.antigravity.fluidengine.ui.fluid.icons.WbSunny
 
 /**
  * Il colore di ogni materia.
@@ -313,22 +313,22 @@ fun SubjectBlock(
  * Una materia senza famiglia (o una supplenza) ha il cappello da scuola, un'ora senza nome l'orologio.
  */
 fun subjectIcon(subject: String?): ImageVector = when (SubjectKeys.keyOf(subject)) {
-  SubjectKeys.Italiano -> Icons.Rounded.AutoStories
-  SubjectKeys.Storia -> Icons.Rounded.HistoryEdu
-  SubjectKeys.Filosofia -> Icons.Rounded.Psychology
-  SubjectKeys.Inglese -> Icons.Rounded.Translate
-  SubjectKeys.Latino, SubjectKeys.Greco -> Icons.Rounded.AccountBalance
-  SubjectKeys.Matematica -> Icons.Rounded.Calculate
-  SubjectKeys.Fisica -> Icons.Rounded.Bolt
-  SubjectKeys.Scienze -> Icons.Rounded.Science
-  SubjectKeys.Informatica -> Icons.Rounded.Computer
-  SubjectKeys.Arte -> Icons.Rounded.Palette
-  SubjectKeys.Motorie -> Icons.AutoMirrored.Rounded.DirectionsRun
-  SubjectKeys.Religione -> Icons.Rounded.Church
-  SubjectKeys.Civica -> Icons.Rounded.Gavel
-  SubjectKeys.Geografia -> Icons.Rounded.Public
-  null -> Icons.Rounded.Schedule
-  else -> Icons.Rounded.School
+  SubjectKeys.Italiano -> FluidIcons.MenuBook
+  SubjectKeys.Storia -> FluidIcons.Description
+  SubjectKeys.Filosofia -> FluidIcons.Psychology
+  SubjectKeys.Inglese -> FluidIcons.Language
+  SubjectKeys.Latino, SubjectKeys.Greco -> FluidIcons.AccountBalance
+  SubjectKeys.Matematica -> FluidIcons.Calculate
+  SubjectKeys.Fisica -> FluidIcons.Bolt
+  SubjectKeys.Scienze -> FluidIcons.Science
+  SubjectKeys.Informatica -> FluidIcons.Computer
+  SubjectKeys.Arte -> FluidIcons.Palette
+  SubjectKeys.Motorie -> FluidIcons.Speed
+  SubjectKeys.Religione -> FluidIcons.WbSunny
+  SubjectKeys.Civica -> FluidIcons.Gavel
+  SubjectKeys.Geografia -> FluidIcons.Map
+  null -> FluidIcons.Schedule
+  else -> FluidIcons.School
 }
 
 /**
@@ -356,6 +356,6 @@ fun SubjectRowIcon(subject: String?) {
       },
     contentAlignment = Alignment.Center,
   ) {
-    Icon(imageVector = subjectIcon(subject), contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+    FluidIcon(imageVector = subjectIcon(subject), contentDescription = null, tint = tint, size = 19.dp)
   }
 }

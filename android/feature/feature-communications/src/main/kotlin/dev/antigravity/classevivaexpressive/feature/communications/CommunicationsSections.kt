@@ -53,8 +53,10 @@ internal fun communicationSectionAnchors(
   sections: List<ArchiveMonthSection<Communication>>,
   includeMarkAllReadAction: Boolean,
   includeUnreadAnchor: Boolean,
+  groupSize: Int = 1,
+  includeSyncNotice: Boolean = false,
 ): List<FluidSectionAnchor> {
-  var itemIndex = 4 + if (includeMarkAllReadAction) 1 else 0
+  var itemIndex = 4 + (if (includeMarkAllReadAction) 1 else 0) + (if (includeSyncNotice) 1 else 0)
   var unreadAdded = false
   val anchors = buildList {
     sections.forEach { section ->
@@ -66,13 +68,13 @@ internal fun communicationSectionAnchors(
             FluidSectionAnchor(
               key = "unread",
               label = "Non lette",
-              itemIndex = itemIndex + 1 + firstUnreadIndex,
+              itemIndex = itemIndex + 1 + firstUnreadIndex / groupSize,
             ),
           )
           unreadAdded = true
         }
       }
-      itemIndex += 1 + section.items.size
+      itemIndex += 1 + archiveGroupCount(section.items.size, groupSize)
     }
   }
   return anchors.sortedBy(FluidSectionAnchor::itemIndex)
@@ -80,15 +82,22 @@ internal fun communicationSectionAnchors(
 
 internal fun noteSectionAnchors(
   sections: List<ArchiveMonthSection<Note>>,
+  groupSize: Int = 1,
+  includeSyncNotice: Boolean = false,
+  includeUnreadFilter: Boolean = false,
 ): List<FluidSectionAnchor> {
-  var itemIndex = 3
+  var itemIndex = 3 + (if (includeSyncNotice) 1 else 0) + (if (includeUnreadFilter) 1 else 0)
   return sections.map { section ->
     FluidSectionAnchor(
       key = "month:${section.key}",
       label = section.label,
       itemIndex = itemIndex,
     ).also {
-      itemIndex += 1 + section.items.size
+      itemIndex += 1 + archiveGroupCount(section.items.size, groupSize)
     }
   }
 }
+
+
+private fun archiveGroupCount(itemCount: Int, groupSize: Int): Int =
+  (itemCount + groupSize - 1) / groupSize

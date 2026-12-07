@@ -87,6 +87,32 @@ class LessonsViewModelTest {
   }
 
   @Test
+  fun editingAndResettingAMovedSlotUseItsOriginalOverrideKey() = runTest {
+    val original = TemplateSlot(
+      dayOfWeek = DayOfWeek.MONDAY.value, time = "08:00", durationMinutes = 60, subject = "Fisica",
+    )
+    val moved = original.copy(dayOfWeek = DayOfWeek.TUESDAY.value, time = "09:00")
+    val edited = moved.copy(room = "Aula 21")
+    val originalKey = "1:08:00"
+    every { lessonsRepository.observeLessons() } returns flowOf(emptyList())
+    every { lessonsRepository.observeTimetableTemplate() } returns flowOf(
+      TimetableTemplate(slots = listOf(moved), manualOverrides = mapOf(originalKey to moved)),
+    )
+    val vm = buildViewModel()
+
+    vm.state.test {
+      var loaded = awaitItem()
+      while (loaded.timetableTemplate.manualOverrides.isEmpty()) loaded = awaitItem()
+      vm.saveSlotOverride(moved, edited)
+      vm.deleteSlotOverride(moved)
+
+      coVerify(exactly = 1) { lessonsRepository.saveSlotOverride(originalKey, edited) }
+      coVerify(exactly = 1) { lessonsRepository.deleteSlotOverride(originalKey) }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
   fun initialState_hasEmptyLessonsList() = runTest {
     every { lessonsRepository.observeLessons() } returns flowOf(emptyList())
     every { lessonsRepository.observeTimetableTemplate() } returns flowOf(TimetableTemplate())

@@ -94,4 +94,26 @@ class SettingsStoreTest {
     store.update { it.copy(subjectColors = emptyMap()) }
     assertTrue(store.settings.first().subjectColors.isEmpty())
   }
+
+  @Test
+  fun glassPreference_persistsAndSurvivesUnrelatedUpdate() = runTest {
+    val store = SettingsStore(
+      dataStore = PreferenceDataStoreFactory.create(
+        scope = backgroundScope,
+        produceFile = { File(temporaryFolder.root, "glass-preference.preferences_pb") },
+      ),
+    )
+
+    assertEquals(null, store.settings.first().glassPreference)
+
+    store.update { it.copy(glassPreference = 0.25f) }
+    store.update { it.copy(themeMode = ThemeMode.DARK) }
+
+    val persisted = store.settings.first()
+    assertEquals(0.25f, persisted.glassPreference)
+    assertEquals(ThemeMode.DARK, persisted.themeMode)
+
+    store.update { it.copy(glassPreference = null) }
+    assertEquals(null, store.settings.first().glassPreference)
+  }
 }

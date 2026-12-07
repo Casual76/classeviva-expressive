@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.VividBadge
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
@@ -25,23 +26,14 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Assignment
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,13 +88,38 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
+import kotlinx.coroutines.CancellationException
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidLoadingBlock
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.icons.Check
+import dev.antigravity.fluidengine.ui.fluid.FluidCheckbox
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBadge
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidConfirmationState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
+import dev.antigravity.fluidengine.ui.fluid.icons.Download
+import dev.antigravity.fluidengine.ui.fluid.icons.Folder
+import dev.antigravity.fluidengine.ui.fluid.icons.Group
+import dev.antigravity.fluidengine.ui.fluid.icons.Insights
+import dev.antigravity.fluidengine.ui.fluid.icons.Link
+import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
+import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
@@ -114,7 +131,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidLoading
 import dev.antigravity.fluidengine.ui.theme.FluidMetricTile
-import dev.antigravity.fluidengine.ui.theme.FluidPillTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 
@@ -201,6 +218,12 @@ internal fun DocumentItem.documentTone(): FluidTone =
 internal fun DocumentItem.documentBadgeLabel(): String =
   if (kind == DocumentKind.SCHOOL_REPORT) "PAGELLA" else "DOCUMENTO"
 
+private fun matchesSearch(query: String, vararg fields: String?): Boolean =
+  query.isBlank() || fields.any { it?.contains(query.trim(), ignoreCase = true) == true }
+
+private fun MaterialItem.matchesSearch(query: String): Boolean =
+  matchesSearch(query, title, teacherName, folderName)
+
 internal fun MaterialItem.isLinkMaterial(): Boolean = objectType.equals("link", ignoreCase = true)
 
 private data class MaterialsUiExtras(
@@ -281,6 +304,8 @@ data class MeetingsUiState(
   val selectedBooking: MeetingBooking? = null,
   val selectedSlot: MeetingSlot? = null,
   val lastMessage: String? = null,
+  val isBooking: Boolean = false,
+  val bookingError: String? = null,
 )
 
 private data class MeetingsUiExtras(
@@ -288,6 +313,8 @@ private data class MeetingsUiExtras(
   val selectedBooking: MeetingBooking? = null,
   val selectedSlot: MeetingSlot? = null,
   val lastMessage: String? = null,
+  val isBooking: Boolean = false,
+  val bookingError: String? = null,
 )
 
 @HiltViewModel
@@ -310,6 +337,8 @@ class MeetingsViewModel @Inject constructor(
       selectedBooking = ex.selectedBooking,
       selectedSlot = ex.selectedSlot,
       lastMessage = ex.lastMessage,
+      isBooking = ex.isBooking,
+      bookingError = ex.bookingError,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MeetingsUiState())
 
@@ -324,11 +353,11 @@ class MeetingsViewModel @Inject constructor(
   }
 
   fun selectSlot(slot: MeetingSlot) {
-    extras.update { it.copy(selectedSlot = slot, selectedBooking = null, lastMessage = null) }
+    extras.update { it.copy(selectedSlot = slot, selectedBooking = null, lastMessage = null, bookingError = null) }
   }
 
   fun dismissSelection() {
-    extras.update { it.copy(selectedBooking = null, selectedSlot = null) }
+    extras.update { it.copy(selectedBooking = null, selectedSlot = null, bookingError = null) }
   }
 
   fun clearMessage() {
@@ -337,22 +366,38 @@ class MeetingsViewModel @Inject constructor(
 
   fun portalUrl(): String = meetingsRepository.getPortalMeetingsUrl()
 
-  fun bookSelectedSlot() {
-    val slot = state.value.selectedSlot ?: return
+  fun bookSelectedSlot() = bookSelectedSlot(onBooked = {})
+
+  internal fun bookSelectedSlot(onBooked: (MeetingBooking) -> Unit) {
+    val slot = extras.value.selectedSlot ?: return
+    if (extras.value.isBooking) return
+    extras.update { it.copy(isBooking = true, bookingError = null, lastMessage = null) }
     viewModelScope.launch {
-      meetingsRepository.bookMeeting(slot)
-        .onSuccess { booking ->
-          extras.update {
-            it.copy(
-              selectedSlot = null,
-              selectedBooking = booking,
-              lastMessage = "Colloquio prenotato.",
-            )
+      try {
+        meetingsRepository.bookMeeting(slot)
+          .onSuccess { booking ->
+            extras.update {
+              if (it.selectedSlot == slot) {
+                it.copy(selectedSlot = null, selectedBooking = booking, lastMessage = "Colloquio prenotato.")
+              } else {
+                it.copy(lastMessage = "Colloquio prenotato.")
+              }
+            }
+            onBooked(booking)
           }
-        }
-        .onFailure { error ->
-          extras.update { it.copy(lastMessage = error.message ?: "Prenotazione colloquio non riuscita.") }
-        }
+          .onFailure { error ->
+            if (error is CancellationException) throw error
+            val message = error.message ?: "Prenotazione colloquio non riuscita."
+            extras.update { current ->
+              current.copy(
+                lastMessage = message,
+                bookingError = message.takeIf { current.selectedSlot == slot },
+              )
+            }
+          }
+      } finally {
+        extras.update { it.copy(isBooking = false) }
+      }
     }
   }
 
@@ -410,171 +455,216 @@ fun MeetingsRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val teachersById = remember(state.teachers) { state.teachers.associateBy { it.id } }
+  var teacherId by rememberSaveable { mutableStateOf("") }
+  val availableSlots = remember(state.slots) { state.slots.filter(MeetingSlot::available) }
+  val teacherOptions = remember(availableSlots, teachersById) {
+    listOf(FluidSelectOption("", "Tutti i docenti")) +
+      availableSlots.map(MeetingSlot::teacherId).distinct()
+        .map { id ->
+          val teacher = teachersById[id]
+          FluidSelectOption(id, teacher?.name ?: "Docente", supportingText = teacher?.subject)
+        }
+        .sortedBy { it.label.lowercase() }
+  }
+  val selectedTeacher = teacherId.takeIf { id ->
+    teacherOptions.size > 3 && teacherOptions.any { it.value == id }
+  }.orEmpty()
+  val visibleSlots = remember(availableSlots, selectedTeacher) {
+    availableSlots.filter { selectedTeacher.isEmpty() || it.teacherId == selectedTeacher }
+  }
+  val rootConfirmation = LocalFluidConfirmationState.current
+  val localConfirmation = rememberFluidConfirmationState()
+  val confirmation = rootConfirmation ?: localConfirmation
 
   // Il rettangolo di cio' che si e' toccato: la finestra ci nasce sopra e ci ritorna.
   // Senza origine Fluid-physics non ha un viaggio da fare e il pannello arriva dal centro.
   var meetingOrigin by remember { mutableStateOf<Rect?>(null) }
 
-  FluidScreen(
-    title = "Colloqui",
-    ambient = FeatureIdentity.Meetings.ambient(),
-    subtitle = "Prenotazioni e disponibilità dei docenti.",
-    onBack = onBack,
-    actions = {
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
-    },
-    isRefreshing = state.isRefreshing,
-    onRefresh = viewModel::refresh,
-    itemSpacing = 12.dp,
-  ) {
-    item {
-      FeatureHero(
-        identity = FeatureIdentity.Meetings,
-        eyebrow = "Colloqui",
-        value = state.slots.count { it.available }.toString(),
-        label = "disponibilità",
-        icon = Icons.Rounded.Groups,
-        trailing = {
-          if (state.bookings.isNotEmpty()) {
-            VividBadge(if (state.bookings.size == 1) "1 PRENOTATO" else "${state.bookings.size} PRENOTATI")
+  Box(modifier = Modifier.fillMaxSize()) {
+    FluidScreen(
+      title = "Colloqui",
+      ambient = FeatureIdentity.Meetings.ambient(),
+      subtitle = "Prenotazioni e disponibilità dei docenti.",
+      onBack = onBack,
+      toolbar = {
+        button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
+      },
+      isRefreshing = state.isRefreshing,
+      onRefresh = viewModel::refresh,
+      itemSpacing = 12.dp,
+    ) {
+          item {
+            FeatureHero(
+              identity = FeatureIdentity.Meetings,
+              eyebrow = "Colloqui",
+              value = availableSlots.size.toString(),
+              label = "disponibilità",
+              icon = FluidIcons.Group,
+              trailing = {
+                if (state.bookings.isNotEmpty()) {
+                  VividBadge(if (state.bookings.size == 1) "1 PRENOTATO" else "${state.bookings.size} PRENOTATI")
+                }
+              },
+            )
           }
-        },
-      )
-    }
-    state.lastMessage?.let { message ->
-      item {
-        FluidInlineMessage(
-          message = message,
-          title = "Colloqui",
-          onDismiss = viewModel::clearMessage,
-        )
-      }
-    }
+          state.lastMessage?.let { message ->
+            item {
+              FluidInlineMessage(
+                message = message,
+                title = "Colloqui",
+                onDismiss = viewModel::clearMessage,
+              )
+            }
+          }
 
-    if (state.bookings.isNotEmpty()) {
-      item { FluidSectionHeader("Prenotati") }
-      fluidGlassGroups(state.bookings) { booking ->
-        var rowBounds by remember { mutableStateOf<Rect?>(null) }
-        FluidListRow(
-          modifier = Modifier.fluidExpandOrigin { rowBounds = it },
+          if (state.bookings.isNotEmpty()) {
+            item { FluidSectionHeader("Prenotati") }
+            fluidGlassGroups(state.bookings) { booking ->
+              var rowBounds by remember { mutableStateOf<Rect?>(null) }
+              FluidListRow(
+                modifier = Modifier.fluidExpandOrigin { rowBounds = it },
+                title = booking.teacher.name,
+                subtitle = booking.slot.meetingSlotLabel(),
+                eyebrow = booking.teacher.subject ?: "Colloquio",
+                meta = booking.bookingPosition?.let { "Posizione: $it" },
+                tone = FluidTone.Success,
+                onClick = { meetingOrigin = rowBounds; viewModel.selectBooking(booking) },
+                labels = { FluidStatusBadge("PRENOTATO", tone = FluidTone.Success) },
+                animatePress = true,
+              )
+            }
+          }
+
+          if (availableSlots.isNotEmpty()) {
+            item { FluidSectionHeader("Disponibili") }
+            if (teacherOptions.size > 3) {
+              item(key = "meetings:teacher") {
+                FluidSelect(
+                  options = teacherOptions,
+                  selected = selectedTeacher,
+                  onSelect = { teacherId = it },
+                  label = "Docente",
+                  modifier = Modifier.fillMaxWidth(),
+                )
+              }
+            }
+            fluidGlassGroups(visibleSlots) { slot ->
+              var rowBounds by remember { mutableStateOf<Rect?>(null) }
+              val teacher = teachersById[slot.teacherId]
+              FluidListRow(
+                modifier = Modifier.fluidExpandOrigin { rowBounds = it },
+                title = teacher?.name ?: "Docente",
+                subtitle = slot.meetingSlotLabel(),
+                eyebrow = teacher?.subject ?: "Disponibile",
+                meta = slot.location,
+                tone = FluidTone.Info,
+                onClick = { meetingOrigin = rowBounds; viewModel.selectSlot(slot) },
+                labels = { FluidStatusBadge("PRENOTA", tone = FluidTone.Info) },
+                animatePress = true,
+              )
+            }
+          }
+
+          if (state.bookings.isEmpty() && availableSlots.isEmpty() && !state.isRefreshing) {
+            item {
+              FluidEmptyState(
+                title = "Nessun colloquio disponibile",
+                detail = "Quando i docenti aprono i ricevimenti li trovi qui, insieme ai colloqui che hai prenotato.",
+              )
+            }
+            item {
+              FluidButton(
+                text = "Apri portale colloqui",
+                onClick = { context.openUrl(viewModel.portalUrl()) },
+                style = FluidButtonStyle.Tinted,
+                fillWidth = true,
+                leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
+              )
+            }
+          }
+        }
+
+      // Portali, non sheet: dichiarati sempre, cosi' la chiusura resta un'animazione e non uno smontaggio.
+      FluidGlassModalPortal(
+        item = state.selectedBooking,
+        onDismissRequest = viewModel::dismissSelection,
+        origin = { meetingOrigin },
+        paneTitle = "Prenotazione colloquio",
+      ) { booking ->
+        // I tasti stanno sotto il corpo e non scorrono con lui: con il testo grande l'ultimo non finisce sotto il bordo.
+        FluidSheetScaffold(
           title = booking.teacher.name,
-          subtitle = booking.slot.meetingSlotLabel(),
-          eyebrow = booking.teacher.subject ?: "Colloquio",
-          meta = booking.bookingPosition?.let { "Posizione: $it" },
-          tone = FluidTone.Success,
-          onClick = { meetingOrigin = rowBounds; viewModel.selectBooking(booking) },
-          labels = { FluidStatusBadge("PRENOTATO", tone = FluidTone.Success) },
-          animatePress = true,
+          message = listOfNotNull(
+            booking.slot.meetingSlotLabel(),
+            booking.bookingPosition?.let { "Posizione: $it" },
+          ).joinToString("\n"),
+          actions = {
+            FluidButton(
+              text = "Partecipa",
+              onClick = { viewModel.joinSelectedBooking(context::openUrl) },
+              style = FluidButtonStyle.Filled,
+              fillWidth = true,
+              leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
+            )
+            FluidButton(
+              text = "Annulla prenotazione",
+              onClick = viewModel::cancelSelectedBooking,
+              style = FluidButtonStyle.Tinted,
+              fillWidth = true,
+            )
+            FluidButton(
+              text = "Apri portale",
+              onClick = { context.openUrl(viewModel.portalUrl()) },
+              style = FluidButtonStyle.Plain,
+              fillWidth = true,
+            )
+          },
         )
       }
-    }
 
-    val availableSlots = state.slots.filter { it.available }
-    if (availableSlots.isNotEmpty()) {
-      item { FluidSectionHeader("Disponibili") }
-      fluidGlassGroups(availableSlots) { slot ->
-        var rowBounds by remember { mutableStateOf<Rect?>(null) }
+      FluidGlassModalPortal(
+        item = state.selectedSlot,
+        onDismissRequest = viewModel::dismissSelection,
+        origin = { meetingOrigin },
+        paneTitle = "Disponibilità colloquio",
+      ) { slot ->
         val teacher = teachersById[slot.teacherId]
-        FluidListRow(
-          modifier = Modifier.fluidExpandOrigin { rowBounds = it },
+        FluidSheetScaffold(
           title = teacher?.name ?: "Docente",
-          subtitle = slot.meetingSlotLabel(),
-          eyebrow = teacher?.subject ?: "Disponibile",
-          meta = slot.location,
-          tone = FluidTone.Info,
-          onClick = { meetingOrigin = rowBounds; viewModel.selectSlot(slot) },
-          labels = { FluidStatusBadge("PRENOTA", tone = FluidTone.Info) },
-          animatePress = true,
+          message = listOfNotNull(slot.meetingSlotLabel(), slot.location?.takeIf(String::isNotBlank)).joinToString("\n"),
+          actions = {
+            state.bookingError?.let { bookingError ->
+              FluidInlineMessage(message = bookingError, tone = FluidTone.Danger)
+            }
+            FluidDropletActionButton(
+              label = "Prenota colloquio",
+              pendingLabel = "Prenotazione…",
+              state = if (state.isBooking) FluidActionState.Working() else FluidActionState.Idle,
+              onClick = {
+                viewModel.bookSelectedSlot { booking ->
+                  confirmation.show(
+                    title = "Colloquio prenotato.",
+                    subtitle = booking.slot.meetingSlotLabel(),
+                    preset = FluidConfirmationPreset.Saved,
+                  )
+                }
+              },
+              icon = FluidIcons.Check,
+              modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
+              style = FluidGlassButtonStyle.Filled(MaterialTheme.colorScheme.primary),
+            )
+            FluidButton(
+              text = "Apri portale",
+              onClick = { context.openUrl(viewModel.portalUrl()) },
+              style = FluidButtonStyle.Plain,
+              fillWidth = true,
+            )
+          },
         )
       }
-    }
-
-    if (state.bookings.isEmpty() && availableSlots.isEmpty() && !state.isRefreshing) {
-      item {
-        FluidEmptyState(
-          title = "Nessun colloquio disponibile",
-          detail = "Quando i docenti aprono i ricevimenti li trovi qui, insieme ai colloqui che hai prenotato.",
-        )
+      if (rootConfirmation == null) {
+        FluidFullScreenConfirmation(state = localConfirmation)
       }
-      item {
-        FluidButton(
-          text = "Apri portale colloqui",
-          onClick = { context.openUrl(viewModel.portalUrl()) },
-          style = FluidButtonStyle.Tinted,
-          fillWidth = true,
-          leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null,) },
-        )
-      }
-    }
-  }
-
-  // Portali, non sheet: dichiarati sempre, cosi' la chiusura resta un'animazione e non uno smontaggio.
-  FluidGlassModalPortal(
-    item = state.selectedBooking,
-    onDismissRequest = viewModel::dismissSelection,
-    origin = { meetingOrigin },
-    paneTitle = "Prenotazione colloquio",
-  ) { booking ->
-    // I tasti stanno sotto il corpo e non scorrono con lui: con il testo grande l'ultimo non finisce sotto il bordo.
-    FluidSheetScaffold(
-      title = booking.teacher.name,
-      message = listOfNotNull(
-        booking.slot.meetingSlotLabel(),
-        booking.bookingPosition?.let { "Posizione: $it" },
-      ).joinToString("\n"),
-      actions = {
-        FluidButton(
-          text = "Partecipa",
-          onClick = { viewModel.joinSelectedBooking(context::openUrl) },
-          style = FluidButtonStyle.Filled,
-          fillWidth = true,
-          leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
-        )
-        FluidButton(
-          text = "Annulla prenotazione",
-          onClick = viewModel::cancelSelectedBooking,
-          style = FluidButtonStyle.Tinted,
-          fillWidth = true,
-        )
-        FluidButton(
-          text = "Apri portale",
-          onClick = { context.openUrl(viewModel.portalUrl()) },
-          style = FluidButtonStyle.Plain,
-          fillWidth = true,
-        )
-      },
-    )
-  }
-
-  FluidGlassModalPortal(
-    item = state.selectedSlot,
-    onDismissRequest = viewModel::dismissSelection,
-    origin = { meetingOrigin },
-    paneTitle = "Disponibilità colloquio",
-  ) { slot ->
-    val teacher = teachersById[slot.teacherId]
-    FluidSheetScaffold(
-      title = teacher?.name ?: "Docente",
-      message = listOfNotNull(slot.meetingSlotLabel(), slot.location?.takeIf(String::isNotBlank)).joinToString("\n"),
-      actions = {
-        FluidButton(
-          text = "Prenota colloquio",
-          onClick = viewModel::bookSelectedSlot,
-          style = FluidButtonStyle.Filled,
-          fillWidth = true,
-        )
-        FluidButton(
-          text = "Apri portale",
-          onClick = { context.openUrl(viewModel.portalUrl()) },
-          style = FluidButtonStyle.Plain,
-          fillWidth = true,
-        )
-      },
-    )
   }
 
 }
@@ -636,6 +726,18 @@ fun MaterialsRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val items = state.items
+  var query by rememberSaveable { mutableStateOf("") }
+  var teacherId by rememberSaveable { mutableStateOf("") }
+  val teachers = remember(items) {
+    listOf(FluidSelectOption("", "Tutti i docenti")) +
+      items.distinctBy { it.teacherId }.filter { it.teacherId.isNotBlank() }
+        .sortedBy { it.teacherName.lowercase() }
+        .map { FluidSelectOption(it.teacherId, it.teacherName.ifBlank { "Docente" }) }
+  }
+  val selectedTeacher = teacherId.takeIf { id -> teachers.size > 2 && teachers.any { it.value == id } }.orEmpty()
+  val visibleItems = remember(items, query, selectedTeacher) {
+    items.filter { (selectedTeacher.isEmpty() || it.teacherId == selectedTeacher) && it.matchesSearch(query) }
+  }
   var selectedItem by remember { mutableStateOf<MaterialItem?>(null) }
   var assetPreviewText by remember { mutableStateOf<String?>(null) }
   var assetErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -652,13 +754,15 @@ fun MaterialsRoute(
     ambient = FeatureIdentity.Materials.ambient(),
     subtitle = "Materiali condivisi dai docenti, link a risorse esterne e file da scaricare.",
     onBack = onBack,
-    actions = {
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
+    toolbar = {
+      button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
     },
+    search = FluidSearchSpec(
+      query = query,
+      onQueryChange = { query = it },
+      placement = FluidSearchPlacement.TopBar,
+      prompt = "Cerca materiali",
+    ),
     isRefreshing = state.refreshing,
     onRefresh = viewModel::refresh,
     itemSpacing = 12.dp,
@@ -669,8 +773,19 @@ fun MaterialsRoute(
         eyebrow = "Didattica",
         value = items.size.toString(),
         label = if (items.size == 1) "contenuto" else "contenuti",
-        icon = Icons.Rounded.Folder,
+        icon = FluidIcons.Folder,
       )
+    }
+    if (teachers.size > 3) {
+      item(key = "materials:filter") {
+        FluidSelect(
+          options = teachers,
+          selected = selectedTeacher,
+          onSelect = { teacherId = it },
+          label = "Docente",
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
     }
     // Loading, error and empty all live inside the scroll rather than replacing it, so the title
     // stays put and pull-to-refresh keeps working while the screen has nothing to show.
@@ -702,7 +817,10 @@ fun MaterialsRoute(
             )
           }
         }
-        fluidGlassGroups(items) { item ->
+        if (visibleItems.isEmpty()) {
+          item { FluidEmptyState("Nessun materiale corrispondente", "Prova con un titolo, un docente o una cartella.") }
+        }
+        fluidGlassGroups(visibleItems) { item ->
           var rowBounds by remember { mutableStateOf<Rect?>(null) }
           FluidListRow(
             modifier = Modifier.fluidExpandOrigin { rowBounds = it },
@@ -781,7 +899,7 @@ fun MaterialsRoute(
           },
           style = FluidButtonStyle.Filled,
           fillWidth = true,
-          leading = { Icon( if (item.isLinkMaterial()) Icons.Rounded.Link else Icons.Rounded.Download, contentDescription = null, ) },
+          leading = { FluidIcon(if (item.isLinkMaterial()) FluidIcons.Link else FluidIcons.Download, contentDescription = null) },
         )
         if (!item.isLinkMaterial()) {
           FluidButton(
@@ -806,7 +924,7 @@ fun MaterialsRoute(
             enabled = !isDownloading,
             loading = isDownloading,
             fillWidth = true,
-            leading = { Icon(Icons.Rounded.Download, contentDescription = null) },
+            leading = { FluidIcon(FluidIcons.Download, contentDescription = null) },
           )
         }
       }
@@ -911,7 +1029,7 @@ fun MaterialDetailRoute(
           },
           style = FluidButtonStyle.Filled,
           fillWidth = true,
-          leading = { Icon(if (item.isLinkMaterial()) Icons.Rounded.Link else Icons.Rounded.Download, null) },
+          leading = { FluidIcon(if (item.isLinkMaterial()) FluidIcons.Link else FluidIcons.Download, null) },
         )
         if (!item.isLinkMaterial()) {
           FluidButton(
@@ -936,7 +1054,7 @@ fun MaterialDetailRoute(
             enabled = !isDownloading,
             loading = isDownloading,
             fillWidth = true,
-            leading = { Icon(Icons.Rounded.Download, null) },
+            leading = { FluidIcon(FluidIcons.Download, null) },
           )
         }
       }
@@ -1023,6 +1141,15 @@ fun HomeworkRoute(
   // Senza origine Fluid-physics non ha un viaggio da fare e il pannello arriva dal centro.
   var homeworkOrigin by remember { mutableStateOf<Rect?>(null) }
   val homeworkToday = rememberCurrentDate()
+  var query by rememberSaveable { mutableStateOf("") }
+  var onlyIncomplete by rememberSaveable { mutableStateOf(false) }
+  val visibleHomeworks = remember(state.homeworks, query, onlyIncomplete) {
+    state.homeworks.filter { homework ->
+      (!onlyIncomplete || !homework.done) && matchesSearch(
+        query, homework.subject, homework.description, homework.teacher, homework.notes,
+      )
+    }
+  }
 
   LaunchedEffect(initialHomeworkId, state.homeworks) {
     if (!initialHomeworkId.isNullOrBlank() && state.selectedHomework?.id != initialHomeworkId) {
@@ -1056,13 +1183,15 @@ fun HomeworkRoute(
     ambient = FeatureIdentity.Homework.ambient(),
     subtitle = "Compiti assegnati dai docenti con data di consegna e dettaglio.",
     onBack = onBack,
-    actions = {
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
+    toolbar = {
+      button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
     },
+    search = FluidSearchSpec(
+      query = query,
+      onQueryChange = { query = it },
+      placement = FluidSearchPlacement.TopBar,
+      prompt = "Cerca compiti",
+    ),
     isRefreshing = state.isRefreshing,
     onRefresh = viewModel::refresh,
     itemSpacing = 12.dp,
@@ -1073,8 +1202,31 @@ fun HomeworkRoute(
         eyebrow = "Compiti",
         value = state.homeworks.size.toString(),
         label = if (state.homeworks.size == 1) "attività assegnata" else "attività assegnate",
-        icon = Icons.AutoMirrored.Rounded.Assignment,
+        icon = FluidIcons.Checklist,
       )
+    }
+    if (state.homeworks.isNotEmpty() || onlyIncomplete) {
+      item(key = "homework:filter") {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          FluidCheckbox(
+            checked = onlyIncomplete,
+            onCheckedChange = { onlyIncomplete = it },
+            label = "Mostra solo i compiti da svolgere",
+            modifier = Modifier.weight(1f),
+          )
+          if (state.homeworks.any(Homework::done)) {
+            val incomplete = state.homeworks.count { !it.done }
+            FluidGlassBadge(
+              text = incomplete.toString(),
+              contentDescription = "$incomplete da svolgere",
+            )
+          }
+        }
+      }
     }
     if (state.homeworks.isEmpty()) {
       if (state.isRefreshing) {
@@ -1087,10 +1239,18 @@ fun HomeworkRoute(
           )
         }
       }
+    } else if (visibleHomeworks.isEmpty()) {
+      item {
+        if (onlyIncomplete && query.isBlank()) {
+          FluidEmptyState("Nessun compito da completare", "Tutti i compiti assegnati risultano già svolti.")
+        } else {
+          FluidEmptyState("Nessun compito corrispondente", "Prova con una materia o un docente.")
+        }
+      }
     } else {
       // Prima quello che c'e' ancora da fare, dalla consegna piu' vicina; poi lo scaduto, dal piu'
       // recente. In ordine di data semplice la pagina si apriva sul compito piu' vecchio dell'anno.
-      val (pending, overdue) = state.homeworks.partition {
+      val (pending, overdue) = visibleHomeworks.partition {
         homeworkDue(it.dueDate, homeworkToday) != HomeworkDue.Overdue
       }
       if (pending.isNotEmpty()) {
@@ -1476,6 +1636,18 @@ fun DocumentsRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   var selectedTab by rememberSaveable { mutableStateOf("Documenti") }
+  var query by rememberSaveable { mutableStateOf("") }
+  val visibleDocuments = remember(state.documents, query) {
+    state.documents.filter { matchesSearch(query, it.title, it.detail) }
+  }
+  val visibleCourses = remember(state.schoolbookCourses, query) {
+    state.schoolbookCourses.mapNotNull { course ->
+      val books = course.books.filter { book ->
+        matchesSearch(query, course.title, book.title, book.author, book.subject, book.publisher, book.isbn)
+      }
+      course.copy(books = books).takeIf { books.isNotEmpty() || query.isBlank() }
+    }
+  }
   val bookCount = remember(state.schoolbookCourses) { state.schoolbookCourses.sumOf { it.books.size } }
   val selectedRefreshError = if (selectedTab == "Documenti") {
     state.documentsRefreshError
@@ -1498,13 +1670,15 @@ fun DocumentsRoute(
     ambient = FeatureIdentity.Documents.ambient(),
     subtitle = "Documenti della scuola, pagelle e libri scolastici adottati.",
     onBack = onBack,
-    actions = {
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
+    toolbar = {
+      button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
     },
+    search = FluidSearchSpec(
+      query = query,
+      onQueryChange = { query = it },
+      placement = FluidSearchPlacement.TopBar,
+      prompt = "Cerca documenti e libri",
+    ),
     isRefreshing = state.refreshing,
     onRefresh = viewModel::refresh,
     itemSpacing = 12.dp,
@@ -1521,7 +1695,7 @@ fun DocumentsRoute(
           state.documents.size == 1 -> "documento"
           else -> "documenti"
         },
-        icon = Icons.AutoMirrored.Rounded.MenuBook,
+        icon = FluidIcons.MenuBook,
       )
     }
     if (state.initialLoading && state.documents.isEmpty() && state.schoolbookCourses.isEmpty()) {
@@ -1532,7 +1706,8 @@ fun DocumentsRoute(
       }
     }
     item {
-      FluidPillTabs(
+      FluidGlassTabs(
+        label = { it },
         options = listOf("Documenti", "Libri"),
         selected = selectedTab,
         onSelect = { selectedTab = it },
@@ -1565,8 +1740,10 @@ fun DocumentsRoute(
             detail = "Non ci sono ancora documenti disponibili.",
           )
         }
+      } else if (state.documents.isNotEmpty() && visibleDocuments.isEmpty()) {
+        item { FluidEmptyState("Nessun documento corrispondente", "Prova con un altro titolo.") }
       } else {
-        fluidGlassGroups(state.documents) { doc ->
+        fluidGlassGroups(visibleDocuments) { doc ->
           var rowBounds by remember { mutableStateOf<Rect?>(null) }
           FluidListRow(
             modifier = Modifier.fluidExpandOrigin { rowBounds = it },
@@ -1592,8 +1769,10 @@ fun DocumentsRoute(
             detail = "Non ci sono libri scolastici disponibili per quest'anno.",
           )
         }
+      } else if (state.schoolbookCourses.isNotEmpty() && visibleCourses.isEmpty()) {
+        item { FluidEmptyState("Nessun libro corrispondente", "Prova con un titolo, una materia o un ISBN.") }
       } else {
-        state.schoolbookCourses.forEach { course ->
+        visibleCourses.forEach { course ->
           item(key = "header_${course.id}") {
             FluidSectionHeader(course.title)
           }
@@ -1655,7 +1834,7 @@ fun DocumentsRoute(
                 onClick = { context.openResource(asset.contentUri, asset.externalUrl, asset.mimeType) },
                 style = FluidButtonStyle.Filled,
                 fillWidth = true,
-                leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null,) },
+                leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
               )
             }
             if (asset.fileName != null) {
@@ -1666,7 +1845,7 @@ fun DocumentsRoute(
                 enabled = !state.isDownloadingDocument,
                 loading = state.isDownloadingDocument,
                 fillWidth = true,
-                leading = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                leading = { FluidIcon(FluidIcons.Download, contentDescription = null) },
               )
             }
             state.downloadMessage?.let { message ->
@@ -1794,7 +1973,7 @@ fun DocumentDetailRoute(
                 onClick = { context.openResource(asset.contentUri, asset.externalUrl, asset.mimeType) },
                 style = FluidButtonStyle.Filled,
                 fillWidth = true,
-                leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
+                leading = { FluidIcon(FluidIcons.OpenInNew, null) },
               )
             }
             if (asset?.fileName != null) {
@@ -1805,7 +1984,7 @@ fun DocumentDetailRoute(
                 enabled = !state.isDownloadingDocument,
                 loading = state.isDownloadingDocument,
                 fillWidth = true,
-                leading = { Icon(Icons.Rounded.Download, null) },
+                leading = { FluidIcon(FluidIcons.Download, null) },
               )
             }
           }
@@ -1906,12 +2085,8 @@ fun StudentScoreRoute(
     title = "Media studente",
     ambient = FeatureIdentity.StudentScore.ambient(),
     subtitle = "Punteggio composito calcolato su media voti, frequenza e costanza.",
-    actions = {
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
+    toolbar = {
+      button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
     },
     isRefreshing = state.isRefreshing,
     onRefresh = viewModel::refresh,
@@ -1924,7 +2099,7 @@ fun StudentScoreRoute(
           eyebrow = score.label,
           value = score.score.roundToInt().toString(),
           label = "su 100",
-          icon = Icons.Rounded.Insights,
+          icon = FluidIcons.Insights,
         )
       }
       if (score.components.isNotEmpty()) {
@@ -1963,7 +2138,7 @@ fun StudentScoreRoute(
           style = FluidButtonStyle.Filled,
           enabled = state.currentScore != null && !state.isExporting,
           fillWidth = true,
-          leading = { Icon(Icons.Rounded.Share, contentDescription = null,) },
+          leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
         )
         FluidButton(
           text = "Importa dagli appunti",

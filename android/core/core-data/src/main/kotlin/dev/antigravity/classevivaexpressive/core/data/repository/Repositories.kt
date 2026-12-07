@@ -74,6 +74,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityResolver
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -276,6 +277,26 @@ class SchoolSettingsRepository @Inject constructor(
   }
   override suspend fun setAmoledEnabled(enabled: Boolean) = settingsStore.update { it.copy(amoledEnabled = enabled) }
   override suspend fun setHapticsEnabled(enabled: Boolean) = settingsStore.update { it.copy(hapticsEnabled = enabled) }
+  override suspend fun setGlassPreference(preference: Float?) = settingsStore.update {
+    it.copy(glassPreference = preference?.coerceIn(0f, 0.5f))
+  }
+  override suspend fun updateAppearance(patch: AppearancePatch) = settingsStore.update { current ->
+    val nextAccentMode = patch.accentMode ?: current.accentMode
+    val patchDynamic = patch.dynamicColorEnabled
+    val nextDynamic = when {
+      patch.accentMode != null -> nextAccentMode == AccentMode.DYNAMIC
+      patchDynamic != null -> patchDynamic
+      else -> current.dynamicColorEnabled
+    }
+    current.copy(
+      themeMode = patch.themeMode ?: current.themeMode,
+      accentMode = nextAccentMode,
+      customAccentName = patch.customAccentName ?: current.customAccentName,
+      dynamicColorEnabled = nextDynamic,
+      amoledEnabled = patch.amoledEnabled ?: current.amoledEnabled,
+      hapticsEnabled = patch.hapticsEnabled ?: current.hapticsEnabled,
+    )
+  }
   override suspend fun setNotificationsEnabled(enabled: Boolean) = settingsStore.update {
     it.copy(notificationPreferences = it.notificationPreferences.copy(enabled = enabled))
   }
@@ -519,6 +540,7 @@ class SchoolDataRepository @Inject constructor(
         unreadCommunications = unreadCommunications,
         highlightedNotes = school.notes.filter { !it.read }.take(3),
         recentAbsences = academic.absences.sortedByDescending { it.date }.take(3),
+        pendingAbsenceJustificationsCount = academic.absences.count { !it.justified && it.canJustify },
         schoolDocuments = school.documents.take(2),
         syncStatus = syncStatus,
       )

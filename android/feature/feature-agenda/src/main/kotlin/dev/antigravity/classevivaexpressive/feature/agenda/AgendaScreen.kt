@@ -1,7 +1,5 @@
 package dev.antigravity.classevivaexpressive.feature.agenda
 
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.IntrinsicSize
 import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -10,34 +8,27 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Assignment
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.EditCalendar
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Quiz
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +36,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +45,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,53 +63,104 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ChangeTimeline
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.annotatedChange
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeHighlight
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeMetaLabel
-import dev.antigravity.classevivaexpressive.core.domain.change.ChangeEntry
-import dev.antigravity.classevivaexpressive.core.domain.change.agendaChangeTimeline
-import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
-import androidx.compose.ui.text.AnnotatedString
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
-import dev.antigravity.fluidengine.ui.fluid.FluidMotion
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.dangerVividColors
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectBlock
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.TimeGridDay
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.TimeGridEvent
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.TimeGridLayer
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.WeekTimeGrid
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.annotatedChange
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeHighlight
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeMetaLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.dangerVividColors
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinuteTicker
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberTimeGridMinuteHeight
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
-import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
-import dev.antigravity.fluidengine.ui.fluid.FluidVividColors
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.draw.clip
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
+import dev.antigravity.classevivaexpressive.core.domain.change.ChangeEntry
+import dev.antigravity.classevivaexpressive.core.domain.change.agendaChangeTimeline
+import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaViewMode
-import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
-import dev.antigravity.classevivaexpressive.core.domain.model.ViewPreferencesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
-import java.time.temporal.TemporalAdjusters
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.ViewPreferencesRepository
+import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
+import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
+import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidDetailContent
+import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
+import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
+import dev.antigravity.fluidengine.ui.fluid.FluidListDetailSizes
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
+import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
+import dev.antigravity.fluidengine.ui.fluid.FluidSweepOrigin
+import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
+import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
+import dev.antigravity.fluidengine.ui.fluid.FluidVividColors
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidSweepController
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
+import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.fluidengine.ui.fluid.fluidRowPressable
-import dev.antigravity.fluidengine.ui.theme.FluidPillTabs
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalDensity
+import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
+import dev.antigravity.fluidengine.ui.fluid.icons.Add
+import dev.antigravity.fluidengine.ui.fluid.icons.CalendarMonth
+import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
+import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
+import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
+import dev.antigravity.fluidengine.ui.fluid.icons.EditCalendar
+import dev.antigravity.fluidengine.ui.fluid.icons.Event
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.PriorityHigh
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Save
+import dev.antigravity.fluidengine.ui.fluid.icons.School
+import dev.antigravity.fluidengine.ui.fluid.icons.Share
+import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidToolbarTransitionSource
+import dev.antigravity.fluidengine.ui.theme.FluidCard
+import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
+import dev.antigravity.fluidengine.ui.theme.FluidListDivider
+import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
+import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
+import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -124,50 +171,18 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
-import dev.antigravity.fluidengine.ui.fluid.FluidAlert
-import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
-import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
-import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
-import dev.antigravity.fluidengine.ui.fluid.FluidRadius
-import dev.antigravity.fluidengine.ui.fluid.FluidScreen
-import dev.antigravity.fluidengine.ui.fluid.FluidDetailContent
-import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
-import dev.antigravity.fluidengine.ui.fluid.FluidListDetailSizes
-import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
-import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
-import dev.antigravity.fluidengine.ui.fluid.FluidTextField
-import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
-import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
-import dev.antigravity.fluidengine.ui.theme.FluidCard
-import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
-import dev.antigravity.fluidengine.ui.fluid.currentCanvasBackdrop
-import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
-import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
-import dev.antigravity.fluidengine.ui.theme.FluidListDivider
-import dev.antigravity.fluidengine.ui.theme.FluidListGroup
-import dev.antigravity.fluidengine.ui.theme.FluidListRow
-import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
-import dev.antigravity.fluidengine.ui.theme.FluidSyncAction
-import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
-import dev.antigravity.fluidengine.ui.theme.FluidTone
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 
 private val italianLocale: Locale = Locale.forLanguageTag("it-IT")
 private val calendarHeaderFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", italianLocale)
@@ -281,6 +296,8 @@ class AgendaViewModel @Inject constructor(
   lessonsRepository: LessonsRepository,
 ) : ViewModel() {
   private val isRefreshing = MutableStateFlow(false)
+  private val eventSave = MutableStateFlow<FluidActionState>(FluidActionState.Idle)
+  internal val eventSaveState = eventSave.asStateFlow()
 
   val state = combine(
     agendaRepository.observeAgenda(),
@@ -327,19 +344,69 @@ class AgendaViewModel @Inject constructor(
     time: String?,
   ) {
     viewModelScope.launch {
-      agendaRepository.addCustomEvent(
-        CustomEvent(
-          id = "custom-${UUID.randomUUID()}",
-          title = title.trim(),
-          description = description.trim(),
-          subject = subject.trim(),
-          date = date.trim(),
-          time = time?.trim().takeUnless { it.isNullOrBlank() },
-          category = AgendaCategory.CUSTOM,
-          createdAt = LocalDateTime.now().toString().take(16),
-        ),
-      )
+      persistCustomEvent(title, description, subject, date, time, AgendaCategory.CUSTOM)
     }
+  }
+
+  internal fun saveCustomEvent(
+    title: String,
+    description: String,
+    subject: String,
+    date: String,
+    time: String?,
+    category: AgendaCategory,
+  ) {
+    val previous = eventSave.value
+    if (previous is FluidActionState.Working || previous == FluidActionState.Succeeded) return
+    if (!eventSave.compareAndSet(previous, FluidActionState.Working())) return
+    viewModelScope.launch {
+      try {
+        persistCustomEvent(title, description, subject, date, time, category)
+        eventSave.value = FluidActionState.Succeeded
+      } catch (cancelled: CancellationException) {
+        eventSave.value = FluidActionState.Idle
+        throw cancelled
+      } catch (_: Exception) {
+        eventSave.value = FluidActionState.Failed
+      }
+    }
+  }
+
+  internal fun clearEventSaveFailure() {
+    eventSave.compareAndSet(FluidActionState.Failed, FluidActionState.Idle)
+  }
+
+  internal fun resetEventSaveState() {
+    val current = eventSave.value
+    if (current !is FluidActionState.Working) {
+      eventSave.compareAndSet(current, FluidActionState.Idle)
+    }
+  }
+
+  internal fun dismissEventSaved() {
+    eventSave.compareAndSet(FluidActionState.Succeeded, FluidActionState.Idle)
+  }
+
+  private suspend fun persistCustomEvent(
+    title: String,
+    description: String,
+    subject: String,
+    date: String,
+    time: String?,
+    category: AgendaCategory,
+  ) {
+    agendaRepository.addCustomEvent(
+      CustomEvent(
+        id = "custom-${UUID.randomUUID()}",
+        title = title.trim(),
+        description = description.trim(),
+        subject = subject.trim(),
+        date = date.trim(),
+        time = time?.trim().takeUnless { it.isNullOrBlank() },
+        category = category,
+        createdAt = LocalDateTime.now().toString().take(16),
+      ),
+    )
   }
 
   fun setCategory(itemId: String, category: AgendaCategory) {
@@ -371,11 +438,16 @@ fun AgendaRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
   var showDialog by rememberSaveable { mutableStateOf(false) }
+  val saveState by viewModel.eventSaveState.collectAsStateWithLifecycle()
+  var saveOrigin by remember { mutableStateOf<FluidSweepOrigin?>(null) }
+  val sweepController = LocalFluidSweepController.current
+  val rootConfirmation = LocalFluidConfirmationState.current
+  val saveButtonKey = remember { Any() }
+  val modalHost = LocalFluidGlassModalHostState.current
   var selectedEntry by remember { mutableStateOf<AgendaEntry?>(null) }
   var categoryEntry by remember { mutableStateOf<AgendaEntry?>(null) }
   var detailOrigin by remember { mutableStateOf<Rect?>(null) }
-  // Il tasto "+" della barra: il modulo nasce da li' e ci ritorna.
-  var addOrigin by remember { mutableStateOf<Rect?>(null) }
+  val addSource = rememberFluidToolbarTransitionSource(AgendaAddActionId)
   val initialDateValue = remember(initialDate) {
     initialDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
   }
@@ -387,6 +459,11 @@ fun AgendaRoute(
   val selectedMonth = remember(selectedMonthText) { YearMonth.parse(selectedMonthText) }
   val selectedDate = remember(selectedDateText) { LocalDate.parse(selectedDateText) }
   val entries = remember(state.items, state.customEvents) { state.toAgendaEntries() }
+  val subjects = remember(entries) {
+    entries.mapNotNull { it.subject?.trim()?.takeIf(String::isNotEmpty) }
+      .distinct()
+      .sortedWith(String.CASE_INSENSITIVE_ORDER)
+  }
 
   val entriesByDate = remember(entries) {
     entries.mapNotNull { entry -> entry.date?.let { it to entry } }
@@ -414,6 +491,20 @@ fun AgendaRoute(
       .filter { it.category != AgendaCategory.LESSON }
   }
 
+  LaunchedEffect(saveState, rootConfirmation) {
+    if (saveState == FluidActionState.Succeeded) {
+      showDialog = false
+      if (rootConfirmation != null) {
+        rootConfirmation.show(
+          title = "Evento salvato",
+          preset = FluidConfirmationPreset.Saved,
+          sweepOrigin = saveOrigin,
+        )
+        viewModel.dismissEventSaved()
+      }
+    }
+  }
+
   LaunchedEffect(initialAgendaId, initialDate, entries) {
     initialAgendaDateToSelect(initialDate, consumedInitialDate)?.let { date ->
       consumedInitialDate = initialDate
@@ -433,6 +524,10 @@ fun AgendaRoute(
   }
 
   val facetToday = rememberCurrentDate()
+  val goToToday: () -> Unit = {
+    selectedMonthText = YearMonth.from(facetToday).toString()
+    selectedDateText = facetToday.toString()
+  }
   val titleFacets = remember(state.items, facetToday) {
     buildAgendaFacets(state.items, facetToday)
   }
@@ -478,12 +573,12 @@ fun AgendaRoute(
               ),
               FluidContextAction(
                 label = "Cambia tipo…",
-                icon = Icons.Rounded.EditCalendar,
+                icon = FluidIcons.EditCalendar,
                 onClick = { categoryEntry = entry },
               ),
               FluidContextAction(
                 label = "Condividi",
-                icon = Icons.Rounded.Share,
+                icon = FluidIcons.Share,
                 onClick = { shareEntry(context, entry) },
               ),
             )
@@ -496,319 +591,337 @@ fun AgendaRoute(
   // Su uno schermo largo il mese sta a sinistra, largo, e il giorno scelto accanto: e' il contrario
   // di un elenco+dettaglio qualunque, perche' qui la cosa che vuole spazio e' il calendario, e il
   // giorno e' una colonna di impegni.
-  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-  // Sette colonne strette spezzano le parole a meta' ("Romantici-smo"): la settimana si offre solo
-  // quando ogni giorno ha una colonna da ~130 dp, di piu' col testo grande, e ruotando o stringendo
-  // la finestra si torna al mese senza perdere la scelta. Un tablet in verticale resta sul mese.
-  val weekCapable = maxWidth >= AgendaWeekMinWidth * LocalDensity.current.fontScale
-  val showWeek = weekMode && weekCapable
-  FluidListDetailScaffold(
-    ambient = FeatureIdentity.Agenda.ambient(),
-    // La settimana e' gia' il dettaglio di sette giorni: prende tutta la larghezza, senza il
-    // pannello accanto. Lo stesso elenco, spostato e non ricomposto, quindi niente salti.
-    sizes = if (showWeek) AgendaWeekSizes else AgendaPaneSizes,
-    list = { twoPane ->
-  FluidScreen(
-    title = "Agenda",
-    contentMaxWidth = if (showWeek) FluidColumnsDefaults.WideContentMaxWidth else FluidScreenDefaults.ContentMaxWidth,
-    ambient = FeatureIdentity.Agenda.ambient(),
-    subtitle = state.syncStatus.lastSyncLabel(),
-    titleFacets = titleFacets,
-    actions = {
-      FluidSyncAction(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
-      // Era un pulsante flottante, sparito col ridisegno di agosto insieme a tutti gli altri: il
-      // modulo e' rimasto nel codice per un mese senza una strada per arrivarci.
-      FluidBarAction(
-        icon = Icons.Rounded.Add,
-        contentDescription = "Nuovo evento",
-        onClick = { showDialog = true },
-        modifier = Modifier.fluidExpandOrigin { addOrigin = it },
-      )
-      FluidBarAction(
-        icon = Icons.Rounded.Refresh,
-        contentDescription = "Aggiorna",
-        onClick = viewModel::refresh,
-      )
-    },
-    isRefreshing = state.isRefreshing,
-    onRefresh = viewModel::refresh,
-    itemSpacing = 12.dp,
-  ) {
-    // Whatever the sync could not deliver, said where the missing data would have been. Reserved
-    // only when there is something to say, so an ordinary page keeps its first item at the top.
-    if (state.syncStatus.noticeMessage() != null) {
-      item {
-        FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
-      }
-    }
-    // Il primo fatto della pagina quando c'e', e assente quando non c'e' niente da dire. Rosso
-    // perche' e' la stessa famiglia del tono delle verifiche e del segno che portano nel calendario.
-    val heroBand: @Composable () -> Unit = {
-      FeatureHero(
-        identity = FeatureIdentity.Agenda,
-        // Le date della settimana le dice gia' la testata con le frecce, subito sotto.
-        eyebrow = if (showWeek) {
-          if (facetToday in weekDays) "Questa settimana" else "Settimana"
-        } else {
-          selectedMonth.format(calendarHeaderFormatter).replaceFirstChar { it.uppercase() }
-        },
-        // Accanto c'e' gia' il giorno con i suoi impegni contati nella testata: la fascia allora
-        // conta il mese, che e' la cosa che il calendario sotto mostra.
-        value = when {
-          showWeek -> weekCommitments
-          twoPane -> monthCommitments
-          else -> selectedDayEntries.size
-        }.toString(),
-        label = when {
-          showWeek -> if (weekCommitments == 1) "impegno nella settimana" else "impegni nella settimana"
-          twoPane -> if (monthCommitments == 1) "impegno nel mese" else "impegni nel mese"
-          selectedDayEntries.size == 1 -> "impegno nel giorno"
-          else -> "impegni nel giorno"
-        },
-        icon = Icons.Rounded.CalendarMonth,
-      )
-    }
-    val assessmentCard: (@Composable () -> Unit)? = nextAssessment?.let { assessment ->
-      {
-        FluidVividCard(
-          colors = dangerVividColors(),
-          onClick = { selectedDateText = assessment.date.toString() },
-        ) {
-          Text(
-            text = "PROSSIMA VERIFICA",
-            style = FluidTextStyles.uppercaseCaption,
-            color = LocalContentColor.current.copy(alpha = 0.75f),
-          )
-          Spacer(modifier = Modifier.height(4.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Bottom,
-          ) {
-            Text(
-              text = upcomingAssessmentWhen(assessment.daysAway),
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text = assessment.subject ?: assessment.title,
-              modifier = Modifier
-                .weight(1f)
-                .padding(bottom = 3.dp),
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          if (assessment.subject != null && assessment.title.isNotBlank()) {
-            Text(
-              text = assessment.title,
-              style = MaterialTheme.typography.bodySmall,
-              color = LocalContentColor.current.copy(alpha = 0.78f),
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-      }
-    }
-    if ((twoPane || showWeek) && assessmentCard != null) {
-      // Accanto al calendario la colonna e' larga il doppio di un telefono: la fascia e la prossima
-      // verifica stanno sulla stessa riga, e il mese intero entra senza scorrere.
-      item(key = "agenda:header-row") {
-        Row(
-          modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Box(modifier = Modifier.weight(1f).fillMaxHeight()) { heroBand() }
-          Box(modifier = Modifier.weight(1f).fillMaxHeight()) { assessmentCard() }
-        }
-      }
-    } else {
-      item { heroBand() }
-      if (assessmentCard != null) {
-        item(key = "agenda:next-assessment") { assessmentCard() }
-      }
-    }
-    if (weekCapable) {
-      item(key = "agenda:mode") {
-        Box(modifier = Modifier.widthIn(max = 360.dp)) {
-          FluidPillTabs(
-            options = listOf(AgendaModeMonth, AgendaModeWeek),
-            selected = if (showWeek) AgendaModeWeek else AgendaModeMonth,
-            onSelect = {
-              val week = it == AgendaModeWeek
-              weekModeOverride = week
-              viewModel.setWeekMode(week)
+  Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      // Sette colonne strette spezzano le parole a meta' ("Romantici-smo"): la settimana si offre solo
+      // quando ogni giorno ha una colonna da ~130 dp, di piu' col testo grande, e ruotando o stringendo
+      // la finestra si torna al mese senza perdere la scelta. Un tablet in verticale resta sul mese.
+      val weekCapable = maxWidth >= AgendaWeekMinWidth * LocalDensity.current.fontScale
+      val showWeek = weekMode && weekCapable
+      FluidListDetailScaffold(
+        ambient = FeatureIdentity.Agenda.ambient(),
+        // La settimana e' gia' il dettaglio di sette giorni: prende tutta la larghezza, senza il
+        // pannello accanto. Lo stesso elenco, spostato e non ricomposto, quindi niente salti.
+        sizes = if (showWeek) AgendaWeekSizes else AgendaPaneSizes,
+        list = { twoPane ->
+          FluidScreen(
+            title = "Agenda",
+            contentMaxWidth = if (showWeek) FluidColumnsDefaults.WideContentMaxWidth else FluidScreenDefaults.ContentMaxWidth,
+            ambient = FeatureIdentity.Agenda.ambient(),
+            subtitle = state.syncStatus.lastSyncLabel(),
+            titleFacets = titleFacets,
+            toolbar = {
+              sync(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
+              primary(
+                AgendaAddActionId,
+                FluidIcons.Add,
+                "Nuovo evento",
+                onClick = {
+                  viewModel.resetEventSaveState()
+                  showDialog = true
+                },
+              )
+              button("refresh", FluidIcons.Refresh, "Aggiorna", onClick = viewModel::refresh)
             },
+            isRefreshing = state.isRefreshing,
+            onRefresh = viewModel::refresh,
+            itemSpacing = 12.dp,
+          ) {
+            // Whatever the sync could not deliver, said where the missing data would have been. Reserved
+            // only when there is something to say, so an ordinary page keeps its first item at the top.
+            if (state.syncStatus.noticeMessage() != null) {
+              item {
+                FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
+              }
+            }
+            // Il primo fatto della pagina quando c'e', e assente quando non c'e' niente da dire. Rosso
+            // perche' e' la stessa famiglia del tono delle verifiche e del segno che portano nel calendario.
+            val heroBand: @Composable () -> Unit = {
+              FeatureHero(
+                identity = FeatureIdentity.Agenda,
+                // Le date della settimana le dice gia' la testata con le frecce, subito sotto.
+                eyebrow = if (showWeek) {
+                  if (facetToday in weekDays) "Questa settimana" else "Settimana"
+                } else {
+                  selectedMonth.format(calendarHeaderFormatter).replaceFirstChar { it.uppercase() }
+                },
+                // Accanto c'e' gia' il giorno con i suoi impegni contati nella testata: la fascia allora
+                // conta il mese, che e' la cosa che il calendario sotto mostra.
+                value = when {
+                  showWeek -> weekCommitments
+                  twoPane -> monthCommitments
+                  else -> selectedDayEntries.size
+                }.toString(),
+                label = when {
+                  showWeek -> if (weekCommitments == 1) "impegno nella settimana" else "impegni nella settimana"
+                  twoPane -> if (monthCommitments == 1) "impegno nel mese" else "impegni nel mese"
+                  selectedDayEntries.size == 1 -> "impegno nel giorno"
+                  else -> "impegni nel giorno"
+                },
+                icon = FluidIcons.CalendarMonth,
+              )
+            }
+            val assessmentCard: (@Composable () -> Unit)? = nextAssessment?.let { assessment ->
+              {
+                FluidVividCard(
+                  colors = dangerVividColors(),
+                  onClick = { selectedDateText = assessment.date.toString() },
+                ) {
+                  Text(
+                    text = "PROSSIMA VERIFICA",
+                    style = FluidTextStyles.uppercaseCaption,
+                    color = LocalContentColor.current.copy(alpha = 0.75f),
+                  )
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom,
+                  ) {
+                    Text(
+                      text = upcomingAssessmentWhen(assessment.daysAway),
+                      style = MaterialTheme.typography.headlineSmall,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                      text = assessment.subject ?: assessment.title,
+                      modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = 3.dp),
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.SemiBold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  if (assessment.subject != null && assessment.title.isNotBlank()) {
+                    Text(
+                      text = assessment.title,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = LocalContentColor.current.copy(alpha = 0.78f),
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+              }
+            }
+            if ((twoPane || showWeek) && assessmentCard != null) {
+              // Accanto al calendario la colonna e' larga il doppio di un telefono: la fascia e la prossima
+              // verifica stanno sulla stessa riga, e il mese intero entra senza scorrere.
+              item(key = "agenda:header-row") {
+                Row(
+                  modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  Box(modifier = Modifier.weight(1f).fillMaxHeight()) { heroBand() }
+                  Box(modifier = Modifier.weight(1f).fillMaxHeight()) { assessmentCard() }
+                }
+              }
+            } else {
+              item { heroBand() }
+              if (assessmentCard != null) {
+                item(key = "agenda:next-assessment") { assessmentCard() }
+              }
+            }
+            if (weekCapable) {
+              item(key = "agenda:mode") {
+                Box(modifier = Modifier.widthIn(max = 360.dp)) {
+                  FluidGlassTabs(
+                    options = listOf(AgendaModeMonth, AgendaModeWeek),
+                    selected = if (showWeek) AgendaModeWeek else AgendaModeMonth,
+                    onSelect = {
+                      val week = it == AgendaModeWeek
+                      weekModeOverride = week
+                      viewModel.setWeekMode(week)
+                    },
+                    label = { it },
+                  )
+                }
+              }
+            }
+            if (showWeek) {
+              item(key = "agenda:week-header") {
+                PeriodHeader(
+                  label = weekRangeLabel(weekDays.first(), weekDays.last()),
+                  previousLabel = "Settimana precedente",
+                  nextLabel = "Settimana successiva",
+                  onToday = goToToday,
+                  onPrevious = {
+                    val previous = selectedDate.minusWeeks(1)
+                    selectedDateText = previous.toString()
+                    selectedMonthText = YearMonth.from(previous).toString()
+                  },
+                  onNext = {
+                    val next = selectedDate.plusWeeks(1)
+                    selectedDateText = next.toString()
+                    selectedMonthText = YearMonth.from(next).toString()
+                  },
+                )
+              }
+              item(key = "agenda:week-grid") {
+                // Raccolto qui e non in cima: il mese e il dettaglio di un impegno non pagano l'orario.
+                val timetable by viewModel.timetable.collectAsStateWithLifecycle()
+                WeekAgendaGrid(
+                  days = weekDays,
+                  entriesByDate = entriesByDate,
+                  timetable = timetable,
+                  onOpen = { entry, origin ->
+                    detailOrigin = origin
+                    selectedEntry = entry
+                  },
+                )
+              }
+            } else {
+              item {
+                MonthHeader(
+                  month = selectedMonth,
+                  onToday = goToToday,
+                  onPrevious = {
+                    val previous = selectedMonth.minusMonths(1)
+                    selectedMonthText = previous.toString()
+                    selectedDateText = previous.atDay(selectedDate.dayOfMonth.coerceAtMost(previous.lengthOfMonth())).toString()
+                  },
+                  onNext = {
+                    val next = selectedMonth.plusMonths(1)
+                    selectedMonthText = next.toString()
+                    selectedDateText = next.atDay(selectedDate.dayOfMonth.coerceAtMost(next.lengthOfMonth())).toString()
+                  },
+                )
+              }
+              item {
+                MonthGrid(
+                  month = selectedMonth,
+                  entriesByDate = monthEntriesByDate,
+                  selectedDate = selectedDate,
+                  onSelectDate = { selectedDateText = it.toString() },
+                )
+              }
+              if (!twoPane) {
+                item { Spacer(modifier = Modifier.height(8.dp)) }
+                item { FluidSectionHeader(formatDayHeader(selectedDate)) }
+              }
+
+              if (!twoPane) dayEntries(selectedDayEntries, false)
+            }
+          }
+        },
+        detail = {
+          FluidDetailContent(
+            item = selectedDate,
+            order = { it.toEpochDay().toInt() },
+          ) { date ->
+            val dayItems = entriesByDate[date].orEmpty().filter { it.category != AgendaCategory.LESSON }
+            FluidScreen(
+              title = formatPaneDayHeader(date),
+              subtitle = when (dayItems.size) {
+                0 -> "Nessun impegno"
+                1 -> "Un impegno"
+                else -> "${dayItems.size} impegni"
+              },
+              ambient = FeatureIdentity.Agenda.ambient(),
+              itemSpacing = 12.dp,
+            ) {
+              // Il giorno che questa pagina ha ricevuto, non quello scelto adesso: durante il passaggio
+              // fra due giorni ciascuna pagina tiene i propri impegni.
+              dayEntries(dayItems, true)
+            }
+          }
+        },
+      )
+    }
+
+    // Portali, non sheet: dichiarati sempre e visibili a comando, cosi' l'uscita non si smonta
+    // insieme alla condizione che li mostrava.
+    // Con `item` e non con `visible`: il portale tiene l'ultimo valore per l'animazione di chiusura.
+    FluidGlassModalPortal(
+      item = if (showDialog) selectedDate else null,
+      onDismissRequest = {
+        if (saveState !is FluidActionState.Working) showDialog = false
+      },
+      source = addSource,
+      paneTitle = "Nuovo evento",
+    ) { date ->
+      AddEventContent(
+        initialDate = date,
+        subjects = subjects,
+        saveState = saveState,
+        saveModifier = Modifier.fluidSweepOrigin(key = saveButtonKey),
+        onDismiss = { showDialog = false },
+        onEdit = viewModel::clearEventSaveFailure,
+        onSave = { title, description, subject, eventDate, time, category ->
+          saveOrigin = sweepController?.resolveButtonOrigin(saveButtonKey)
+          viewModel.saveCustomEvent(title, description, subject, eventDate, time, category)
+        },
+      )
+    }
+
+    FluidGlassModalPortal(
+      item = categoryEntry,
+      onDismissRequest = { categoryEntry = null },
+      paneTitle = "Cambia tipo evento",
+    ) { entry ->
+      val selectCategory: (AgendaCategory) -> Unit = { category ->
+        if (category != entry.category) {
+          viewModel.setCategory(entry.id, category)
+          categoryEntry = null
+        }
+      }
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (entry.category in UserSelectableAgendaCategories) {
+          Text("Tipo attuale: ${categoryLabel(entry.category)}", style = MaterialTheme.typography.labelLarge)
+          FluidGlassTabs(
+            options = UserSelectableAgendaCategories,
+            selected = entry.category,
+            onSelect = selectCategory,
+            label = ::categoryLabel,
+          )
+        } else {
+          FluidSelect(
+            options = UserSelectableAgendaCategories.map {
+              FluidSelectOption(it, categoryLabel(it), "Usa questo tipo per l'evento", categoryIcon(it))
+            },
+            selected = null,
+            onSelect = selectCategory,
+            label = "Tipo evento",
+            placeholder = categoryLabel(entry.category),
+            modifier = Modifier.fillMaxWidth(),
           )
         }
       }
     }
-    if (showWeek) {
-      item(key = "agenda:week-header") {
-        PeriodHeader(
-          label = weekRangeLabel(weekDays.first(), weekDays.last()),
-          previousLabel = "Settimana precedente",
-          nextLabel = "Settimana successiva",
-          onPrevious = {
-            val previous = selectedDate.minusWeeks(1)
-            selectedDateText = previous.toString()
-            selectedMonthText = YearMonth.from(previous).toString()
-          },
-          onNext = {
-            val next = selectedDate.plusWeeks(1)
-            selectedDateText = next.toString()
-            selectedMonthText = YearMonth.from(next).toString()
-          },
-        )
-      }
-      item(key = "agenda:week-grid") {
-        // Raccolto qui e non in cima: il mese e il dettaglio di un impegno non pagano l'orario.
-        val timetable by viewModel.timetable.collectAsStateWithLifecycle()
-        WeekAgendaGrid(
-          days = weekDays,
-          entriesByDate = entriesByDate,
-          timetable = timetable,
-          onOpen = { entry, origin ->
-            detailOrigin = origin
-            selectedEntry = entry
-          },
-        )
-      }
-    } else {
-    item {
-      MonthHeader(
-        month = selectedMonth,
-        onPrevious = {
-          val previous = selectedMonth.minusMonths(1)
-          selectedMonthText = previous.toString()
-          selectedDateText = previous.atDay(selectedDate.dayOfMonth.coerceAtMost(previous.lengthOfMonth())).toString()
-        },
-        onNext = {
-          val next = selectedMonth.plusMonths(1)
-          selectedMonthText = next.toString()
-          selectedDateText = next.atDay(selectedDate.dayOfMonth.coerceAtMost(next.lengthOfMonth())).toString()
-        },
+
+    FluidGlassModalPortal(
+      item = selectedEntry,
+      onDismissRequest = { selectedEntry = null },
+      origin = { detailOrigin },
+      paneTitle = "Dettaglio agenda",
+    ) { entry ->
+      AgendaDetailContent(
+        entry = entry,
+        onShare = { shareEntry(context, entry) },
       )
     }
-    item {
-      MonthGrid(
-        month = selectedMonth,
-        entriesByDate = monthEntriesByDate,
-        selectedDate = selectedDate,
-        onSelectDate = { selectedDateText = it.toString() },
+
+    if (rootConfirmation == null) {
+      FluidFullScreenConfirmation(
+        visible = saveState == FluidActionState.Succeeded && !showDialog && modalHost?.isOnScreen != true,
+        title = "Evento salvato",
+        preset = FluidConfirmationPreset.Saved,
+        sweepOrigin = saveOrigin,
+        onDismiss = viewModel::dismissEventSaved,
       )
     }
-    if (!twoPane) {
-      item { Spacer(modifier = Modifier.height(8.dp)) }
-      item { FluidSectionHeader(formatDayHeader(selectedDate)) }
-    }
-
-    if (!twoPane) dayEntries(selectedDayEntries, false)
-    }
-  }
-    },
-    detail = {
-      FluidDetailContent(
-        item = selectedDate,
-        order = { it.toEpochDay().toInt() },
-      ) { date ->
-        val dayItems = entriesByDate[date].orEmpty().filter { it.category != AgendaCategory.LESSON }
-        FluidScreen(
-          title = formatPaneDayHeader(date),
-          subtitle = when (dayItems.size) {
-            0 -> "Nessun impegno"
-            1 -> "Un impegno"
-            else -> "${dayItems.size} impegni"
-          },
-          ambient = FeatureIdentity.Agenda.ambient(),
-          itemSpacing = 12.dp,
-        ) {
-          // Il giorno che questa pagina ha ricevuto, non quello scelto adesso: durante il passaggio
-          // fra due giorni ciascuna pagina tiene i propri impegni.
-          dayEntries(dayItems, true)
-        }
-      }
-    },
-  )
-  }
-
-  // Portali, non sheet: dichiarati sempre e visibili a comando, cosi' l'uscita non si smonta
-  // insieme alla condizione che li mostrava.
-  // Con `item` e non con `visible`: il portale tiene l'ultimo valore per l'animazione di chiusura.
-  FluidGlassModalPortal(
-    item = if (showDialog) selectedDate else null,
-    onDismissRequest = { showDialog = false },
-    origin = { addOrigin },
-    paneTitle = "Nuovo evento",
-  ) { date ->
-    AddEventContent(
-      initialDate = date,
-      onDismiss = { showDialog = false },
-      onSave = { title, description, subject, date, time ->
-        viewModel.addCustomEvent(title, description, subject, date, time)
-        showDialog = false
-      },
-    )
-  }
-
-  FluidGlassModalPortal(
-    item = categoryEntry,
-    onDismissRequest = { categoryEntry = null },
-    paneTitle = "Cambia tipo evento",
-  ) { entry ->
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      UserSelectableAgendaCategories.forEach { category ->
-        val selected = entry.category == category
-        FluidListRow(
-          title = categoryLabel(category),
-          subtitle = if (selected) "Tipo attuale" else "Usa questo tipo per l'evento",
-          tone = categoryTone(category),
-          leading = {
-            Icon(
-              imageVector = categoryIcon(category),
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-            )
-          },
-          badge = if (selected) {
-            { FluidStatusBadge("ATTUALE", tone = categoryTone(category)) }
-          } else {
-            null
-          },
-          onClick = if (selected) null else {
-            {
-              viewModel.setCategory(entry.id, category)
-              categoryEntry = null
-            }
-          },
-          animatePress = !selected,
-        )
-      }
-    }
-  }
-
-  FluidGlassModalPortal(
-    item = selectedEntry,
-    onDismissRequest = { selectedEntry = null },
-    origin = { detailOrigin },
-    paneTitle = "Dettaglio agenda",
-  ) { entry ->
-    AgendaDetailContent(
-      entry = entry,
-      onShare = { shareEntry(context, entry) },
-    )
   }
 }
 
 @Composable
 private fun MonthHeader(
   month: YearMonth,
+  onToday: () -> Unit,
   onPrevious: () -> Unit,
   onNext: () -> Unit,
   modifier: Modifier = Modifier,
@@ -817,50 +930,43 @@ private fun MonthHeader(
     label = month.format(calendarHeaderFormatter).replaceFirstChar { it.uppercase() },
     previousLabel = "Mese precedente",
     nextLabel = "Mese successivo",
+    onToday = onToday,
     onPrevious = onPrevious,
     onNext = onNext,
     modifier = modifier,
   )
 }
 
-/** Il periodo mostrato con le frecce per spostarsi: il mese, o la settimana. */
+/** I controlli del calendario si dispongono sotto la data quando manca spazio. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PeriodHeader(
   label: String,
   previousLabel: String,
   nextLabel: String,
+  onToday: () -> Unit,
   onPrevious: () -> Unit,
   onNext: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  // Le stesse frecce di vetro con cui si cambia settimana in Lezioni: erano IconButton di Material
-  // da 40dp, cioe' un altro materiale e un bersaglio sotto i 48dp minimi.
-  val emptyBackdrop = rememberEmptyGlassBackdrop()
-  val backdrop = currentCanvasBackdrop() ?: emptyBackdrop
-  Row(
+  FlowRow(
     modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+    itemVerticalAlignment = Alignment.CenterVertically,
   ) {
-    FluidGlassIconButton(onClick = onPrevious, backdrop = backdrop) {
-      Icon(
-        imageVector = Icons.Rounded.ChevronLeft,
-        contentDescription = previousLabel,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-    }
     Text(
       text = label,
       style = MaterialTheme.typography.titleMedium,
       color = MaterialTheme.colorScheme.onBackground,
       fontWeight = FontWeight.SemiBold,
     )
-    FluidGlassIconButton(onClick = onNext, backdrop = backdrop) {
-      Icon(
-        imageVector = Icons.Rounded.ChevronRight,
-        contentDescription = nextLabel,
-        tint = MaterialTheme.colorScheme.primary,
-      )
+    FluidGlassButtonGroup {
+      FluidGlassButtonGroupItem(FluidIcons.ChevronLeft, previousLabel, onClick = onPrevious)
+      FluidGlassButtonGroupSeparator()
+      FluidGlassButtonGroupItem("Oggi", onClick = onToday)
+      FluidGlassButtonGroupSeparator()
+      FluidGlassButtonGroupItem(FluidIcons.ChevronRight, nextLabel, onClick = onNext)
     }
   }
 }
@@ -1236,7 +1342,7 @@ private fun AgendaEntryRow(
       entry.teacher?.takeIf(String::isNotBlank)?.let(::add)
     }.joinToString(" / ").ifBlank { null },
     tone = categoryTone(entry.category),
-    leading = { Icon(categoryIcon(entry.category), contentDescription = null) },
+    leading = { FluidIcon(categoryIcon(entry.category), contentDescription = null) },
     // Un'etichetta e non un badge: accanto al titolo quando c'e' posto, sotto quando ruberebbe la
     // riga. Nel badge, con la freccia, lasciava al titolo una colonna di sillabe.
     labels = {
@@ -1360,11 +1466,15 @@ private fun InfoLine(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AddEventContent(
+  subjects: List<String>,
+  saveState: FluidActionState,
+  saveModifier: Modifier,
   onDismiss: () -> Unit,
-  onSave: (title: String, description: String, subject: String, date: String, time: String?) -> Unit,
+  onEdit: () -> Unit,
+  onSave: (title: String, description: String, subject: String, date: String, time: String?, category: AgendaCategory) -> Unit,
   // Il giorno scelto nel calendario: chi apre il modulo da un giorno sta aggiungendo qualcosa a
   // quel giorno, non a oggi.
   initialDate: LocalDate = LocalDate.now(),
@@ -1372,10 +1482,16 @@ private fun AddEventContent(
   var title by rememberSaveable { mutableStateOf("") }
   var description by rememberSaveable { mutableStateOf("") }
   var subject by rememberSaveable { mutableStateOf("") }
+  var selectedSubject by rememberSaveable { mutableStateOf<String?>(null) }
+  var category by rememberSaveable { mutableStateOf(AgendaCategory.CUSTOM) }
   var date by rememberSaveable { mutableStateOf(initialDate.toString()) }
   var time by rememberSaveable { mutableStateOf("") }
   var showDatePicker by rememberSaveable { mutableStateOf(false) }
   var showTimePicker by rememberSaveable { mutableStateOf(false) }
+  var validationAttempts by rememberSaveable { mutableStateOf(0) }
+  val titleError = "Inserisci un titolo.".takeIf { validationAttempts > 0 && title.isBlank() }
+  val dateError = "Seleziona una data valida.".takeIf { validationAttempts > 0 && date.toLocalDateOrNull() == null }
+  val saving = saveState is FluidActionState.Working
 
   Box {
     LazyColumn(
@@ -1392,20 +1508,64 @@ private fun AddEventContent(
       item {
         FluidTextField(
           value = title,
-          onValueChange = { title = it },
+          onValueChange = {
+            title = it
+            onEdit()
+          },
           modifier = Modifier.fillMaxWidth(),
           label = "Titolo",
-          singleLine = true,
+          enabled = !saving,
+          isError = titleError != null,
+          errorTrigger = validationAttempts,
+          clearDroplet = true,
         )
       }
       item {
-        FluidTextField(
-          value = subject,
-          onValueChange = { subject = it },
+        FluidSelect(
+          options = (listOf(AgendaCategory.CUSTOM) + UserSelectableAgendaCategories).map {
+            FluidSelectOption(it, categoryLabel(it), icon = categoryIcon(it))
+          },
+          selected = category,
+          onSelect = {
+            category = it
+            onEdit()
+          },
+          label = "Tipo evento",
           modifier = Modifier.fillMaxWidth(),
-          label = "Materia o tag",
-          singleLine = true,
+          enabled = !saving,
         )
+      }
+      if (subjects.isNotEmpty()) {
+        item {
+          FluidSelect(
+            options = listOf(FluidSelectOption<String?>(null, "Materia o tag personalizzato")) +
+              subjects.map { FluidSelectOption<String?>(it, it) },
+            selected = selectedSubject,
+            onSelect = {
+              selectedSubject = it
+              onEdit()
+            },
+            label = "Materia",
+            placeholder = "Materia o tag personalizzato",
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !saving,
+          )
+        }
+      }
+      if (selectedSubject == null) {
+        item {
+          FluidTextField(
+            value = subject,
+            onValueChange = {
+              subject = it
+              onEdit()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = "Materia o tag",
+            enabled = !saving,
+            clearDroplet = true,
+          )
+        }
       }
       item {
         FluidListRow(
@@ -1415,8 +1575,8 @@ private fun AddEventContent(
             ?.replaceFirstChar { it.uppercase() }
             ?: date,
           tone = FluidTone.Primary,
-          onClick = { showDatePicker = true },
-          animatePress = true,
+          onClick = if (saving) null else ({ showDatePicker = true }),
+          animatePress = !saving,
         )
       }
       item {
@@ -1424,34 +1584,63 @@ private fun AddEventContent(
           title = "Ora",
           subtitle = if (time.isBlank()) "Opzionale" else time,
           tone = FluidTone.Info,
-          onClick = { showTimePicker = true },
-          animatePress = true,
+          onClick = if (saving) null else ({ showTimePicker = true }),
+          animatePress = !saving,
         )
       }
       item {
         FluidTextField(
           value = description,
-          onValueChange = { description = it },
+          onValueChange = {
+            description = it
+            onEdit()
+          },
           modifier = Modifier.fillMaxWidth(),
           label = "Dettagli",
+          enabled = !saving,
+          singleLine = false,
           minLines = 3,
+          showClearButton = true,
+          clearDroplet = true,
         )
       }
       item {
-        Row(
+        val formError = titleError ?: dateError
+          ?: "Impossibile salvare l'evento.".takeIf { saveState == FluidActionState.Failed }
+        if (formError != null) {
+          Text(
+            text = formError,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(bottom = 8.dp),
+          )
+        }
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+          verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
           FluidButton(
             text = "Annulla",
             onClick = onDismiss,
             style = FluidButtonStyle.Plain,
+            enabled = !saving,
           )
-          FluidButton(
-            text = "Salva",
-            onClick = { onSave(title, description, subject, date, time) },
-            style = FluidButtonStyle.Filled,
-            enabled = title.isNotBlank() && date.isNotBlank(),
+          FluidDropletActionButton(
+            label = "Salva",
+            pendingLabel = "Salvataggio…",
+            errorLabel = "Riprova",
+            icon = FluidIcons.Save,
+            state = saveState,
+            modifier = saveModifier,
+            style = FluidGlassButtonStyle.Prominent,
+            onClick = {
+              if (title.isBlank() || date.toLocalDateOrNull() == null) {
+                validationAttempts++
+              } else {
+                onSave(title, description, selectedSubject ?: subject, date, time, category)
+              }
+            },
           )
         }
       }
@@ -1470,6 +1659,7 @@ private fun AddEventContent(
           onClick = {
             datePickerState.selectedDateMillis?.let { millis ->
               date = millisToLocalDate(millis).toString()
+              onEdit()
             }
             showDatePicker = false
           },
@@ -1501,11 +1691,13 @@ private fun AddEventContent(
       actions = listOf(
         FluidAlertAction("Rimuovi", {
                 time = ""
+                onEdit()
                 showTimePicker = false
               }),
         FluidAlertAction("Annulla", { showTimePicker = false }),
         FluidAlertAction("Conferma", {
             time = String.format(italianLocale, "%02d:%02d", timePickerState.hour, timePickerState.minute)
+            onEdit()
             showTimePicker = false
           }, FluidAlertAction.Emphasis.Preferred),
       ),
@@ -1669,11 +1861,11 @@ fun AgendaDetailRoute(
 
 private fun categoryIcon(category: AgendaCategory): ImageVector {
   return when (category) {
-    AgendaCategory.LESSON -> Icons.Rounded.School
-    AgendaCategory.HOMEWORK -> Icons.AutoMirrored.Rounded.Assignment
-    AgendaCategory.ASSESSMENT -> Icons.Rounded.Quiz
-    AgendaCategory.EVENT -> Icons.Rounded.Event
-    AgendaCategory.CUSTOM -> Icons.Rounded.EditCalendar
+    AgendaCategory.LESSON -> FluidIcons.School
+    AgendaCategory.HOMEWORK -> FluidIcons.Checklist
+    AgendaCategory.ASSESSMENT -> FluidIcons.PriorityHigh
+    AgendaCategory.EVENT -> FluidIcons.Event
+    AgendaCategory.CUSTOM -> FluidIcons.EditCalendar
   }
 }
 
@@ -1681,6 +1873,7 @@ private fun categoryIcon(category: AgendaCategory): ImageVector {
  * Le misure dell'agenda su uno schermo largo: il calendario e' l'elenco, e prende la parte larga.
  * Un mese su sette colonne da cinquanta punti e' un francobollo; da cento e' un calendario.
  */
+private const val AgendaAddActionId = "add"
 private const val AgendaModeMonth = "Mese"
 private const val AgendaModeWeek = "Settimana"
 private val AgendaWeekMinWidth = 940.dp

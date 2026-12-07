@@ -3,9 +3,12 @@ package dev.antigravity.classevivaexpressive.feature.communications
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.jsoup.Jsoup
 
 class CommunicationActionHeuristicsTest {
 
@@ -66,6 +69,32 @@ class CommunicationActionHeuristicsTest {
     )
 
     assertTrue(shouldShowUploadAction(detail))
+  }
+
+  @Test
+  fun plainCircularBodyWithAngleBracketsKeepsItsLineBreaks() {
+    val plain = "2 < 3 e 5 > 4\nRiga successiva"
+
+    assertNull(sanitizedCircularHtml(plain))
+    assertEquals(plain, renderCommunicationContent(plain, "Circolare"))
+  }
+
+  @Test
+  fun richCircularBodyKeepsTextAndHttpsLinksAndFiltersExecutableMarkup() {
+    val html = sanitizedCircularHtml(
+      """
+      <p>Avviso <strong>importante</strong></p>
+      <a href="https://example.test/avviso">Dettaglio</a>
+      <a href="javascript:alert(1)">Collegamento non valido</a>
+      <img src="https://example.test/immagine.png">
+      <script>alert(1)</script>
+      """.trimIndent(),
+    )
+    val document = Jsoup.parseBodyFragment(requireNotNull(html))
+
+    assertEquals("importante", document.select("strong").text())
+    assertEquals(listOf("https://example.test/avviso"), document.select("a[href]").eachAttr("href"))
+    assertTrue(document.select("script, img").isEmpty())
   }
 
   private fun buildCommunication(

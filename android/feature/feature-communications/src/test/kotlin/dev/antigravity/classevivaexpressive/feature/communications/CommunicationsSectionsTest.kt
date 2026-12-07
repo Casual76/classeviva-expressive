@@ -67,6 +67,25 @@ class CommunicationsSectionsTest {
     assertEquals(listOf(3, 6), noteSectionAnchors(sections).map { it.itemIndex })
   }
 
+  @Test
+  fun `grouped anchors include sync notice and point to the unread row's group`() {
+    val communications = (0..8).map { index ->
+      communication("august-$index", "2026-08-22", read = index < 8)
+    } + communication("july", "2026-07-12", read = true)
+    val sections = archiveMonthSections(communications, Communication::date)
+
+    val anchors = communicationSectionAnchors(
+      sections = sections,
+      includeMarkAllReadAction = false,
+      includeUnreadAnchor = true,
+      groupSize = 8,
+      includeSyncNotice = true,
+    )
+
+    assertEquals(listOf("month:2026-08", "unread", "month:2026-07"), anchors.map { it.key })
+    assertEquals(listOf(5, 7, 8), anchors.map { it.itemIndex })
+  }
+
   private fun communication(id: String, date: String, read: Boolean) = Communication(
     id = id,
     pubId = "pub-$id",
