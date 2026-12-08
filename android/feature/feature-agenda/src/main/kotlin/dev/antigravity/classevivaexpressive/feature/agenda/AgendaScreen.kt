@@ -63,8 +63,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ChangeTimeline
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectBlock
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.TimeGridDay
@@ -140,6 +143,7 @@ import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.fluidengine.ui.fluid.fluidRowPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.CalendarMonth
 import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
@@ -894,11 +898,45 @@ fun AgendaRoute(
       }
     }
 
+    PublishAriaPage(
+      remember(selectedEntry) {
+        selectedEntry?.let { entry ->
+          AriaPublishedPage(
+            title = entry.title.ifBlank { "Dettaglio agenda" },
+            kind = "agenda_detail",
+            address = null,
+            lines = listOfNotNull(
+              entry.date?.toString()?.let { "Data: $it" },
+              entry.subject?.takeIf(String::isNotBlank)?.let { "Materia: $it" },
+              entry.teacher?.takeIf(String::isNotBlank)?.let { "Docente: $it" },
+              entry.detail?.takeIf(String::isNotBlank)?.take(1200)
+                ?: entry.subtitle.takeIf(String::isNotBlank)?.take(1200),
+            ),
+            // F8.123: gli impegni scolastici scritti da docenti contengono testo esterno.
+            untrusted = entry.category != AgendaCategory.CUSTOM,
+          )
+        }
+      },
+    )
+
     FluidGlassModalPortal(
       item = selectedEntry,
       onDismissRequest = { selectedEntry = null },
       origin = { detailOrigin },
       paneTitle = "Dettaglio agenda",
+      footer = {
+        val openAria = LocalAriaOpener.current
+        if (openAria != null) {
+          FluidButton(
+            text = "Chiedi ad Aria",
+            onClick = openAria,
+            style = FluidButtonStyle.Tinted,
+            fillWidth = true,
+            leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+          )
+        }
+      },
     ) { entry ->
       AgendaDetailContent(
         entry = entry,
@@ -1808,6 +1846,25 @@ fun AgendaDetailRoute(
     }
     return
   }
+
+  PublishAriaPage(
+    remember(entry) {
+      AriaPublishedPage(
+        title = entry.title.ifBlank { "Dettaglio agenda" },
+        kind = "agenda_detail",
+        address = null,
+        lines = listOfNotNull(
+          entry.date?.toString()?.let { "Data: $it" },
+          entry.subject?.takeIf(String::isNotBlank)?.let { "Materia: $it" },
+          entry.teacher?.takeIf(String::isNotBlank)?.let { "Docente: $it" },
+          entry.detail?.takeIf(String::isNotBlank)?.take(1200)
+            ?: entry.subtitle.takeIf(String::isNotBlank)?.take(1200),
+        ),
+        // F8.123: gli impegni scolastici scritti da docenti contengono testo esterno.
+        untrusted = entry.category != AgendaCategory.CUSTOM,
+      )
+    },
+  )
 
   FluidContainerScaffold(
     ambient = FeatureIdentity.Agenda.ambient(),

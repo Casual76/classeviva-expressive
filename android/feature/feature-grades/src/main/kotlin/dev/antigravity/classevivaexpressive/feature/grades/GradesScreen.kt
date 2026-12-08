@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.grades
 
+import android.net.Uri
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,8 +39,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeCard
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeDetailContent
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradePill
@@ -91,6 +96,7 @@ import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.fluidengine.ui.fluid.fluidGridItems
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Insights
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
@@ -692,12 +698,45 @@ fun GradesRoute(
     )
   }
 
+  PublishAriaPage(
+    remember(selectedGrade) {
+      selectedGrade?.let { grade ->
+        AriaPublishedPage(
+          title = "${grade.subject} · ${grade.valueLabel}",
+          kind = "grade_detail",
+          address = "classevivaexpressive://open/grades?gradeId=${Uri.encode(grade.id)}",
+          lines = listOfNotNull(
+            grade.date.takeIf(String::isNotBlank)?.let { "Data: $it" },
+            grade.type?.takeIf(String::isNotBlank)?.let { "Tipo: $it" },
+            grade.description?.takeIf(String::isNotBlank)?.take(800),
+            grade.notes?.takeIf(String::isNotBlank)?.take(800),
+          ),
+          // F8.123: descrizioni e note del voto sono scritte dal docente.
+          untrusted = true,
+        )
+      }
+    },
+  )
+
   FluidGlassModalPortal(
     item = selectedGrade,
     onDismissRequest = viewModel::dismissGrade,
     origin = { gradeOrigin },
     paneTitle = "Dettaglio voto",
     paneTint = selectedGrade?.let { gradePaneTint(it) },
+    footer = {
+      val openAria = LocalAriaOpener.current
+      if (openAria != null) {
+        FluidButton(
+          text = "Chiedi ad Aria",
+          onClick = openAria,
+          style = FluidButtonStyle.Tinted,
+          fillWidth = true,
+          leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+          modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+      }
+    },
   ) { grade ->
     GradeDetailContent(
       grade = grade,
@@ -736,6 +775,23 @@ fun GradeDetailRoute(
     }
     return
   }
+
+  PublishAriaPage(
+    remember(grade) {
+      AriaPublishedPage(
+        title = "${grade.subject} · ${grade.valueLabel}",
+        kind = "grade_detail",
+        address = "classevivaexpressive://open/grades?gradeId=${Uri.encode(grade.id)}",
+        lines = listOfNotNull(
+          grade.date.takeIf(String::isNotBlank)?.let { "Data: $it" },
+          grade.type?.takeIf(String::isNotBlank)?.let { "Tipo: $it" },
+          grade.description?.takeIf(String::isNotBlank)?.take(800),
+          grade.notes?.takeIf(String::isNotBlank)?.take(800),
+        ),
+        untrusted = true,
+      )
+    },
+  )
 
   FluidContainerScaffold(
     ambient = FeatureIdentity.Grades.ambient(),

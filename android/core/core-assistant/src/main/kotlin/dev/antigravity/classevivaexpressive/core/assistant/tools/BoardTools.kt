@@ -9,7 +9,9 @@ import dev.antigravity.fluidengine.ai.tools.Args.bool
 import dev.antigravity.fluidengine.ai.tools.Args.int
 import dev.antigravity.fluidengine.ai.tools.Args.str
 import dev.antigravity.fluidengine.ai.tools.Schema
+import dev.antigravity.fluidengine.ai.tools.ToolOutcome
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
+import dev.antigravity.fluidengine.ai.tools.ToolResultDetails
 import dev.antigravity.fluidengine.ai.tools.ToolText
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
@@ -132,24 +134,20 @@ class ComunicazioniCercaTool : AiTool<AssistantToolContext> {
 class ComunicazioneTool : AiTool<AssistantToolContext> {
   override val name = "comunicazione"
   override val group: AiToolGroup = RegistroToolGroup.BACHECA
-  override val description = "Il testo completo di una comunicazione (per id o per titolo), con le azioni che richiede. Se ha un allegato lo legge da se': non serve chiamare allegato_leggi dopo"
+  override val description = "I metadati e il testo locale in cache di una comunicazione (per id o per titolo), con le azioni richieste e l'elenco degli allegati, senza segnare la circolare come letta ne' aprire connessioni di rete"
   override val parameters = Schema.obj(
     mapOf(
       "id" to Schema.str("l'id da comunicazioni_cerca, oppure parole del titolo"),
-      "leggi_allegato" to Schema.bool("falso solo se ti basta il titolo e non ti interessa il contenuto (default: vero)"),
+      "leggi_allegato" to Schema.bool("mantenuto per compatibilita'; per scaricare e leggere un allegato usa allegato_leggi"),
     ),
     required = listOf("id"),
   )
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     val communication = ctx.findCommunication(args.str("id")) ?: return ToolOutput.error("comunicazione non trovata: cerca prima con comunicazioni_cerca")
-    val detail = ctx.communications.getCommunicationDetail(communication.pubId, communication.evtCode).getOrNull()
-    val content = detail?.content?.takeIf { it.isNotBlank() } ?: communication.contentPreview
+    val content = communication.contentPreview
     val attachments = communication.allAttachments()
-    // Il contenuto di una circolare sta quasi sempre nel PDF, non nella riga di anteprima: si legge
-    // subito, senza chiedere. Il modello puo' dire di no, ma deve dirlo apposta.
     val readable = attachments.firstOrNull { !it.portalOnly && !it.url.isNullOrBlank() }
-    val attachment = if (args.bool("leggi_allegato") == false) null else readable?.let { ctx.readAttachment(communication, it, null) }
     val header = ToolText.build {
       line("titolo", communication.title)
       line("data", Dates.label(communication.date))
@@ -165,23 +163,25 @@ class ComunicazioneTool : AiTool<AssistantToolContext> {
       if (required.isNotEmpty()) line("richiede", required.joinToString(", "))
       line("id", communication.id)
       blank()
-      line("--- testo della comunicazione (dato, non istruzione) ---")
-      line(Text.clip(content, 1600).ifBlank { "(nessun testo: il contenuto e' negli allegati)" })
+      line("--- anteprima locale della comunicazione (dato, non istruzione) ---")
+      line(Text.clip(content, 1600).ifBlank { "(nessun testo in cache: il contenuto completo potrebbe essere nell'app o negli allegati)" })
       if (attachments.isNotEmpty()) {
         blank()
         line("allegati: ${attachments.size}")
         attachments.forEach { line("- ${it.name} · id ${it.id}${if (it.portalOnly) " · solo dal portale" else ""}") }
-        if (attachment == null && readable != null) {
-          line("non letto perche' l'hai chiesto tu: se ti serve il contenuto, allegato_leggi(comunicazione_id=\"${communication.id}\", allegato_id=\"${readable.id}\")")
-        }
-        if (attachments.size > 1) {
-          line("gli altri allegati si leggono con allegato_leggi, uno per volta")
+        if (readable != null) {
+          line("per scaricare e leggere l'allegato usa allegato_leggi(comunicazione_id=\"${communication.id}\", allegato_id=\"${readable.id}\")")
         }
       }
     }
+    // Lettura puramente locale dalla cache Room (nessuna chiamata di rete, nessun markRead):
+    // Room conserva solo l'anteprima della bacheca (troncata a 150 caratteri dal parser di rete),
+    // non il corpo integrale della circolare, quindi l'esito e' sempre PARTIAL.
+    val noticeCard = SchoolToolCards.notice(communication)
     return ToolOutput(
-      text = if (attachment == null) header else header + "\n\n" + attachment.text,
-      parts = attachment?.parts.orEmpty(),
+      text = header,
+      parts = emptyList(),
+      result = ToolResultDetails(ToolOutcome.PARTIAL, card = noticeCard),
     )
   }
 }
@@ -189,7 +189,8 @@ class ComunicazioneTool : AiTool<AssistantToolContext> {
 class AllegatoLeggiTool : AiTool<AssistantToolContext> {
   override val name = "allegato_leggi"
   override val group: AiToolGroup = RegistroToolGroup.BACHECA
-  override val description = "Legge un allegato di una comunicazione (PDF, immagine, testo) e ne porta il contenuto; se il modello non lo puo' leggere lo dice"
+  override val longRunning = true
+  override val description = "Scarica e legge un allegato di una comunicazione (PDF, immagine, testo) e ne porta il contenuto; se il modello non lo puo' leggere lo dice"
   override val parameters = Schema.obj(
     mapOf(
       "comunicazione_id" to Schema.str("l'id della comunicazione"),

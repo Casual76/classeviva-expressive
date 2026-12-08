@@ -27,8 +27,8 @@ android {
 dependencies {
   // Il trasporto e l'orchestrazione senza dominio stanno nell'engine; qui c'e' solo il registro.
   api project(":engine-ai")
-  // I tool del registro esposti a un assistente esterno (PampAI/Aria), a permesso `signature`.
-  implementation project(":engine-ai-bridge")
+  // I tool del registro esposti a un assistente esterno (PampAI/Aria) e il ponte cliente verso PampAI.
+  api project(":engine-ai-bridge")
   implementation project(":core:core-domain")
   // Source proof uses the existing in-memory auth publication; no credential values.
   implementation project(":core:core-datastore")
@@ -39,11 +39,10 @@ dependencies {
   implementation libs.hilt.android
   implementation libs.serialization.json
   implementation libs.kotlinx.coroutines.android
-  // Il testo dei PDF allegati, estratto sul telefono quando il modello non legge i documenti.
-  implementation libs.pdfbox.android
 
   ksp libs.hilt.compiler
 
+  testImplementation testFixtures(project(":engine-ai-bridge"))
   testImplementation libs.mockk
   testImplementation libs.junit4
   testImplementation libs.kotlinx.coroutines.test

@@ -18,8 +18,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
-import dev.antigravity.fluidengine.ai.orchestrator.AiConfirmationGate
-import dev.antigravity.fluidengine.ai.orchestrator.ConfirmationOutcome
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -27,13 +25,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Chi fa davvero le cose che i tool chiedono. Le letture stanno nei tool; qui ci sono solo le
- * scritture e la navigazione, e le scritture che contano passano prima dal cancello delle
- * conferme: il tasto lo mostra la UI, l'esito torna al modello come testo.
+ * Esecutore delle azioni chieste dai tool federati (`RegistroToolHostProvider`).
+ *
+ * Tutte le azioni con conferma arrivano qui pre-confermate da PampAI/Aria tramite
+ * [performPreConfirmed]: il cancello di conferma vive in PampAI. Chiamate dirette a [perform] per
+ * azioni che richiedono conferma falliscono chiuse ([ActionOutcome.UNAVAILABLE]).
  */
 @Singleton
 class AssistantActionExecutor @Inject constructor(
-  private val gate: AiConfirmationGate,
   private val settings: SettingsRepository,
   private val communications: CommunicationsRepository,
   private val agenda: AgendaRepository,
@@ -59,8 +58,7 @@ class AssistantActionExecutor @Inject constructor(
   }
 
   /**
-   * Esegue senza chiedere: la conferma l'ha gia' data qualcun altro. E' la strada dei tool federati
-   * (PampAI/Aria chiede all'utente prima di chiamare); dentro l'app si passa sempre da [perform].
+   * Esegue senza chiedere: la conferma l'ha gia' raccolta PampAI/Aria prima della chiamata sul bridge.
    */
   suspend fun performPreConfirmed(action: AssistantAction): ActionResult = try {
     execute(action)
@@ -72,19 +70,9 @@ class AssistantActionExecutor @Inject constructor(
 
   override suspend fun perform(action: AssistantAction): ActionResult {
     if (action.needsConfirmation) {
-      when (gate.ask(action.title, action.detail)) {
-        ConfirmationOutcome.CONFIRMED -> Unit
-        ConfirmationOutcome.REJECTED -> return ActionResult(ActionOutcome.REJECTED)
-        ConfirmationOutcome.TIMEOUT -> return ActionResult(ActionOutcome.TIMEOUT)
-      }
+      return ActionResult(ActionOutcome.UNAVAILABLE)
     }
-    return try {
-      execute(action)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Throwable) {
-      ActionResult(ActionOutcome.FAILED, e.message)
-    }
+    return performPreConfirmed(action)
   }
 
   private suspend fun execute(action: AssistantAction): ActionResult = when (action) {

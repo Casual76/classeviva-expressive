@@ -543,6 +543,12 @@ class SchoolSyncCoordinator @Inject constructor(
 
   suspend fun downloadAttachmentBytes(url: String): ByteArray = restClient.downloadAttachmentBytes(url)
 
+  suspend fun downloadAttachmentToFile(
+    url: String,
+    destination: java.io.File,
+    maxBytes: Long = ClassevivaRestClient.MAX_ATTACHMENT_DOWNLOAD_BYTES,
+  ) = restClient.downloadAttachmentToFile(url, destination, maxBytes)
+
   suspend fun markCommunicationReadRemotely(id: String, pubId: String, evtCode: String): Result<Unit> = sessionResult { operation ->
     restClient.markNoticeboardRead(pubId = pubId, evtCode = evtCode)
     commitOperation(operation) { communicationDao.markRead(id) }

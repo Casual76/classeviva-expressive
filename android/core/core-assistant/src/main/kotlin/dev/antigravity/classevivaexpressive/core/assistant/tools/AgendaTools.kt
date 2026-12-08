@@ -148,19 +148,22 @@ class CompitiTool : AiTool<AssistantToolContext> {
 class CompitoDettaglioTool : AiTool<AssistantToolContext> {
   override val name = "compito_dettaglio"
   override val group: AiToolGroup = RegistroToolGroup.AGENDA
-  override val description = "Il testo completo di un compito dato il suo id, con docente, data di assegnazione e allegati"
+  override val description = "I dettagli locali in cache di un compito dato il suo id, con docente, data di assegnazione e allegati"
   override val parameters = Schema.obj(mapOf("id" to Schema.str("l'id del compito, da compiti")), required = listOf("id"))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     val id = args.str("id") ?: return ToolOutput.error("id mancante")
     val homework = ctx.homework.observeHomeworks().first().firstOrNull { it.id == id } ?: return ToolOutput.error("compito $id non trovato")
-    val detail = ctx.homework.getHomeworkDetail(id).getOrNull()
+    // Lettura puramente locale dalla cache Room (nessun refresh di rete).
+    val fullText = listOfNotNull(homework.description.takeIf(String::isNotBlank), homework.notes?.takeIf(String::isNotBlank))
+      .joinToString("\n\n")
+      .ifBlank { homework.description }
     return ToolText.output {
       line("materia", homework.subject)
       line("scadenza", Dates.label(homework.dueDate))
-      line("assegnato il", detail?.assignedDate?.let { Dates.label(it) } ?: homework.createdAt?.let { Dates.label(it) })
-      line("docente", detail?.teacher)
-      line("testo", Text.clip(detail?.fullText?.takeIf { it.isNotBlank() } ?: homework.description, 1500))
+      line("assegnato il", (homework.assignedDate ?: homework.createdAt)?.let { Dates.label(it) })
+      line("docente", homework.teacher)
+      line("testo", Text.clip(fullText, 1500))
       homework.notes?.takeIf { it.isNotBlank() }?.let { line("note", Text.clip(it, 300)) }
       if (homework.attachments.isNotEmpty()) line("allegati", homework.attachments.joinToString("; ") { it.name })
     }

@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -68,6 +69,22 @@ interface AssistantConversationDao {
   @Query("SELECT * FROM assistant_conversations WHERE studentId = :studentId ORDER BY updatedAtEpochMillis DESC")
   fun observeByStudent(studentId: String): Flow<List<AssistantConversationEntity>>
 
+  @Query("SELECT * FROM assistant_conversations WHERE studentId = :studentId ORDER BY updatedAtEpochMillis ASC, id ASC")
+  suspend fun listByStudent(studentId: String): List<AssistantConversationEntity>
+
+  @Query(
+    """
+    SELECT COUNT(*) FROM assistant_conversations c
+    WHERE c.studentId = :studentId
+      AND EXISTS (
+        SELECT 1 FROM assistant_messages m
+        WHERE m.conversationId = c.id
+          AND TRIM(REPLACE(REPLACE(REPLACE(REPLACE(m.text, char(0), ''), char(9), ''), char(10), ''), char(13), '')) != ''
+      )
+    """,
+  )
+  fun observeCountByStudent(studentId: String): Flow<Int>
+
   @Query("SELECT * FROM assistant_conversations WHERE id = :id")
   fun observe(id: Long): Flow<AssistantConversationEntity?>
 
@@ -82,6 +99,19 @@ interface AssistantConversationDao {
 
   @Query("DELETE FROM assistant_conversations WHERE id = :id")
   suspend fun delete(id: Long)
+
+  @Query("DELETE FROM assistant_messages WHERE conversationId = :conversationId")
+  suspend fun deleteMessagesForConversation(conversationId: Long)
+
+  @Query("DELETE FROM assistant_runs WHERE conversationId = :conversationId")
+  suspend fun deleteRunsForConversation(conversationId: Long)
+
+  @Transaction
+  suspend fun deleteConversationAtomically(conversationId: Long) {
+    deleteRunsForConversation(conversationId)
+    deleteMessagesForConversation(conversationId)
+    delete(conversationId)
+  }
 
   @Query("DELETE FROM assistant_conversations WHERE studentId = :studentId")
   suspend fun deleteByStudent(studentId: String)

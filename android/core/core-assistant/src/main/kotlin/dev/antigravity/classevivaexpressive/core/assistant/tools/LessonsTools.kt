@@ -4,7 +4,9 @@ import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.str
 import dev.antigravity.fluidengine.ai.tools.Schema
+import dev.antigravity.fluidengine.ai.tools.ToolOutcome
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
+import dev.antigravity.fluidengine.ai.tools.ToolResultDetails
 import dev.antigravity.fluidengine.ai.tools.ToolText
 import java.time.DayOfWeek
 import kotlinx.coroutines.flow.first
@@ -21,11 +23,11 @@ class OrarioGiornoTool : AiTool<AssistantToolContext> {
     val lessons = ctx.lessons.observeLessons().first()
     val template = ctx.lessons.observeTimetableTemplate().first().withOverridesApplied()
     val slots = ctx.timetable.getScheduleForDate(date, lessons, template)
-    return ToolText.output {
+    val text = ToolText.build {
       line("giorno", "${Dates.label(date)}, ${Dates.longDay(date.dayOfWeek)}")
       if (slots.isEmpty()) {
         line("nessuna lezione in orario (giorno libero, o orario non ancora appreso dall'app)")
-        return@output
+        return@build
       }
       line("lezioni", slots.size)
       slots.forEach { slot ->
@@ -38,6 +40,11 @@ class OrarioGiornoTool : AiTool<AssistantToolContext> {
         )
       }
     }
+    val card = SchoolToolCards.timetable(date, slots)
+    return ToolOutput(
+      text = text,
+      result = card?.let { ToolResultDetails(ToolOutcome.COMPLETED, card = it) },
+    )
   }
 }
 

@@ -12,8 +12,10 @@ import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
 import dev.antigravity.classevivaexpressive.core.domain.change.toAgendaVersion
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.VividBadge
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
@@ -965,6 +967,22 @@ fun MaterialDetailRoute(
     return
   }
 
+  PublishAriaPage(
+    remember(item) {
+      AriaPublishedPage(
+        title = item.title,
+        kind = "material_detail",
+        address = null,
+        lines = listOfNotNull(
+          item.teacherName.takeIf(String::isNotBlank)?.let { "Docente: $it" },
+          item.folderName.takeIf(String::isNotBlank)?.let { "Cartella: $it" },
+          item.sharedAt.takeIf(String::isNotBlank)?.let { "Condiviso il ${it.take(10)}" },
+        ),
+        untrusted = true,
+      )
+    },
+  )
+
   FluidContainerScaffold(
     ambient = FeatureIdentity.Materials.ambient(),
     title = "Dettaglio materiale",
@@ -1360,6 +1378,22 @@ fun HomeworkDetailRoute(
   }
 
   val detail = state.selectedDetail?.takeIf { it.homework.id == homeworkId }
+  PublishAriaPage(
+    remember(homework, detail) {
+      val body = detail?.fullText?.takeIf(String::isNotBlank) ?: homework.description
+      AriaPublishedPage(
+        title = homework.subject.ifBlank { "Dettaglio compito" },
+        kind = "homework_detail",
+        address = "classevivaexpressive://open/homework?homeworkId=${Uri.encode(homework.id)}",
+        lines = listOfNotNull(
+          homework.dueDate.takeIf(String::isNotBlank)?.let { "Scadenza: $it" },
+          (detail?.teacher ?: homework.teacher)?.takeIf(String::isNotBlank)?.let { "Docente: $it" },
+          body.takeIf(String::isNotBlank)?.take(1200),
+        ),
+        untrusted = true,
+      )
+    },
+  )
   FluidContainerScaffold(
     ambient = FeatureIdentity.Homework.ambient(),
     title = "Dettaglio compito",
@@ -1917,6 +1951,20 @@ fun DocumentDetailRoute(
     }
     return
   }
+
+  PublishAriaPage(
+    remember(document) {
+      AriaPublishedPage(
+        title = document.title,
+        kind = "document_detail",
+        address = null,
+        lines = listOfNotNull(
+          document.detail.takeIf(String::isNotBlank)?.take(1200),
+        ),
+        untrusted = true,
+      )
+    },
+  )
 
   FluidContainerScaffold(
     ambient = FeatureIdentity.Documents.ambient(),

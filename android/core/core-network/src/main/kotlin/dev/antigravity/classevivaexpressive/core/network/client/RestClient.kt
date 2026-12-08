@@ -332,8 +332,68 @@ class ClassevivaRestClient @Inject constructor(
     }
   }
 
-  suspend fun downloadAttachmentBytes(url: String): ByteArray = withContext(Dispatchers.IO) {
-    apiCall { apiService.downloadByUrl(requireOfficialDownloadUrl(url)) }.use { it.bytes() }
+  suspend fun downloadAttachmentBytes(
+    url: String,
+    maxBytes: Long = MAX_ATTACHMENT_DOWNLOAD_BYTES,
+  ): ByteArray = withContext(Dispatchers.IO) {
+    apiCall { apiService.downloadByUrl(requireOfficialDownloadUrl(url)) }.use { body ->
+      val contentLength = body.contentLength()
+      if (contentLength > maxBytes) {
+        throw ClassevivaNetworkException("Allegato troppo grande per il download (limite ${maxBytes / (1024 * 1024)} MB).")
+      }
+      val out = java.io.ByteArrayOutputStream(
+        if (contentLength in 1..maxBytes) contentLength.toInt() else 16 * 1024,
+      )
+      val buffer = ByteArray(16 * 1024)
+      var total = 0L
+      body.byteStream().use { input ->
+        while (true) {
+          val read = input.read(buffer)
+          if (read < 0) break
+          total += read
+          if (total > maxBytes) {
+            throw ClassevivaNetworkException("Allegato troppo grande per il download (limite ${maxBytes / (1024 * 1024)} MB).")
+          }
+          out.write(buffer, 0, read)
+        }
+      }
+      out.toByteArray()
+    }
+  }
+
+  suspend fun downloadAttachmentToFile(
+    url: String,
+    destination: java.io.File,
+    maxBytes: Long = MAX_ATTACHMENT_DOWNLOAD_BYTES,
+  ): Unit = withContext(Dispatchers.IO) {
+    apiCall { apiService.downloadByUrl(requireOfficialDownloadUrl(url)) }.use { body ->
+      val contentLength = body.contentLength()
+      if (contentLength > maxBytes) {
+        throw ClassevivaNetworkException("Allegato troppo grande per il download (limite ${maxBytes / (1024 * 1024)} MB).")
+      }
+      val buffer = ByteArray(16 * 1024)
+      var total = 0L
+      try {
+        destination.parentFile?.mkdirs()
+        java.io.FileOutputStream(destination).use { output ->
+          body.byteStream().use { input ->
+            while (true) {
+              val read = input.read(buffer)
+              if (read < 0) break
+              total += read
+              if (total > maxBytes) {
+                throw ClassevivaNetworkException("Allegato troppo grande per il download (limite ${maxBytes / (1024 * 1024)} MB).")
+              }
+              output.write(buffer, 0, read)
+            }
+          }
+          output.flush()
+        }
+      } catch (error: Throwable) {
+        destination.delete()
+        throw error
+      }
+    }
   }
 
   suspend fun getAgenda(startDate: String, endDate: String): List<dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem> = withContext(Dispatchers.IO) {
@@ -617,6 +677,10 @@ class ClassevivaRestClient @Inject constructor(
     } else {
       addProperty(name, trimmed)
     }
+  }
+
+  companion object {
+    const val MAX_ATTACHMENT_DOWNLOAD_BYTES: Long = 25L * 1024 * 1024
   }
 }
 

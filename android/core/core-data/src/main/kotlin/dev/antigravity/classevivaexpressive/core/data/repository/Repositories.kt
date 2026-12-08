@@ -1022,39 +1022,97 @@ class SchoolDataRepository @Inject constructor(
       }
       var downloadedFromUrl = url
       var lastFailure: Throwable? = null
-      var bytes: ByteArray? = null
-      for (candidateUrl in noticeboardAttachmentDownloadCandidates(originalUrl)) {
-        try {
-          bytes = syncCoordinator.downloadAttachmentBytes(candidateUrl)
-          downloadedFromUrl = candidateUrl
-          break
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-          throw cancelled
-        } catch (error: Exception) {
-          lastFailure = error
-        }
-      }
-      val resolvedBytes = bytes ?: throw lastFailure ?: IllegalStateException("Download allegato non riuscito.")
       val safeBase = sanitizeFileName(attachment.name.ifBlank { "allegato" })
       val hashSuffix = url.hashCode().let { if (it < 0) "m${-it}" else "$it" }
       val dot = safeBase.lastIndexOf('.')
       val fileName = if (dot > 0) "${safeBase.substring(0, dot)}_$hashSuffix${safeBase.substring(dot)}" else "${safeBase}_$hashSuffix"
-      sessionStore.commitAccountWork(work) {
-        cacheDir.mkdirs()
-        val file = java.io.File(cacheDir, fileName)
-        try {
-          file.writeBytes(resolvedBytes)
-          val now = System.currentTimeMillis()
-          attachmentCacheDao.upsert(AttachmentCacheEntity(
-            urlKey = urlKey, sourceUrl = downloadedFromUrl, localPath = file.absolutePath,
-            fileName = fileName, mimeType = attachment.mimeType, downloadedAtMs = now, lastAccessedMs = now,
-          ))
-          cleanupExpiredAttachmentsAdmitted(work, cacheDir, thirtyDaysMs)
-          file.absolutePath
-        } catch (error: Throwable) {
-          file.delete()
-          throw error
+      val stagingDir = java.io.File(context.cacheDir, "attachment_download_staging").apply { mkdirs() }
+      val tempFile = java.io.File.createTempFile("att-", ".part", stagingDir)
+      var downloaded = false
+      try {
+        for (candidateUrl in noticeboardAttachmentDownloadCandidates(originalUrl)) {
+          try {
+            syncCoordinator.downloadAttachmentToFile(candidateUrl, tempFile)
+            downloadedFromUrl = candidateUrl
+            downloaded = true
+            break
+          } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+          } catch (error: Exception) {
+            tempFile.delete()
+            lastFailure = error
+          }
         }
+        if (!downloaded) {
+          throw lastFailure ?: IllegalStateException("Download allegato non riuscito.")
+        }
+        sessionStore.commitAccountWork(work) {
+          cacheDir.mkdirs()
+          val file = java.io.File(cacheDir, fileName)
+          var publishedToTarget = false
+          try {
+            val movedAtomically = runCatching {
+              java.nio.file.Files.move(
+                tempFile.toPath(),
+                file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+              )
+              true
+            }.getOrDefault(false)
+            if (movedAtomically) {
+              publishedToTarget = true
+            } else {
+              // Se staging e destinazione sono su mount diversi, copia prima in un file temporaneo
+              // nella stessa directory finale e pubblica poi con rename/move atomico: mai un file
+              // parziale esposto al percorso definitivo.
+              val stagedInTarget = java.io.File.createTempFile(".att-", ".part", cacheDir)
+              try {
+                tempFile.copyTo(stagedInTarget, overwrite = true)
+                try {
+                  java.nio.file.Files.move(
+                    stagedInTarget.toPath(),
+                    file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                  )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                  java.nio.file.Files.move(
+                    stagedInTarget.toPath(),
+                    file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                  )
+                }
+                publishedToTarget = true
+                tempFile.delete()
+              } finally {
+                stagedInTarget.delete()
+              }
+            }
+            val now = System.currentTimeMillis()
+            attachmentCacheDao.upsert(AttachmentCacheEntity(
+              urlKey = urlKey, sourceUrl = downloadedFromUrl, localPath = file.absolutePath,
+              fileName = fileName, mimeType = attachment.mimeType, downloadedAtMs = now, lastAccessedMs = now,
+            ))
+            cleanupExpiredAttachmentsAdmitted(work, cacheDir, thirtyDaysMs)
+            file.absolutePath
+          } catch (error: Throwable) {
+            // Non eliminare mai un file definitivo gia' pubblicato da una richiesta concorrente
+            // o gia' indicizzato in Room; la query gira in NonCancellable e in caso di errore DB
+            // conserva il file in sicurezza.
+            if (publishedToTarget) {
+              val lookup = withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { attachmentCacheDao.getByUrlKey(urlKey) }
+              }
+              if (lookup.isSuccess && lookup.getOrNull()?.localPath != file.absolutePath) {
+                file.delete()
+              }
+            }
+            throw error
+          }
+        }
+      } finally {
+        tempFile.delete()
       }
     } }
   }

@@ -27,6 +27,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidNotificationAction
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,10 +60,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +76,9 @@ import androidx.compose.ui.autofill.contentType
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -88,11 +97,15 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPagePublisher
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaExpressiveTheme
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaPagePublisher
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
@@ -122,21 +135,19 @@ import dev.antigravity.classevivaexpressive.feature.lessons.ProfessorsRoute
 import dev.antigravity.classevivaexpressive.feature.lessons.ProfessorDetailRoute
 import dev.antigravity.classevivaexpressive.feature.lessons.ProfessorsViewModel
 import dev.antigravity.classevivaexpressive.feature.settings.SettingsRoute
-import dev.antigravity.classevivaexpressive.feature.assistant.consent.AssistantConsentRoute
-import dev.antigravity.classevivaexpressive.feature.assistant.history.AssistantConversationRoute
-import dev.antigravity.classevivaexpressive.feature.assistant.history.AssistantHistoryRoute
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AppPage
-import dev.antigravity.classevivaexpressive.feature.assistant.bar.AssistantBarButton
-import dev.antigravity.classevivaexpressive.feature.assistant.bar.AssistantBarButtonDefaults
-import dev.antigravity.classevivaexpressive.feature.assistant.bar.AssistantBarState
-import dev.antigravity.classevivaexpressive.feature.assistant.overlay.AssistantNavigator
-import dev.antigravity.classevivaexpressive.feature.assistant.overlay.AssistantOverlay
-import dev.antigravity.fluidengine.aiui.overlay.FluidAssistantOverlayState
-import dev.antigravity.classevivaexpressive.feature.assistant.overlay.AssistantOverlayViewModel
+import dev.antigravity.classevivaexpressive.feature.assistant.aria.AriaNavigator
+import dev.antigravity.classevivaexpressive.feature.assistant.aria.AriaOverlayHost
+import dev.antigravity.classevivaexpressive.feature.assistant.aria.AriaPageContext
+import dev.antigravity.classevivaexpressive.feature.assistant.aria.AriaRouteContexts
+import dev.antigravity.classevivaexpressive.feature.assistant.aria.AriaViewModel
+import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaDefaults
+import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaHome
+import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaState
+import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaUnavailable
+import dev.antigravity.fluidengine.aiui.aria.fluidAskAriaPage
+import dev.antigravity.fluidengine.aiui.aria.rememberFluidAskAriaState
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.unit.Constraints
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -154,6 +165,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicyProvider
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationDelivery
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHost
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
@@ -227,7 +239,6 @@ private const val BugReportRepositoryOwner = "Casual76"
 private const val BugReportRepositoryName = "classeviva-expressive"
 private const val BugReportTemplateName = "app_bug_report.md"
 internal const val BugReportRoute = "bugReport"
-internal const val AssistantConsentRouteName = "assistant-consent"
 internal const val AssistantHistoryRouteName = "assistant"
 internal const val AssistantConversationRouteName = "assistant/{conversationId}"
 private const val BugReportSourceRoute = "more"
@@ -392,6 +403,9 @@ fun MainApp(
   ClassevivaExpressiveTheme(settings = uiState.settings) {
     val chromeController = rememberFluidChromeController()
     val sweepController = rememberFluidSweepController()
+    val fallbackRootBackdrop = rememberGlassBackdrop()
+    val ariaOverlaySlot = remember { AriaRootOverlaySlot() }
+    val ariaModalHostState = rememberFluidGlassModalHostState()
     LaunchedEffect(chromeController, shortcuts) {
       shortcuts.collect { if (it == KeyboardShortcut.Refresh) chromeController.refreshFront() }
     }
@@ -399,108 +413,150 @@ fun MainApp(
       LocalFluidNotificationHostState provides notificationHostState,
       LocalFluidGlassModalHostState provides glassModalHostState,
       LocalFluidConfirmationState provides confirmationState,
+      LocalAriaOpener provides ariaOverlaySlot.open,
     ) {
-      FluidScreenSurface(modifier = Modifier.fillMaxSize()) {
-        FluidSweepHost(controller = sweepController, modifier = Modifier.fillMaxSize()) {
-          FluidSelectHost(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize()) {
-              // The page under an open glass modal stays visible — that is the point of the material —
-              // so it has to be taken away from accessibility by hand, or TalkBack walks through the
-              // scrim into content the eye can plainly see is behind something.
-              Box(modifier = Modifier.fillMaxSize().fluidGlassModalObscured()) {
-                when (resolveMainAppGate(uiState)) {
-                  MainAppGate.Loading -> LoadingScreen()
-                  MainAppGate.StorageUnavailable -> StorageUnavailableScreen(
-                    isRetrying = uiState.isAuthenticating,
-                    error = uiState.authError,
-                    onRetry = viewModel::retryStorageRestore,
-                  )
-                  MainAppGate.Login -> LoginScreen(
-                    isLoading = uiState.isAuthenticating,
-                    error = uiState.authError,
-                    onClearError = viewModel::clearAuthError,
-                    onLogin = viewModel::login,
-                    onCieLogin = openCieLogin,
-                  )
-                  MainAppGate.Authenticated -> AuthenticatedApp(
-                    chromeController = chromeController,
-                    update = update,
-                    onSkipUpdate = { version ->
-                      viewModel.ignoreUpdateVersion(version)
-                      update.reset()
-                    },
-                    incomingIntents = incomingIntents,
-                    onIncomingIntentHandled = { intent ->
-                      appLinkError = null
-                      onIncomingIntentHandled(intent)
-                    },
-                    studentId = uiState.session?.studentId.orEmpty(),
-                    schoolYearId = selectedSchoolYear?.id,
-                    tabBadges = tabBadges,
-                    onAppLinkRejected = { mismatch ->
-                      appLinkError = when (mismatch) {
-                        AppLinkScopeMismatch.STUDENT -> "Questa notifica appartiene a un altro account. Accedi con l’account che l’ha ricevuta."
-                        AppLinkScopeMismatch.SCHOOL_YEAR -> "Questa notifica riguarda un altro anno scolastico. Seleziona quell’anno nelle impostazioni per consultare i suoi dati."
-                        null -> "Non riesco ad aprire questo collegamento. Puoi raggiungere i dati dalla sezione corrispondente."
-                      }
-                    },
-                    shortcuts = shortcuts,
-                    authentication = uiState.authentication,
-                    authenticating = uiState.isAuthenticating,
-                    onReauthenticate = { viewModel.clearAuthError(); reauthenticationVisible = true },
-                    onCieLogin = openCieLogin,
-                    onLogout = viewModel::logout,
+      FluidMotionPolicyProvider {
+        FluidScreenSurface(modifier = Modifier.fillMaxSize()) {
+          FluidSweepHost(controller = sweepController, modifier = Modifier.fillMaxSize()) {
+            FluidSelectHost(modifier = Modifier.fillMaxSize()) {
+              Box(modifier = Modifier.fillMaxSize()) {
+                // Quando un foglio o avviso di Aria («Cosa vede Aria» / «Installa o aggiorna PampAI») e' aperto
+                // sul proprio host dedicato, oscura semanticamente pagina, modali sottostanti e superficie Aria
+                // cosi' TalkBack non attraversa lo scrim verso il contenuto dietro.
+                Box(
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                      if (ariaModalHostState.isPresenting) {
+                        Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                      } else {
+                        Modifier
+                      },
+                    ),
+                ) {
+                // The page under an open glass modal stays visible — that is the point of the material —
+                // so it has to be taken away from accessibility by hand, or TalkBack walks through the
+                // scrim into content the eye can plainly see is behind something.
+                Box(modifier = Modifier.fillMaxSize().fluidGlassModalObscured()) {
+                  when (resolveMainAppGate(uiState)) {
+                    MainAppGate.Loading -> LoadingScreen()
+                    MainAppGate.StorageUnavailable -> StorageUnavailableScreen(
+                      isRetrying = uiState.isAuthenticating,
+                      error = uiState.authError,
+                      onRetry = viewModel::retryStorageRestore,
+                    )
+                    MainAppGate.Login -> LoginScreen(
+                      isLoading = uiState.isAuthenticating,
+                      error = uiState.authError,
+                      onClearError = viewModel::clearAuthError,
+                      onLogin = viewModel::login,
+                      onCieLogin = openCieLogin,
+                    )
+                    MainAppGate.Authenticated -> AuthenticatedApp(
+                      chromeController = chromeController,
+                      ariaOverlaySlot = ariaOverlaySlot,
+                      ariaModalHostState = ariaModalHostState,
+                      update = update,
+                      onSkipUpdate = { version ->
+                        viewModel.ignoreUpdateVersion(version)
+                        update.reset()
+                      },
+                      incomingIntents = incomingIntents,
+                      onIncomingIntentHandled = { intent ->
+                        appLinkError = null
+                        onIncomingIntentHandled(intent)
+                      },
+                      studentId = uiState.session?.studentId.orEmpty(),
+                      schoolYearId = selectedSchoolYear?.id,
+                      tabBadges = tabBadges,
+                      onAppLinkRejected = { mismatch ->
+                        appLinkError = when (mismatch) {
+                          AppLinkScopeMismatch.STUDENT -> "Questa notifica appartiene a un altro account. Accedi con l’account che l’ha ricevuta."
+                          AppLinkScopeMismatch.SCHOOL_YEAR -> "Questa notifica riguarda un altro anno scolastico. Seleziona quell’anno nelle impostazioni per consultare i suoi dati."
+                          null -> "Non riesco ad aprire questo collegamento. Puoi raggiungere i dati dalla sezione corrispondente."
+                        }
+                      },
+                      shortcuts = shortcuts,
+                      authentication = uiState.authentication,
+                      authenticating = uiState.isAuthenticating,
+                      onReauthenticate = { viewModel.clearAuthError(); reauthenticationVisible = true },
+                      onCieLogin = openCieLogin,
+                      onLogout = viewModel::logout,
+                    )
+                  }
+                }
+                // This is the direct result of a tap, so explain it immediately even while an older
+                // session/sync notice is waiting in the transient notification queue.
+                appLinkError?.let { message ->
+                  FluidAlert(
+                    onDismissRequest = { appLinkError = null },
+                    title = "Collegamento non disponibile",
+                    message = message,
+                    actions = listOf(FluidAlertAction("Chiudi", { appLinkError = null }, FluidAlertAction.Emphasis.Preferred)),
                   )
                 }
-              }
-              // This is the direct result of a tap, so explain it immediately even while an older
-              // session/sync notice is waiting in the transient notification queue.
-              appLinkError?.let { message ->
-                FluidAlert(
-                  onDismissRequest = { appLinkError = null },
-                  title = "Collegamento non disponibile",
-                  message = message,
-                  actions = listOf(FluidAlertAction("Chiudi", { appLinkError = null }, FluidAlertAction.Emphasis.Preferred)),
+                AuthenticationSheet(
+                  visible = reauthenticationVisible && uiState.session != null,
+                  initialUsername = uiState.session?.username.orEmpty(),
+                  busy = uiState.isAuthenticating,
+                  error = uiState.authError,
+                  onDismiss = { viewModel.clearAuthError(); reauthenticationVisible = false },
+                  onClearError = viewModel::clearAuthError,
+                  onLogin = viewModel::login,
+                  onCieLogin = openCieLogin,
+                )
+                // Above the tab bar — the reason the modal lives in-root at all — and below Aria &
+                // notifications so the user can ask Aria directly about an open detail sheet.
+                FluidGlassModalHost(
+                  state = glassModalHostState,
+                  backdrop = chromeController.activeBackdrop.value,
+                )
+                if (ariaOverlaySlot.isActive && glassModalHostState.isOnScreen) {
+                  Box(
+                    modifier = Modifier
+                      .fillMaxSize()
+                      .pointerInput(ariaOverlaySlot) {
+                        awaitEachGesture {
+                          val down = awaitFirstDown(requireUnconsumed = false)
+                          down.consume()
+                          val up = waitForUpOrCancellation()
+                          if (up != null) {
+                            up.consume()
+                            ariaOverlaySlot.dismiss?.invoke()
+                          }
+                        }
+                      },
+                  )
+                }
+                ariaOverlaySlot.overlay?.invoke(this, chromeController.activeBackdrop.value ?: fallbackRootBackdrop)
+                }
+                FluidGlassModalHost(
+                  state = ariaModalHostState,
+                  backdrop = chromeController.activeBackdrop.value ?: fallbackRootBackdrop,
+                )
+                FluidNotificationHost(
+                  state = notificationHostState,
+                  backdrop = chromeController.activeBackdrop.value,
+                  modifier = Modifier.align(Alignment.TopCenter),
+                )
+                FluidUpdatePromptSheet(
+                  state = update.state.takeUnless { updatePromptDismissed },
+                  onInstall = update::install,
+                  onLater = { updatePromptDismissed = true },
+                  onSkip = {
+                    update.available?.version?.let { version ->
+                      viewModel.ignoreUpdateVersion(version)
+                      update.reset()
+                    }
+                    updatePromptDismissed = true
+                  },
+                )
+                FluidFullScreenConfirmation(
+                  state = confirmationState,
+                  sweepController = sweepController,
+                  backdrop = chromeController.activeBackdrop.value,
                 )
               }
-              AuthenticationSheet(
-                visible = reauthenticationVisible && uiState.session != null,
-                initialUsername = uiState.session?.username.orEmpty(),
-                busy = uiState.isAuthenticating,
-                error = uiState.authError,
-                onDismiss = { viewModel.clearAuthError(); reauthenticationVisible = false },
-                onClearError = viewModel::clearAuthError,
-                onLogin = viewModel::login,
-                onCieLogin = openCieLogin,
-              )
-              // Above the tab bar — the reason the modal lives in-root at all — and below the
-              // notifications, which outrank everything.
-              FluidGlassModalHost(
-                state = glassModalHostState,
-                backdrop = chromeController.activeBackdrop.value,
-              )
-              FluidNotificationHost(
-                state = notificationHostState,
-                backdrop = chromeController.activeBackdrop.value,
-                modifier = Modifier.align(Alignment.TopCenter),
-              )
-              FluidUpdatePromptSheet(
-                state = update.state.takeUnless { updatePromptDismissed },
-                onInstall = update::install,
-                onLater = { updatePromptDismissed = true },
-                onSkip = {
-                  update.available?.version?.let { version ->
-                    viewModel.ignoreUpdateVersion(version)
-                    update.reset()
-                  }
-                  updatePromptDismissed = true
-                },
-              )
-              FluidFullScreenConfirmation(
-                state = confirmationState,
-                sweepController = sweepController,
-                backdrop = chromeController.activeBackdrop.value,
-              )
             }
           }
         }
@@ -769,22 +825,18 @@ internal fun TopLevelNavigationSuite(
    */
   barHidden: () -> Float = { if (showNavigationSuite) 0f else 1f },
   tabBadges: MainTabBadges = MainTabBadges(),
-  /** Il tasto "Chiedi all'AI" sopra la pillola; null quando l'assistente e' spento. */
-  assistant: AssistantBarState? = null,
-  /** L'overlay dell'assistente: sopra la pagina e la barra, sotto i modali della radice. */
+  /** Stato di «Chiedi ad Aria» (Perla + superficie F9.16). */
+  ariaState: FluidAskAriaState? = null,
+  /** Motivo per cui Aria non e' disponibile (goccia spenta, F9.17). */
+  ariaUnavailable: FluidAskAriaUnavailable? = null,
+  /** Se mostrare la goccia Perla sulla pagina corrente (nascosta in Impostazioni / Segnalazione). */
+  showAriaHome: Boolean = false,
+  /** L'overlay di Aria: sopra la pagina e la barra, sotto i modali della radice. */
   overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
   content: @Composable () -> Unit,
 ) {
   val fallbackBackdrop = rememberGlassBackdrop()
-  // La barra si ripiega da sola quando la pagina scorre davvero (e si riapre a ogni cambio di pagina o
-  // di scheda): la connessione e' quello che la pagina attraversa scorrendo. Il tasto dell'assistente
-  // vuole un numero fra i due stati, e lo ricava qui.
   val barScroll = rememberFluidFloatingTabBarScrollConnection()
-  val barFold = animateFloatAsState(
-    targetValue = if (barScroll.isInline) 1f else 0f,
-    animationSpec = FluidMotion.standard(),
-    label = "barFold",
-  )
   val chromeScrollConnection = rememberFluidChromeScrollConnection(
     controller = chromeController,
     enabled = showNavigationSuite,
@@ -835,11 +887,20 @@ internal fun TopLevelNavigationSuite(
     // imparare per la stessa app. La barra ripiegabile fa le stesse cose meglio, e sul tablet il
     // pollice sta comunque in basso.
     // Col tasto dell'assistente sopra la pillola, la pagina lascia libero anche il suo spazio.
-    val bottomInset = when {
-      !showNavigationSuite -> 0.dp
-      assistant != null -> FluidFloatingTabBarDefaults.ContentInset + AssistantBarButtonDefaults.ContentInset
-      else -> FluidFloatingTabBarDefaults.ContentInset
+    val density = LocalDensity.current
+    val ariaOccupiedDp = if (ariaState?.isOpen == true) {
+      with(density) { ariaState.occupiedHeightPx.toDp() }
+    } else {
+      0.dp
     }
+    val baseBottomInset = when {
+      showNavigationSuite && showAriaHome && ariaState != null ->
+        FluidFloatingTabBarDefaults.ContentInset + FluidAskAriaDefaults.HomeSize + 12.dp
+      showNavigationSuite -> FluidFloatingTabBarDefaults.ContentInset
+      showAriaHome && ariaState != null -> FluidAskAriaDefaults.HomeSize + 24.dp
+      else -> 0.dp
+    }
+    val bottomInset = maxOf(baseBottomInset, ariaOccupiedDp)
     val backdrop = chromeController.activeBackdrop.value ?: fallbackBackdrop
 
     ProvideFluidChrome(
@@ -847,7 +908,12 @@ internal fun TopLevelNavigationSuite(
       bottomInset = bottomInset,
       scrollToTop = scrollToTop,
     ) {
-      Box(modifier = Modifier.fillMaxSize().fluidChromePages()) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .fluidChromePages()
+          .then(if (ariaState != null) Modifier.fluidAskAriaPage(ariaState) else Modifier),
+      ) {
         content()
       }
     }
@@ -874,15 +940,37 @@ internal fun TopLevelNavigationSuite(
           vertical = FluidFloatingTabBarDefaults.BottomMargin,
         ),
     ) {
-      AssistantAboveBar(fold = { barFold.value }, assistant = assistant, backdrop = backdrop) {
-        FluidFloatingTabBar(
-          items = tabItems,
-          selectedRoute = currentRoute,
-          onSelect = onSelect,
-          onReselect = onReselect,
-          scrollConnection = barScroll,
+      FluidFloatingTabBar(
+        items = tabItems,
+        selectedRoute = currentRoute,
+        onSelect = onSelect,
+        onReselect = onReselect,
+        scrollConnection = barScroll,
+        backdrop = backdrop,
+        foldAlignment = Alignment.Start,
+      )
+    }
+
+    if (ariaState != null && showAriaHome) {
+      val ariaHomeBottom by animateDpAsState(
+        targetValue = if (showNavigationSuite) {
+          FluidFloatingTabBarDefaults.ContentInset + 4.dp
+        } else {
+          16.dp
+        },
+        animationSpec = FluidMotion.standard(),
+        label = "ariaHomeBottom",
+      )
+      Box(
+        modifier = Modifier
+          .align(Alignment.BottomEnd)
+          .navigationBarsPadding()
+          .padding(end = 16.dp, bottom = ariaHomeBottom),
+      ) {
+        FluidAskAriaHome(
+          state = ariaState,
           backdrop = backdrop,
-          foldAlignment = Alignment.Start,
+          unavailable = ariaUnavailable,
         )
       }
     }
@@ -890,52 +978,6 @@ internal fun TopLevelNavigationSuite(
     overlay(backdrop)
   }
 }
-
-/**
- * La pillola e, sopra di lei, il tasto dell'assistente: un solo numero (la piega) muove entrambi.
- * Aperta, il tasto e' una capsula centrata sopra la barra; mentre la barra si ripiega a sinistra
- * il tasto **sparisce** — sfuma e scende verso la pillola che si chiude — e ritorna con la
- * riapertura. Lo spazio che occupa resta lo stesso, cosi' la pagina non salta. La piega la legge
- * il tasto stesso in disegno: nessuna ricomposizione per fotogramma.
- */
-@Composable
-private fun AssistantAboveBar(
-  fold: () -> Float,
-  assistant: AssistantBarState?,
-  backdrop: GlassBackdropState,
-  bar: @Composable () -> Unit,
-) {
-  val spacingPx = with(LocalDensity.current) { AssistantBarButtonDefaults.Spacing.roundToPx() }
-  Layout(
-    content = {
-      Box(modifier = Modifier.layoutId(SlotBar)) { bar() }
-      if (assistant != null) {
-        Box(modifier = Modifier.layoutId(SlotAssistant)) {
-          AssistantBarButton(
-            fold = fold,
-            working = assistant.working,
-            backdrop = backdrop,
-            onTap = assistant.onTap,
-            onLongPress = assistant.onLongPress,
-            onBounds = assistant.onBounds,
-          )
-        }
-      }
-    },
-  ) { measurables, constraints ->
-    val barPlaceable = measurables.first { it.layoutId == SlotBar }.measure(constraints)
-    val button = measurables.firstOrNull { it.layoutId == SlotAssistant }?.measure(Constraints())
-    val gap = if (button != null) spacingPx else 0
-    val height = barPlaceable.height + (button?.height?.plus(gap) ?: 0)
-    layout(barPlaceable.width, height) {
-      button?.let { it.place((barPlaceable.width - it.width) / 2, 0) }
-      barPlaceable.place(0, height - barPlaceable.height)
-    }
-  }
-}
-
-private const val SlotBar = "shell:bar"
-private const val SlotAssistant = "shell:assistant"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1171,9 +1213,19 @@ internal fun pendingHomeworkRequest(
   ?.takeIf(String::isNotBlank)
   ?.takeUnless { it == consumedHomeworkId }
 
+@Stable
+private class AriaRootOverlaySlot {
+  var overlay by mutableStateOf<(@Composable BoxScope.(GlassBackdropState) -> Unit)?>(null)
+  var open by mutableStateOf<(() -> Unit)?>(null)
+  var dismiss by mutableStateOf<(() -> Unit)?>(null)
+  var isActive by mutableStateOf(false)
+}
+
 @Composable
 private fun AuthenticatedApp(
   chromeController: FluidChromeController,
+  ariaOverlaySlot: AriaRootOverlaySlot,
+  ariaModalHostState: FluidGlassModalHostState,
   update: FluidUpdateController,
   onSkipUpdate: (String) -> Unit,
   incomingIntents: Flow<Intent>,
@@ -1257,14 +1309,60 @@ private fun AuthenticatedApp(
     }
   }
 
-  // L'assistente: lo stato dell'overlay vive qui, sopra la navigazione, cosi' il tasto nella
-  // barra e la card che ne nasce parlano dello stesso rettangolo.
-  val assistantOverlay = remember { FluidAssistantOverlayState() }
-  val assistantViewModel: AssistantOverlayViewModel = hiltViewModel()
-  val assistantEnabled by assistantViewModel.enabled.collectAsStateWithLifecycle()
-  val assistantState by assistantViewModel.state.collectAsStateWithLifecycle()
+  // Solo Aria via PampAI (Fluid Engine 4.0 R35): Perla `FluidAskAriaHome` + superficie `FluidAskAria`.
+  val ariaState = rememberFluidAskAriaState()
+  val ariaViewModel: AriaViewModel = hiltViewModel()
+  val ariaStatus by ariaViewModel.status.collectAsStateWithLifecycle()
+  val ariaUnavailable = ariaViewModel.unavailableFor(ariaStatus)
+  val showAriaHome = currentRoute !in setOf("settings", BugReportRoute)
+  // Mappa immutabile per `NavBackStackEntry` (`LocalLifecycleOwner`): zero race durante le transizioni
+  // e nessun reset distruttivo quando la nuova pagina ha gia' pubblicato il proprio dettaglio.
+  var publishedAriaPages by remember { mutableStateOf<Map<Any, Pair<Any, AriaPublishedPage>>>(emptyMap()) }
+  val ariaPagePublisher = remember {
+    object : AriaPagePublisher {
+      override fun publish(owner: Any, token: Any, page: AriaPublishedPage) {
+        publishedAriaPages = publishedAriaPages + (owner to (token to page))
+      }
 
-  /** Dove porta una pagina chiesta dall'assistente: le sezioni principali si aprono, le altre si spingono. */
+      override fun clear(owner: Any, token: Any) {
+        if (publishedAriaPages[owner]?.first === token) {
+          publishedAriaPages = publishedAriaPages - owner
+        }
+      }
+    }
+  }
+  var lastAriaStudentId by rememberSaveable { mutableStateOf(studentId) }
+  var lastNavEntryId by remember { mutableStateOf(navBackStackEntry?.id) }
+  LaunchedEffect(studentId) {
+    // Azzera bozza e stato SOLO al vero cambio studente, preservando la bozza salvata su ricreazione.
+    if (studentId != lastAriaStudentId) {
+      lastAriaStudentId = studentId
+      publishedAriaPages = emptyMap()
+      ariaState.close()
+      ariaState.draft = ""
+    }
+  }
+  LaunchedEffect(navBackStackEntry?.id) {
+    val nextId = navBackStackEntry?.id
+    if (nextId != lastNavEntryId) {
+      lastNavEntryId = nextId
+      ariaState.onPageInteraction()
+    }
+  }
+  LaunchedEffect(showAriaHome) {
+    if (!showAriaHome) ariaState.onPageInteraction()
+  }
+  val activeRouteTab = navBackStackEntry?.arguments?.getString("tab")
+  val routeAriaContext = AriaRouteContexts.forRoute(
+    route = currentDestination?.route,
+    routeTab = activeRouteTab,
+    schoolYearLabel = schoolYearId,
+  )
+  val activeAriaPageContext = navBackStackEntry?.let { publishedAriaPages[it]?.second }?.let { published ->
+    AriaRouteContexts.fromPublished(published, fallback = routeAriaContext)
+  } ?: routeAriaContext
+
+  /** Dove porta una pagina chiesta da Aria (`cv_apri`): le sezioni principali si aprono, le altre si spingono. */
   fun openAssistantPage(page: AppPage, itemId: String?) {
     when (page) {
       AppPage.HOME -> navigateTopLevelRoute("home")
@@ -1280,45 +1378,52 @@ private fun AuthenticatedApp(
       AppPage.PROFESSORI -> navigateRoute("professors")
       AppPage.PUNTEGGIO -> navigateRoute("studentScore")
       AppPage.IMPOSTAZIONI -> navigateRoute("settings")
-      AppPage.ASSISTENTE -> navigateRoute(AssistantHistoryRouteName)
+      AppPage.ASSISTENTE -> ariaState.onHome()
     }
   }
 
-  // The policy wraps the whole shell: top-level chrome is motion too, not only route content.
-  // Keeping the provider inside the NavHost left the floating tab indicator animating at 0x.
-  FluidMotionPolicyProvider {
-    TopLevelNavigationSuite(
-      currentRoute = currentRoute?.takeIf { it in topLevelRoutes },
-      showNavigationSuite = showNavigationSuite,
-      barHidden = barHidden,
-      tabBadges = tabBadges,
-      onNavigateRoute = { targetRoute ->
-        navigateTopLevelRoute(targetRoute)
-      },
-      onReselectRoute = { scrollToTop.request() },
-      scrollToTop = scrollToTop,
-      chromeController = chromeController,
-      assistant = if (assistantEnabled) {
-        AssistantBarState(
-          working = assistantState.isBusy,
-          onTap = { assistantOverlay.openVoice() },
-          onLongPress = { assistantOverlay.openText() },
-          onBounds = { assistantOverlay.originBounds = it },
-        )
-      } else {
-        null
-      },
-      overlay = { backdrop ->
-        if (assistantEnabled) {
-          AssistantOverlay(
-            overlay = assistantOverlay,
-            viewModel = assistantViewModel,
-            backdrop = backdrop,
-            navigator = AssistantNavigator { page, itemId -> openAssistantPage(page, itemId) },
-          )
-        }
-      },
-    ) {
+  val currentAriaOverlay by rememberUpdatedState<@Composable BoxScope.(GlassBackdropState) -> Unit> { backdrop ->
+    AriaOverlayHost(
+      ariaState = ariaState,
+      viewModel = ariaViewModel,
+      pageContext = activeAriaPageContext,
+      backdrop = backdrop,
+      navigator = AriaNavigator { page, itemId -> openAssistantPage(page, itemId) },
+      sheetModalHostState = ariaModalHostState,
+    )
+  }
+  LaunchedEffect(ariaState.isOpen, ariaState.showsWhy) {
+    ariaOverlaySlot.isActive = ariaState.isOpen || ariaState.showsWhy
+  }
+  DisposableEffect(ariaOverlaySlot, ariaState) {
+    ariaOverlaySlot.overlay = { backdrop -> currentAriaOverlay(backdrop) }
+    ariaOverlaySlot.open = { ariaState.onHome() }
+    ariaOverlaySlot.dismiss = { ariaState.onPageInteraction() }
+    ariaOverlaySlot.isActive = ariaState.isOpen || ariaState.showsWhy
+    onDispose {
+      ariaOverlaySlot.overlay = null
+      ariaOverlaySlot.open = null
+      ariaOverlaySlot.dismiss = null
+      ariaOverlaySlot.isActive = false
+    }
+  }
+
+  TopLevelNavigationSuite(
+    currentRoute = currentRoute?.takeIf { it in topLevelRoutes },
+    showNavigationSuite = showNavigationSuite,
+    barHidden = barHidden,
+    tabBadges = tabBadges,
+    onNavigateRoute = { targetRoute ->
+      navigateTopLevelRoute(targetRoute)
+    },
+    onReselectRoute = { scrollToTop.request() },
+    scrollToTop = scrollToTop,
+    chromeController = chromeController,
+    ariaState = ariaState,
+    ariaUnavailable = ariaUnavailable,
+    showAriaHome = showAriaHome,
+  ) {
+      CompositionLocalProvider(LocalAriaPagePublisher provides ariaPagePublisher) {
       FluidNavHost(
         navController = navController,
         startDestination = "home",
@@ -1504,11 +1609,7 @@ private fun AuthenticatedApp(
             onOpenDocuments = { navigateRoute("documents") },
             onOpenProfessors = { navigateRoute("professors") },
             onOpenMeetings = { navigateRoute("meetings") },
-            onOpenAssistant = if (assistantEnabled) {
-              { navigateRoute(AssistantHistoryRouteName) }
-            } else {
-              null
-            },
+            onOpenAssistant = { ariaState.onHome() },
           )
         }
         composable(BugReportRoute, transition = FluidPageTransition.Expand) { entry ->
@@ -1796,42 +1897,30 @@ private fun AuthenticatedApp(
             update = update,
             currentVersion = BuildConfig.VERSION_NAME,
             onSkipUpdate = onSkipUpdate,
-            onOpenAssistantConsent = { navigateRoute(AssistantConsentRouteName) },
-            onOpenAssistantHistory = if (assistantEnabled) {
-              { navigateRoute(AssistantHistoryRouteName) }
-            } else {
-              null
-            },
-          )
-        }
-        composable(AssistantConsentRouteName, transition = FluidPageTransition.Expand) { entry ->
-          AssistantConsentRoute(
-            onBack = navController::navigateUp,
-            onAccepted = navController::navigateUp,
           )
         }
         composable(
           route = AssistantHistoryRouteName,
           transition = FluidPageTransition.Expand,
           deepLinks = listOf(navDeepLink { uriPattern = "classevivaexpressive://open/assistant" }),
-        ) { entry ->
-          AssistantHistoryRoute(
-            onBack = navController::navigateUp,
-            onOpenConversation = { id -> navigateRoute("assistant/$id") },
-            onNewConversation = { navigateRoute("assistant/new") },
-          )
+        ) {
+          LaunchedEffect(Unit) {
+            navController.popBackStack()
+            ariaState.onHome()
+          }
         }
         composable(
           route = AssistantConversationRouteName,
           transition = FluidPageTransition.Expand,
           arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
           deepLinks = listOf(navDeepLink { uriPattern = "classevivaexpressive://open/assistant?conversationId={conversationId}" }),
-        ) { entry ->
-          AssistantConversationRoute(
-            onBack = navController::navigateUp,
-            onOpenPage = { page, itemId -> openAssistantPage(page, itemId) },
-            onOverlaySuppressed = { assistantOverlay.suppressed = it },
-          )
+        ) {
+          // I deep link storici portano un ID Room numerico locale, non un `chatId` segreto di PampAI:
+          // apriamo PampAI direttamente senza passare un ID locale a `openChatIntent`.
+          LaunchedEffect(Unit) {
+            navController.popBackStack()
+            ariaViewModel.openPampaiApp()
+          }
         }
         composable(
           route = "studentScore?payload={payload}",
@@ -1847,11 +1936,11 @@ private fun AuthenticatedApp(
             navDeepLink { uriPattern = "classevivaexpressive://student-score/import?payload={payload}" },
           ),
         ) { entry ->
-        StudentScoreRoute(initialImportPayload = entry.arguments?.getString("payload"))
+          StudentScoreRoute(initialImportPayload = entry.arguments?.getString("payload"))
+        }
       }
       }
     }
-  }
 }
 
 private data class MoreHubAction(
@@ -1917,9 +2006,9 @@ private fun MoreHubScreen(
             FluidListGroup(glass = true) {
               if (onOpenAssistant != null) {
                 FluidListRow(
-                  title = "Assistente",
-                  subtitle = "Le conversazioni salvate, da rileggere o continuare.",
-                  eyebrow = "IA",
+                  title = "Aria",
+                  subtitle = "Chiedi ad Aria sul registro tramite PampAI.",
+                  eyebrow = "PampAI",
                   tone = FluidTone.Primary,
                   leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
                   onClick = onOpenAssistant,

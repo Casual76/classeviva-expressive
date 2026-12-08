@@ -43,9 +43,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -109,6 +112,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.AttachFile
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Campaign
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
 import dev.antigravity.fluidengine.ui.fluid.icons.Forum
@@ -822,6 +826,40 @@ fun CommunicationsRoute(
     }
   }
 
+  PublishAriaPage(
+    remember(state.selectedCommunication, state.selectedNote) {
+      val comm = state.selectedCommunication
+      val note = state.selectedNote
+      when {
+        comm != null -> AriaPublishedPage(
+          title = comm.communication.title,
+          kind = "communication_detail",
+          address = "classevivaexpressive://open/communications?tab=board&pubId=${Uri.encode(comm.communication.pubId)}&evtCode=${Uri.encode(comm.communication.evtCode)}",
+          lines = listOfNotNull(
+            comm.communication.date.takeIf(String::isNotBlank)?.let { "Data: $it" },
+            comm.communication.sender.takeIf(String::isNotBlank)?.let { "Mittente: $it" },
+            comm.content.takeIf(String::isNotBlank)?.take(1200)
+              ?: comm.communication.contentPreview.takeIf(String::isNotBlank)?.take(1200),
+          ),
+          untrusted = true,
+        )
+        note != null -> AriaPublishedPage(
+          title = note.note.title.ifBlank { note.note.categoryLabel },
+          kind = "note_detail",
+          address = "classevivaexpressive://open/notes?noteId=${Uri.encode(note.note.id)}&categoryCode=${Uri.encode(note.note.categoryCode)}",
+          lines = listOfNotNull(
+            note.note.date.takeIf(String::isNotBlank)?.let { "Data: $it" },
+            note.note.author.takeIf(String::isNotBlank)?.let { "Docente: $it" },
+            note.content.takeIf(String::isNotBlank)?.take(1200)
+              ?: note.note.contentPreview.takeIf(String::isNotBlank)?.take(1200),
+          ),
+          untrusted = true,
+        )
+        else -> null
+      }
+    },
+  )
+
   val filteredCommunications = remember(state.communications, selectedFilter, boardQuery) {
     state.communications.filter { communication ->
       (selectedFilter != FILTER_UNREAD || !communication.read) && matchesArchiveSearch(
@@ -1286,6 +1324,19 @@ fun CommunicationsRoute(
         onDismissRequest = viewModel::dismissDetail,
         origin = { detailOrigin },
         paneTitle = "Dettaglio comunicazione",
+        footer = {
+          val openAria = LocalAriaOpener.current
+          if (openAria != null) {
+            FluidButton(
+              text = "Chiedi ad Aria",
+              onClick = openAria,
+              style = FluidButtonStyle.Tinted,
+              fillWidth = true,
+              leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+              modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+          }
+        },
       ) { detail ->
         CommunicationDetailContent(
           detail = detail,
@@ -1302,6 +1353,19 @@ fun CommunicationsRoute(
         onDismissRequest = viewModel::dismissDetail,
         origin = { detailOrigin },
         paneTitle = "Dettaglio nota",
+        footer = {
+          val openAria = LocalAriaOpener.current
+          if (openAria != null) {
+            FluidButton(
+              text = "Chiedi ad Aria",
+              onClick = openAria,
+              style = FluidButtonStyle.Tinted,
+              fillWidth = true,
+              leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+              modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+          }
+        },
       ) { noteDetail ->
         Column(
           modifier = Modifier

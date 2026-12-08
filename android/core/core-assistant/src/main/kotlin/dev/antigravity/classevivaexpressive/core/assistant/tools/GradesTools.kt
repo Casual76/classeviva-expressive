@@ -8,7 +8,9 @@ import dev.antigravity.fluidengine.ai.tools.Args.double
 import dev.antigravity.fluidengine.ai.tools.Args.int
 import dev.antigravity.fluidengine.ai.tools.Args.str
 import dev.antigravity.fluidengine.ai.tools.Schema
+import dev.antigravity.fluidengine.ai.tools.ToolOutcome
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
+import dev.antigravity.fluidengine.ai.tools.ToolResultDetails
 import dev.antigravity.fluidengine.ai.tools.ToolText
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
@@ -235,7 +237,7 @@ class VotiDettaglioTool : AiTool<AssistantToolContext> {
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     val id = args.str("id") ?: return ToolOutput.error("id mancante")
     val grade = ctx.grades.observeGrades().first().firstOrNull { it.id == id } ?: return ToolOutput.error("voto $id non trovato")
-    return ToolText.output {
+    val text = ToolText.build {
       line("id", grade.id)
       line("materia", grade.subject)
       line("voto", grade.valueLabel + (grade.numericValue?.let { " (${GradeMath.format(it)})" } ?: " (senza valore numerico)"))
@@ -252,6 +254,10 @@ class VotiDettaglioTool : AiTool<AssistantToolContext> {
         grade.history.take(3).forEach { line("- ${it.valueLabel} il ${Dates.label(it.date)}${it.description?.let { d -> " · $d" } ?: ""}") }
       }
     }
+    return ToolOutput(
+      text = text,
+      result = SchoolToolCards.grade(grade)?.let { ToolResultDetails(ToolOutcome.COMPLETED, card = it) },
+    )
   }
 }
 

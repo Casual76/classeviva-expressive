@@ -167,6 +167,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidLoading
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import dev.antigravity.classevivaexpressive.feature.assistant.settings.AriaSettingsSideEffects
 import dev.antigravity.classevivaexpressive.feature.assistant.settings.AssistantSettingsViewModel
 import dev.antigravity.classevivaexpressive.feature.assistant.settings.assistantSettingsItems
 
@@ -175,7 +176,7 @@ private enum class SettingsSection(val title: String, val subtitle: String) {
   Appearance("Aspetto", "Tema, contrasto e colore accento"),
   Notifications("Notifiche e sync", "Preferenze essenziali e stato"),
   Data("Dati e backup", "Esporta o ripristina i dati locali"),
-  Assistant("Assistente IA", "Chiavi, modelli, voce e privacy"),
+  Assistant("Aria", "Assistente tramite PampAI e chat precedenti"),
   About("Informazioni e aggiornamenti", "Versione, aggiornamenti e funzionalità"),
   Diagnostics("Diagnostica avanzata", "Canali di notifica, test e stato dell'app"),
   SubjectColors("Colori delle materie", "Il colore di ogni materia in orario, agenda e home"),
@@ -532,8 +533,6 @@ fun SettingsRoute(
   update: FluidUpdateController? = null,
   currentVersion: String? = null,
   onSkipUpdate: (String) -> Unit = {},
-  onOpenAssistantConsent: () -> Unit = {},
-  onOpenAssistantHistory: (() -> Unit)? = null,
   authentication: AuthenticationState = AuthenticationState(),
   authenticating: Boolean = false,
   onReauthenticate: () -> Unit = {},
@@ -546,6 +545,7 @@ fun SettingsRoute(
   val backupConfirmation by viewModel.backupConfirmation.collectAsStateWithLifecycle()
   val rootConfirmation = LocalFluidConfirmationState.current
   val assistantState by assistantViewModel.state.collectAsStateWithLifecycle()
+  AriaSettingsSideEffects(viewModel = assistantViewModel)
   LaunchedEffect(backupConfirmation, rootConfirmation) {
     val confirmation = backupConfirmation ?: return@LaunchedEffect
     if (rootConfirmation != null) {
@@ -685,8 +685,8 @@ fun SettingsRoute(
                   }
                   if (destination == SettingsSection.Assistant) {
                     FluidStatusBadge(
-                      if (assistantState.enabled) "ON" else "OFF",
-                      tone = if (assistantState.enabled) FluidTone.Success else FluidTone.Neutral,
+                      if (assistantState.isReady) "Pronta" else "PampAI",
+                      tone = if (assistantState.isReady) FluidTone.Success else FluidTone.Neutral,
                     )
                   }
                 },
@@ -902,8 +902,6 @@ fun SettingsRoute(
         assistantSettingsItems(
           viewModel = assistantViewModel,
           state = assistantState,
-          onOpenConsent = onOpenAssistantConsent,
-          onOpenHistory = onOpenAssistantHistory,
         )
       }
 

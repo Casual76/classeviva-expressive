@@ -8,6 +8,8 @@
 
   <queries>
     <package android:name="it.ipzs.cieid" />
+    <package android:name="dev.pampa.pampai" />
+    <package android:name="com.pampa.store" />
   </queries>
 
   <application

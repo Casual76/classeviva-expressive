@@ -7,11 +7,11 @@ import dev.antigravity.fluidengine.ai.tools.Args.int
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 
-/** One bounded data API across all source areas; refresh is technical and never opens UI. */
+/** One bounded read-only cached data API across all source areas; never opens UI or network. */
 class RegistroDatiTool : AiTool<AssistantToolContext> {
   override val name = "registro_dati"
   override val group = RegistroToolGroup.APP
-  override val description = "Dati tipizzati paginati del registro, anche storici: cache o refresh tecnico senza cambiare anno/account. Riusa nextCursor con gli stessi filtri; aggregati su tutte le righe corrispondenti."
+  override val description = "Dati tipizzati paginati dalla cache locale del registro, anche storici, senza cambiare anno/account ne' effettuare richieste di rete. Riusa nextCursor con gli stessi filtri; per aggiornare dalla rete usa aggiorna_dati."
   override val parameters = Schema.obj(mapOf(
     "sezione" to Schema.str("fonte", SchoolDataQuery.Sections.sorted()),
     "anno" to Schema.str("anno scolastico YYYY-YYYY; default selezione corrente"),
@@ -23,7 +23,7 @@ class RegistroDatiTool : AiTool<AssistantToolContext> {
     "cursore" to Schema.str("nextCursor precedente"), "limite" to Schema.int("massimo righe per pagina; le pagine lunghe si leggono in blocchi recuperabili", 1, 100),
     "dettaglio_offset" to Schema.int("offset caratteri della stessa pagina; usa il valore restituito", 0, Int.MAX_VALUE),
     "dettaglio_hash" to Schema.str("hash restituito per riprendere la stessa pagina senza perdita"),
-    "aggiorna" to Schema.bool("refresh tecnico esplicito, solo prima pagina"),
+    "aggiorna" to Schema.bool("mantenuto per compatibilita'; usa false (per aggiornare dalla rete usa aggiorna_dati)"),
   ), required = listOf("sezione"))
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     ToolArgumentValidator.error(args, parameters)?.let { return failure("invalid_arguments", it) }
@@ -36,6 +36,16 @@ class RegistroDatiTool : AiTool<AssistantToolContext> {
       val query = SchoolDataQuery(args.str("sezione")!!, year, args.str("account"), args.str("studente"),
         args.str("da"), args.str("a"), args.str("materia"), args.str("periodo"), args.str("cursore"),
         args.int("limite") ?: 20, (args["aggiorna"] as? JsonPrimitive)?.booleanOrNull == true, args.str("cerca"))
+      // F8.123 via Binder: `RemoteTools` non trasmette `awaitsConfirmation` del gruppo ne'
+      // `FluidUntrusted` cross-process, quindi sia `registro_dati` sia `source_read` restano
+      // strettamente di sola lettura dalla cache locale (per il refresh di rete esiste `aggiorna_dati`,
+      // marcato `isAction = true` e `longRunning = true`).
+      if (query.refresh) {
+        return failure(
+          "read_only_network_refused",
+          "aggiornamento di rete non consentito sugli strumenti di sola lettura; usa aggiorna_dati",
+        )
+      }
       val page = access.read(query)
       val raw = page.records.joinToString("\n") { it.toString() }
       val hash = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -56,13 +66,15 @@ class RegistroDatiTool : AiTool<AssistantToolContext> {
         (if (moreDetail) "Pagina suddivisa: ripeti stessi filtri/cursore/limite, aggiorna=false, dettaglio_offset=$end, dettaglio_hash=$hash. Non avanzare pagina prima di completarla.\n"
         else nextCursor?.let { "Prossima pagina: cursore=$it; dettaglio_offset=0 (stessi filtri).\n" } ?: "Fine elenco disponibile.\n") +
         "JSON pagina, caratteri $offset..$end di ${raw.length}:\n" + raw.substring(offset, end)
+      val card = if (offset == 0) SchoolToolCards.fromSchoolDataPage(query, page) else null
       ToolOutput(text,
         result = ToolResultDetails(if(page.complete == true && !page.stale && nextCursor == null && !moreDetail) ToolOutcome.COMPLETED else ToolOutcome.PARTIAL,
           data = data, entities = page.records.mapNotNull { row -> (row["id"] as? JsonPrimitive)?.contentOrNull?.let { ToolEntityRef("cv", page.section, it) } },
           sources = listOf(ToolSourceRef("cv:${page.student}:${page.year}:${page.section}", account = page.account)),
           coverage = ToolCoverage(page.complete, page.from, page.to),
           freshness = ToolFreshness(page.observedAt, page.syncedAt, page.stale),
-          pagination = ToolPagination(nextCursor, moreDetail || nextCursor != null, page.total.toLong())))
+          pagination = ToolPagination(nextCursor, moreDetail || nextCursor != null, page.total.toLong()),
+          card = card))
     } catch(e: kotlinx.coroutines.CancellationException) { throw e }
       catch(e: SchoolDataUnavailable) { failure(e.code, e.code, e.retryable) }
       catch(e: java.time.DateTimeException) { failure("invalid_arguments", "data non valida") }

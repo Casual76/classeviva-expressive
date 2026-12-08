@@ -57,8 +57,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinuteTicker
@@ -437,6 +439,28 @@ fun LessonsRoute(
     ?: templateSections.firstOrNull()
   val historySection = historySections.firstOrNull { it.date.toString() == effectiveHistoryDayKey }
     ?: historySections.firstOrNull()
+
+  PublishAriaPage(
+    remember(selectedTab, historySection) {
+      if (selectedTab != TAB_HISTORY || historySection == null) {
+        null
+      } else {
+        AriaPublishedPage(
+          title = "Lezioni del ${historySection.date}",
+          kind = "lessons_history",
+          address = "classevivaexpressive://open/lessons",
+          lines = historySection.lessons.take(10).map { lesson ->
+            listOfNotNull(
+              lesson.subject.takeIf(String::isNotBlank),
+              lesson.teacher?.takeIf(String::isNotBlank),
+              lesson.topic?.takeIf(String::isNotBlank)?.take(160),
+            ).joinToString(" · ")
+          },
+          untrusted = true,
+        )
+      }
+    },
+  )
 
   val metrics = rememberFluidScreenMetrics()
 
