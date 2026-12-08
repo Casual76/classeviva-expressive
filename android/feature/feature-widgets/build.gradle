@@ -33,6 +33,7 @@ dependencies {
   implementation project(":core:core-domain")
   implementation project(":core:core-data")
   implementation project(":core:core-designsystem")
+  implementation project(":engine-widget")
 
   implementation platform(libs.compose.bom)
   implementation libs.bundles.compose

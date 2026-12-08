@@ -1,84 +1,129 @@
 package dev.antigravity.classevivaexpressive.feature.widgets
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.widget.EngineWidgetLayout
+import dev.antigravity.fluidengine.widget.EngineWidgetMetrics
+import dev.antigravity.fluidengine.widget.resolveEngineWidgetLayout
 
 /**
- * How much of the overview fits in the cell the launcher handed us.
- *
- * Glance has no measurement pass to fall back on: the widget is turned into RemoteViews and
- * whatever does not fit is simply cut off by the host, mid-row. The size is therefore turned into
- * an explicit budget here — header, rows, counters — and the content asks for exactly what the
- * budget allows.
+ * Budget di layout del widget home basato su [resolveEngineWidgetLayout] di `:engine-widget`,
+ * esteso con il layout a due colonne per le celle larghe da tablet ([WidgetMetrics.TwoColumnWidth]).
  */
 internal data class WidgetLayout(
-  val padding: Dp,
-  val compact: Boolean,
-  val rowLimit: Int,
-  val showSyncLine: Boolean,
-  val showCounters: Boolean,
+  val engine: EngineWidgetLayout,
   /**
    * Quante colonne di righe. Due solo su una cella larga quanto quelle di un tablet: li' una colonna
    * sola lascia righe lunghe mezzo schermo con il titolo a sinistra e il niente a destra, e le
    * righe in piu' — il riepilogo ne ha fino a otto — stanno affiancate invece di essere tagliate.
    */
   val columns: Int = 1,
+  /**
+   * Vero se la cella `stacked` con scala caratteri grande non ha altezza sufficiente per una riga
+   * impilata a due righe (titolo + data sotto): in quel caso la riga comprime data e titolo su una
+   * sola riga (13 sp) evitando qualsiasi taglio verticale del testo.
+   */
+  val compactStackedRow: Boolean = false,
 ) {
+  val padding: Dp get() = engine.padding
+  val compact: Boolean get() = engine.compact
+  val stacked: Boolean get() = engine.stacked
+  val rowLimit: Int get() = engine.rowLimit
+  val showSyncLine: Boolean get() = engine.showSubtitle
+  val showCounters: Boolean get() = engine.showFooter
+
   /** Quante righe si mostrano in tutto: [rowLimit] per colonna. */
   val totalRows: Int get() = rowLimit * columns
 }
 
 internal object WidgetMetrics {
-  /** A two-line row: 15sp title over a 12sp subtitle, plus the padding around them. */
-  val RowHeight: Dp = 48.dp
-
-  /** One line and a date, for a cell too short to give a row two of them. */
-  val CompactRowHeight: Dp = 34.dp
-
-  /** Title over the sync line, alongside the refresh button. */
-  val HeaderHeight: Dp = 48.dp
-  val CompactHeaderHeight: Dp = 32.dp
-  val CountersHeight: Dp = 38.dp
-  val Gap: Dp = 8.dp
-  val Padding: Dp = 14.dp
-  val CompactPadding: Dp = 12.dp
-
-  /** Beyond four rows a home-screen widget stops being glanceable. */
-  const val MaxRows: Int = 4
+  /** Oltre quattro righe per colonna un widget smette di essere leggibile a colpo d'occhio. */
+  const val MaxRows: Int = EngineWidgetMetrics.MaxRows
 
   /** Da questa larghezza le righe stanno su due colonne: la cella di un widget largo su un tablet. */
   val TwoColumnWidth: Dp = 440.dp
 }
 
 /**
- * [hasCounters] is asked for rather than assumed: the counters disappear when there is nothing
- * unread, and the row budget should get that space back instead of leaving a gap.
+ * Traduce la cella concessa dal launcher e la scala caratteri di sistema nel budget ufficiale
+ * di `:engine-widget`, scegliendo due colonne quando la cella non e' compatta ed e' larga almeno
+ * [WidgetMetrics.TwoColumnWidth] e ripiegando su riga singola compatta se un launcher concede una
+ * cella `stacked` troppo bassa per la scala caratteri attiva.
  */
-internal fun resolveWidgetLayout(size: DpSize, hasCounters: Boolean): WidgetLayout {
-  val compact = size.width < 240.dp || size.height < 150.dp
-  val padding = if (compact) WidgetMetrics.CompactPadding else WidgetMetrics.Padding
-  val header = if (compact) WidgetMetrics.CompactHeaderHeight else WidgetMetrics.HeaderHeight
-  val rowHeight = if (compact) WidgetMetrics.CompactRowHeight else WidgetMetrics.RowHeight
-
-  var available = size.height - padding * 2 - header - WidgetMetrics.Gap
-  val showCounters = hasCounters &&
-    available >= rowHeight + WidgetMetrics.Gap + WidgetMetrics.CountersHeight
-  if (showCounters) {
-    available -= WidgetMetrics.CountersHeight + WidgetMetrics.Gap
+internal fun resolveWidgetLayout(
+  size: DpSize,
+  hasCounters: Boolean,
+  fontScale: Float? = null,
+): WidgetLayout {
+  val scale = (fontScale ?: 1f).coerceAtLeast(1f)
+  val engine = if (fontScale != null) {
+    resolveEngineWidgetLayout(
+      size = size,
+      hasFooter = hasCounters,
+      maxRows = EngineWidgetMetrics.MaxRows,
+      fontScale = fontScale,
+    )
+  } else {
+    resolveEngineWidgetLayout(
+      size = size,
+      hasFooter = hasCounters,
+      maxRows = EngineWidgetMetrics.MaxRows,
+    )
   }
-
-  val fitting = if (available <= 0.dp) 0 else (available / rowHeight).toInt()
-  // A widget that shows only its header has nothing to say. When even one row does not fit, the
-  // first one is drawn anyway and the host trims it — still more useful than an empty card.
-  val rowLimit = fitting.coerceIn(if (showCounters) 0 else 1, WidgetMetrics.MaxRows)
-
+  val compactStackedRow = engine.stacked && !fitsTwoLineStackedRow(size, engine, scale)
   return WidgetLayout(
-    padding = padding,
-    compact = compact,
-    rowLimit = rowLimit,
-    showSyncLine = !compact,
-    showCounters = showCounters,
-    columns = if (!compact && size.width >= WidgetMetrics.TwoColumnWidth) 2 else 1,
+    engine = engine,
+    columns = if (!engine.compact && size.width >= WidgetMetrics.TwoColumnWidth) 2 else 1,
+    compactStackedRow = compactStackedRow,
   )
+}
+
+private fun fitsTwoLineStackedRow(
+  size: DpSize,
+  engine: EngineWidgetLayout,
+  scale: Float,
+): Boolean {
+  val lineHeight = widgetLineHeightPerSp
+  val headerHeight = if (engine.compact) {
+    grownHeight(EngineWidgetMetrics.CompactHeaderHeight, scale, lineHeight, fixed = 0.dp, minContent = 30.dp, 15f)
+  } else {
+    grownHeight(EngineWidgetMetrics.HeaderHeight, scale, lineHeight, fixed = 0.dp, minContent = 36.dp, 17f, 12f)
+  }
+  val twoLineStackedHeight = grownHeight(
+    EngineWidgetMetrics.StackedRowHeight,
+    scale,
+    lineHeight,
+    fixed = 15.dp,
+    minContent = 0.dp,
+    13f,
+    11f,
+  )
+  val available = size.height - engine.padding * 2 - headerHeight - EngineWidgetMetrics.Gap
+  return available >= twoLineStackedHeight
+}
+
+/** Stessa formula di `EngineWidgetLayout.kt` (incluso `lineHeightPerSp` Roboto ≈ 1,33). */
+private fun grownHeight(
+  base: Dp,
+  scale: Float,
+  lineHeightPerSp: Float,
+  fixed: Dp,
+  minContent: Dp,
+  vararg linesSp: Float,
+): Dp {
+  if (scale <= 1f) return base
+  val text = linesSp.fold(0f) { sum, sp -> sum + sp * lineHeightPerSp * scale + 1f }.dp
+  return maxOf(base, fixed + maxOf(minContent, text))
+}
+
+private val widgetLineHeightPerSp: Float by lazy {
+  runCatching {
+    listOf(Typeface.DEFAULT, Typeface.create("sans-serif-medium", Typeface.NORMAL), Typeface.DEFAULT_BOLD).maxOf { face ->
+      val metrics = Paint().apply { typeface = face; textSize = 100f }.fontMetrics
+      (metrics.bottom - metrics.top) / 100f
+    }
+  }.getOrNull()?.takeIf { it.isFinite() && it in 0.5f..3f } ?: 1.33f
 }

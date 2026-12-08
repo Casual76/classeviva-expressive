@@ -26,6 +26,7 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.SyncSnapshot
 import dev.antigravity.classevivaexpressive.core.data.notifications.decodeNotificationCheckpoint
 import dev.antigravity.classevivaexpressive.core.data.notifications.encodeNotificationCheckpoint
 import dev.antigravity.classevivaexpressive.core.data.notifications.notificationCheckpointCacheKey
+import dev.antigravity.classevivaexpressive.core.data.notifications.withSchoolNotificationDeliveryLock
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkDedicatedSection
 import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
@@ -87,16 +88,22 @@ class SchoolSyncWorker @AssistedInject constructor(
         } else consecutiveFailures = 0
         // The notification checkpoint is independent of UI/maintenance cache writes. Even if this
         // network attempt failed, a completed foreground refresh may have left undelivered changes.
-        val current = capturePayloads(work.session.studentId)
-        if (current.scope == scope) sessionStore.commitAccountWork(work) {
-          val acknowledged = notificationDispatcher.dispatch(previous = checkpoint, current = current)
-          snapshotCacheDao.upsert(
-            SnapshotCacheEntity(
-              cacheKey = checkpointKey,
-              payload = encodeNotificationCheckpoint(acknowledged),
-              updatedAtEpochMillis = System.currentTimeMillis(),
-            ),
-          )
+        // Capture current payloads INSIDE accountGuard + withSchoolNotificationDeliveryLock so a
+        // concurrent manual refresh cannot interleave and be overwritten by an older snapshot.
+        sessionStore.commitAccountWork(work) {
+          withSchoolNotificationDeliveryLock {
+            val current = capturePayloads(work.session.studentId)
+            if (current.scope == scope) {
+              val acknowledged = notificationDispatcher.dispatch(previous = checkpoint, current = current)
+              snapshotCacheDao.upsert(
+                SnapshotCacheEntity(
+                  cacheKey = checkpointKey,
+                  payload = encodeNotificationCheckpoint(acknowledged),
+                  updatedAtEpochMillis = System.currentTimeMillis(),
+                ),
+              )
+            }
+          }
         }
         if (maintenanceDue(work.session.studentId)) {
           val maintenanceSections = BackgroundSyncPolicy.maintenanceSections()

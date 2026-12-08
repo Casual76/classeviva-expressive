@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import dagger.hilt.android.AndroidEntryPoint
+import dev.antigravity.classevivaexpressive.core.data.notifications.handleSchoolNotificationIntent
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 @AndroidEntryPoint
@@ -18,6 +19,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    handleSchoolNotificationIntent(this, intent)
     incomingIntents = IncomingIntentInbox(savedInstanceState, intent)
     // Navigation also inspects Activity.intent while installing its graph. The inbox owns that
     // delivery, including scope validation and waiting for login; it must never be applied twice.
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: android.content.Intent) {
     super.onNewIntent(intent)
+    handleSchoolNotificationIntent(this, intent)
     incomingIntents.offer(intent)
   }
 }

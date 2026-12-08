@@ -56,7 +56,9 @@ class SchoolDashboardRepositoryTest {
     every { timetable.getScheduleForDate(any(), any()) } returns emptyList()
   }
 
-  private fun repository() = SchoolDataRepository(
+  private fun repository(
+    reminderRefresher: SchoolReminderRefresher = SchoolReminderRefresher.NoOp,
+  ) = SchoolDataRepository(
     json = Json, snapshotCacheDao = cache, syncMetadataDao = mockk(), customEventDao = customEvents,
     studentScoreDao = mockk(), downloadRecordDao = mockk(), seenGradeDao = seen, subjectGoalDao = mockk(),
     changeHistoryDao = history, gradeDao = grades, agendaDao = agenda, agendaCategoryOverrideDao = overrides,
@@ -64,6 +66,7 @@ class SchoolDashboardRepositoryTest {
     documentDao = documents, syncCoordinator = sync, downloadManager = mockk(), sessionStore = store,
     schoolYearStore = schoolYears, timetableTemplateStore = mockk(), capabilityResolver = mockk(),
     predictiveTimetableUseCase = timetable, externalDashboardInvalidators = emptySet(), context = mockk(),
+    reminderRefresher = reminderRefresher,
   )
 
   @Test
@@ -95,6 +98,21 @@ class SchoolDashboardRepositoryTest {
       grade("history").copy(subject = "Storia", numericValue = 8.0, weight = 1.0),
     ))
     assertEquals(7.0, repository().observeDashboard().first().averageNumeric!!, 0.0001)
+  }
+
+  @Test
+  fun manualAgendaAndHomeworkRefreshesReconcileSchoolRemindersFromCache() = runTest {
+    io.mockk.coEvery { sync.refreshSections(any(), any(), any()) } returns SyncStatus()
+    io.mockk.coEvery { sync.refreshHomeworks(any()) } returns emptyList()
+    var refreshes = 0
+    val repo = repository(
+      reminderRefresher = object : SchoolReminderRefresher {
+        override suspend fun refreshFromCache() { refreshes++ }
+      },
+    )
+    assertTrue(repo.refreshAgenda(force = true).isSuccess)
+    assertTrue(repo.refreshHomeworks(force = true).isSuccess)
+    assertEquals(2, refreshes)
   }
 
   private fun grade(id: String) = GradeEntity(

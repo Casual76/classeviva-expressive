@@ -101,6 +101,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
+import dev.antigravity.classevivaexpressive.core.data.notifications.schoolNotifyCenter
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPagePublisher
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaExpressiveTheme
@@ -1979,6 +1980,10 @@ private fun AuthenticatedApp(
             navDeepLink { uriPattern = "classevivaexpressive://open/settings" },
           ),
         ) { entry ->
+          val settingsContext = LocalContext.current
+          val notifyCenter = remember(settingsContext, studentId) {
+            schoolNotifyCenter(settingsContext, studentId = studentId)
+          }
           SettingsRoute(
             authentication = authentication,
             authenticating = authenticating,
@@ -1986,6 +1991,7 @@ private fun AuthenticatedApp(
             onCieLogin = onCieLogin,
             onLogout = onLogout,
             additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian,
+            notifyCenter = notifyCenter,
             onBack = navController::navigateUp,
             update = update,
             currentVersion = BuildConfig.VERSION_NAME,

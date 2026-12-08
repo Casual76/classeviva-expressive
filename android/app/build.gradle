@@ -108,6 +108,7 @@ dependencies {
   implementation project(":feature:feature-assistant")
   implementation project(":core:core-assistant")
   implementation project(":feature:feature-widgets")
+  implementation project(":engine-notify")
   implementation project(":engine-viewer")
   implementation project(":engine-viewer-pdf")
   implementation project(":engine-viewer-office")

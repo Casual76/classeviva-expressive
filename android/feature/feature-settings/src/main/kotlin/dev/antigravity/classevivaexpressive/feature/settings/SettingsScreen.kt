@@ -10,6 +10,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -125,6 +126,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCenter
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
@@ -136,9 +138,13 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPreference
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHealthPage
+import dev.antigravity.fluidengine.ui.fluid.FluidNotificationSettingsPage
+import dev.antigravity.fluidengine.ui.fluid.FluidNotifyPageLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidSelect
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.FluidUpcomingRemindersPage
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
 import dev.antigravity.fluidengine.ui.fluid.fluidAppearanceSection
 import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
@@ -176,11 +182,14 @@ import dev.antigravity.classevivaexpressive.feature.assistant.settings.assistant
 private enum class SettingsSection(val title: String, val subtitle: String) {
   Account("Account", "Profilo, anno scolastico e sessione"),
   Appearance("Aspetto", "Tema, contrasto e colore accento"),
-  Notifications("Notifiche e sync", "Preferenze essenziali e stato"),
+  Notifications("Notifiche e sync", "Preferenze, riepilogo programmato e promemoria"),
   Data("Dati e backup", "Esporta o ripristina i dati locali"),
   Assistant("Aria", "Assistente tramite PampAI e chat precedenti"),
   About("Informazioni e aggiornamenti", "Versione, aggiornamenti e funzionalità"),
-  Diagnostics("Diagnostica avanzata", "Canali di notifica, test e stato dell'app"),
+  NotifyCenter("Canali e riepilogo", "Consegna immediata, riepilogo programmato e Live Update"),
+  UpcomingReminders("Cosa succederà", "Promemoria verifiche e compiti in programma e arrivati"),
+  NotifyHealth("Le notifiche non arrivano?", "Controlla permessi, batteria, canali e allarmi"),
+  Diagnostics("Diagnostica avanzata", "Interruttori per categoria, canali e notifica di test"),
   SubjectColors("Colori delle materie", "Il colore di ogni materia in orario, agenda e home"),
 }
 
@@ -190,10 +199,21 @@ private enum class SettingsSection(val title: String, val subtitle: String) {
  */
 private val SettingsSection.parent: SettingsSection?
   get() = when (this) {
-    SettingsSection.Diagnostics -> SettingsSection.Notifications
+    SettingsSection.NotifyCenter,
+    SettingsSection.Diagnostics,
+    -> SettingsSection.Notifications
+    SettingsSection.UpcomingReminders,
+    SettingsSection.NotifyHealth,
+    -> SettingsSection.NotifyCenter
     SettingsSection.SubjectColors -> SettingsSection.Appearance
     else -> null
   }
+
+private fun SettingsSection.rootSection(): SettingsSection {
+  var current = this
+  while (current.parent != null) current = current.parent!!
+  return current
+}
 
 /** Una famiglia di materie nella sezione dei colori: la chiave salvata e il nome da mostrare. */
 data class SubjectColorRow(val key: String, val label: String)
@@ -541,6 +561,7 @@ fun SettingsRoute(
   onCieLogin: () -> Unit = {},
   onLogout: (() -> Unit)? = null,
   additionalLicenses: List<FluidLicense> = emptyList(),
+  notifyCenter: FluidNotifyCenter? = null,
   viewModel: SettingsViewModel = hiltViewModel(),
   assistantViewModel: AssistantSettingsViewModel = hiltViewModel(),
 ) {
@@ -560,17 +581,27 @@ fun SettingsRoute(
       viewModel.dismissBackupConfirmation()
     }
   }
-  var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
-  val section = sectionName?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
+  var sectionStack by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+  val section = sectionStack.lastOrNull()?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
+  val openRootSection: (SettingsSection) -> Unit = { target ->
+    sectionStack = listOf(target.name)
+  }
+  val pushChildSection: (SettingsSection) -> Unit = { child ->
+    val base = if (sectionStack.isEmpty()) listOf(child.rootSection().name) else sectionStack
+    sectionStack = if (base.lastOrNull() == child.name) base else base + child.name
+  }
+  val popSection: () -> Unit = {
+    sectionStack = sectionStack.dropLast(1)
+  }
   // Su uno schermo largo l'indice sta a sinistra e la sezione accanto, come nelle impostazioni di
   // sistema di un tablet: una sezione e' sempre aperta, e all'inizio e' la prima.
   // Salvato, non solo ricordato: tornando alla pagina il primo fotogramma sa gia' se c'e' il pannello,
   // e una cosa gia' scelta non passa per il pop-up del telefono prima di finire accanto.
   var twoPane by rememberSaveable { mutableStateOf(false) }
   val paneSection = section ?: SettingsSection.Account
-  // Diagnostica e i colori delle materie non hanno una riga loro nell'indice: mentre sono aperte
-  // la riga accesa resta quella da cui si e' arrivati.
-  val highlightedSection = paneSection.parent ?: paneSection
+  // Le sottosezioni (notifiche, diagnostica, colori delle materie) non hanno una riga loro nell'indice:
+  // mentre sono aperte la riga accesa nell'indice resta quella radice da cui si e' arrivati.
+  val highlightedSection = paneSection.rootSection()
   val subjectRows by viewModel.subjectRows.collectAsStateWithLifecycle()
   var editingSubject by remember { mutableStateOf<SubjectColorRow?>(null) }
   var editingOrigin by remember { mutableStateOf<Rect?>(null) }
@@ -616,29 +647,57 @@ fun SettingsRoute(
     viewModel.importBackup(uri, expectedEpoch)
   }
   val navigateBack: () -> Unit = {
-    if (section != null) {
-      sectionName = null
+    if (sectionStack.isNotEmpty()) {
+      popSection()
     } else {
       onBack?.invoke()
       Unit
     }
   }
 
-  val settingsPage: @Composable (SettingsSection?, Boolean) -> Unit = { section, paneMode ->
+  val settingsPage: @Composable (SettingsSection?, Boolean) -> Unit = settingsPage@{ section, paneMode ->
+    val pageBack: (() -> Unit)? = when {
+      !paneMode -> if (section != null || onBack != null) navigateBack else null
+      section?.parent != null -> popSection
+      section == null -> onBack
+      else -> null
+    }
+    if (notifyCenter != null) {
+      when (section) {
+        SettingsSection.NotifyCenter -> {
+          FluidNotificationSettingsPage(
+            center = notifyCenter,
+            onBack = pageBack,
+            onOpenUpcoming = { pushChildSection(SettingsSection.UpcomingReminders) },
+            onOpenHealth = { pushChildSection(SettingsSection.NotifyHealth) },
+            labels = FluidNotifyPageLabels(),
+          )
+          return@settingsPage
+        }
+        SettingsSection.UpcomingReminders -> {
+          FluidUpcomingRemindersPage(
+            center = notifyCenter,
+            onBack = pageBack,
+            labels = FluidNotifyPageLabels(),
+          )
+          return@settingsPage
+        }
+        SettingsSection.NotifyHealth -> {
+          FluidNotificationHealthPage(
+            center = notifyCenter,
+            onBack = pageBack,
+            labels = FluidNotifyPageLabels(),
+          )
+          return@settingsPage
+        }
+        else -> Unit
+      }
+    }
     FluidScreen(
       title = section?.title ?: "Impostazioni",
       ambient = FeatureIdentity.Settings.ambient(),
       subtitle = section?.subtitle ?: "Tutto ciò che serve, senza il muro di opzioni.",
-      onBack = when {
-        !paneMode -> if (section != null || onBack != null) navigateBack else null
-        // Nel pannello una figlia torna alla madre da cui si apre; l'indice torna dove si era
-        // venuti; le altre sezioni non hanno un indietro, perche' l'indice e' gia' accanto.
-        section?.parent != null -> {
-          { sectionName = section.parent?.name }
-        }
-        section == null -> onBack
-        else -> null
-      },
+      onBack = pageBack,
       toolbar = if (section == SettingsSection.Diagnostics) {
         {
           button(
@@ -676,7 +735,7 @@ fun SettingsRoute(
                   state.settings.notificationsEnabled &&
                   (!state.runtimeState.permissionGranted || !state.runtimeState.appNotificationsEnabled)
                 ) FluidTone.Warning else FluidTone.Neutral,
-                onClick = { sectionName = destination.name },
+                onClick = { openRootSection(destination) },
                 selected = paneMode && destination == highlightedSection,
                 disclosure = !paneMode,
                 badge = {
@@ -773,7 +832,7 @@ fun SettingsRoute(
               title = SettingsSection.SubjectColors.title,
               subtitle = SettingsSection.SubjectColors.subtitle,
               leading = { FluidIcon(FluidIcons.Palette, contentDescription = null) },
-              onClick = { sectionName = SettingsSection.SubjectColors.name },
+              onClick = { pushChildSection(SettingsSection.SubjectColors) },
             )
           }
         }
@@ -844,10 +903,39 @@ fun SettingsRoute(
           item {
             FluidInlineMessage(
               title = "Serve il tuo intervento",
-              message = "Android sta bloccando almeno una parte delle notifiche. Tocca qui per aprire Diagnostica avanzata e correggere lo stato.",
-              onClick = { sectionName = SettingsSection.Diagnostics.name },
+              message = "Android sta bloccando almeno una parte delle notifiche. Tocca qui per verificare e correggere lo stato.",
+              onClick = {
+                pushChildSection(if (notifyCenter != null) SettingsSection.NotifyHealth else SettingsSection.Diagnostics)
+              },
               tone = FluidTone.Warning,
             )
+          }
+        }
+        if (notifyCenter != null) {
+          item { FluidSectionHeader(title = "Centro notifiche") }
+          item {
+            FluidListGroup(glass = true) {
+              FluidListRow(
+                title = SettingsSection.NotifyCenter.title,
+                subtitle = SettingsSection.NotifyCenter.subtitle,
+                tone = FluidTone.Primary,
+                onClick = { pushChildSection(SettingsSection.NotifyCenter) },
+              )
+              FluidListDivider()
+              FluidListRow(
+                title = SettingsSection.UpcomingReminders.title,
+                subtitle = SettingsSection.UpcomingReminders.subtitle,
+                tone = FluidTone.Info,
+                onClick = { pushChildSection(SettingsSection.UpcomingReminders) },
+              )
+              FluidListDivider()
+              FluidListRow(
+                title = SettingsSection.NotifyHealth.title,
+                subtitle = SettingsSection.NotifyHealth.subtitle,
+                tone = FluidTone.Warning,
+                onClick = { pushChildSection(SettingsSection.NotifyHealth) },
+              )
+            }
           }
         }
         item {
@@ -856,7 +944,7 @@ fun SettingsRoute(
               title = SettingsSection.Diagnostics.title,
               subtitle = SettingsSection.Diagnostics.subtitle,
               tone = FluidTone.Info,
-              onClick = { sectionName = SettingsSection.Diagnostics.name },
+              onClick = { pushChildSection(SettingsSection.Diagnostics) },
             )
           }
         }
@@ -1002,6 +1090,9 @@ fun SettingsRoute(
   }
 
   Box(modifier = modifier.fillMaxSize()) {
+    BackHandler(enabled = twoPane && sectionStack.size > 1) {
+      popSection()
+    }
     FluidListDetailScaffold(
       ambient = FeatureIdentity.Settings.ambient(),
       modifier = Modifier.fillMaxSize(),
@@ -1013,8 +1104,8 @@ fun SettingsRoute(
           // Una sezione e' una pagina figlia vera: stessa pila opaca delle rotte, e il back (tasto, gesto
           // dal bordo, back di sistema) sta sotto il dito. La sezione si chiude quando l'host chiama onBack.
           FluidPageHost(
-            stack = listOfNotNull(SettingsRootPage, sectionName),
-            onBack = { sectionName = null },
+            stack = listOf(SettingsRootPage) + sectionStack,
+            onBack = popSection,
             modifier = Modifier.fillMaxSize(),
           ) { page ->
             settingsPage(SettingsSection.entries.firstOrNull { it.name == page }, false)

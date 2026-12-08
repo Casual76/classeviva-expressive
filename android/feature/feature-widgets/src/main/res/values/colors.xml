@@ -15,7 +15,7 @@
   <color name="widget_hairline">#1A121214</color>
   <color name="widget_content_assessment">#D70015</color>
   <color name="widget_tile_assessment">#29D70015</color>
-  <color name="widget_content_homework">#E65100</color>
-  <color name="widget_tile_homework">#29E65100</color>
+  <color name="widget_content_homework">#B64000</color>
+  <color name="widget_tile_homework">#29B64000</color>
   <color name="widget_secondary_container">#D5E7E7</color>
 </resources>

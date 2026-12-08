@@ -225,6 +225,36 @@ class MainViewModelTest {
   }
 
   @Test
+  fun onAppResumed_stillReconcilesRemindersWhenLiveTimetableIsOffButAgendaOrHomeworkEnabled() = runTest {
+    val settingsRepository = FakeSettingsRepository(
+      AppSettings(
+        notificationPreferences = dev.antigravity.classevivaexpressive.core.domain.model.NotificationPreferences(
+          enabled = true,
+          liveTimetable = false,
+          agenda = true,
+          homework = false,
+        ),
+      ),
+    )
+    val viewModel = MainViewModel(
+      authRepository = FakeAuthRepository(session()),
+      settingsRepository = settingsRepository,
+      updater = RecordingAppUpdater(),
+      schoolYearRepository = FakeSchoolYearRepository(),
+      dashboardRepository = FakeDashboardRepository(),
+      accountSyncScheduler = accountSyncScheduler,
+    )
+    testScheduler.advanceUntilIdle()
+    settingsRepository.resetCounters()
+
+    every { SystemClock.elapsedRealtime() } returns 120_000L
+    viewModel.onAppResumed()
+    testScheduler.advanceUntilIdle()
+
+    assertEquals(1, settingsRepository.liveTimetableRefreshCount)
+  }
+
+  @Test
   fun schoolYearFallback_becomesGlobalNoticeAndCanBeAcknowledged() = runTest {
     val schoolYears = FakeSchoolYearRepository()
     val viewModel = MainViewModel(

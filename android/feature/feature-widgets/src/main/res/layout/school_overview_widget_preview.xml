@@ -27,6 +27,7 @@
       <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/school_overview_widget_title"
         android:textColor="@color/widget_on_surface"
@@ -36,6 +37,7 @@
       <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/school_overview_widget_preview_sync"
         android:textColor="@color/widget_on_surface_variant"
@@ -98,6 +100,7 @@
         <TextView
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"
+          android:ellipsize="end"
           android:maxLines="1"
           android:text="@string/school_overview_widget_preview_homework"
           android:textColor="@color/widget_on_surface"
@@ -106,6 +109,7 @@
         <TextView
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"
+          android:ellipsize="end"
           android:maxLines="1"
           android:text="@string/school_overview_widget_preview_homework_subject"
           android:textColor="@color/widget_on_surface_variant"
@@ -116,6 +120,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
+        android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/school_overview_widget_preview_tomorrow"
         android:textColor="@color/widget_content_homework"
@@ -163,6 +168,7 @@
         <TextView
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"
+          android:ellipsize="end"
           android:maxLines="1"
           android:text="@string/school_overview_widget_preview_assessment"
           android:textColor="@color/widget_on_surface"
@@ -171,6 +177,7 @@
         <TextView
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"
+          android:ellipsize="end"
           android:maxLines="1"
           android:text="@string/school_overview_widget_preview_assessment_subject"
           android:textColor="@color/widget_on_surface_variant"
@@ -181,6 +188,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
+        android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/school_overview_widget_preview_date"
         android:textColor="@color/widget_content_assessment"
@@ -220,6 +228,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
+        android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/school_overview_widget_grades"
         android:textColor="@color/widget_on_accent_container"
@@ -251,6 +260,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"
+        android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/school_overview_widget_board"
         android:textColor="@color/widget_on_surface"

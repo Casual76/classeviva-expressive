@@ -106,7 +106,12 @@ private data class LiveTimetableConfig(
   val hasSession: Boolean,
   val notificationsEnabled: Boolean,
   val liveTimetableEnabled: Boolean,
-)
+  val agendaEnabled: Boolean,
+  val homeworkEnabled: Boolean,
+) {
+  val hasForegroundNotificationFeature: Boolean
+    get() = liveTimetableEnabled || agendaEnabled || homeworkEnabled
+}
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
@@ -271,13 +276,18 @@ class MainViewModel @Inject constructor(
       combine(
         canUseRest,
         settingsRepository.observeSettings()
-          .map { it.notificationPreferences.enabled to it.notificationPreferences.liveTimetable }
+          .map { prefs ->
+            val n = prefs.notificationPreferences
+            listOf(n.enabled, n.liveTimetable, n.agenda, n.homework)
+          }
           .distinctUntilChanged(),
       ) { hasSession, prefs ->
         LiveTimetableConfig(
           hasSession = hasSession,
-          notificationsEnabled = prefs.first,
-          liveTimetableEnabled = prefs.second,
+          notificationsEnabled = prefs[0],
+          liveTimetableEnabled = prefs[1],
+          agendaEnabled = prefs[2],
+          homeworkEnabled = prefs[3],
         )
       }.distinctUntilChanged().collect { config ->
         if (config.hasSession && restIsReady()) refreshLiveTimetableIfNeeded(config, force = true, allowDisabled = true)
@@ -287,12 +297,14 @@ class MainViewModel @Inject constructor(
   }
 
   fun onAppResumed() {
-    val state = uiState.value
+    val prefs = uiState.value.settings.notificationPreferences
     refreshLiveTimetableIfNeeded(
       config = LiveTimetableConfig(
         hasSession = authRepository.session.value != null && authentication.value.rest == RestAuthenticationState.READY,
-        notificationsEnabled = state.settings.notificationPreferences.enabled,
-        liveTimetableEnabled = state.settings.notificationPreferences.liveTimetable,
+        notificationsEnabled = prefs.enabled,
+        liveTimetableEnabled = prefs.liveTimetable,
+        agendaEnabled = prefs.agenda,
+        homeworkEnabled = prefs.homework,
       ),
       force = false,
       allowDisabled = false,
@@ -461,11 +473,14 @@ class MainViewModel @Inject constructor(
     viewModelScope.launch {
       settingsRepository.refreshNotificationRuntimeState()
       if (granted) {
+        val prefs = uiState.value.settings.notificationPreferences
         refreshLiveTimetableIfNeeded(
           config = LiveTimetableConfig(
             hasSession = authRepository.session.value != null && authentication.value.rest == RestAuthenticationState.READY,
-            notificationsEnabled = uiState.value.settings.notificationPreferences.enabled,
-            liveTimetableEnabled = uiState.value.settings.notificationPreferences.liveTimetable,
+            notificationsEnabled = prefs.enabled,
+            liveTimetableEnabled = prefs.liveTimetable,
+            agendaEnabled = prefs.agenda,
+            homeworkEnabled = prefs.homework,
           ),
           force = true,
           allowDisabled = false,
@@ -480,7 +495,7 @@ class MainViewModel @Inject constructor(
     allowDisabled: Boolean,
   ) {
     if (!config.hasSession || !restIsReady()) return
-    if (!allowDisabled && (!config.notificationsEnabled || !config.liveTimetableEnabled)) return
+    if (!allowDisabled && (!config.notificationsEnabled || !config.hasForegroundNotificationFeature)) return
     val now = SystemClock.elapsedRealtime()
     if (!force && now - lastLiveTimetableRefreshAtMillis < LiveTimetableRefreshMinIntervalMillis) return
     if (liveTimetableRefreshJob?.isActive == true) return

@@ -30,6 +30,7 @@ class ScopedCustomEventTest {
     documentDao = mockk(), syncCoordinator = mockk(), downloadManager = mockk(), sessionStore = store,
     schoolYearStore = mockk(), timetableTemplateStore = mockk(), capabilityResolver = mockk(),
     predictiveTimetableUseCase = mockk(), externalDashboardInvalidators = emptySet(), context = mockk(),
+    reminderRefresher = SchoolReminderRefresher.NoOp,
   )
   @Test fun retryAfterRepositoryRecreationReadsSamePersistedEntity() = runTest {
     val epoch = store.captureAuthSnapshot().authenticationEpoch

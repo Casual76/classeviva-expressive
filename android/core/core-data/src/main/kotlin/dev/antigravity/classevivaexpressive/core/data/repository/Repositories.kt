@@ -28,7 +28,11 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.HomeworkChan
 import dev.antigravity.classevivaexpressive.core.data.notifications.NotesChannelId
 import dev.antigravity.classevivaexpressive.core.data.notifications.TestChannelId
 import dev.antigravity.classevivaexpressive.core.data.notifications.LiveTimetableChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.withSchoolNotificationDeliveryLock
+import dev.antigravity.classevivaexpressive.core.data.notifications.cancelAllSchoolNotifications
+import dev.antigravity.classevivaexpressive.core.data.notifications.cancelSchoolChannelNotifications
 import dev.antigravity.classevivaexpressive.core.data.notifications.dismissGradeNotifications
+import dev.antigravity.classevivaexpressive.core.data.notifications.refreshSchoolRemindersFromCache
 import dev.antigravity.classevivaexpressive.core.data.notifications.refreshLiveTimetableNotification
 import dev.antigravity.classevivaexpressive.core.data.notifications.readNotificationRuntimeState
 import dev.antigravity.classevivaexpressive.core.data.notifications.sendTestNotification
@@ -197,9 +201,17 @@ class SchoolAuthRepository @Inject constructor(
     }
   }
 
-  override suspend fun login(username: String, password: String): Result<UserSession> = authResult { syncCoordinator.login(username, password) }
+  override suspend fun login(username: String, password: String): Result<UserSession> = authResult {
+    syncCoordinator.login(username, password).also { session ->
+      runCatching { privateSessionDataCleaner.markNotificationSessionActive(session.studentId) }
+    }
+  }
 
-  override suspend fun loginWithCie(pa: String, portalCookieHeader: String, expectedEpoch: Long?): Result<UserSession> = authResult { syncCoordinator.loginWithCie(pa, portalCookieHeader, expectedEpoch) }
+  override suspend fun loginWithCie(pa: String, portalCookieHeader: String, expectedEpoch: Long?): Result<UserSession> = authResult {
+    syncCoordinator.loginWithCie(pa, portalCookieHeader, expectedEpoch).also { session ->
+      runCatching { privateSessionDataCleaner.markNotificationSessionActive(session.studentId) }
+    }
+  }
 
   private suspend fun <T> authResult(block: suspend () -> T): Result<T> = try {
     val result = block()
@@ -297,13 +309,21 @@ class SchoolSettingsRepository @Inject constructor(
       hapticsEnabled = patch.hapticsEnabled ?: current.hapticsEnabled,
     )
   }
-  override suspend fun setNotificationsEnabled(enabled: Boolean) = settingsStore.update {
-    it.copy(notificationPreferences = it.notificationPreferences.copy(enabled = enabled))
+  override suspend fun setNotificationsEnabled(enabled: Boolean) {
+    settingsStore.update {
+      it.copy(notificationPreferences = it.notificationPreferences.copy(enabled = enabled))
+    }
+    if (!enabled) {
+      syncDisabledNotificationsWithSettings()
+    } else {
+      dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationsEnabled()
+    }
   }
   override suspend fun setPeriodicSyncEnabled(enabled: Boolean) = settingsStore.update { it.copy(periodicSyncEnabled = enabled) }
 
   override suspend fun updateNotificationPreferences(preferences: NotificationPreferences) {
     settingsStore.update { it.copy(notificationPreferences = preferences) }
+    syncDisabledNotificationsWithSettings()
   }
 
   override suspend fun setNotificationCategoryEnabled(channelId: String, enabled: Boolean) {
@@ -322,6 +342,56 @@ class SchoolSettingsRepository @Inject constructor(
         },
       )
     }
+    if (!enabled) {
+      syncDisabledNotificationsWithSettings(targetChannelId = channelId)
+    } else {
+      dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(channelId)
+    }
+  }
+
+  /**
+   * Serializza lo spegnimento delle notifiche contro eventuali worker o refresh in volo:
+   * rilegge le preferenze correnti dentro [SchoolNotificationDeliveryMutex] cosi' un worker in
+   * corso non puo' accodare nel riepilogo o riarmare promemoria dopo la pulizia, e un rapido
+   * spegni->riaccendi non cancella una categoria tornata attiva.
+   */
+  private suspend fun syncDisabledNotificationsWithSettings(targetChannelId: String? = null) = withContext(Dispatchers.IO) {
+    withSchoolNotificationDeliveryLock {
+      val latest = settingsStore.settings.first().notificationPreferences
+      if (!latest.enabled) {
+        cancelAllSchoolNotifications(context)
+        return@withSchoolNotificationDeliveryLock
+      }
+      dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationsEnabled()
+      if (targetChannelId != null) {
+        if (!isCategoryEnabled(latest, targetChannelId)) {
+          cancelSchoolChannelNotifications(context, targetChannelId)
+        } else {
+          dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(targetChannelId)
+        }
+        return@withSchoolNotificationDeliveryLock
+      }
+      if (!latest.grades) cancelSchoolChannelNotifications(context, GradesChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(GradesChannelId)
+      if (!latest.homework) cancelSchoolChannelNotifications(context, HomeworkChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(HomeworkChannelId)
+      if (!latest.agenda) cancelSchoolChannelNotifications(context, AgendaChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(AgendaChannelId)
+      if (!latest.communications) cancelSchoolChannelNotifications(context, CommunicationsChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(CommunicationsChannelId)
+      if (!latest.absences) cancelSchoolChannelNotifications(context, AbsencesChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(AbsencesChannelId)
+      if (!latest.notes) cancelSchoolChannelNotifications(context, NotesChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(NotesChannelId)
+      if (!latest.test) cancelSchoolChannelNotifications(context, TestChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(TestChannelId)
+      if (!latest.liveTimetable) cancelSchoolChannelNotifications(context, LiveTimetableChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(LiveTimetableChannelId)
+    }
+  }
+
+  private fun isCategoryEnabled(preferences: NotificationPreferences, channelId: String): Boolean = when (channelId) {
+    GradesChannelId -> preferences.grades
+    HomeworkChannelId -> preferences.homework
+    AgendaChannelId -> preferences.agenda
+    CommunicationsChannelId -> preferences.communications
+    AbsencesChannelId -> preferences.absences
+    NotesChannelId -> preferences.notes
+    TestChannelId -> preferences.test
+    LiveTimetableChannelId -> preferences.liveTimetable
+    else -> true
   }
 
   override suspend fun refreshNotificationRuntimeState() {
@@ -345,6 +415,14 @@ class SchoolSettingsRepository @Inject constructor(
   }
 
   override suspend fun refreshLiveTimetable() = withContext(Dispatchers.IO) {
+    refreshSchoolRemindersFromCache(
+      context = context,
+      settingsStore = settingsStore,
+      snapshotCacheDao = snapshotCacheDao,
+      sessionStore = sessionStore,
+      schoolYearStore = schoolYearStore,
+      json = json,
+    )
     refreshLiveTimetableNotification(
       context = context,
       settingsStore = settingsStore,
@@ -393,6 +471,37 @@ private val UserSelectableAgendaCategories = setOf(
   AgendaCategory.EVENT,
 )
 
+interface SchoolReminderRefresher {
+  suspend fun refreshFromCache()
+
+  companion object {
+    val NoOp: SchoolReminderRefresher = object : SchoolReminderRefresher {
+      override suspend fun refreshFromCache() = Unit
+    }
+  }
+}
+
+@Singleton
+class DefaultSchoolReminderRefresher @Inject constructor(
+  @param:ApplicationContext private val context: Context,
+  private val settingsStore: SettingsStore,
+  private val snapshotCacheDao: SnapshotCacheDao,
+  private val sessionStore: SessionStore,
+  private val schoolYearStore: SchoolYearStore,
+  private val json: Json,
+) : SchoolReminderRefresher {
+  override suspend fun refreshFromCache() = withContext(Dispatchers.IO) {
+    refreshSchoolRemindersFromCache(
+      context = context,
+      settingsStore = settingsStore,
+      snapshotCacheDao = snapshotCacheDao,
+      sessionStore = sessionStore,
+      schoolYearStore = schoolYearStore,
+      json = json,
+    )
+  }
+}
+
 @Singleton
 @OptIn(ExperimentalCoroutinesApi::class)
 class SchoolDataRepository @Inject constructor(
@@ -422,6 +531,7 @@ class SchoolDataRepository @Inject constructor(
   private val predictiveTimetableUseCase: PredictiveTimetableUseCase,
   private val externalDashboardInvalidators: Set<@JvmSuppressWildcards ExternalDashboardInvalidator>,
   @param:ApplicationContext private val context: Context,
+  private val reminderRefresher: SchoolReminderRefresher,
 ) : DashboardRepository,
   GradesRepository,
   AgendaRepository,
@@ -556,6 +666,7 @@ class SchoolDataRepository @Inject constructor(
       refreshProfile = true,
     )
       sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
+      runCatching { reminderRefresher.refreshFromCache() }
       observeDashboard().firstValue()
     }
   }
@@ -825,6 +936,7 @@ class SchoolDataRepository @Inject constructor(
 
   override suspend fun refreshAgenda(force: Boolean): Result<List<AgendaItem>> = runCatching {
     syncCoordinator.refreshSections(force = force, sections = AgendaRefreshSections)
+    runCatching { reminderRefresher.refreshFromCache() }
     observeAgenda().firstValue()
   }
 
@@ -916,7 +1028,9 @@ class SchoolDataRepository @Inject constructor(
   }
 
   override suspend fun refreshHomeworks(force: Boolean): Result<List<Homework>> = runCatching {
-    syncCoordinator.refreshHomeworks(force)
+    syncCoordinator.refreshHomeworks(force).also {
+      runCatching { reminderRefresher.refreshFromCache() }
+    }
   }
 
   override suspend fun getHomeworkDetail(id: String): Result<HomeworkDetail> = runCatching {
@@ -933,7 +1047,9 @@ class SchoolDataRepository @Inject constructor(
   }
 
   override suspend fun submitHomework(submission: HomeworkSubmission): Result<HomeworkSubmissionReceipt> =
-    syncCoordinator.submitHomework(submission)
+    syncCoordinator.submitHomework(submission).also { result ->
+      if (result.isSuccess) runCatching { reminderRefresher.refreshFromCache() }
+    }
 
   override suspend fun queueAttachmentDownload(attachment: RemoteAttachment): Result<Long> = queueDownload(attachment)
 
@@ -1721,6 +1837,7 @@ abstract class RepositoryModule {
   @Binds abstract fun bindStudentScoreRepository(impl: SchoolDataRepository): StudentScoreRepository
   @Binds abstract fun bindSettingsRepository(impl: SchoolSettingsRepository): SettingsRepository
   @Binds abstract fun bindCapabilityResolver(impl: DefaultCapabilityResolver): CapabilityResolver
+  @Binds abstract fun bindSchoolReminderRefresher(impl: DefaultSchoolReminderRefresher): SchoolReminderRefresher
 }
 
 internal fun CommunicationEntity.toCommunication(json: Json): Communication = Communication(
