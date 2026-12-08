@@ -108,6 +108,10 @@ dependencies {
   implementation project(":feature:feature-assistant")
   implementation project(":core:core-assistant")
   implementation project(":feature:feature-widgets")
+  implementation project(":engine-viewer")
+  implementation project(":engine-viewer-pdf")
+  implementation project(":engine-viewer-office")
+  implementation project(":engine-viewer-data")
 
   implementation platform(libs.compose.bom)
   implementation libs.androidx.appcompat

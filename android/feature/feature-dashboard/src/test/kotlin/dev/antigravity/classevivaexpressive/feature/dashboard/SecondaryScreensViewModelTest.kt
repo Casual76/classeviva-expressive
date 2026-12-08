@@ -106,6 +106,97 @@ class SecondaryScreensViewModelTest {
   }
 
   @Test
+  fun materialsViewModel_lateSlowOpenAssetNeverReplacesNewerSelectionOrDismissal() = runTest(testDispatcher) {
+    val repository = mockk<MaterialsRepository>(relaxed = true)
+    val itemA = material(objectType = "FILE").copy(id = "mat-a", title = "File A")
+    val itemB = material(objectType = "FILE").copy(id = "mat-b", title = "File B")
+    val assetA = MaterialAsset(id = "mat-a", title = "File A", objectType = "FILE", contentUri = "content://test/a.pdf")
+    val assetB = MaterialAsset(id = "mat-b", title = "File B", objectType = "FILE", contentUri = "content://test/b.pdf")
+    val slowA = CompletableDeferred<Result<MaterialAsset>>()
+    every { repository.observeMaterials() } returns MutableStateFlow(listOf(itemA, itemB))
+    every { repository.observeMaterialsRefreshMetadata() } returns MutableStateFlow(RepositoryRefreshMetadata())
+    coEvery { repository.refreshMaterials(any()) } returns Result.success(listOf(itemA, itemB))
+    coEvery { repository.openAsset(itemA) } coAnswers { slowA.await() }
+    coEvery { repository.openAsset(itemB) } returns Result.success(assetB)
+
+    val viewModel = MaterialsViewModel(repository)
+    val opened = mutableListOf<String>()
+
+    viewModel.openAsset(itemA, onAsset = { opened += it.id }, onError = {})
+    viewModel.openAsset(itemB, onAsset = { opened += it.id }, onError = {})
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("mat-b"), opened)
+
+    // Anche se la risposta di A arriva dopo, non deve mai riaprire o sostituire B.
+    slowA.complete(Result.success(assetA))
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("mat-b"), opened)
+
+    // E se l'utente chiude il foglio (`cancelPendingAssetOpen`), un completamento tardivo viene ignorato.
+    val slowAfterDismiss = CompletableDeferred<Result<MaterialAsset>>()
+    coEvery { repository.openAsset(itemA) } coAnswers { slowAfterDismiss.await() }
+    viewModel.openAsset(itemA, onAsset = { opened += it.id }, onError = {})
+    viewModel.cancelPendingAssetOpen()
+    slowAfterDismiss.complete(Result.success(assetA))
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals(listOf("mat-b"), opened)
+  }
+
+  @Test
+  fun documentsViewModel_lateSlowOpenDocumentIsIgnoredAfterDismissOrNewSelection() = runTest(testDispatcher) {
+    val repository = mockk<DocumentsRepository>(relaxed = true)
+    val docA = DocumentItem(id = "doc-a", title = "Pagella A", detail = "")
+    val docB = DocumentItem(id = "doc-b", title = "Pagella B", detail = "")
+    val assetA = dev.antigravity.classevivaexpressive.core.domain.model.DocumentAsset(
+      id = "doc-a", title = "Pagella A", contentUri = "content://test/a.pdf",
+    )
+    val assetB = dev.antigravity.classevivaexpressive.core.domain.model.DocumentAsset(
+      id = "doc-b", title = "Pagella B", contentUri = "content://test/b.pdf",
+    )
+    val slowA = CompletableDeferred<Result<dev.antigravity.classevivaexpressive.core.domain.model.DocumentAsset>>()
+    every { repository.observeDocuments() } returns MutableStateFlow(listOf(docA, docB))
+    every { repository.observeSchoolbooks() } returns MutableStateFlow(emptyList())
+    every { repository.observeDocumentsRefreshMetadata() } returns MutableStateFlow(RepositoryRefreshMetadata())
+    every { repository.observeSchoolbooksRefreshMetadata() } returns MutableStateFlow(RepositoryRefreshMetadata())
+    coEvery { repository.refreshDocuments(any()) } returns Result.success(listOf(docA, docB))
+    coEvery { repository.openDocument(docA) } coAnswers { slowA.await() }
+    coEvery { repository.openDocument(docB) } returns Result.success(assetB)
+
+    val viewModel = DocumentsViewModel(repository)
+    val collection = backgroundScope.launch(testDispatcher) { viewModel.state.collect() }
+
+    viewModel.openDocument(docA)
+    viewModel.openDocument(docB)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals("doc-b", viewModel.state.value.selectedAsset?.id)
+
+    slowA.complete(Result.success(assetA))
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals("doc-b", viewModel.state.value.selectedAsset?.id)
+
+    // Anche `queueDownload(docA)` lento che completa dopo `openDocument(docB)` o `dismissDocument()`
+    // non deve mai sovrascrivere `selectedAsset` di B con A.
+    val slowDownloadA = CompletableDeferred<Result<dev.antigravity.classevivaexpressive.core.domain.model.DocumentAsset>>()
+    coEvery { repository.openDocument(docA) } returns Result.success(assetA)
+    coEvery { repository.queueDownload(docA) } coAnswers { slowDownloadA.await() }
+    viewModel.openDocument(docA)
+    viewModel.queueDownload(docA)
+    assertTrue(viewModel.state.value.isDownloadingDocument)
+
+    viewModel.openDocument(docB)
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals("doc-b", viewModel.state.value.selectedAsset?.id)
+    assertFalse(viewModel.state.value.isDownloadingDocument)
+
+    slowDownloadA.complete(Result.success(assetA))
+    testDispatcher.scheduler.advanceUntilIdle()
+    assertEquals("doc-b", viewModel.state.value.selectedAsset?.id)
+    assertEquals(null, viewModel.state.value.downloadMessage)
+
+    collection.cancel()
+  }
+
+  @Test
   fun meetingBookingSignalsConfirmationOnlyAfterTheRepositorySucceeds() = runTest(testDispatcher) {
     val teacher = MeetingTeacher(id = "teacher", name = "Docente")
     val slot = MeetingSlot(id = "slot", teacherId = teacher.id, date = "2026-12-10", startTime = "10:00")

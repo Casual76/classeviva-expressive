@@ -14,6 +14,7 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistEntry
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistError
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileCapabilities
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileChats
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileForm
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileSource
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImportResult
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImportThread
@@ -1445,5 +1446,650 @@ class AriaViewModelTest {
     assertEquals("Aria non è autorizzata per quest'app", denied.note)
     assertNull(denied.actionLabel)
     assertNull(denied.onAction)
+  }
+
+  @Test fun viewerCustomTextExtractorPassesPageCountAndExtractsUtf8ForTextPlan() = runTest {
+    val fileCaps = AiAssistFileCapabilities(
+      consent = AiAssistConsentState.Allowed,
+      open = true,
+      text = AiAssistFileCapabilities.Text(maxBytes = 20_000L, chars = 5_000),
+    )
+    var receivedForm: String? = null
+    var receivedText: String? = null
+    val gateway = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { req ->
+        receivedForm = req.file?.form
+        receivedText = req.file?.source?.open()?.use { it.readBytes().decodeToString() }
+        AiAssistStart.Started(AiAssistTicket("send-docx", "req-docx", "chat-docx"))
+      },
+      onObserve = {
+        flowOf(AiAssistProgress(text = "Riassunto pronto.", done = true, chatId = "chat-docx"))
+      },
+    )
+    val vm = createVm(gateway)
+    advanceUntilIdle()
+
+    var extractorMaxChars = 0
+    vm.attachFile(
+      AriaAttachedFile(
+        name = "relazione.docx",
+        mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sizeBytes = 12_345L,
+        identity = "viewer:docx-1",
+        revision = "r1",
+        pageCount = 4,
+        openSource = { AiAssistFileSource.bytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04)) },
+        extractText = { _, _, maxChars, _, _ ->
+          extractorMaxChars = maxChars
+          AriaTextExtractionResult.Ready(
+            AiAssistFileSource.bytes("Testo estratto da relazione.docx".toByteArray(Charsets.UTF_8)),
+          )
+        },
+      ),
+    )
+
+    vm.ask(
+      request = FluidAskAriaRequest("req-docx", "Riassumi"),
+      pageContext = null,
+      requireAttachment = true,
+    )
+    advanceUntilIdle()
+
+    assertEquals(AiAssistFileForm.Text, receivedForm)
+    assertEquals("Testo estratto da relazione.docx", receivedText)
+    assertEquals(5_000, extractorMaxChars)
+    assertEquals(FluidAriaState.Done, vm.turn.value?.state)
+  }
+
+  @Test fun fixedAttachmentModeNeverFallsBackToPageEvenAfterCloseOrNewChat() = runTest {
+    val gateway = FakeGateway(
+      status = AiAssistStatus(
+        ready = true,
+        hostPackage = "dev.pampa.pampai",
+        files = AiAssistFileCapabilities(
+          consent = AiAssistConsentState.Allowed,
+          open = true,
+          text = AiAssistFileCapabilities.Text(maxBytes = 20_000L, chars = 5_000),
+        ),
+      ),
+    )
+    val vm = createVm(gateway)
+    advanceUntilIdle()
+
+    vm.rejectAttachedFile(
+      AriaAttachmentNotice(message = "Sblocca prima il PDF con la password per chiedere ad Aria."),
+    )
+    vm.closeOrNewChat(preserveAttachmentNotice = true)
+    assertEquals(
+      "Sblocca prima il PDF con la password per chiedere ad Aria.",
+      vm.attachmentNotice.value?.message,
+    )
+
+    vm.ask(
+      request = FluidAskAriaRequest("req-locked", "Riassumi"),
+      pageContext = AriaRouteContexts.forRoute("documents"),
+      requireAttachment = true,
+    )
+    advanceUntilIdle()
+
+    assertTrue("Non deve mai inviare richieste testo/pagina", gateway.requests.isEmpty())
+    assertTrue("Non deve mai avviare ScopeFile", gateway.startedRequests.isEmpty())
+    assertEquals(FluidAriaState.Error, vm.turn.value?.state)
+    assertEquals(
+      "Sblocca prima il PDF con la password per chiedere ad Aria.",
+      vm.turn.value?.error,
+    )
+  }
+
+  @Test fun forceTextOnlyUnlockedPdfHashesExtractedTextSkipsRawCopyAndReusesChat() = runTest {
+    val fileCaps = AiAssistFileCapabilities(
+      consent = AiAssistConsentState.Allowed,
+      open = true,
+      original = AiAssistFileCapabilities.Original(
+        types = listOf(AiAssistFileCapabilities.OriginalType("application/pdf", pages = 40)),
+      ),
+      text = AiAssistFileCapabilities.Text(maxBytes = 20_000L, chars = 5_000),
+    )
+    var snapshotCalls = 0
+    var currentExtracted = "Pagella primo quadrimestre: media 8,5"
+    var nextChatIndex = 0
+    val gateway = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { req ->
+        val chatId = (req.chat as? AiAssistChat.Existing)?.chatId ?: "chat-unlocked-${++nextChatIndex}"
+        AiAssistStart.Started(AiAssistTicket("send-$nextChatIndex-${req.file != null}", "req", chatId))
+      },
+      onObserve = { ticket ->
+        flowOf(AiAssistProgress(text = "Risposta su ${ticket.chatId}", done = true, chatId = ticket.chatId))
+      },
+    )
+    val vm = createVm(gateway)
+    advanceUntilIdle()
+
+    vm.attachFile(
+      AriaAttachedFile(
+        name = "pagella.pdf",
+        mimeType = "application/pdf",
+        sizeBytes = 500_000L,
+        identity = "viewer:pagella",
+        revision = "pending",
+        pageCount = 2,
+        forceTextOnly = true,
+        openSource = { AiAssistFileSource.bytes(byteArrayOf(0x25, 0x50, 0x44, 0x46)) },
+        prepareSnapshot = {
+          snapshotCalls++
+          null
+        },
+        extractText = { _, _, _, _, _ ->
+          AriaTextExtractionResult.Ready(
+            AiAssistFileSource.bytes(currentExtracted.toByteArray(Charsets.UTF_8)),
+          )
+        },
+      ),
+    )
+
+    // Turno 1: deve forzare Text (mai Original cifrato), saltare prepareSnapshot e creare chat 1.
+    vm.ask(FluidAskAriaRequest("req-u1", "Qual è la media?"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals(0, snapshotCalls)
+    assertEquals(1, gateway.startedRequests.size)
+    assertEquals(AiAssistFileForm.Text, gateway.startedRequests[0].file?.form)
+    assertEquals(AiAssistChat.New, gateway.startedRequests[0].chat)
+
+    // Turno 2 sullo stesso contenuto estratto: riprende chat-unlocked-1 senza ri-inviare il file.
+    vm.ask(FluidAskAriaRequest("req-u2", "E in fisica?"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals(2, gateway.startedRequests.size)
+    assertEquals(AiAssistChat.Existing("chat-unlocked-1"), gateway.startedRequests[1].chat)
+    assertNull(gateway.startedRequests[1].file)
+
+    // Contenuto diverso allo stesso percorso: l'hash UTF-8 cambia -> apre una nuova chat col testo aggiornato!
+    currentExtracted = "Pagella secondo quadrimestre: media 9,0"
+    vm.ask(FluidAskAriaRequest("req-u3", "Media aggiornata?"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals(3, gateway.startedRequests.size)
+    assertEquals(AiAssistChat.New, gateway.startedRequests[2].chat)
+    assertEquals(AiAssistFileForm.Text, gateway.startedRequests[2].file?.form)
+  }
+
+  @Test fun viewerLifecycleHandlesLockMidAskFileSwitchLogoutAndRecreationDuringConsent() = runTest {
+    val fileCaps = AiAssistFileCapabilities(
+      consent = AiAssistConsentState.Allowed,
+      open = true,
+      original = AiAssistFileCapabilities.Original(
+        types = listOf(AiAssistFileCapabilities.OriginalType("application/pdf", pages = 40)),
+      ),
+      text = AiAssistFileCapabilities.Text(maxBytes = 20_000L, chars = 5_000),
+    )
+
+    // 1. PDF bloccato / rifiutato mentre una domanda e' in volo: annulla il ticket, azzera turn e lastQuestion.
+    val holdLock = CompletableDeferred<Unit>()
+    val lockTicket = AiAssistTicket("send-lock", "req-lock", "chat-lock")
+    val gatewayLock = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { AiAssistStart.Started(lockTicket) },
+      onObserve = {
+        flow {
+          emit(AiAssistProgress(text = "Leggo…", done = false, chatId = "chat-lock"))
+          holdLock.await()
+        }
+      },
+    )
+    val vmLock = createVm(gatewayLock)
+    advanceUntilIdle()
+    vmLock.attachFile(
+      AriaAttachedFile(
+        name = "doc.pdf", mimeType = "application/pdf", sizeBytes = 100L,
+        identity = "viewer:doc", revision = "r1",
+        openSource = { AiAssistFileSource.bytes(byteArrayOf(1, 2, 3)) },
+      ),
+    )
+    vmLock.ask(FluidAskAriaRequest("req-lock", "Riassumi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals(FluidAriaState.Answering, vmLock.turn.value?.state)
+
+    vmLock.rejectAttachedFile(AriaAttachmentNotice(message = "Sblocca prima il PDF con la password per chiedere ad Aria."))
+    advanceUntilIdle()
+    assertEquals(listOf(lockTicket), gatewayLock.cancelledTickets)
+    assertNull(vmLock.turn.value)
+    // `retry()` non deve poter riattivare un `lastQuestion` precedente rimasto in memoria.
+    vmLock.retry()
+    advanceUntilIdle()
+    assertEquals(1, gatewayLock.startedRequests.size)
+
+    // 2. Cambio file mentre una richiesta e' in corso: annulla ticket del file A e invia su file B.
+    val holdSwitch = CompletableDeferred<Unit>()
+    val ticketA = AiAssistTicket("send-a", "req-a", "chat-a")
+    val ticketB = AiAssistTicket("send-b", "req-b", "chat-b")
+    val gatewaySwitch = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { req ->
+        if (req.file?.name == "a.pdf") AiAssistStart.Started(ticketA) else AiAssistStart.Started(ticketB)
+      },
+      onObserve = { ticket ->
+        if (ticket == ticketA) {
+          flow {
+            emit(AiAssistProgress(text = "Su A…", done = false, chatId = "chat-a"))
+            holdSwitch.await()
+          }
+        } else {
+          flowOf(AiAssistProgress(text = "Risposta su B", done = true, chatId = "chat-b"))
+        }
+      },
+    )
+    val vmSwitch = createVm(gatewaySwitch)
+    advanceUntilIdle()
+    vmSwitch.attachFile(
+      AriaAttachedFile(
+        name = "a.pdf", mimeType = "application/pdf", sizeBytes = 100L,
+        identity = "viewer:a", revision = "ra",
+        openSource = { AiAssistFileSource.bytes(byteArrayOf(1)) },
+      ),
+    )
+    vmSwitch.ask(FluidAskAriaRequest("req-a", "Domanda A"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    // Cambio pagina nel visore verso file B
+    vmSwitch.closeOrNewChat()
+    vmSwitch.clearAttachedFile()
+    vmSwitch.attachFile(
+      AriaAttachedFile(
+        name = "b.pdf", mimeType = "application/pdf", sizeBytes = 100L,
+        identity = "viewer:b", revision = "rb",
+        openSource = { AiAssistFileSource.bytes(byteArrayOf(2)) },
+      ),
+    )
+    vmSwitch.ask(FluidAskAriaRequest("req-b", "Domanda B"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals(listOf(ticketA), gatewaySwitch.cancelledTickets)
+    assertEquals("Risposta su B", vmSwitch.turn.value?.answer)
+
+    // 3. Logout durante una domanda nel visore: annulla il ticket, pulisce stato e allegato.
+    val holdLogout = CompletableDeferred<Unit>()
+    val ticketLogout = AiAssistTicket("send-logout-v", "req-logout-v", "chat-logout-v")
+    val gatewayLogout = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { AiAssistStart.Started(ticketLogout) },
+      onObserve = {
+        flow {
+          emit(AiAssistProgress(text = "In corso…", done = false))
+          holdLogout.await()
+        }
+      },
+    )
+    val vmLogout = createVm(gatewayLogout)
+    advanceUntilIdle()
+    vmLogout.attachFile(
+      AriaAttachedFile(
+        name = "privato.pdf", mimeType = "application/pdf", sizeBytes = 100L,
+        identity = "viewer:privato", revision = "rp",
+        openSource = { AiAssistFileSource.bytes(byteArrayOf(9)) },
+      ),
+    )
+    vmLogout.ask(FluidAskAriaRequest("req-logout-v", "Leggi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    sessionFlow.value = null
+    advanceUntilIdle()
+    assertEquals(listOf(ticketLogout), gatewayLogout.cancelledTickets)
+    assertNull(vmLogout.attachedFile.value)
+    assertNull(vmLogout.turn.value)
+
+    // Ripristina sessione per scenario 4.
+    sessionFlow.value = UserSession("tok2", "student-2", "user-2", StudentProfile(id = "student-2"))
+    authEpoch = 2L
+
+    // 4. Ricreazione Activity durante il consenso: attachFile sullo stesso file NON interrompe il consenso
+    //    pendente e `onConsentResult(Allowed)` completa regolarmente la domanda.
+    var consentGiven = false
+    val gatewayConsent = FakeGateway(
+      status = AiAssistStatus(
+        ready = true,
+        hostPackage = "dev.pampa.pampai",
+        files = fileCaps.copy(consent = AiAssistConsentState.NotAsked),
+      ),
+      onCheck = {
+        AiAssistStatus(
+          ready = true,
+          hostPackage = "dev.pampa.pampai",
+          files = fileCaps.copy(consent = if (consentGiven) AiAssistConsentState.Allowed else AiAssistConsentState.NotAsked),
+        )
+      },
+      onStart = {
+        if (!consentGiven) {
+          AiAssistStart.Refused(AiAssistError(AiAssistError.ConsentRequired))
+        } else {
+          AiAssistStart.Started(AiAssistTicket("send-cons", "req-cons", "chat-cons"))
+        }
+      },
+      onObserve = { flowOf(AiAssistProgress(text = "Ok dopo rotazione", done = true, chatId = "chat-cons")) },
+    )
+    val vmConsent = createVm(gatewayConsent)
+    advanceUntilIdle()
+    val fileConsent = AriaAttachedFile(
+      name = "consenso.pdf", mimeType = "application/pdf", sizeBytes = 100L,
+      identity = "viewer:consenso", revision = "rc",
+      openSource = { AiAssistFileSource.bytes(byteArrayOf(7)) },
+    )
+    vmConsent.attachFile(fileConsent)
+    vmConsent.ask(FluidAskAriaRequest("req-cons", "Leggi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    val pendingLaunch = requireNotNull(vmConsent.pendingConsentLaunch.value)
+    assertEquals("req-cons", pendingLaunch.requestId)
+    vmConsent.consumeConsentLaunch(pendingLaunch.requestId)
+
+    // Simula ricreazione Activity: il visore ri-aggancia lo stesso file senza chiamare closeOrNewChat().
+    vmConsent.attachFile(fileConsent)
+    consentGiven = true
+    vmConsent.onConsentResult(
+      requestId = "req-cons",
+      answer = AiAssistConsentAnswer(
+        app = AiAssistConsentState.Allowed,
+        page = AiAssistConsentState.Allowed,
+        file = AiAssistConsentState.Allowed,
+      ),
+    )
+    advanceUntilIdle()
+    assertEquals(FluidAriaState.Done, vmConsent.turn.value?.state)
+    assertEquals("Ok dopo rotazione", vmConsent.turn.value?.answer)
+  }
+
+  @Test fun stageLimitExceededUnderTextPlanReportsStageLimitInsteadOfTextLimit() = runTest {
+    val fileCaps = AiAssistFileCapabilities(
+      consent = AiAssistConsentState.Allowed,
+      open = true,
+      text = AiAssistFileCapabilities.Text(maxBytes = 2L * 1024 * 1024, chars = 5_000),
+    )
+    val gateway = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+    )
+    val vm = createVm(gateway)
+    advanceUntilIdle()
+
+    val stageLimit = 64L * 1024 * 1024
+    vm.attachFile(
+      AriaAttachedFile(
+        name = "enorme.docx",
+        mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sizeBytes = null,
+        identity = "viewer:huge",
+        revision = "pending",
+        openSource = { null },
+        prepareSnapshot = {
+          AriaFileSnapshot(
+            revision = "oversize",
+            sizeBytes = stageLimit + 1L,
+            openSource = { null },
+            exceedsStageLimit = true,
+            stageLimitBytes = stageLimit,
+          )
+        },
+      ),
+    )
+    vm.ask(FluidAskAriaRequest("req-huge", "Riassumi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+
+    assertEquals(FluidAriaState.Error, vm.turn.value?.state)
+    assertTrue(
+      "Deve riportare 64 MB invece di 2 MB, trovato: ${vm.turn.value?.error}",
+      vm.turn.value?.error?.contains("64") == true,
+    )
+  }
+
+  @Test fun recreationReLockingUnlockedPdfPreservesTurnAndRestoresDraftOnConsent() = runTest {
+    val fileCaps = AiAssistFileCapabilities(
+      consent = AiAssistConsentState.Allowed,
+      open = true,
+      text = AiAssistFileCapabilities.Text(maxBytes = 20_000L, chars = 5_000),
+    )
+
+    // Caso A: risposta gia' ottenuta su PDF sbloccato -> dopo rotazione il PDF si richiude, ma
+    // `detachFilePreservingSession` mantiene visibile la risposta pur bloccando nuovi invii.
+    val gatewayDone = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { AiAssistStart.Started(AiAssistTicket("send-p1", "req-p1", "chat-p1")) },
+      onObserve = { flowOf(AiAssistProgress(text = "Risposta sul PDF protetto.", done = true, chatId = "chat-p1")) },
+    )
+    val vmDone = createVm(gatewayDone)
+    advanceUntilIdle()
+    vmDone.attachFile(
+      AriaAttachedFile(
+        name = "segreto.pdf", mimeType = "application/pdf", sizeBytes = 500L,
+        identity = "viewer:segreto", revision = "r1", pageCount = 3, forceTextOnly = true,
+        openSource = { null },
+        extractText = { _, _, _, _, _ ->
+          AriaTextExtractionResult.Ready(AiAssistFileSource.bytes("Contenuto sbloccato".toByteArray()))
+        },
+      ),
+    )
+    vmDone.ask(FluidAskAriaRequest("req-p1", "Riassumi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals("Risposta sul PDF protetto.", vmDone.turn.value?.answer)
+
+    vmDone.detachFilePreservingSession(
+      AriaAttachmentNotice("Sblocca prima il PDF con la password per chiedere ad Aria."),
+    )
+    assertEquals("Risposta sul PDF protetto.", vmDone.turn.value?.answer)
+    assertNull(vmDone.attachedFile.value)
+
+    // Caso A2: errore riprovabile su PDF sbloccato -> dopo rotazione il PDF si richiude;
+    // `detachFilePreservingSession` disabilita `retryable` e azzera `lastQuestion` cosi' «Riprova»
+    // non puo' mai aggirare il blocco leggendo la cache del vecchio documento PDFium.
+    var retryExtractCalls = 0
+    val gatewayRetry = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { AiAssistStart.Refused(AiAssistError(AiAssistError.Failed)) },
+    )
+    val vmRetry = createVm(gatewayRetry)
+    advanceUntilIdle()
+    vmRetry.attachFile(
+      AriaAttachedFile(
+        name = "segreto-retry.pdf", mimeType = "application/pdf", sizeBytes = 500L,
+        identity = "viewer:segreto-retry", revision = "r1", pageCount = 2, forceTextOnly = true,
+        openSource = { null },
+        extractText = { _, _, _, _, _ ->
+          retryExtractCalls++
+          AriaTextExtractionResult.Ready(AiAssistFileSource.bytes("Testo in cache PDFium".toByteArray()))
+        },
+      ),
+    )
+    vmRetry.ask(FluidAskAriaRequest("req-r1", "Riassumi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals(FluidAriaState.Error, vmRetry.turn.value?.state)
+    assertEquals(1, retryExtractCalls)
+
+    vmRetry.detachFilePreservingSession(
+      AriaAttachmentNotice("Sblocca prima il PDF con la password per chiedere ad Aria."),
+    )
+    assertEquals(false, vmRetry.turn.value?.retryable)
+    vmRetry.retry()
+    advanceUntilIdle()
+    assertEquals(1, retryExtractCalls)
+    assertEquals(1, gatewayRetry.startedRequests.size)
+
+    // Caso B: consenso pendente su PDF sbloccato -> durante il foglio consenso avviene rotazione e
+    // il PDF si richiude (`detachFilePreservingSession`). Al ritorno `Allowed` non legge il vecchio
+    // documento chiuso, ripristina la bozza e mostra l'avviso di sblocco.
+    var extractCalls = 0
+    val gatewayConsent = FakeGateway(
+      status = AiAssistStatus(
+        ready = true,
+        hostPackage = "dev.pampa.pampai",
+        files = fileCaps.copy(consent = AiAssistConsentState.NotAsked),
+      ),
+      onCheck = {
+        AiAssistStatus(
+          ready = true,
+          hostPackage = "dev.pampa.pampai",
+          files = fileCaps.copy(consent = AiAssistConsentState.Allowed),
+        )
+      },
+      onStart = { AiAssistStart.Refused(AiAssistError(AiAssistError.ConsentRequired)) },
+    )
+    val vmConsent = createVm(gatewayConsent)
+    advanceUntilIdle()
+    vmConsent.attachFile(
+      AriaAttachedFile(
+        name = "segreto.pdf", mimeType = "application/pdf", sizeBytes = 500L,
+        identity = "viewer:segreto", revision = "r1", pageCount = 3, forceTextOnly = true,
+        openSource = { null },
+        extractText = { _, _, _, _, _ ->
+          extractCalls++
+          AriaTextExtractionResult.Ready(AiAssistFileSource.bytes("Contenuto sbloccato".toByteArray()))
+        },
+      ),
+    )
+    vmConsent.ask(FluidAskAriaRequest("req-p2", "Spiega"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertNotNull(vmConsent.pendingConsentLaunch.value)
+    vmConsent.consumeConsentLaunch("req-p2")
+
+    // Rotazione mentre il foglio di consenso e' aperto -> il PDF si richiude.
+    vmConsent.detachFilePreservingSession(
+      AriaAttachmentNotice("Sblocca prima il PDF con la password per chiedere ad Aria."),
+    )
+    val callsBeforeConsent = extractCalls
+    vmConsent.onConsentResult(
+      requestId = "req-p2",
+      answer = AiAssistConsentAnswer(
+        app = AiAssistConsentState.Allowed,
+        page = AiAssistConsentState.Allowed,
+        file = AiAssistConsentState.Allowed,
+      ),
+    )
+    advanceUntilIdle()
+    assertEquals(callsBeforeConsent, extractCalls)
+    assertNull(vmConsent.turn.value)
+    assertEquals(PendingAriaRelease("req-p2", restoreDraft = true), vmConsent.pendingRelease.value)
+    assertEquals(
+      "Sblocca prima il PDF con la password per chiedere ad Aria.",
+      vmConsent.attachmentNotice.value?.message,
+    )
+  }
+
+  @Test fun fileNeedsTextFallbackRecomputesPageRangeUsingTextCap() = runTest {
+    val fileCaps = AiAssistFileCapabilities(
+      consent = AiAssistConsentState.Allowed,
+      open = true,
+      original = AiAssistFileCapabilities.Original(
+        types = listOf(AiAssistFileCapabilities.OriginalType("application/pdf", pages = 200)),
+      ),
+      text = AiAssistFileCapabilities.Text(maxBytes = 100_000L, chars = 50_000, pages = 40),
+    )
+    val fileChats = AiAssistFileChats.inMemory()
+    fileChats.remember("student-1|viewer:lungo", "rev-lungo", "chat-esistente")
+    var extractedPages: dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPageRange? = null
+    val gateway = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { req ->
+        if (req.file == null) {
+          AiAssistStart.Refused(AiAssistError(AiAssistError.FileNeedsText))
+        } else {
+          AiAssistStart.Started(AiAssistTicket("send-text-fallback", "req-tf", "chat-esistente"))
+        }
+      },
+      onObserve = {
+        flowOf(AiAssistProgress(text = "Estratto entro il tetto testo.", done = true, chatId = "chat-esistente"))
+      },
+    )
+    val vm = createVm(gateway, fileChats)
+    advanceUntilIdle()
+    vm.attachFile(
+      AriaAttachedFile(
+        name = "manuale.pdf",
+        mimeType = "application/pdf",
+        sizeBytes = 500_000L,
+        identity = "viewer:lungo",
+        revision = "rev-lungo",
+        pageCount = 150,
+        openSource = { AiAssistFileSource.bytes(byteArrayOf(1, 2, 3)) },
+        extractText = { _, _, _, _, pages ->
+          extractedPages = pages
+          AriaTextExtractionResult.Ready(AiAssistFileSource.bytes("Testo pagine 1-40".toByteArray()))
+        },
+      ),
+    )
+
+    vm.ask(FluidAskAriaRequest("req-tf", "Riassumi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+
+    assertEquals(2, gateway.startedRequests.size)
+    val resendFile = requireNotNull(gateway.startedRequests[1].file)
+    assertEquals(AiAssistFileForm.Text, resendFile.form)
+    assertEquals(
+      dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPageRange(1, 40, of = 150),
+      resendFile.pages,
+    )
+    assertEquals(
+      dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPageRange(1, 40, of = 150),
+      extractedPages,
+    )
+    assertEquals(FluidAriaState.Done, vm.turn.value?.state)
+  }
+
+  @Test fun lateTimeoutAfterDetachFilePreservingSessionNeverShowsDeadRetryButton() = runTest {
+    val fileCaps = AiAssistFileCapabilities(
+      consent = AiAssistConsentState.Allowed,
+      open = true,
+      original = AiAssistFileCapabilities.Original(
+        types = listOf(AiAssistFileCapabilities.OriginalType("application/pdf", pages = 20)),
+      ),
+      text = AiAssistFileCapabilities.Text(maxBytes = 100_000L, chars = 50_000, pages = 20),
+    )
+    val failLate = CompletableDeferred<Unit>()
+    val gateway = FakeGateway(
+      status = AiAssistStatus(ready = true, hostPackage = "dev.pampa.pampai", files = fileCaps),
+      onStart = { AiAssistStart.Started(AiAssistTicket("send-rot-timeout", "req-rt", "chat-rt")) },
+      onObserve = {
+        flow {
+          emit(AiAssistProgress(text = "Analizzo il PDF…", done = false, chatId = "chat-rt"))
+          failLate.await()
+          emit(
+            AiAssistProgress(
+              error = AiAssistError(AiAssistError.Timeout),
+              chatId = "chat-rt",
+            ),
+          )
+        }
+      },
+    )
+    val vm = createVm(gateway)
+    advanceUntilIdle()
+    vm.attachFile(
+      AriaAttachedFile(
+        name = "protetto.pdf",
+        mimeType = "application/pdf",
+        sizeBytes = 500L,
+        identity = "viewer:protetto",
+        revision = "r1",
+        pageCount = 2,
+        forceTextOnly = true,
+        openSource = { null },
+        extractText = { _, _, _, _, _ ->
+          AriaTextExtractionResult.Ready(AiAssistFileSource.bytes("Testo sbloccato".toByteArray()))
+        },
+      ),
+    )
+
+    vm.ask(FluidAskAriaRequest("req-rt", "Riassumi"), pageContext = null, requireAttachment = true)
+    advanceUntilIdle()
+    assertEquals(FluidAriaState.Answering, vm.turn.value?.state)
+
+    // Rotazione mentre lo streaming e' in corso: il PDF protetto si richiude e azzera `lastQuestion`.
+    vm.detachFilePreservingSession(
+      AriaAttachmentNotice("Sblocca prima il PDF con la password per chiedere ad Aria."),
+    )
+    assertNull(vm.attachedFile.value)
+
+    // Arriva un errore tardivo normalmente ritentabile (`Timeout`): non deve riaccendere «Riprova».
+    failLate.complete(Unit)
+    advanceUntilIdle()
+
+    assertEquals(FluidAriaState.Error, vm.turn.value?.state)
+    assertEquals(false, vm.turn.value?.retryable)
+
+    // Anche invocando `retry()` non deve ripartire nessuna richiesta.
+    vm.retry()
+    advanceUntilIdle()
+    assertEquals(1, gateway.startedRequests.size)
   }
 }

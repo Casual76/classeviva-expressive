@@ -148,6 +148,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidDetailContent
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
 import dev.antigravity.fluidengine.ui.page.FluidPageHost
+import dev.antigravity.fluidengine.ui.fluid.FluidEngineLicenses
+import dev.antigravity.fluidengine.ui.fluid.FluidLicense
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection
 import dev.antigravity.fluidengine.ui.fluid.FluidSwitch
@@ -538,6 +540,7 @@ fun SettingsRoute(
   onReauthenticate: () -> Unit = {},
   onCieLogin: () -> Unit = {},
   onLogout: (() -> Unit)? = null,
+  additionalLicenses: List<FluidLicense> = emptyList(),
   viewModel: SettingsViewModel = hiltViewModel(),
   assistantViewModel: AssistantSettingsViewModel = hiltViewModel(),
 ) {
@@ -928,7 +931,9 @@ fun SettingsRoute(
         // indietro qui mentre e' aggiornato altrove.
         item { FluidSectionHeader(title = "Ringraziamenti") }
         item { CieContributionCredit() }
-        fluidLicensesSection()
+        fluidLicensesSection(
+          licences = (FluidEngineLicenses + additionalLicenses).distinctBy { it.name to it.licence },
+        )
       }
 
       if (section == SettingsSection.Diagnostics) {

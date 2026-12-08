@@ -8,7 +8,8 @@
 - **Fase 0:** **COMPLETATA e APPROVATA** (`841/841` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi, review Opus 5.5 + re-check/sign-off GPT-6.2 Sol `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
 - **Fase 1:** **COMPLETATA e APPROVATA** (`855/855` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi, Salto Estetico R35 completo su app/core/settings + tutti i 6 moduli feature, review & sign-off indipendente Claude Opus 5.5 `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
 - **Fase 2:** **COMPLETATA e APPROVATA** (`935/935` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi in `cv-f2-recheck-fixes-22`, Solo Aria via PampAI + `ScopeFile` + `assist_import` + 5 `ToolCard` v1 + `AiToolWrapper` + ritiro BYOK locale, review & sign-off indipendente GPT-6.2 Sol `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
-- **Stato corrente:** **Fase 3 in corso** (Visori in-app: `engine-viewer`, `engine-viewer-pdf`, `engine-viewer-office`, `engine-viewer-data`, `FluidPdfIsolation.isIsolatedProcess()`, «Chiedi ad Aria» nel visore `F9.17`, licenze PDF/Office in Impostazioni, controllo ELF 16 KB).
+- **Fase 3:** **COMPLETATA e APPROVATA** (`958/958` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi in `cv-f3-viewers-fixes-15`, controllo ELF 16 KB `ok` su tutte le `.so` inclusi `libpdfium.so` e `libpdfiumandroid.so`, `engine-viewer` + `engine-viewer-pdf` processo isolato + `engine-viewer-office` + `engine-viewer-data`, `SchoolFileViewerHost` + «Chiedi ad Aria» `F9.17` + estrazione testo zero-TOCTOU + PDF protetti da password + licenze PDF/Office in Impostazioni, review Claude Opus 5.5 `APPROVATA` + sign-off finale GPT-6.2 Sol Pass 7 `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
+- **Stato corrente:** **Fase 4 in corso** (Migrazione `SchoolOverviewWidget` su `:engine-widget` e migrazione notifiche su `:engine-notify` preservando Orario Live Now Bar Android 16 `ProgressStyle`).
 
 ---
 
@@ -29,7 +30,7 @@
 | **Fase 0** | Fondamenta Engine 4.0 R35, build verde via `gradle-slots`, shell 4.0, fix P2 CIE | ✅ Completato | 841/841 unit test verdi, review Opus 5.5 + sign-off GPT-6.2 Sol `APPROVATA` |
 | **Fase 1** | Design System Liquid Glass 4.0, `FluidIcons`, toolbar dichiarativa, Salto Estetico R35 | ✅ Completato | 855/855 unit test verdi, review & sign-off Claude Opus 5.5 `APPROVATA` |
 | **Fase 2** | Solo Aria via PampAI (`FluidAskAria`, `ScopeFile`, `assist_import`, `ToolCard` v1, ritiro BYOK) | ✅ Completato | 935/935 unit test verdi (`cv-f2-recheck-fixes-22`), sign-off GPT-6.2 Sol `APPROVATA` |
-| **Fase 3** | Visori in-app (`engine-viewer`, `-pdf`, `-office`, `-data` + «Chiedi ad Aria» `F9.17`) | 🔄 In corso | `FluidPdfIsolation.isIsolatedProcess()` + 16 KB check |
-| **Fase 4** | Widget (`SchoolOverviewWidget` su `engine-widget`) & Notifiche (`engine-notify` + Orario Live) | ⏳ In attesa | Preservazione `ProgressStyle` Android 16 |
+| **Fase 3** | Visori in-app (`engine-viewer`, `-pdf`, `-office`, `-data` + «Chiedi ad Aria» `F9.17`) | ✅ Completato | 958/958 unit test verdi (`cv-f3-viewers-fixes-15`), ELF 16 KB `ok`, Opus 5.5 + GPT-6.2 Sol `APPROVATA` |
+| **Fase 4** | Widget (`SchoolOverviewWidget` su `engine-widget`) & Notifiche (`engine-notify` + Orario Live) | 🔄 In corso | Preservazione `ProgressStyle` Android 16 |
 | **Fase 5** | Account Pampa, Sync locale, Vault/Security, Feedback nativo, R8 `minifyEnabled true` | ⏳ In attesa | Migrazione sicura da `security-crypto` alpha |
 | **Fase 6** | QA finale, Tab S9 (`R52X50DKRBW`) su PC locale (GPT-6.2 Sol `xhigh`), video README | ⏳ In attesa | Prenotazione finestra su `Fluid engine v4` |

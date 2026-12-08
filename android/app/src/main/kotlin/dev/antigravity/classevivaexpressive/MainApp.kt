@@ -107,7 +107,12 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaEx
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaPagePublisher
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalSchoolFileViewer
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFileViewerOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewerRequest
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewerRequestSaver
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
+import dev.antigravity.classevivaexpressive.viewer.SchoolFileViewerHost
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.feature.absences.AbsencesRoute
 import dev.antigravity.classevivaexpressive.feature.agenda.AgendaDetailRoute
@@ -149,8 +154,11 @@ import dev.antigravity.fluidengine.aiui.aria.fluidAskAriaPage
 import dev.antigravity.fluidengine.aiui.aria.rememberFluidAskAriaState
 import androidx.compose.foundation.layout.BoxScope
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
@@ -166,7 +174,11 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicyProvider
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidBottomInset
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationDelivery
+import dev.antigravity.fluidengine.viewer.FluidViewerResumeStore
+import dev.antigravity.fluidengine.viewer.office.FluidOfficeLicensesItalian
+import dev.antigravity.fluidengine.viewer.pdf.FluidPdfLicensesItalian
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHost
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScrollToTopBus
@@ -406,6 +418,60 @@ fun MainApp(
     val fallbackRootBackdrop = rememberGlassBackdrop()
     val ariaOverlaySlot = remember { AriaRootOverlaySlot() }
     val ariaModalHostState = rememberFluidGlassModalHostState()
+    val viewerModalHostState = rememberFluidGlassModalHostState()
+    var openViewerRequest by rememberSaveable(stateSaver = SchoolViewerRequestSaver) {
+      mutableStateOf<SchoolViewerRequest?>(null)
+    }
+    val appGate = resolveMainAppGate(uiState)
+    val currentStudentId = uiState.session?.studentId
+    var lastViewerStudentId by rememberSaveable { mutableStateOf(currentStudentId) }
+    val viewerSessionValid = appGate == MainAppGate.Authenticated &&
+      (lastViewerStudentId == null || lastViewerStudentId == currentStudentId)
+    // Ogni istanza del visore e' legata al proprio `ownerStudentId` e controlla questo riferimento
+    // aggiornato sincronamente in composizione: dopo logout o cambio studente l'`onDispose` di un
+    // foglio precedente resta permanentemente bloccato anche dopo che `lastViewerStudentId` passa
+    // al nuovo studente.
+    val liveViewerStudentId = remember { AtomicReference<String?>(null) }
+    liveViewerStudentId.set(if (appGate == MainAppGate.Authenticated) currentStudentId else null)
+    LaunchedEffect(appGate, currentStudentId) {
+      when (appGate) {
+        MainAppGate.Loading -> Unit
+        MainAppGate.Login, MainAppGate.StorageUnavailable -> {
+          openViewerRequest = null
+          if (lastViewerStudentId != null) {
+            withContext(Dispatchers.IO) {
+              runCatching {
+                val store = FluidViewerResumeStore.get(context)
+                store.prune { false }
+                store.flush()
+              }
+            }
+          }
+          lastViewerStudentId = null
+        }
+        MainAppGate.Authenticated -> {
+          if (lastViewerStudentId != null && currentStudentId != lastViewerStudentId) {
+            openViewerRequest = null
+            withContext(Dispatchers.IO) {
+              runCatching {
+                val store = FluidViewerResumeStore.get(context)
+                store.prune { false }
+                store.flush()
+              }
+            }
+          }
+          lastViewerStudentId = currentStudentId
+        }
+      }
+    }
+    val schoolFileViewer = remember(ariaOverlaySlot) {
+      SchoolFileViewerOpener { files, initial ->
+        if (files.isNotEmpty()) {
+          ariaOverlaySlot.dismiss?.invoke()
+          openViewerRequest = SchoolViewerRequest(files, initial)
+        }
+      }
+    }
     LaunchedEffect(chromeController, shortcuts) {
       shortcuts.collect { if (it == KeyboardShortcut.Refresh) chromeController.refreshFront() }
     }
@@ -414,20 +480,21 @@ fun MainApp(
       LocalFluidGlassModalHostState provides glassModalHostState,
       LocalFluidConfirmationState provides confirmationState,
       LocalAriaOpener provides ariaOverlaySlot.open,
+      LocalSchoolFileViewer provides schoolFileViewer,
     ) {
       FluidMotionPolicyProvider {
         FluidScreenSurface(modifier = Modifier.fillMaxSize()) {
           FluidSweepHost(controller = sweepController, modifier = Modifier.fillMaxSize()) {
             FluidSelectHost(modifier = Modifier.fillMaxSize()) {
               Box(modifier = Modifier.fillMaxSize()) {
-                // Quando un foglio o avviso di Aria («Cosa vede Aria» / «Installa o aggiorna PampAI») e' aperto
-                // sul proprio host dedicato, oscura semanticamente pagina, modali sottostanti e superficie Aria
+                // Quando un foglio/avviso di Aria o il visore file in-app e' aperto sul proprio host
+                // dedicato, oscura semanticamente pagina, modali sottostanti e superficie Aria
                 // cosi' TalkBack non attraversa lo scrim verso il contenuto dietro.
                 Box(
                   modifier = Modifier
                     .fillMaxSize()
                     .then(
-                      if (ariaModalHostState.isPresenting) {
+                      if (ariaModalHostState.isPresenting || viewerModalHostState.isPresenting) {
                         Modifier.clearAndSetSemantics { hideFromAccessibility() }
                       } else {
                         Modifier
@@ -438,7 +505,7 @@ fun MainApp(
                 // so it has to be taken away from accessibility by hand, or TalkBack walks through the
                 // scrim into content the eye can plainly see is behind something.
                 Box(modifier = Modifier.fillMaxSize().fluidGlassModalObscured()) {
-                  when (resolveMainAppGate(uiState)) {
+                  when (appGate) {
                     MainAppGate.Loading -> LoadingScreen()
                     MainAppGate.StorageUnavailable -> StorageUnavailableScreen(
                       isRetrying = uiState.isAuthenticating,
@@ -482,6 +549,7 @@ fun MainApp(
                       onReauthenticate = { viewModel.clearAuthError(); reauthenticationVisible = true },
                       onCieLogin = openCieLogin,
                       onLogout = viewModel::logout,
+                      onDismissViewer = { openViewerRequest = null },
                     )
                   }
                 }
@@ -534,6 +602,28 @@ fun MainApp(
                   state = ariaModalHostState,
                   backdrop = chromeController.activeBackdrop.value ?: fallbackRootBackdrop,
                 )
+                // Visore in-app Fluid Engine 4.0 R35 (`FluidFileViewer` in foglio): dichiara
+                // `LocalFluidBottomInset = 0.dp` per tenere la fila in basso a 28 dp dal bordo (F6C.20)
+                // e usa un host modali dedicato sopra la shell ma sotto le notifiche di sistema.
+                CompositionLocalProvider(
+                  LocalFluidGlassModalHostState provides viewerModalHostState,
+                  LocalFluidBottomInset provides 0.dp,
+                ) {
+                  val activeViewerRequest = openViewerRequest.takeIf { viewerSessionValid }
+                  SchoolFileViewerHost(
+                    request = activeViewerRequest,
+                    onDismissRequest = { openViewerRequest = null },
+                    navigator = AriaNavigator { _, _ -> openViewerRequest = null },
+                    ownerStudentId = currentStudentId,
+                    isOwnerSessionActive = { owner ->
+                      owner != null && liveViewerStudentId.get() == owner
+                    },
+                  )
+                  FluidGlassModalHost(
+                    state = viewerModalHostState,
+                    backdrop = chromeController.activeBackdrop.value ?: fallbackRootBackdrop,
+                  )
+                }
                 FluidNotificationHost(
                   state = notificationHostState,
                   backdrop = chromeController.activeBackdrop.value,
@@ -1240,6 +1330,7 @@ private fun AuthenticatedApp(
   onReauthenticate: () -> Unit = {},
   onCieLogin: () -> Unit = {},
   onLogout: () -> Unit = {},
+  onDismissViewer: () -> Unit = {},
 ) {
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -1364,6 +1455,7 @@ private fun AuthenticatedApp(
 
   /** Dove porta una pagina chiesta da Aria (`cv_apri`): le sezioni principali si aprono, le altre si spingono. */
   fun openAssistantPage(page: AppPage, itemId: String?) {
+    onDismissViewer()
     when (page) {
       AppPage.HOME -> navigateTopLevelRoute("home")
       AppPage.VOTI -> if (itemId != null) navigateRoute("grades?gradeId=${Uri.encode(itemId)}") else navigateTopLevelRoute("grades")
@@ -1893,6 +1985,7 @@ private fun AuthenticatedApp(
             onReauthenticate = onReauthenticate,
             onCieLogin = onCieLogin,
             onLogout = onLogout,
+            additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian,
             onBack = navController::navigateUp,
             update = update,
             currentVersion = BuildConfig.VERSION_NAME,

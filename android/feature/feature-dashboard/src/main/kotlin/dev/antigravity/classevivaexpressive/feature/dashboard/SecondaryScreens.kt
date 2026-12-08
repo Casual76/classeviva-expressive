@@ -17,6 +17,9 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalSchoolFileViewer
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFileViewerOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewerFile
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.VividBadge
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
@@ -89,8 +92,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
@@ -239,6 +243,8 @@ class MaterialsViewModel @Inject constructor(
   private val materialsRepository: MaterialsRepository,
 ) : ViewModel() {
   private val extras = MutableStateFlow(MaterialsUiExtras())
+  private var assetRequestJob: Job? = null
+  private var assetRequestGeneration: Long = 0L
 
   val state = combine(
     materialsRepository.observeMaterials(),
@@ -273,15 +279,28 @@ class MaterialsViewModel @Inject constructor(
     }
   }
 
+  fun cancelPendingAssetOpen() {
+    ++assetRequestGeneration
+    assetRequestJob?.cancel()
+    assetRequestJob = null
+  }
+
   fun openAsset(
     item: MaterialItem,
     onAsset: (MaterialAsset) -> Unit,
     onError: (String) -> Unit,
   ) {
-    viewModelScope.launch {
+    val generation = ++assetRequestGeneration
+    assetRequestJob?.cancel()
+    assetRequestJob = viewModelScope.launch {
       materialsRepository.openAsset(item)
-        .onSuccess(onAsset)
-        .onFailure { onError(it.message ?: "Errore") }
+        .onSuccess { asset ->
+          if (generation == assetRequestGeneration) onAsset(asset)
+        }
+        .onFailure { error ->
+          if (error is CancellationException) throw error
+          if (generation == assetRequestGeneration) onError(error.message ?: "Errore")
+        }
     }
   }
 
@@ -290,10 +309,17 @@ class MaterialsViewModel @Inject constructor(
     onSuccess: (MaterialAsset) -> Unit,
     onError: (String) -> Unit,
   ) {
-    viewModelScope.launch {
+    val generation = ++assetRequestGeneration
+    assetRequestJob?.cancel()
+    assetRequestJob = viewModelScope.launch {
       materialsRepository.queueDownload(item)
-        .onSuccess(onSuccess)
-        .onFailure { onError(it.message ?: "Download non riuscito") }
+        .onSuccess { asset ->
+          if (generation == assetRequestGeneration) onSuccess(asset)
+        }
+        .onFailure { error ->
+          if (error is CancellationException) throw error
+          if (generation == assetRequestGeneration) onError(error.message ?: "Download non riuscito")
+        }
     }
   }
 }
@@ -698,19 +724,44 @@ private fun Context.openResource(
   contentUri: String?,
   externalUrl: String?,
   mimeType: String?,
+  fileViewer: SchoolFileViewerOpener? = null,
+  fileName: String? = null,
+  identity: String? = null,
 ): Boolean {
-  val intent = when {
-    !contentUri.isNullOrBlank() -> Intent(Intent.ACTION_VIEW).apply {
-      setDataAndType(Uri.parse(contentUri), mimeType ?: "application/octet-stream")
+  if (!contentUri.isNullOrBlank()) {
+    val uri = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return false
+    if (fileViewer != null) {
+      val resolvedMime = mimeType?.takeIf(String::isNotBlank)
+        ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+      val resolvedName = fileName?.takeIf(String::isNotBlank)
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+        ?: "Documento"
+      fileViewer.open(
+        SchoolViewerFile(
+          uri = uri,
+          name = resolvedName,
+          mimeType = resolvedMime,
+          identity = identity,
+        ),
+      )
+      return true
+    }
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, mimeType ?: "application/octet-stream")
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    !externalUrl.isNullOrBlank() -> Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl))
-    else -> return false
+    return runCatching {
+      startActivity(intent)
+      true
+    }.getOrDefault(false)
   }
-  return runCatching {
-    startActivity(intent)
-    true
-  }.getOrDefault(false)
+  if (!externalUrl.isNullOrBlank()) {
+    return runCatching {
+      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)))
+      true
+    }.getOrDefault(false)
+  }
+  return false
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -743,13 +794,20 @@ fun MaterialsRoute(
   var selectedItem by remember { mutableStateOf<MaterialItem?>(null) }
   var assetPreviewText by remember { mutableStateOf<String?>(null) }
   var assetErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
-  var isDownloading by rememberSaveable { mutableStateOf(false) }
+  // Non salvato con `rememberSaveable`: `DisposableEffect.onDispose` annulla il download su rotazione,
+  // quindi la composizione ricreata deve ripartire con i comandi abilitati (`isDownloading = false`).
+  var isDownloading by remember { mutableStateOf(false) }
   var downloadMessage by rememberSaveable { mutableStateOf<String?>(null) }
   val context = LocalContext.current
+  val schoolFileViewer = LocalSchoolFileViewer.current
 
   // Il rettangolo di cio' che si e' toccato: la finestra ci nasce sopra e ci ritorna.
   // Senza origine Fluid-physics non ha un viaggio da fare e il pannello arriva dal centro.
   var materialOrigin by remember { mutableStateOf<Rect?>(null) }
+
+  DisposableEffect(viewModel) {
+    onDispose { viewModel.cancelPendingAssetOpen() }
+  }
 
   FluidScreen(
     title = "Didattica",
@@ -832,6 +890,7 @@ fun MaterialsRoute(
             meta = item.sharedAt.takeIf(String::isNotBlank)?.let { "Condiviso il ${gradeDateLabel(it.take(10))}" },
             tone = item.materialTone(),
             onClick = {
+              viewModel.cancelPendingAssetOpen()
               materialOrigin = rowBounds
               if (onOpenMaterial != null) onOpenMaterial(item.id) else selectedItem = item
             },
@@ -849,6 +908,7 @@ fun MaterialsRoute(
   FluidGlassModalPortal(
     item = selectedItem,
     onDismissRequest = {
+      viewModel.cancelPendingAssetOpen()
       selectedItem = null
       assetPreviewText = null
       assetErrorMessage = null
@@ -880,6 +940,7 @@ fun MaterialsRoute(
         FluidButton(
           text = if (item.isLinkMaterial()) "Vai al link" else "Apri file",
           onClick = {
+            isDownloading = false
             assetErrorMessage = null
             viewModel.openAsset(
               item = item,
@@ -891,6 +952,9 @@ fun MaterialsRoute(
                     contentUri = asset.contentUri,
                     externalUrl = asset.externalUrl,
                     mimeType = asset.mimeType,
+                    fileViewer = schoolFileViewer,
+                    fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
+                    identity = "material:${asset.id}",
                   )
                 ) {
                   assetErrorMessage = "Nessun contenuto o link disponibile per questo materiale."
@@ -900,6 +964,7 @@ fun MaterialsRoute(
             )
           },
           style = FluidButtonStyle.Filled,
+          enabled = !isDownloading,
           fillWidth = true,
           leading = { FluidIcon(if (item.isLinkMaterial()) FluidIcons.Link else FluidIcons.Download, contentDescription = null) },
         )
@@ -914,7 +979,14 @@ fun MaterialsRoute(
                 onSuccess = { asset ->
                   isDownloading = false
                   downloadMessage = "File disponibile offline."
-                  context.openResource(asset.contentUri, asset.externalUrl, asset.mimeType)
+                  context.openResource(
+                    contentUri = asset.contentUri,
+                    externalUrl = asset.externalUrl,
+                    mimeType = asset.mimeType,
+                    fileViewer = schoolFileViewer,
+                    fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
+                    identity = "material:${asset.id}",
+                  )
                 },
                 onError = { error ->
                   isDownloading = false
@@ -945,15 +1017,22 @@ fun MaterialDetailRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val item = remember(state.items, itemId) { state.items.firstOrNull { it.id == itemId } }
   val context = LocalContext.current
+  val schoolFileViewer = LocalSchoolFileViewer.current
   var showActions by rememberSaveable(itemId) { mutableStateOf(false) }
   var assetPreviewText by remember { mutableStateOf<String?>(null) }
   var assetErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
-  var isDownloading by rememberSaveable { mutableStateOf(false) }
+  // Non salvato con `rememberSaveable`: `DisposableEffect.onDispose` annulla il download su rotazione,
+  // quindi la composizione ricreata deve ripartire con i comandi abilitati (`isDownloading = false`).
+  var isDownloading by remember { mutableStateOf(false) }
   var downloadMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
   // Il tasto che apre il foglio azioni e' l'ancora: e' lui che diventa il pannello.
   // Un'azione che nasce da un tasto e cresce dal centro dello schermo perde il nesso fra i due.
   var actionsOrigin by remember { mutableStateOf<Rect?>(null) }
+
+  DisposableEffect(viewModel, itemId) {
+    onDispose { viewModel.cancelPendingAssetOpen() }
+  }
 
   if (item == null) {
     FluidScreen(title = "Dettaglio materiale", ambient = FeatureIdentity.Materials.ambient(), modifier = modifier, onBack = onBack) {
@@ -1017,7 +1096,11 @@ fun MaterialDetailRoute(
   // Con `item` e non con `visible`: il portale tiene l'ultimo valore per l'animazione di chiusura.
   FluidGlassModalPortal(
     item = item.takeIf { showActions },
-    onDismissRequest = { showActions = false },
+    onDismissRequest = {
+      viewModel.cancelPendingAssetOpen()
+      isDownloading = false
+      showActions = false
+    },
     origin = { actionsOrigin },
     paneTitle = "Azioni materiale",
   ) { _ ->
@@ -1033,12 +1116,23 @@ fun MaterialDetailRoute(
         FluidButton(
           text = if (item.isLinkMaterial()) "Vai al link" else "Apri file",
           onClick = {
+            isDownloading = false
             assetErrorMessage = null
             viewModel.openAsset(
               item,
               onAsset = { asset ->
                 assetPreviewText = asset.textPreview
-                if (asset.textPreview == null && !context.openResource(asset.contentUri, asset.externalUrl, asset.mimeType)) {
+                if (
+                  asset.textPreview == null &&
+                  !context.openResource(
+                    contentUri = asset.contentUri,
+                    externalUrl = asset.externalUrl,
+                    mimeType = asset.mimeType,
+                    fileViewer = schoolFileViewer,
+                    fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
+                    identity = "material:${asset.id}",
+                  )
+                ) {
                   assetErrorMessage = "Nessun contenuto o link disponibile per questo materiale."
                 }
               },
@@ -1046,6 +1140,7 @@ fun MaterialDetailRoute(
             )
           },
           style = FluidButtonStyle.Filled,
+          enabled = !isDownloading,
           fillWidth = true,
           leading = { FluidIcon(if (item.isLinkMaterial()) FluidIcons.Link else FluidIcons.Download, null) },
         )
@@ -1060,7 +1155,14 @@ fun MaterialDetailRoute(
                 onSuccess = { asset ->
                   isDownloading = false
                   downloadMessage = "File disponibile offline."
-                  context.openResource(asset.contentUri, asset.externalUrl, asset.mimeType)
+                  context.openResource(
+                    contentUri = asset.contentUri,
+                    externalUrl = asset.externalUrl,
+                    mimeType = asset.mimeType,
+                    fileViewer = schoolFileViewer,
+                    fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
+                    identity = "material:${asset.id}",
+                  )
                 },
                 onError = {
                   isDownloading = false
@@ -1574,6 +1676,9 @@ class DocumentsViewModel @Inject constructor(
   private val documentsRepository: DocumentsRepository,
 ) : ViewModel() {
   private val extras = MutableStateFlow(DocumentsUiExtras())
+  private var openDocumentJob: Job? = null
+  private var downloadDocumentJob: Job? = null
+  private var openDocumentGeneration: Long = 0L
 
   val state = combine(
     documentsRepository.observeDocuments(),
@@ -1613,38 +1718,78 @@ class DocumentsViewModel @Inject constructor(
   fun refresh() = refresh(force = true, showIndicator = true)
 
   fun openDocument(doc: DocumentItem) {
-    extras.update { it.copy(selectedDocument = doc, selectedAsset = null, lastError = null, downloadMessage = null) }
-    viewModelScope.launch {
-      extras.update { it.copy(isOpeningDocument = true) }
-      documentsRepository.openDocument(doc)
-        .onSuccess { asset -> extras.update { it.copy(selectedAsset = asset) } }
-        .onFailure { e -> extras.update { it.copy(lastError = e.message ?: "Errore apertura documento") } }
-      extras.update { it.copy(isOpeningDocument = false) }
-    }
-  }
-
-  fun dismissDocument() {
+    val generation = ++openDocumentGeneration
+    openDocumentJob?.cancel()
+    downloadDocumentJob?.cancel()
+    downloadDocumentJob = null
     extras.update {
       it.copy(
-        selectedDocument = null,
+        selectedDocument = doc,
         selectedAsset = null,
         lastError = null,
         isDownloadingDocument = false,
         downloadMessage = null,
       )
     }
+    openDocumentJob = viewModelScope.launch {
+      extras.update { it.copy(isOpeningDocument = true) }
+      documentsRepository.openDocument(doc)
+        .onSuccess { asset ->
+          if (generation == openDocumentGeneration) {
+            extras.update { it.copy(selectedAsset = asset) }
+          }
+        }
+        .onFailure { e ->
+          if (e is CancellationException) throw e
+          if (generation == openDocumentGeneration) {
+            extras.update { it.copy(lastError = e.message ?: "Errore apertura documento") }
+          }
+        }
+      if (generation == openDocumentGeneration) {
+        extras.update { it.copy(isOpeningDocument = false) }
+      }
+    }
   }
 
-  fun queueDownload(doc: DocumentItem) = viewModelScope.launch {
-    extras.update { it.copy(isDownloadingDocument = true, downloadMessage = null, lastError = null) }
-    documentsRepository.queueDownload(doc)
-      .onSuccess { asset ->
-        extras.update { it.copy(selectedAsset = asset, downloadMessage = "Documento disponibile offline.") }
+  fun dismissDocument() {
+    ++openDocumentGeneration
+    openDocumentJob?.cancel()
+    openDocumentJob = null
+    downloadDocumentJob?.cancel()
+    downloadDocumentJob = null
+    extras.update {
+      it.copy(
+        selectedDocument = null,
+        selectedAsset = null,
+        lastError = null,
+        isOpeningDocument = false,
+        isDownloadingDocument = false,
+        downloadMessage = null,
+      )
+    }
+  }
+
+  fun queueDownload(doc: DocumentItem) {
+    val generation = openDocumentGeneration
+    downloadDocumentJob?.cancel()
+    downloadDocumentJob = viewModelScope.launch {
+      extras.update { it.copy(isDownloadingDocument = true, downloadMessage = null, lastError = null) }
+      documentsRepository.queueDownload(doc)
+        .onSuccess { asset ->
+          if (generation == openDocumentGeneration) {
+            extras.update { it.copy(selectedAsset = asset, downloadMessage = "Documento disponibile offline.") }
+          }
+        }
+        .onFailure { error ->
+          if (error is CancellationException) throw error
+          if (generation == openDocumentGeneration) {
+            extras.update { it.copy(lastError = error.message ?: "Download documento non riuscito") }
+          }
+        }
+      if (generation == openDocumentGeneration) {
+        extras.update { it.copy(isDownloadingDocument = false) }
       }
-      .onFailure { error ->
-        extras.update { it.copy(lastError = error.message ?: "Download documento non riuscito") }
-      }
-    extras.update { it.copy(isDownloadingDocument = false) }
+    }
   }
 
   private fun refresh(force: Boolean, showIndicator: Boolean) = viewModelScope.launch {
@@ -1694,6 +1839,7 @@ fun DocumentsRoute(
     state.schoolbooksAreStale
   }
   val context = LocalContext.current
+  val schoolFileViewer = LocalSchoolFileViewer.current
 
   // Il rettangolo di cio' che si e' toccato: la finestra ci nasce sopra e ci ritorna.
   // Senza origine Fluid-physics non ha un viaggio da fare e il pannello arriva dal centro.
@@ -1865,7 +2011,16 @@ fun DocumentsRoute(
             if (!asset.contentUri.isNullOrBlank() || !asset.externalUrl.isNullOrBlank()) {
               FluidButton(
                 text = "Apri documento",
-                onClick = { context.openResource(asset.contentUri, asset.externalUrl, asset.mimeType) },
+                onClick = {
+                  context.openResource(
+                    contentUri = asset.contentUri,
+                    externalUrl = asset.externalUrl,
+                    mimeType = asset.mimeType,
+                    fileViewer = schoolFileViewer,
+                    fileName = asset.fileName?.takeIf(String::isNotBlank) ?: doc.title,
+                    identity = "document:${asset.id}",
+                  )
+                },
                 style = FluidButtonStyle.Filled,
                 fillWidth = true,
                 leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
@@ -1930,6 +2085,7 @@ fun DocumentDetailRoute(
     state.documents.firstOrNull { it.id == documentId }
   }
   val context = LocalContext.current
+  val schoolFileViewer = LocalSchoolFileViewer.current
   var showActions by rememberSaveable(documentId) { mutableStateOf(false) }
 
   // Il tasto che apre il foglio azioni e' l'ancora: e' lui che diventa il pannello.
@@ -2018,7 +2174,16 @@ fun DocumentDetailRoute(
             if (asset != null && (!asset.contentUri.isNullOrBlank() || !asset.externalUrl.isNullOrBlank())) {
               FluidButton(
                 text = "Apri documento",
-                onClick = { context.openResource(asset.contentUri, asset.externalUrl, asset.mimeType) },
+                onClick = {
+                  context.openResource(
+                    contentUri = asset.contentUri,
+                    externalUrl = asset.externalUrl,
+                    mimeType = asset.mimeType,
+                    fileViewer = schoolFileViewer,
+                    fileName = asset.fileName?.takeIf(String::isNotBlank) ?: document.title,
+                    identity = "document:${asset.id}",
+                  )
+                },
                 style = FluidButtonStyle.Filled,
                 fillWidth = true,
                 leading = { FluidIcon(FluidIcons.OpenInNew, null) },

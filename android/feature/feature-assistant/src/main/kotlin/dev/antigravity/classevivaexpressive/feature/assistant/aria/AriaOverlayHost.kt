@@ -42,6 +42,7 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistConsent
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistConsentState
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistEntry
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileSource
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileTypes
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPage
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAria
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaState
@@ -108,6 +109,8 @@ fun BoxScope.AriaOverlayHost(
   backdrop: GlassBackdropState,
   navigator: AriaNavigator,
   sheetModalHostState: FluidGlassModalHostState? = null,
+  fixedAttachmentMode: Boolean = false,
+  handleNavigation: Boolean = true,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -216,7 +219,8 @@ fun BoxScope.AriaOverlayHost(
     }
   }
 
-  LaunchedEffect(navigation) {
+  LaunchedEffect(navigation, handleNavigation) {
+    if (!handleNavigation) return@LaunchedEffect
     val request = navigation ?: return@LaunchedEffect
     viewModel.consumeNavigation()
     ariaState.onPageInteraction()
@@ -227,11 +231,17 @@ fun BoxScope.AriaOverlayHost(
     state = ariaState,
     turn = turn,
     backdrop = backdrop,
-    onSend = { request -> viewModel.ask(request, pageContext) },
+    onSend = { request ->
+      viewModel.ask(
+        request = request,
+        pageContext = if (fixedAttachmentMode) null else pageContext,
+        requireAttachment = fixedAttachmentMode,
+      )
+    },
     onStop = { viewModel.stop() },
     onRetry = { viewModel.retry() },
-    onClose = { viewModel.closeOrNewChat() },
-    onNewChat = { viewModel.closeOrNewChat() },
+    onClose = { viewModel.closeOrNewChat(preserveAttachmentNotice = fixedAttachmentMode) },
+    onNewChat = { viewModel.closeOrNewChat(preserveAttachmentNotice = fixedAttachmentMode) },
     suggestions = pageContext.suggestions,
     onAdd = { showWhatAriaSees = true },
     tray = when {
@@ -275,7 +285,12 @@ fun BoxScope.AriaOverlayHost(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
                 shape = RoundedCornerShape(999.dp),
               )
-              .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+              .padding(
+                start = 10.dp,
+                end = if (fixedAttachmentMode) 10.dp else 4.dp,
+                top = 4.dp,
+                bottom = 4.dp,
+              ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
@@ -287,12 +302,14 @@ fun BoxScope.AriaOverlayHost(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
-            FluidCapsuleAction(
-              icon = FluidIcons.Close,
-              contentDescription = "Rimuovi allegato",
-              onClick = viewModel::clearAttachedFile,
-              size = 28.dp,
-            )
+            if (!fixedAttachmentMode) {
+              FluidCapsuleAction(
+                icon = FluidIcons.Close,
+                contentDescription = "Rimuovi allegato",
+                onClick = viewModel::clearAttachedFile,
+                size = 28.dp,
+              )
+            }
           }
         }
       }
@@ -305,24 +322,31 @@ fun BoxScope.AriaOverlayHost(
                 color = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
                 shape = RoundedCornerShape(999.dp),
               )
-              .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+              .padding(
+                start = 10.dp,
+                end = if (fixedAttachmentMode) 10.dp else 4.dp,
+                top = 4.dp,
+                bottom = 4.dp,
+              ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             FluidIcon(FluidIcons.Description, contentDescription = null)
             Text(
-              text = "Allegato non caricato",
+              text = if (fixedAttachmentMode) "File non disponibile per Aria" else "Allegato non caricato",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.error,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
-            FluidCapsuleAction(
-              icon = FluidIcons.Close,
-              contentDescription = "Ignora avviso allegato",
-              onClick = viewModel::clearAttachmentNotice,
-              size = 28.dp,
-            )
+            if (!fixedAttachmentMode) {
+              FluidCapsuleAction(
+                icon = FluidIcons.Close,
+                contentDescription = "Ignora avviso allegato",
+                onClick = viewModel::clearAttachmentNotice,
+                size = 28.dp,
+              )
+            }
           }
         }
       }
@@ -387,38 +411,51 @@ fun BoxScope.AriaOverlayHost(
           color = MaterialTheme.colorScheme.onSurface,
         )
         FluidListGroup {
-          val page = pageContext.page
-          val maxFormatted = String.format(Locale.ITALY, "%,d", AiAssistPage.MaxTotalChars)
-          val scopeNote = when {
-            currentNotice != null -> "Allegato non caricato: ignora l'avviso per inviare la pagina"
-            hasAttachmentOrNotice -> "Con un file allegato la pagina non viene inviata"
-            pageConsentDenied -> "Hai negato l'invio della pagina in PampAI"
-            pageContext.untrusted -> "${page.length} caratteri su $maxFormatted · solo lettura del registro"
-            else -> "${page.length} caratteri su $maxFormatted: passa solo con la domanda"
+          if (!fixedAttachmentMode) {
+            val page = pageContext.page
+            val maxFormatted = String.format(Locale.ITALY, "%,d", AiAssistPage.MaxTotalChars)
+            val scopeNote = when {
+              currentNotice != null -> "Allegato non caricato: ignora l'avviso per inviare la pagina"
+              hasAttachmentOrNotice -> "Con un file allegato la pagina non viene inviata"
+              pageConsentDenied -> "Hai negato l'invio della pagina in PampAI"
+              pageContext.untrusted -> "${page.length} caratteri su $maxFormatted · solo lettura del registro"
+              else -> "${page.length} caratteri su $maxFormatted: passa solo con la domanda"
+            }
+            FluidToggleRow(
+              title = "La pagina «${page.title}»",
+              checked = effectiveIncludePage,
+              onCheckedChange = viewModel::setIncludePage,
+              subtitle = scopeNote,
+              enabled = !pageConsentDenied && !hasAttachmentOrNotice,
+            )
+            FluidListDivider()
           }
-          FluidToggleRow(
-            title = "La pagina «${page.title}»",
-            checked = effectiveIncludePage,
-            onCheckedChange = viewModel::setIncludePage,
-            subtitle = scopeNote,
-            enabled = !pageConsentDenied && !hasAttachmentOrNotice,
-          )
-          FluidListDivider()
           when {
             isPreparingAttachment -> {
               FluidListRow(
                 title = "Preparazione allegato…",
-                subtitle = "Attendi un istante · tocca per annullare",
+                subtitle = if (fixedAttachmentMode) "Attendi un istante…" else "Attendi un istante · tocca per annullare",
                 leading = { FluidIcon(FluidIcons.Description, contentDescription = null) },
-                onClick = viewModel::clearAttachedFile,
+                onClick = if (fixedAttachmentMode) null else viewModel::clearAttachedFile,
               )
             }
             currentFile != null -> {
               FluidListRow(
                 title = currentFile.name,
-                subtitle = "Allegato pronto per la domanda · tocca per rimuovere",
+                subtitle = if (fixedAttachmentMode) {
+                  "File aperto nel visore · inviato ad Aria con la domanda"
+                } else {
+                  "Allegato pronto per la domanda · tocca per rimuovere"
+                },
                 leading = { FluidIcon(FluidIcons.Description, contentDescription = null) },
-                onClick = viewModel::clearAttachedFile,
+                onClick = if (fixedAttachmentMode) null else viewModel::clearAttachedFile,
+              )
+            }
+            fixedAttachmentMode -> {
+              FluidListRow(
+                title = pageContext.page.title,
+                subtitle = "File aperto nel visore",
+                leading = { FluidIcon(FluidIcons.Description, contentDescription = null) },
               )
             }
             else -> {
@@ -450,21 +487,25 @@ fun BoxScope.AriaOverlayHost(
                 fillWidth = true,
               )
             }
-            FluidButton(
-              text = "Continua senza allegato",
-              onClick = viewModel::clearAttachmentNotice,
-              style = FluidButtonStyle.Plain,
-              size = FluidButtonSize.Small,
-              fillWidth = true,
-            )
+            if (!fixedAttachmentMode) {
+              FluidButton(
+                text = "Continua senza allegato",
+                onClick = viewModel::clearAttachmentNotice,
+                style = FluidButtonStyle.Plain,
+                size = FluidButtonSize.Small,
+                fillWidth = true,
+              )
+            }
           }
         }
         val outline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
         Text(
           text = when {
             isPreparingAttachment -> "Preparazione dell'allegato in corso: la pagina non parte."
+            currentNotice != null && fixedAttachmentMode -> "Questo file non può essere letto da Aria con la configurazione attuale di PampAI."
             currentNotice != null -> "L'allegato non è stato caricato: rimuovi l'avviso per inviare una domanda sulla pagina."
             currentFile != null -> "Con un file allegato la pagina non parte: Aria riceve solo la domanda e «${currentFile.name}»."
+            fixedAttachmentMode -> "Aria riceve solo la domanda e il file aperto nel visore."
             pageConsentDenied -> "La pagina non parte: hai negato il permesso in PampAI."
             effectiveIncludePage -> pageContext.page.preview()
             else -> "La pagina non parte: Aria riceve solo la domanda."
@@ -600,7 +641,7 @@ private class RefCountedStagedFile(private val file: File) {
  * La copia temporanea viene rimossa automaticamente quando sia `executeFileAsk` sia il trasferimento
  * del ponte hanno rilasciato il proprio riferimento.
  */
-internal fun stageStreamSnapshot(
+fun stageStreamSnapshot(
   openStream: () -> InputStream?,
   stageDir: File,
   name: String,
@@ -621,6 +662,8 @@ internal fun stageStreamSnapshot(
   val stagedFile = File(stageDir, "aria-${UUID.randomUUID()}.tmp")
   try {
     val digest = MessageDigest.getInstance("SHA-256")
+    val head = ByteArray(16)
+    var headLen = 0
     var total = 0L
     var exceeded = false
     stream.use { input ->
@@ -630,6 +673,11 @@ internal fun stageStreamSnapshot(
           onChunk()
           val read = input.read(buf)
           if (read < 0) break
+          if (headLen < head.size) {
+            val copy = minOf(read, head.size - headLen)
+            System.arraycopy(buf, 0, head, headLen, copy)
+            headLen += copy
+          }
           total += read
           if (total > maxStageBytes) {
             exceeded = true
@@ -647,8 +695,10 @@ internal fun stageStreamSnapshot(
         sizeBytes = total,
         openSource = { null },
         exceedsStageLimit = true,
+        stageLimitBytes = maxStageBytes,
       )
     }
+    val sniffedPhotoMime = sniffSupportedPhotoMime(head, headLen)
     val hex = digest.digest().joinToString("") { "%02x".format(it) }
     val refCounted = RefCountedStagedFile(stagedFile)
     val ownerReleased = AtomicBoolean(false)
@@ -657,6 +707,8 @@ internal fun stageStreamSnapshot(
       sizeBytes = total,
       openSource = { refCounted.openSource(total) },
       release = { if (ownerReleased.compareAndSet(false, true)) refCounted.release() },
+      stagedFile = stagedFile,
+      sniffedPhotoMime = sniffedPhotoMime,
     )
   } catch (ce: CancellationException) {
     runCatching { stagedFile.delete() }
@@ -666,6 +718,27 @@ internal fun stageStreamSnapshot(
     return null
   }
 }
+
+fun sniffSupportedPhotoMime(head: ByteArray, length: Int): String? = when (AiAssistFileTypes.sniff(head, length)) {
+  AiAssistFileTypes.Sniffed.Jpeg -> AiAssistFileTypes.Jpeg
+  AiAssistFileTypes.Sniffed.Png -> AiAssistFileTypes.Png
+  AiAssistFileTypes.Sniffed.Webp -> AiAssistFileTypes.Webp
+  AiAssistFileTypes.Sniffed.Heif -> AiAssistFileTypes.Heic
+  else -> null
+}
+
+fun sniffPhotoMimeFromStream(openStream: () -> InputStream?): String? = runCatching {
+  openStream()?.use { input ->
+    val head = ByteArray(16)
+    var readTotal = 0
+    while (readTotal < head.size) {
+      val n = input.read(head, readTotal, head.size - readTotal)
+      if (n <= 0) break
+      readTotal += n
+    }
+    sniffSupportedPhotoMime(head, readTotal)
+  }
+}.getOrNull()
 
 private fun resolveAttachedFile(context: Context, uri: Uri): AriaAttachedFile? {
   val appContext = context.applicationContext
@@ -682,7 +755,18 @@ private fun resolveAttachedFile(context: Context, uri: Uri): AriaAttachedFile? {
       }
     }
   }
-  val mime = resolver.getType(uri)?.takeIf(String::isNotBlank) ?: "application/octet-stream"
+  val rawMime = resolver.getType(uri)?.takeIf(String::isNotBlank) ?: "application/octet-stream"
+  val sniffedPhotoMime = if (
+    rawMime.startsWith("image/", ignoreCase = true) ||
+    rawMime.equals("application/octet-stream", ignoreCase = true) ||
+    rawMime.equals("binary/octet-stream", ignoreCase = true) ||
+    rawMime == "*/*"
+  ) {
+    sniffPhotoMimeFromStream { resolver.openInputStream(uri) }
+  } else {
+    null
+  }
+  val mime = sniffedPhotoMime ?: rawMime
   val name = displayName?.takeIf(String::isNotBlank) ?: uri.lastPathSegment ?: "file"
   val identity = "uri:${uri}"
   val stageDir = File(appContext.cacheDir, "aria-stage")

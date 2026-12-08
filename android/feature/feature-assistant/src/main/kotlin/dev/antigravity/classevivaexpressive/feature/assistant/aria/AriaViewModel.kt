@@ -22,6 +22,7 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileNames
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileSource
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileTypes
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPage
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPageRange
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistProgress
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistReceipt
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistRequest
@@ -37,6 +38,8 @@ import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaRequest
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaTurn
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaUnavailable
 import dev.antigravity.fluidengine.aiui.aria.fluidAskAriaState
+import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -70,15 +73,32 @@ data class AriaFileSnapshot(
   val openSource: () -> AiAssistFileSource?,
   val release: () -> Unit = {},
   val exceedsStageLimit: Boolean = false,
+  val stageLimitBytes: Long? = null,
+  val stagedFile: File? = null,
+  val sniffedPhotoMime: String? = null,
 )
 
 /**
- * File selezionato dall'utente per una domanda con `ScopeFile` (F9.13 / Fase 2.2).
+ * Esito tipizzato dell'estrazione testo UTF-8 per Aria (es. da `FluidViewerText` su PDF/Office/Data
+ * in Fase 3), cosi' `AriaViewModel` mappa fedelmente `FileNoText`, `FileUnreadable`, `FileUnsupported`
+ * e `FileTooLarge` senza dipendere da `:engine-viewer`.
+ */
+sealed interface AriaTextExtractionResult {
+  data class Ready(val source: AiAssistFileSource) : AriaTextExtractionResult
+  data object NoText : AriaTextExtractionResult
+  data object Damaged : AriaTextExtractionResult
+  data object Unsupported : AriaTextExtractionResult
+  data class TooLarge(val maxBytes: Long) : AriaTextExtractionResult
+}
+
+/**
+ * File selezionato dall'utente per una domanda con `ScopeFile` (F9.13 / Fase 2.2 / Fase 3).
  *
- * [openSource] apre la sorgente originale al momento dell'invio; [openTextSource] (opzionale, es.
- * `FluidViewerText` in Fase 3) fornisce il testo UTF-8 estratto quando il modello accetta solo la
- * forma [AiAssistFileForm.Text]; [prepareSnapshot] (opzionale) legge lo stream una sola volta
- * producendo insieme impronta SHA-256 e copia privata immutabile usata per l'invio (zero TOCTOU).
+ * [openSource] apre la sorgente originale al momento dell'invio; [openTextSource] o [extractText]
+ * (es. `FluidViewerText` per PDF/Office/Data nel visore in-app) forniscono il testo UTF-8 estratto
+ * quando il modello accetta solo la forma [AiAssistFileForm.Text]; [prepareSnapshot] (opzionale)
+ * legge lo stream una sola volta producendo insieme impronta SHA-256 e copia privata immutabile
+ * usata per l'invio (zero TOCTOU).
  */
 data class AriaAttachedFile(
   val name: String,
@@ -89,6 +109,15 @@ data class AriaAttachedFile(
   val openSource: () -> AiAssistFileSource?,
   val openTextSource: (suspend () -> AiAssistFileSource?)? = null,
   val prepareSnapshot: (suspend () -> AriaFileSnapshot?)? = null,
+  val pageCount: Int? = null,
+  val forceTextOnly: Boolean = false,
+  val extractText: (suspend (
+    openRawSource: () -> AiAssistFileSource?,
+    stagedFile: File?,
+    maxChars: Int,
+    maxUtf8Bytes: Long,
+    pages: AiAssistPageRange?,
+  ) -> AriaTextExtractionResult)? = null,
 )
 
 /** Avviso contestuale sulla selezione file (conserva eventuale azione «Aggiorna PampAI» / «Apri PampAI»). */
@@ -135,6 +164,7 @@ private data class PendingAriaQuestion(
   val sendPage: Boolean,
   val attachedFile: AriaAttachedFile?,
   val session: SessionStamp,
+  val requireAttachment: Boolean = false,
 )
 
 /**
@@ -248,6 +278,11 @@ class AriaViewModel internal constructor(
 
   private fun sessionMatches(expected: SessionStamp): Boolean = currentSessionStamp() == expected
 
+  private fun canRetryPending(pending: PendingAriaQuestion): Boolean =
+    lastQuestion != null &&
+      sessionMatches(pending.session) &&
+      !(pending.requireAttachment && _attachedFile.value == null)
+
   fun refreshStatus() {
     viewModelScope.launch {
       refreshStatusNow()
@@ -306,8 +341,24 @@ class AriaViewModel internal constructor(
     val sanitized = file.copy(name = cleanName)
     val currentStatus = _status.value
     if (currentStatus != null) {
-      val info = AiAssistFileInfo(name = sanitized.name, type = sanitized.mimeType, size = sanitized.sizeBytes)
-      val plan = currentStatus.files?.plan(info)
+      val info = AiAssistFileInfo(
+        name = sanitized.name,
+        type = sanitized.mimeType,
+        size = sanitized.sizeBytes,
+        pageCount = sanitized.pageCount,
+      )
+      val effectiveCaps = currentStatus.files?.let { caps ->
+        if (sanitized.forceTextOnly) {
+          caps.copy(
+            original = dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileCapabilities.Original(
+              types = emptyList(),
+            ),
+          )
+        } else {
+          caps
+        }
+      }
+      val plan = effectiveCaps?.plan(info)
       val entry = AiAssistFileEntry.of(currentStatus, plan, ITALIAN_TAG)
       if (!entry.enabled) {
         _attachedFile.value = null
@@ -330,8 +381,59 @@ class AriaViewModel internal constructor(
     _isPreparingAttachment.value = false
     _attachedFile.value = null
     _attachmentNotice.value = null
+    lastQuestion = null
     chatsNeedingFileResend.clear()
     chatsNeedingTextResend.clear()
+  }
+
+  /**
+   * Scollega il file corrente (es. PDF protetto che si richiude dopo una ricreazione Activity)
+   * impedendo nuovi invii senza cancellare la risposta gia' ricevuta/in streaming ne' il consenso
+   * pendente dell'utente.
+   */
+  fun detachFilePreservingSession(notice: AriaAttachmentNotice) {
+    ++attachmentGeneration
+    attachmentJob?.cancel()
+    attachmentJob = null
+    _isPreparingAttachment.value = false
+    _attachedFile.value = null
+    _attachmentNotice.value = notice
+    // Azzera `lastQuestion` e spegne `retryable` sul turno visibile: cosi' «Riprova» dopo una
+    // rotazione non puo' mai riusare l'allegato del documento PDF chiuso prima della rotazione.
+    lastQuestion = null
+    _turn.value?.let { current ->
+      if (current.retryable) {
+        _turn.value = current.copy(retryable = false)
+      }
+    }
+  }
+
+  /**
+   * Segna il file fisso corrente (es. PDF protetto da password o documento non leggibile nel visore)
+   * come non disponibile per Aria, annullando subito eventuali richieste/consensi/ticket in corso e
+   * azzerando `lastQuestion` per non trattenere callback del visore ne' far partire invii indebiti.
+   */
+  fun rejectAttachedFile(notice: AriaAttachmentNotice) {
+    ++askGeneration
+    ++attachmentGeneration
+    attachmentJob?.cancel()
+    attachmentJob = null
+    cancelActiveWork()
+    val waitingId = pendingConsent?.request?.id ?: _activeRequestId.value
+    pendingConsent = null
+    _pendingConsentLaunch.value = null
+    _activeRequestId.value = null
+    _needsUpdateActionForError.value = false
+    lastQuestion = null
+    _isPreparingAttachment.value = false
+    _attachedFile.value = null
+    _attachmentNotice.value = notice
+    chatsNeedingFileResend.clear()
+    chatsNeedingTextResend.clear()
+    if (waitingId != null) {
+      _pendingRelease.value = PendingAriaRelease(waitingId, restoreDraft = false)
+    }
+    _turn.value = null
   }
 
   fun clearAttachmentNotice() {
@@ -354,9 +456,14 @@ class AriaViewModel internal constructor(
     }
   }
 
-  fun ask(request: FluidAskAriaRequest, pageContext: AriaPageContext?) {
+  fun ask(
+    request: FluidAskAriaRequest,
+    pageContext: AriaPageContext?,
+    requireAttachment: Boolean = false,
+  ) {
     val generation = ++askGeneration
-    val shouldSendPage = _includePage.value &&
+    val shouldSendPage = !requireAttachment &&
+      _includePage.value &&
       pageContext != null &&
       _status.value?.pageConsent != AiAssistConsentState.Denied
     val question = PendingAriaQuestion(
@@ -366,6 +473,7 @@ class AriaViewModel internal constructor(
       sendPage = shouldSendPage,
       attachedFile = _attachedFile.value,
       session = currentSessionStamp(),
+      requireAttachment = requireAttachment,
     )
     executeAsk(question)
   }
@@ -381,6 +489,10 @@ class AriaViewModel internal constructor(
     if (currentTurn != null && (currentTurn.state != FluidAriaState.Error || !currentTurn.retryable)) return
     val previous = lastQuestion ?: return
     if (!sessionMatches(previous.session)) return
+    if (previous.requireAttachment && _attachedFile.value == null) return
+    val refreshedAttachment = previous.attachedFile?.let { orig ->
+      _attachedFile.value?.takeIf { it.identity == orig.identity } ?: orig
+    }
     val generation = ++askGeneration
     val retryRequest = FluidAskAriaRequest(id = UUID.randomUUID().toString(), text = previous.request.text)
     val shouldSendPage = previous.sendPage &&
@@ -391,6 +503,7 @@ class AriaViewModel internal constructor(
         generation = generation,
         request = retryRequest,
         sendPage = shouldSendPage,
+        attachedFile = refreshedAttachment,
       ),
     )
   }
@@ -434,7 +547,7 @@ class AriaViewModel internal constructor(
     _turn.value = null
   }
 
-  fun closeOrNewChat() {
+  fun closeOrNewChat(preserveAttachmentNotice: Boolean = false) {
     ++askGeneration
     cancelActiveWork()
     val waitingId = pendingConsent?.request?.id ?: _activeRequestId.value
@@ -442,9 +555,12 @@ class AriaViewModel internal constructor(
     _pendingConsentLaunch.value = null
     _activeRequestId.value = null
     _needsUpdateActionForError.value = false
+    lastQuestion = null
     lastChatId = null
     _activeChatId.value = null
-    _attachmentNotice.value = null
+    if (!preserveAttachmentNotice) {
+      _attachmentNotice.value = null
+    }
     chatsNeedingFileResend.clear()
     chatsNeedingTextResend.clear()
     if (waitingId != null) {
@@ -506,12 +622,27 @@ class AriaViewModel internal constructor(
             retryable = false,
           )
         }
-        answer.page == AiAssistConsentState.Denied || refreshed.pageConsent == AiAssistConsentState.Denied -> {
-          _includePage.value = false
-          executeAsk(waiting.copy(sendPage = false))
+        waiting.attachedFile != null && waiting.attachedFile.forceTextOnly && _attachedFile.value == null -> {
+          // PDF protetto richiudosi per ricreazione Activity durante il foglio di consenso:
+          // non tentare di leggere il documento chiuso prima della rotazione e NON emettere un
+          // turno con lo stesso `waiting.request.id` (altrimenti `FluidAskAriaState.sync` consumerebbe
+          // `pending` prima del ripristino bozza): lascia `_turn = null`, conserva `_attachmentNotice`
+          // e rilascia `pending` con `restoreDraft = true` cosi' l'utente ritrova la propria domanda.
+          _activeRequestId.value = null
+          _turn.value = null
+          _pendingRelease.value = PendingAriaRelease(waiting.request.id, restoreDraft = true)
         }
         else -> {
-          executeAsk(waiting)
+          val refreshedFile = waiting.attachedFile?.let { orig ->
+            _attachedFile.value?.takeIf { it.identity == orig.identity } ?: orig
+          }
+          val resumed = waiting.copy(attachedFile = refreshedFile)
+          if (answer.page == AiAssistConsentState.Denied || refreshed.pageConsent == AiAssistConsentState.Denied) {
+            _includePage.value = false
+            executeAsk(resumed.copy(sendPage = false))
+          } else {
+            executeAsk(resumed)
+          }
         }
       }
     }
@@ -615,16 +746,16 @@ class AriaViewModel internal constructor(
           lastQuestion = effectivePending
         } else if (effectivePending.attachedFile == null) {
           // Se una selezione allegato precedente e' fallita e l'utente non ha ancora ignorato l'avviso,
-          // NON inviare silenziosamente la pagina del registro al posto del file fallito.
+          // oppure siamo in modalita' allegato fisso (visore file), NON inviare mai la pagina del registro.
           val failedNotice = _attachmentNotice.value
-          if (failedNotice != null) {
+          if (failedNotice != null || effectivePending.requireAttachment) {
             _activeRequestId.value = null
-            _needsUpdateActionForError.value = failedNotice.action == AiAssistEntry.ActionUpdate
+            _needsUpdateActionForError.value = failedNotice?.action == AiAssistEntry.ActionUpdate
             _turn.value = FluidAskAriaTurn(
               id = pending.request.id,
               question = pending.request.text,
               state = FluidAriaState.Error,
-              error = failedNotice.message,
+              error = failedNotice?.message ?: AiAssistError(AiAssistError.FileUnreadable).message(ITALIAN_TAG),
               retryable = false,
             )
             return@launch
@@ -651,7 +782,7 @@ class AriaViewModel internal constructor(
             question = pending.request.text,
             state = FluidAriaState.Error,
             error = AiAssistError(AiAssistError.Failed).message(ITALIAN_TAG),
-            retryable = true,
+            retryable = canRetryPending(pending),
           )
         }
       }
@@ -691,7 +822,8 @@ class AriaViewModel internal constructor(
     val currentStatus = _status.value ?: refreshStatusNow()
     if (pending.generation != askGeneration || !sessionMatches(pending.session)) return
 
-    if (currentStatus.files == null) {
+    val statusFiles = currentStatus.files
+    if (statusFiles == null) {
       val fileEntry = AiAssistFileEntry.of(currentStatus, plan = null, language = ITALIAN_TAG)
       _activeRequestId.value = null
       _needsUpdateActionForError.value = fileEntry.action == AiAssistEntry.ActionUpdate
@@ -707,7 +839,7 @@ class AriaViewModel internal constructor(
 
     val acquiredSnapshot = AtomicReference<AriaFileSnapshot?>(null)
     try {
-      val snapshot: AriaFileSnapshot? = if (attached.prepareSnapshot != null) {
+      val snapshot: AriaFileSnapshot? = if (!attached.forceTextOnly && attached.prepareSnapshot != null) {
         val created = withContext(ioDispatcher) {
           try {
             attached.prepareSnapshot.invoke()?.also { acquiredSnapshot.set(it) }
@@ -727,9 +859,13 @@ class AriaViewModel internal constructor(
         null
       }
       val effectiveSizeBytes = snapshot?.sizeBytes ?: attached.sizeBytes
-      val effectiveRevision = snapshot?.revision?.takeIf(String::isNotBlank) ?: attached.revision
-      val effectiveAttached = if (snapshot != null) {
+      var effectiveRevision = snapshot?.revision?.takeIf(String::isNotBlank) ?: attached.revision
+      val resolvedPhotoMime = snapshot?.sniffedPhotoMime?.takeIf {
+        AiAssistFileTypes.isPhoto(attached.mimeType) || attached.mimeType.startsWith("image/", ignoreCase = true)
+      }
+      var effectiveAttached = if (snapshot != null) {
         attached.copy(
+          mimeType = resolvedPhotoMime ?: attached.mimeType,
           sizeBytes = effectiveSizeBytes,
           revision = effectiveRevision,
           openSource = snapshot.openSource,
@@ -738,12 +874,20 @@ class AriaViewModel internal constructor(
         attached
       }
 
+      val textOnlyCaps = statusFiles.copy(
+        original = dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileCapabilities.Original(
+          types = emptyList(),
+        ),
+      )
+      val effectiveCaps = if (effectiveAttached.forceTextOnly) textOnlyCaps else statusFiles
       val info = AiAssistFileInfo(
         name = effectiveAttached.name,
         type = effectiveAttached.mimeType,
         size = effectiveSizeBytes,
+        pageCount = effectiveAttached.pageCount,
       )
-      val plan = currentStatus.files?.plan(info)
+      val plan = effectiveCaps.plan(info)
+      val textPlan = if (effectiveAttached.forceTextOnly) plan else textOnlyCaps.plan(info)
       val fileEntry = AiAssistFileEntry.of(currentStatus, plan, ITALIAN_TAG)
       if (!fileEntry.enabled) {
         val needsUpdate = fileEntry.action == AiAssistEntry.ActionUpdate
@@ -759,15 +903,12 @@ class AriaViewModel internal constructor(
         return
       }
 
-      val maxTextBytes = (currentStatus.files?.text?.maxBytes
-        ?: dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileCapabilities.DefaultTextMaxBytes)
-        .coerceAtLeast(1L)
+      val maxTextBytes = statusFiles.text.maxBytes.coerceAtLeast(1L)
       if (snapshot?.exceedsStageLimit == true) {
-        val maxLimit = if (plan?.form == AiAssistFileForm.Text) {
-          maxTextBytes
+        val maxLimit = if (plan.form == AiAssistFileForm.Text) {
+          snapshot.stageLimitBytes ?: maxTextBytes
         } else {
-          currentStatus.files?.original?.maxBytes
-            ?: dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileCapabilities.DefaultOriginalMaxBytes
+          statusFiles.original.maxBytes
         }
         handlePreAcceptanceError(
           pending = pending,
@@ -776,17 +917,54 @@ class AriaViewModel internal constructor(
         )
         return
       }
+
+      // Per PDF protetti da password sbloccati nel visore (`forceTextOnly`), estrae il testo una
+      // sola volta dal documento aperto e calcola `effectiveRevision` dagli stessi identici byte UTF-8
+      // (zero copia del PDF cifrato su disco e zero TOCTOU tra testo e revisione della chat).
+      if (effectiveAttached.forceTextOnly) {
+        when (val extracted = resolveTextFileSource(effectiveAttached, plan, maxTextBytes, stagedFile = null)) {
+          is TextSourceResolution.Refused -> {
+            if (pending.generation != askGeneration || !sessionMatches(pending.session)) return
+            handlePreAcceptanceError(pending, sentPage = null, error = extracted.error)
+            return
+          }
+          is TextSourceResolution.Ready -> {
+            val extractedBytes = try {
+              withContext(ioDispatcher) {
+                extracted.source.open().use { it.readBytes() }
+              }
+            } finally {
+              runCatching { extracted.source.close() }
+            }
+            if (pending.generation != askGeneration || !sessionMatches(pending.session)) return
+            val hex = MessageDigest.getInstance("SHA-256")
+              .digest(extractedBytes)
+              .joinToString("") { "%02x".format(it) }
+            val rangeTag = plan.pages?.let { "${it.from}-${it.to}" } ?: "all"
+            effectiveRevision = "unlocked-text:$hex:${extractedBytes.size}:$rangeTag:${effectiveAttached.name}"
+            effectiveAttached = effectiveAttached.copy(
+              revision = effectiveRevision,
+              openTextSource = { AiAssistFileSource.bytes(extractedBytes) },
+              extractText = null,
+            )
+          }
+        }
+      }
+
+      val stagedFile = snapshot?.stagedFile
       val scopedIdentity = scopedFileIdentity(pending.session, effectiveAttached)
       var existingChatId = scopedIdentity?.let { fileChats.chatFor(it, effectiveRevision) }
       val resendOnExisting = existingChatId != null && existingChatId in chatsNeedingFileResend
-      var forceTextForm = existingChatId != null && existingChatId in chatsNeedingTextResend
+      val textResendOnExisting = existingChatId != null && existingChatId in chatsNeedingTextResend
+      var forceTextForm = effectiveAttached.forceTextOnly || textResendOnExisting
 
-      var sentFile = existingChatId == null || resendOnExisting || forceTextForm
+      var sentFile = existingChatId == null || resendOnExisting || textResendOnExisting
       var started = startWithFileCancellable(
         pending = pending,
         attached = effectiveAttached,
-        plan = plan,
+        plan = if (forceTextForm) textPlan else plan,
         maxTextBytes = maxTextBytes,
+        stagedFile = stagedFile,
         existingChatId = existingChatId,
         includeFile = sentFile,
         formOverride = if (forceTextForm) AiAssistFileForm.Text else null,
@@ -805,14 +983,17 @@ class AriaViewModel internal constructor(
         started = startWithFileCancellable(
           pending = pending,
           attached = effectiveAttached,
-          plan = plan,
+          plan = if (forceTextForm) textPlan else plan,
           maxTextBytes = maxTextBytes,
+          stagedFile = stagedFile,
           existingChatId = expiredId,
           includeFile = true,
+          formOverride = if (forceTextForm) AiAssistFileForm.Text else null,
         )
       }
 
-      // 2. Modello passato a solo-testo su chat esistente -> rimando in forma `Text` nella stessa chat (R35 § 8.4).
+      // 2. Modello passato a solo-testo su chat esistente -> rimando in forma `Text` nella stessa chat (R35 § 8.4),
+      //    ricalcolando l'intervallo pagine con `textPlan` cosi' rispetta il tetto della forma testo (`FilePages`).
       if (started is AiAssistStart.Refused &&
         started.error.code == AiAssistError.FileNeedsText &&
         existingChatId != null &&
@@ -826,8 +1007,9 @@ class AriaViewModel internal constructor(
         started = startWithFileCancellable(
           pending = pending,
           attached = effectiveAttached,
-          plan = plan,
+          plan = textPlan,
           maxTextBytes = maxTextBytes,
+          stagedFile = stagedFile,
           existingChatId = needsTextId,
           includeFile = true,
           formOverride = AiAssistFileForm.Text,
@@ -854,8 +1036,9 @@ class AriaViewModel internal constructor(
         started = startWithFileCancellable(
           pending = pending,
           attached = effectiveAttached,
-          plan = plan,
+          plan = if (forceTextForm) textPlan else plan,
           maxTextBytes = maxTextBytes,
+          stagedFile = stagedFile,
           existingChatId = null,
           includeFile = true,
           formOverride = if (forceTextForm) AiAssistFileForm.Text else null,
@@ -920,6 +1103,7 @@ class AriaViewModel internal constructor(
     attached: AriaAttachedFile,
     plan: dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFilePlan?,
     maxTextBytes: Long,
+    stagedFile: File? = null,
     existingChatId: String?,
     includeFile: Boolean,
     formOverride: String? = null,
@@ -930,7 +1114,7 @@ class AriaViewModel internal constructor(
     val aiFile = try {
       if (includeFile) {
         val source = when (form) {
-          AiAssistFileForm.Text -> when (val resolved = resolveTextFileSource(attached, maxTextBytes)) {
+          AiAssistFileForm.Text -> when (val resolved = resolveTextFileSource(attached, plan, maxTextBytes, stagedFile)) {
             is TextSourceResolution.Ready -> resolved.source.also { acquiredSource.set(it) }
             is TextSourceResolution.Refused -> {
               if (pending.generation != askGeneration || !sessionMatches(pending.session)) {
@@ -1026,11 +1210,41 @@ class AriaViewModel internal constructor(
 
   private suspend fun resolveTextFileSource(
     attached: AriaAttachedFile,
+    plan: dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFilePlan?,
     maxTextBytes: Long,
+    stagedFile: File? = null,
   ): TextSourceResolution {
     val acquiredCustomText = AtomicReference<AiAssistFileSource?>(null)
     return try {
       withContext(ioDispatcher) {
+        attached.extractText?.let { extractor ->
+          val maxChars = (plan?.textChars
+            ?: dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileCapabilities.DefaultTextChars)
+            .coerceAtLeast(1)
+          when (val extracted = extractor(attached.openSource, stagedFile, maxChars, maxTextBytes, plan?.pages)) {
+            is AriaTextExtractionResult.Ready -> {
+              acquiredCustomText.set(extracted.source)
+              val declared = extracted.source.size
+              if (declared != null && declared > maxTextBytes) {
+                acquiredCustomText.getAndSet(null)?.let { runCatching { it.close() } }
+                return@withContext TextSourceResolution.Refused(
+                  AiAssistError(AiAssistError.FileTooLarge, maxBytes = maxTextBytes),
+                )
+              }
+              return@withContext TextSourceResolution.Ready(extracted.source)
+            }
+            AriaTextExtractionResult.NoText ->
+              return@withContext TextSourceResolution.Refused(AiAssistError(AiAssistError.FileNoText))
+            AriaTextExtractionResult.Damaged ->
+              return@withContext TextSourceResolution.Refused(AiAssistError(AiAssistError.FileUnreadable))
+            AriaTextExtractionResult.Unsupported ->
+              return@withContext TextSourceResolution.Refused(AiAssistError(AiAssistError.FileUnsupported))
+            is AriaTextExtractionResult.TooLarge ->
+              return@withContext TextSourceResolution.Refused(
+                AiAssistError(AiAssistError.FileTooLarge, maxBytes = extracted.maxBytes),
+              )
+          }
+        }
         attached.openTextSource?.invoke()?.let { source ->
           acquiredCustomText.set(source)
           val declared = source.size
@@ -1216,11 +1430,15 @@ class AriaViewModel internal constructor(
       )
       // Qualsiasi `ConsentRequired` arrivato qui (revoca post-accettazione oppure rifiuto
       // pre-accettazione senza `consentIntent` lanciabile) NON e' mai ritentabile tramite «Riprova».
-      _turn.value = when {
+      // Anche un errore tardivo arrivato dopo `detachFilePreservingSession` (es. rotazione su PDF
+      // protetto che ha azzerato `lastQuestion`) non deve mai esporre un «Riprova» senza effetto.
+      val canRetry = canRetryPending(pending)
+      val baseTurn = when {
         error?.code == AiAssistError.ConsentRequired -> mapped.copy(retryable = false)
         recoverableFileRetry -> mapped.copy(retryable = true)
         else -> mapped
       }
+      _turn.value = if (!canRetry && baseTurn.retryable) baseTurn.copy(retryable = false) else baseTurn
     }
   }
 
@@ -1270,7 +1488,8 @@ class AriaViewModel internal constructor(
       sentPage = sentPage,
       pageExplicitlyExcluded = pending.attachedFile == null && !pending.sendPage && pending.pageContext != null,
     ).copy(
-      retryable = errorProgress.retryable &&
+      retryable = canRetryPending(pending) &&
+        errorProgress.retryable &&
         error.code !in UnavailableErrorCodes &&
         error.code != AiAssistError.ConsentRequired,
     )

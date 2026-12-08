@@ -48,7 +48,9 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalSchoolFileViewer
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewerFile
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -163,6 +165,15 @@ internal fun CommunicationsMessageKind.toFluidNotificationTone(): FluidNotificat
   CommunicationsMessageKind.Info -> FluidNotificationTone.Info
 }
 
+data class PendingOpenAttachment(
+  val uri: Uri,
+  val fileName: String,
+  val mimeType: String? = null,
+  val sizeBytes: Long? = null,
+  val identity: String? = null,
+  val revision: String? = null,
+)
+
 data class CommunicationsUiState(
   val communications: List<Communication> = emptyList(),
   val notes: List<Note> = emptyList(),
@@ -171,7 +182,7 @@ data class CommunicationsUiState(
   val lastMessage: CommunicationsMessage? = null,
   val isSubmittingAction: Boolean = false,
   val isRefreshing: Boolean = false,
-  val pendingOpenUri: Uri? = null,
+  val pendingOpenAttachment: PendingOpenAttachment? = null,
   val attachmentDialog: AttachmentDownloadDialogState? = null,
   val syncStatus: SyncStatus = SyncStatus(),
 )
@@ -214,7 +225,7 @@ data class AttachmentDownloadDialogState(
 
 private data class CommunicationsRuntimeState(
   val isRefreshing: Boolean,
-  val pendingOpenUri: Uri?,
+  val pendingOpenAttachment: PendingOpenAttachment?,
   val attachmentDialog: AttachmentDownloadDialogState?,
   val syncStatus: SyncStatus,
 )
@@ -229,7 +240,7 @@ class CommunicationsViewModel @Inject constructor(
   private val lastMessage = MutableStateFlow<CommunicationsMessage?>(null)
   private val isSubmittingAction = MutableStateFlow(false)
   private val isRefreshing = MutableStateFlow(false)
-  private val pendingOpenUri = MutableStateFlow<Uri?>(null)
+  private val pendingOpenAttachment = MutableStateFlow<PendingOpenAttachment?>(null)
   private val attachmentDialog = MutableStateFlow<AttachmentDownloadDialogState?>(null)
   private var detailRequest: Job? = null
   private var detailRequestVersion = 0L
@@ -260,11 +271,11 @@ class CommunicationsViewModel @Inject constructor(
     isSubmittingAction,
     combine(
       isRefreshing,
-      pendingOpenUri,
+      pendingOpenAttachment,
       attachmentDialog,
       dashboardRepository.observeDashboard(),
-    ) { refreshing, openUri, dialog, dashboard ->
-      CommunicationsRuntimeState(refreshing, openUri, dialog, dashboard.syncStatus)
+    ) { refreshing, openAttachment, dialog, dashboard ->
+      CommunicationsRuntimeState(refreshing, openAttachment, dialog, dashboard.syncStatus)
     },
   ) { content, note, message, submitting, runtime ->
     val (communications, notes, communication) = content
@@ -276,7 +287,7 @@ class CommunicationsViewModel @Inject constructor(
       lastMessage = message,
       isSubmittingAction = submitting,
       isRefreshing = runtime.isRefreshing,
-      pendingOpenUri = runtime.pendingOpenUri,
+      pendingOpenAttachment = runtime.pendingOpenAttachment,
       attachmentDialog = runtime.attachmentDialog,
       syncStatus = runtime.syncStatus,
     )
@@ -380,8 +391,9 @@ class CommunicationsViewModel @Inject constructor(
       try {
         communicationsRepository.resolveAttachmentLocalPath(attachment).rethrowCancellation()
           .onSuccess { path ->
+            val localFile = java.io.File(path)
             runCatching {
-              FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(path))
+              FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", localFile)
             }.onSuccess { uri ->
               attachmentDialog.value = AttachmentDownloadDialogState(
                 fileName = fileName,
@@ -389,7 +401,16 @@ class CommunicationsViewModel @Inject constructor(
                 message = "Il file è disponibile in memoria locale. Lo apro ora.",
                 isWorking = false,
               )
-              pendingOpenUri.value = uri
+              val resolvedMime = attachment.mimeType?.takeIf(String::isNotBlank)
+                ?: runCatching { context.contentResolver.getType(uri) }.getOrNull()
+              pendingOpenAttachment.value = PendingOpenAttachment(
+                uri = uri,
+                fileName = fileName,
+                mimeType = resolvedMime,
+                sizeBytes = localFile.length().takeIf { it > 0L },
+                identity = "comm:${attachment.id}",
+                revision = "${localFile.length()}:${localFile.lastModified()}",
+              )
             }.onFailure(::reportAttachmentOpenFailure)
           }
           .onFailure {
@@ -413,7 +434,7 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   fun clearPendingUri() {
-    pendingOpenUri.value = null
+    pendingOpenAttachment.value = null
     if (attachmentDialog.value?.isError != true) {
       attachmentDialog.value = null
     }
@@ -422,7 +443,7 @@ class CommunicationsViewModel @Inject constructor(
   fun reportAttachmentOpenFailure(error: Throwable) {
     val current = attachmentDialog.value
     val message = error.message ?: "Nessuna app disponibile per aprire questo allegato."
-    pendingOpenUri.value = null
+    pendingOpenAttachment.value = null
     attachmentDialog.value = AttachmentDownloadDialogState(
       fileName = current?.fileName ?: "allegato",
       title = "Apertura non riuscita",
@@ -783,19 +804,26 @@ fun CommunicationsRoute(
     }
   }
 
-  LaunchedEffect(state.pendingOpenUri) {
-    val uri = state.pendingOpenUri ?: return@LaunchedEffect
-    // Aprire, non condividere.
-    //
-    // Erano due errori sovrapposti. Senza tipo MIME esplicito il sistema deve indovinarlo dal
-    // provider, e quando non ci riesce offre *tutto* — compresi i bersagli di condivisione. E il
-    // chooser, anche su ACTION_VIEW, e' il foglio che su Android si e' imparato a leggere come
-    // "condividi con": si tocca un PDF e si finisce a scegliere a chi mandarlo.
-    //
-    // Col tipo dichiarato e senza chooser, l'allegato si apre e basta, nel lettore predefinito. Il
-    // chooser resta come ripiego per l'unico caso in cui serve davvero: nessuna app registrata per
-    // quel tipo.
-    val resolvedType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+  val schoolFileViewer = LocalSchoolFileViewer.current
+  LaunchedEffect(state.pendingOpenAttachment, schoolFileViewer) {
+    val pending = state.pendingOpenAttachment ?: return@LaunchedEffect
+    if (schoolFileViewer != null) {
+      schoolFileViewer.open(
+        SchoolViewerFile(
+          uri = pending.uri,
+          name = pending.fileName,
+          mimeType = pending.mimeType,
+          sizeBytes = pending.sizeBytes,
+          identity = pending.identity,
+          revision = pending.revision,
+        ),
+      )
+      viewModel.clearPendingUri()
+      return@LaunchedEffect
+    }
+    val uri = pending.uri
+    val resolvedType = pending.mimeType
+      ?: runCatching { context.contentResolver.getType(uri) }.getOrNull()
       ?: "*/*"
     val intent = Intent(Intent.ACTION_VIEW).apply {
       setDataAndType(uri, resolvedType)
