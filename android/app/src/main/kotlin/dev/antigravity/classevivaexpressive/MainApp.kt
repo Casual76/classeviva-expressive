@@ -146,6 +146,7 @@ import dev.antigravity.classevivaexpressive.feature.agenda.AgendaRoute
 import dev.antigravity.classevivaexpressive.feature.agenda.AgendaViewModel
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsRoute
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsViewModel
+import dev.antigravity.classevivaexpressive.feature.dashboard.AnalyticsRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.DashboardRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.DocumentsRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.DocumentDetailRoute
@@ -158,6 +159,7 @@ import dev.antigravity.classevivaexpressive.feature.dashboard.MaterialDetailRout
 import dev.antigravity.classevivaexpressive.feature.dashboard.MaterialsViewModel
 import dev.antigravity.classevivaexpressive.feature.dashboard.MeetingsRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.StudentScoreRoute
+import dev.antigravity.classevivaexpressive.feature.dashboard.SubjectHubRoute
 import dev.antigravity.classevivaexpressive.feature.grades.GradesRoute
 import dev.antigravity.classevivaexpressive.feature.grades.GradeDetailRoute
 import dev.antigravity.classevivaexpressive.feature.grades.GradesViewModel
@@ -238,6 +240,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Leaderboard
 import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
 import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
+import dev.antigravity.fluidengine.ui.fluid.icons.Speed
 import dev.antigravity.fluidengine.ui.fluid.icons.Warning
 import androidx.lifecycle.viewModelScope
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
@@ -1179,6 +1182,7 @@ private fun TopLevelNavigationSuitePreview() {
           onOpenProfessors = {},
           onOpenMeetings = {},
           onOpenStudentScore = {},
+          onOpenAnalytics = {},
           summary = MoreHubSummary(
             pendingAbsencesCount = 2,
             totalAbsencesCount = 9,
@@ -1345,6 +1349,22 @@ private fun AuthenticatedApp(
     }
   }
 
+  /** La Scheda Materia [subjectKey], sopra la pagina da cui la si apre. */
+  fun openSubject(subjectKey: String) {
+    if (subjectKey.isNotBlank()) navigateRoute(subjectRoute(subjectKey))
+  }
+
+  /**
+   * Il docente [teacherName] da fuori dell'elenco Docenti (la Scheda Materia): si apre l'elenco e
+   * gli si chiede di aprire il docente, come fa un collegamento. `professor-detail` da solo non va:
+   * su un tablet torna alla pagina sotto per riaprirsi nel pannello, e sotto non ci sarebbe l'elenco.
+   */
+  fun openProfessor(teacherName: String) {
+    if (teacherName.isBlank()) return
+    navigateRoute("professors")
+    navController.currentBackStackEntry?.savedStateHandle?.set(PaneOpenRequestKey, teacherName)
+  }
+
   /** Una comunicazione della Bacheca, aperta nel suo pop-up; senza `evtCode` solo la Bacheca. */
   fun openCommunication(pubId: String, evtCode: String?) {
     val event = evtCode?.takeIf(String::isNotBlank)
@@ -1439,7 +1459,7 @@ private fun AuthenticatedApp(
   }
   val activeRouteTab = navBackStackEntry?.arguments?.getString("tab")
   val routeAriaContext = AriaRouteContexts.forRoute(
-    route = currentDestination?.route,
+    route = ariaContextRoute(currentDestination?.route),
     routeTab = activeRouteTab,
     studentName = studentName,
     schoolClass = schoolClass,
@@ -1749,6 +1769,7 @@ private fun AuthenticatedApp(
             onOpenProfessors = { navigateRoute("professors") },
             onOpenMeetings = { navigateRoute("meetings") },
             onOpenStudentScore = { navigateRoute("studentScore") },
+            onOpenAnalytics = { navigateRoute(AnalyticsRouteName) },
             // La Perla di Aria sta gia' su questa pagina: una riga che fa la stessa cosa e' un doppione.
             onOpenAssistant = if (showAriaHome) null else { { ariaState.onHome() } },
           )
@@ -2024,10 +2045,18 @@ private fun AuthenticatedApp(
                 selectedId = selectedId,
                 inPane = inPane,
                 viewModel = professorsViewModel,
+                onOpenMeetings = { navigateRoute("meetings") },
+                onOpenSubject = ::openSubject,
               )
             },
             detail = { teacherName ->
-              ProfessorDetailRoute(teacherName = teacherName, onBack = null, viewModel = professorsViewModel)
+              ProfessorDetailRoute(
+                teacherName = teacherName,
+                onBack = null,
+                viewModel = professorsViewModel,
+                onOpenMeetings = { navigateRoute("meetings") },
+                onOpenSubject = ::openSubject,
+              )
             },
           )
         }
@@ -2050,6 +2079,8 @@ private fun AuthenticatedApp(
               teacherName = entry.arguments?.getString("teacherName").orEmpty(),
               onBack = { navController.popBackStack() },
               viewModel = professorsViewModel,
+              onOpenMeetings = { navigateRoute("meetings") },
+              onOpenSubject = ::openSubject,
             )
           }
         }
@@ -2100,6 +2131,35 @@ private fun AuthenticatedApp(
             navController.popBackStack()
             ariaViewModel.openPampaiApp()
           }
+        }
+        // La Scheda Materia e Andamento sono pagine figlie: fuori da `topLevelRoutes`, quindi la
+        // barra si nasconde (come sulle altre sotto-pagine) e Indietro torna a chi le ha aperte.
+        composable(
+          route = SubjectRouteName,
+          transition = FluidPageTransition.Expand,
+          arguments = listOf(navArgument(SubjectRouteArgument) { type = NavType.StringType }),
+        ) { entry ->
+          SubjectHubRoute(
+            // Navigation decodifica gia' gli argomenti di percorso: un secondo decode romperebbe
+            // una chiave con un `%` (lo stesso vale per `teacherName` di `professor-detail`).
+            subjectKey = entry.arguments?.getString(SubjectRouteArgument).orEmpty(),
+            onBack = { navController.popBackStack() },
+            onOpenGrade = { gradeId -> navigateTopLevelRoute("grades?gradeId=${Uri.encode(gradeId)}") },
+            onOpenHomework = ::openHomework,
+            onOpenAgendaItem = ::openAgendaItem,
+            onOpenMeetings = { navigateRoute("meetings") },
+            onOpenProfessor = ::openProfessor,
+          )
+        }
+        composable(
+          route = AnalyticsRouteName,
+          transition = FluidPageTransition.Expand,
+        ) {
+          AnalyticsRoute(
+            onBack = { navController.popBackStack() },
+            onOpenSubject = ::openSubject,
+            onOpenStudentScore = { navigateRoute("studentScore") },
+          )
         }
         composable(
           route = "studentScore?payload={payload}",
@@ -2192,6 +2252,7 @@ private fun MoreHubScreen(
   onOpenProfessors: () -> Unit,
   onOpenMeetings: () -> Unit,
   onOpenStudentScore: () -> Unit,
+  onOpenAnalytics: () -> Unit,
   summary: MoreHubSummary = MoreHubSummary(),
   /**
    * Aria dalla pagina; null quando la Perla e' gia' sulla pagina (la shell la mostra quasi ovunque)
@@ -2222,6 +2283,7 @@ private fun MoreHubScreen(
       onOpenMeetings = onOpenMeetings,
       onOpenProfessors = onOpenProfessors,
       onOpenStudentScore = onOpenStudentScore,
+      onOpenAnalytics = onOpenAnalytics,
     )
   }
   val profile: @Composable () -> Unit = {
@@ -2528,6 +2590,7 @@ private fun MoreHubArchiveSection(
   onOpenMeetings: () -> Unit,
   onOpenProfessors: () -> Unit,
   onOpenStudentScore: () -> Unit,
+  onOpenAnalytics: () -> Unit,
 ) {
   MoreHubSection("Scuola e archivio") {
     FluidListGroup(glass = true) {
@@ -2566,9 +2629,17 @@ private fun MoreHubArchiveSection(
         onClick = onOpenProfessors,
       )
       FluidListDivider()
+      // Andamento e Media studente una sotto l'altra: tutte e due rispondono a «come sto andando?».
+      MoreHubArchiveRow(
+        title = "Andamento",
+        icon = FluidIcons.Insights,
+        badge = null,
+        onClick = onOpenAnalytics,
+      )
+      FluidListDivider()
       MoreHubArchiveRow(
         title = "Media studente",
-        icon = FluidIcons.Insights,
+        icon = FluidIcons.Speed,
         badge = summary.studentScoreLabel,
         badgeTone = FluidTone.Primary,
         onClick = onOpenStudentScore,

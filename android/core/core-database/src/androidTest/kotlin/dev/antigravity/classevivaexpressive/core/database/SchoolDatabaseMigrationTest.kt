@@ -12,6 +12,7 @@ import dev.antigravity.classevivaexpressive.core.database.database.MIGRATION_7_8
 import dev.antigravity.classevivaexpressive.core.database.database.MIGRATION_8_9
 import dev.antigravity.classevivaexpressive.core.database.database.MIGRATION_9_10
 import dev.antigravity.classevivaexpressive.core.database.database.MIGRATION_12_13
+import dev.antigravity.classevivaexpressive.core.database.database.MIGRATION_13_14
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -210,6 +211,26 @@ class SchoolDatabaseMigrationTest {
       listOf("studentId", "schoolYearId", "agendaItemId"),
       primaryKeyColumns(db, "agenda_category_overrides"),
     )
+  }
+
+  @Test
+  fun migration13To14_createsScopedHomeworkCompletionsAndKeepsOverrides() {
+    val db = openDatabase(version = 13)
+    MIGRATION_12_13.migrate(db)
+    db.execSQL("INSERT INTO agenda_category_overrides VALUES ('student-a', '2025-2026', 'ag-1', 'HOMEWORK', 1000)")
+
+    MIGRATION_13_14.migrate(db)
+    // Rigiocabile senza errori.
+    MIGRATION_13_14.migrate(db)
+
+    assertTrue(tableExists(db, "homework_completions"))
+    assertEquals(
+      listOf("studentId", "schoolYearId", "homeworkId"),
+      primaryKeyColumns(db, "homework_completions"),
+    )
+    assertEquals(1, tableCount(db, "agenda_category_overrides"))
+    db.execSQL("INSERT INTO homework_completions VALUES ('student-a', '2025-2026', 'hw-1', 1, 2000)")
+    assertEquals(1, tableCount(db, "homework_completions"))
   }
 
   private fun openDatabase(version: Int): SupportSQLiteDatabase {

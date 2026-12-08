@@ -48,6 +48,31 @@ class AppLinksTest {
     assertNull(resolveAppLink("classevivaexpressive://open/grades?gradeId=42")!!.scopeMismatch("student-1", "2026-2027"))
   }
 
+  @Test fun analyticsAndSubjectLinksOpenTheirChildPages() {
+    assertEquals("analytics", resolveAppLink("classevivaexpressive://open/analytics")?.route)
+    assertEquals("subject/matematica", resolveAppLink("classevivaexpressive://open/subject/matematica")?.route)
+    assertEquals("subject/matematica", resolveAppLink("classevivaexpressive://open/subject?subjectKey=matematica")?.route)
+    // Una chiave con spazi, `+`, `/` codificato e unicode arriva intera, codificata una volta sola.
+    assertEquals(
+      "subject/lingua%20e%20cultura%20%2B%20latina%2Fgreca%20%C3%A8",
+      resolveAppLink("classevivaexpressive://open/subject/lingua%20e%20cultura%20+%20latina%2Fgreca%20%C3%A8")?.route,
+    )
+    val scoped = resolveAppLink("classevivaexpressive://open/subject/fisica?studentId=student-1&schoolYearId=2026-2027")!!
+    assertEquals("subject/fisica", scoped.route)
+    assertEquals(AppLinkScopeMismatch.STUDENT, scoped.scopeMismatch("student-2", "2026-2027"))
+  }
+
+  @Test fun subjectLinksWithoutASingleKeyAreRejected() {
+    listOf(
+      "classevivaexpressive://open/subject",
+      "classevivaexpressive://open/subject/",
+      "classevivaexpressive://open/subject?subjectKey=",
+      "classevivaexpressive://open/subject/matematica/voti",
+      "classevivaexpressive://open/subject/%xx",
+      "classevivaexpressive://open/subjects/matematica",
+    ).forEach { assertNull(it, resolveAppLink(it)) }
+  }
+
   @Test fun malformedOrAmbiguousCommandsDoNotOpenAnArbitraryItem() {
     listOf(
       "https://open/grades?gradeId=42",

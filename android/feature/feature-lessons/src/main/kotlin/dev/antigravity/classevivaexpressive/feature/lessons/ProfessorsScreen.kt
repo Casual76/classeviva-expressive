@@ -1,103 +1,168 @@
 package dev.antigravity.classevivaexpressive.feature.lessons
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.nearDayLabel
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
-import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalSchoolFileViewer
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFileViewerOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewerFile
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.nearDayLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
+import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
+import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.ProfessorStats
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
-import javax.inject.Inject
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
+import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
+import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidChip
+import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGauge
+import dev.antigravity.fluidengine.ui.fluid.FluidGaugeStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGaugeThreshold
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidLoadingBlock
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
-import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
-import dev.antigravity.fluidengine.ui.fluid.icons.Group
-import dev.antigravity.fluidengine.ui.fluid.icons.Person
-import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
+import dev.antigravity.fluidengine.ui.fluid.icons.Description
+import dev.antigravity.fluidengine.ui.fluid.icons.Event
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Link
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
-import dev.antigravity.fluidengine.ui.theme.FluidMetricTile
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class ProfessorsUiState(
   val professors: List<ProfessorStats> = emptyList(),
   val isRefreshing: Boolean = false,
   val selectedProfessor: ProfessorStats? = null,
+  /** Lezioni, materiali e colloqui di ogni docente, per nome ([ProfessorStats.teacherName]). */
+  val links: Map<String, ProfessorLinks> = emptyMap(),
+) {
+  fun linksFor(teacherName: String): ProfessorLinks = links[teacherName] ?: ProfessorLinks.Empty
+}
+
+/** Statistiche e collegamenti calcolati insieme, dagli stessi dati. */
+private data class ProfessorsContent(
+  val professors: List<ProfessorStats> = emptyList(),
+  val links: Map<String, ProfessorLinks> = emptyMap(),
 )
+
+/**
+ * Una sorgente accessoria (materiali, colloqui): parte vuota e resta vuota se fallisce, cosi' non
+ * trattiene mai l'elenco dei docenti, che dipende solo da lezioni e voti.
+ */
+private fun <T> Flow<List<T>>.optionalSource(): Flow<List<T>> =
+  catch { emit(emptyList()) }.onStart { emit(emptyList()) }
 
 @HiltViewModel
 class ProfessorsViewModel @Inject constructor(
   private val lessonsRepository: LessonsRepository,
   private val gradesRepository: GradesRepository,
+  private val materialsRepository: MaterialsRepository,
+  private val meetingsRepository: MeetingsRepository,
 ) : ViewModel() {
   private val isRefreshing = MutableStateFlow(false)
   private val selectedProfessor = MutableStateFlow<ProfessorStats?>(null)
+  private var materialJob: Job? = null
 
-  private val professorStats: Flow<List<ProfessorStats>> = combine(
+  private val content: Flow<ProfessorsContent> = combine(
     lessonsRepository.observeLessons(),
     gradesRepository.observeGrades(),
     gradesRepository.observeSubjects(),
-  ) { lessons, grades, subjects ->
-    computeProfessorStats(lessons, grades, subjects)
+    materialsRepository.observeMaterials().optionalSource(),
+    meetingsRepository.observeMeetingTeachers().optionalSource(),
+  ) { lessons, grades, subjects, materials, meetingTeachers ->
+    val professors = computeProfessorStats(lessons, grades, subjects)
+    ProfessorsContent(
+      professors = professors,
+      links = buildProfessorLinks(professors.map { it.teacherName }, lessons, materials, meetingTeachers),
+    )
   }
 
   val state = combine(
-    professorStats,
+    content,
     isRefreshing,
     selectedProfessor,
-  ) { professors, refreshing, selected ->
+  ) { content, refreshing, selected ->
     ProfessorsUiState(
-      professors = professors,
+      professors = content.professors,
       isRefreshing = refreshing,
       selectedProfessor = selected,
+      links = content.links,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProfessorsUiState())
 
@@ -110,11 +175,45 @@ class ProfessorsViewModel @Inject constructor(
   }
 
   fun refresh() {
+    if (isRefreshing.value) return
     viewModelScope.launch {
       isRefreshing.value = true
-      lessonsRepository.refreshLessons(force = true)
-      gradesRepository.refreshGrades(force = true)
-      isRefreshing.value = false
+      try {
+        lessonsRepository.refreshLessons(force = true)
+        gradesRepository.refreshGrades(force = true)
+        // Accessori: non bloccano l'indicatore e un errore non tocca la pagina.
+        launch { quietly { materialsRepository.refreshMaterials(force = false) } }
+        launch { quietly { meetingsRepository.refreshMeetings(force = false) } }
+      } finally {
+        isRefreshing.value = false
+      }
+    }
+  }
+
+  /** Apre un materiale condiviso dal docente; una richiesta nuova annulla quella ancora in corso. */
+  fun openMaterial(
+    item: MaterialItem,
+    onAsset: (MaterialAsset) -> Unit,
+    onError: (String) -> Unit,
+  ) {
+    materialJob?.cancel()
+    materialJob = viewModelScope.launch {
+      materialsRepository.openAsset(item)
+        .onSuccess(onAsset)
+        .onFailure { error ->
+          if (error is CancellationException) throw error
+          onError(error.message ?: "Apertura del materiale non riuscita")
+        }
+    }
+  }
+
+  private suspend fun quietly(block: suspend () -> Unit) {
+    try {
+      block()
+    } catch (error: CancellationException) {
+      throw error
+    } catch (ignored: Exception) {
+      // Una sorgente accessoria che non risponde lascia la sezione vuota.
     }
   }
 }
@@ -298,7 +397,7 @@ private fun buildProfessorStats(
     else -> "Morbido"
   }
 
-  // ── Dossier Segreto (fun stats) ─────────────────────────────────────────
+  // ── Profilo (curiosita') ─────────────────────────────────────────────────
   val teacherWeeks = distinctLessonDates
     .map { it.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
     .distinct()
@@ -353,25 +452,26 @@ private fun buildProfessorStats(
       1f - (unique.toFloat() / topics.size.toFloat())
     } ?: 0f
 
+  // Un soprannome sobrio, senza emoji: il profilo e' una curiosita', non un verdetto.
   val funNickname = when {
-    presenceRate < 0.5f -> "Il Fantasma 👻"
-    presenceRate < 0.65f -> "L'Ombra 🌑"
-    strictnessScore > 85 -> "Il Giustiziere ⚖️"
-    strictnessScore > 75 -> "Il Terrore 💀"
-    evaluationDensity > 1.0f -> "Pioggia di Voti 🌧️"
-    evaluationDensity > 0.6f -> "Il Maratoneta dei Voti 🏃"
-    topicCoverageRate > 0.95f && topicRepeatRate < 0.1f -> "Il Perfezionista 🎯"
-    topicCoverageRate > 0.90f -> "Il Metodico 📋"
-    swapRate > 0.5f -> "Il Giocoliere delle Materie 🤹"
-    allSubjects.size > 2 -> "Il Tuttofare 🛠️"
-    allSubjects.size > 1 -> "Master of Swapping 🔄"
-    maxStreak > 12 -> "Presenza Eterna ♾️"
-    maxStreak > 8 -> "Presenza Inamovibile 🗿"
-    topicRepeatRate > 0.4f -> "Il DJ del Replay 🔁"
-    favoriteHour != null && favoriteHour >= 11 -> "Il Dormiglione 😴"
-    favoriteHour != null && favoriteHour <= 8 -> "L'Allodola Mattiniera 🐦"
-    presenceRate > 0.95f -> "Il Soldatino 🎖️"
-    else -> "Il Pilastro 🏛️"
+    presenceRate < 0.5f -> "Il Fantasma"
+    presenceRate < 0.65f -> "L'Ombra"
+    strictnessScore > 85 -> "L'Inflessibile"
+    strictnessScore > 75 -> "Il Rigoroso"
+    evaluationDensity > 1.0f -> "Pioggia di voti"
+    evaluationDensity > 0.6f -> "Il Maratoneta dei voti"
+    topicCoverageRate > 0.95f && topicRepeatRate < 0.1f -> "Il Perfezionista"
+    topicCoverageRate > 0.90f -> "Il Metodico"
+    swapRate > 0.5f -> "Il Giocoliere delle materie"
+    allSubjects.size > 2 -> "Il Tuttofare"
+    allSubjects.size > 1 -> "Il Trasformista"
+    maxStreak > 12 -> "Presenza costante"
+    maxStreak > 8 -> "L'Inamovibile"
+    topicRepeatRate > 0.4f -> "Il Ripasso continuo"
+    favoriteHour != null && favoriteHour >= 11 -> "Il Tardo mattino"
+    favoriteHour != null && favoriteHour <= 8 -> "Il Mattiniero"
+    presenceRate > 0.95f -> "Il Puntuale"
+    else -> "Il Pilastro"
   }
 
   return ProfessorStats(
@@ -396,19 +496,63 @@ private fun buildProfessorStats(
   )
 }
 
-private fun DayOfWeek.shortLabel(): String = when (this) {
-  DayOfWeek.MONDAY -> "Lun"
-  DayOfWeek.TUESDAY -> "Mar"
-  DayOfWeek.WEDNESDAY -> "Mer"
-  DayOfWeek.THURSDAY -> "Gio"
-  DayOfWeek.FRIDAY -> "Ven"
-  DayOfWeek.SATURDAY -> "Sab"
-  DayOfWeek.SUNDAY -> "Dom"
+private fun DayOfWeek.italianName(): String = when (this) {
+  DayOfWeek.MONDAY -> "lunedì"
+  DayOfWeek.TUESDAY -> "martedì"
+  DayOfWeek.WEDNESDAY -> "mercoledì"
+  DayOfWeek.THURSDAY -> "giovedì"
+  DayOfWeek.FRIDAY -> "venerdì"
+  DayOfWeek.SATURDAY -> "sabato"
+  DayOfWeek.SUNDAY -> "domenica"
+}
+
+/** Le frasi del profilo: fatti, non battute. Vuota quando non c'e' niente da dire. */
+internal fun professorProfileFacts(prof: ProfessorStats): List<String> = listOfNotNull(
+  prof.longestPresenceStreakWeeks.takeIf { it > 1 }?.let {
+    "Presente per ${countLabel(it, "settimana", "settimane")} di fila al massimo."
+  },
+  prof.favoriteDayOfWeek
+    ?.let { runCatching { DayOfWeek.of(it) }.getOrNull() }
+    ?.let { "Il giorno in cui firma più lezioni è il ${it.italianName()}." },
+  prof.subjects.size.takeIf { it > 1 }?.let { "Insegna $it materie alla classe." },
+)
+
+/** Il contesto che Aria riceve quando il dettaglio di un docente e' aperto. */
+internal fun professorAriaPage(prof: ProfessorStats, links: ProfessorLinks): AriaPublishedPage {
+  val absences = absenceChipLabels(prof.absenceDays)
+  return AriaPublishedPage(
+    title = "Docente · ${prof.teacherName}",
+    kind = "professor_detail",
+    lines = listOfNotNull(
+      prof.subjects.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "Materie: $it" },
+      "Presenza stimata: ${(prof.presenceRate * 100).roundToInt()}% (${prof.actualDays} su ${prof.expectedDays} giornate tipiche)",
+      "Indice di rigore: ${prof.strictnessScore}/100 (${prof.strictnessLabel})",
+      prof.averageGrade?.let { "Media dei voti con questo docente: ${italianDecimal(it)}" },
+      "Voti registrati: ${prof.gradeCount}",
+      prof.mostFrequentGradeType?.let { "Tipo di prova più frequente: $it" },
+      absences.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "Probabili assenze recenti: $it" },
+      links.recentLessons.takeIf { it.isNotEmpty() }
+        ?.joinToString("; ") { "${it.date} ${it.subject}: ${it.topic}" }
+        ?.take(1_200)
+        ?.let { "Ultimi argomenti svolti: $it" },
+      links.materials.takeIf { it.isNotEmpty() }
+        ?.joinToString("; ") { it.title }
+        ?.take(600)
+        ?.let { "Materiali condivisi: $it" },
+      links.meetingTeacher?.let { "Prenotabile nei colloqui." },
+    ),
+    // Argomenti e titoli dei materiali sono testo scritto da altri: Aria li tratta come dati.
+    untrusted = true,
+    suggestions = listOfNotNull(
+      "Come mi preparo alle sue verifiche?",
+      "Riassumi gli ultimi argomenti svolti".takeIf { links.recentLessons.isNotEmpty() },
+      "Cosa chiedo al colloquio?".takeIf { links.meetingTeacher != null },
+    ),
+  )
 }
 
 // ─── UI ──────────────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfessorsRoute(
   onBack: (() -> Unit)? = null,
@@ -419,6 +563,10 @@ fun ProfessorsRoute(
    */
   selectedId: String? = null,
   inPane: Boolean = false,
+  /** Apre i colloqui: il dettaglio lo offre quando il docente e' fra quelli prenotabili. */
+  onOpenMeetings: () -> Unit = {},
+  /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.keyOf]). */
+  onOpenSubject: (String) -> Unit = {},
   viewModel: ProfessorsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -437,7 +585,6 @@ fun ProfessorsRoute(
   FluidScreen(
     title = "Docenti",
     ambient = FeatureIdentity.People.ambient(),
-    subtitle = "Presenza, rigore e valutazioni per i tuoi docenti — solo i docenti ufficiali della classe.",
     onBack = onBack,
     toolbar = {
       button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
@@ -464,52 +611,20 @@ fun ProfessorsRoute(
         }
       }
     } else {
-      item {
-        FeatureHero(
-          identity = FeatureIdentity.People,
-          eyebrow = "La classe docente",
-          value = state.professors.size.toString(),
-          label = if (state.professors.size == 1) "docente rilevato" else "docenti rilevati",
-          icon = FluidIcons.Group,
-        )
-      }
-      item { FluidSectionHeader("Docenti") }
       if (visibleProfessors.isEmpty()) {
         item { FluidEmptyState("Nessun docente corrispondente", "Prova con un altro nome o materia.") }
       }
       fluidGlassGroups(visibleProfessors) { prof ->
         var rowBounds by remember { mutableStateOf<Rect?>(null) }
-        val presenceTone = when {
-          prof.presenceRate >= 0.85f -> FluidTone.Success
-          prof.presenceRate >= 0.65f -> FluidTone.Warning
-          else -> FluidTone.Danger
-        }
-        val strictnessTone = when (prof.strictnessLabel) {
-          "Molto esigente" -> FluidTone.Danger
-          "Esigente" -> FluidTone.Warning
-          "Equilibrato" -> FluidTone.Info
-          else -> FluidTone.Success
-        }
-        FluidListRow(
+        ProfessorRow(
+          prof = prof,
           modifier = Modifier.fluidExpandOrigin { rowBounds = it },
-          title = prof.teacherName,
-          subtitle = prof.subjects.joinToString(", ").ifBlank { "Materia non specificata" },
-          eyebrow = "Presenza ${(prof.presenceRate * 100).toInt()}%",
-          meta = buildString {
-            if (prof.gradeCount > 0) append(countLabel(prof.gradeCount, "voto", "voti"))
-            prof.averageGrade?.let { append(" · media %.1f".format(it)) }
-            if (prof.gradeCount == 0) append("Nessun voto assegnato")
-          },
-          tone = presenceTone,
-          leading = { FluidIcon(FluidIcons.Person, contentDescription = null) },
+          selected = inPane && prof.teacherName == selectedId,
+          disclosure = !inPane,
           onClick = {
             professorOrigin = rowBounds
             if (onOpenProfessor != null) onOpenProfessor(prof.teacherName) else viewModel.selectProfessor(prof)
           },
-          selected = inPane && prof.teacherName == selectedId,
-          disclosure = !inPane,
-          labels = { FluidStatusBadge(prof.strictnessLabel.uppercase(), tone = strictnessTone) },
-          animatePress = true,
         )
       }
     }
@@ -522,7 +637,22 @@ fun ProfessorsRoute(
     origin = { professorOrigin },
     paneTitle = "Dettaglio docente",
   ) { prof ->
-    ProfessorDetailContent(prof = prof)
+    val opener = rememberProfessorMaterialOpener(viewModel)
+    LazyColumn(
+      modifier = Modifier.fillMaxWidth(),
+      contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+    ) {
+      item(key = "professor-detail:${prof.teacherName}") {
+        ProfessorDetailBody(
+          prof = prof,
+          links = state.linksFor(prof.teacherName),
+          onOpenSubject = onOpenSubject,
+          onOpenMeetings = onOpenMeetings,
+          onOpenMaterial = opener::open,
+          materialMessage = opener.message,
+        )
+      }
+    }
   }
 }
 
@@ -531,364 +661,458 @@ fun ProfessorDetailRoute(
   teacherName: String,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
+  /** Apre i colloqui: il dettaglio lo offre quando il docente e' fra quelli prenotabili. */
+  onOpenMeetings: () -> Unit = {},
+  /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.keyOf]). */
+  onOpenSubject: (String) -> Unit = {},
   viewModel: ProfessorsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val professor = state.professors.firstOrNull { it.teacherName == teacherName }
+  val opener = rememberProfessorMaterialOpener(viewModel)
 
-  if (professor == null) {
-    FluidScreen(title = "Dettaglio docente", ambient = FeatureIdentity.People.ambient(), modifier = modifier, onBack = onBack) {
+  FluidScreen(
+    title = "Dettaglio docente",
+    ambient = FeatureIdentity.People.ambient(),
+    modifier = modifier,
+    onBack = onBack,
+  ) {
+    if (professor == null) {
       item(key = "professor-detail-missing") {
         FluidEmptyState(
           title = "Docente non disponibile",
           detail = "Il profilo potrebbe non essere ancora stato ricostruito dai dati sincronizzati.",
         )
       }
+    } else {
+      item(key = "professor-detail:${professor.teacherName}") {
+        ProfessorDetailBody(
+          prof = professor,
+          links = state.linksFor(professor.teacherName),
+          onOpenSubject = onOpenSubject,
+          onOpenMeetings = onOpenMeetings,
+          onOpenMaterial = opener::open,
+          materialMessage = opener.message,
+        )
+      }
     }
-    return
   }
+}
 
-  val presenceTone = when {
-    professor.presenceRate >= 0.85f -> FluidTone.Success
-    professor.presenceRate >= 0.65f -> FluidTone.Warning
-    else -> FluidTone.Danger
-  }
-  val strictnessTone = when (professor.strictnessLabel) {
-    "Molto esigente" -> FluidTone.Danger
-    "Esigente" -> FluidTone.Warning
-    "Equilibrato" -> FluidTone.Info
-    else -> FluidTone.Success
-  }
+// ─── Lista ───────────────────────────────────────────────────────────────────
 
-  FluidContainerScaffold(
-    ambient = FeatureIdentity.People.ambient(),
-    title = "Dettaglio docente",
+@Composable
+private fun ProfessorRow(
+  prof: ProfessorStats,
+  selected: Boolean,
+  disclosure: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  FluidListRow(
     modifier = modifier,
-    onBack = onBack,
-    hero = {
-      FluidListRow(
-        title = professor.teacherName,
-        subtitle = professor.subjects.joinToString(", ").ifBlank { "Materia non specificata" },
-        eyebrow = "Presenza ${(professor.presenceRate * 100).toInt()}%",
-        meta = if (professor.gradeCount > 0) countLabel(professor.gradeCount, "voto", "voti") else "Nessun voto assegnato",
-        tone = presenceTone,
-        leading = { FluidIcon(FluidIcons.Person, contentDescription = null) },
-        labels = { FluidStatusBadge(professor.strictnessLabel.uppercase(), tone = strictnessTone) },
-        animatePress = false,
+    title = prof.teacherName,
+    subtitle = prof.subjects.joinToString(", ") { it.asReadableSubject() }.ifBlank { "Materia non specificata" },
+    meta = professorSummaryMeta(prof.averageGrade, prof.gradeCount, prof.strictnessScore),
+    leading = { ProfessorAvatar(prof, size = 40.dp) },
+    leadingTile = false,
+    badge = {
+      FluidGauge(
+        value = prof.presenceRate * 100f,
+        range = 0f..100f,
+        style = FluidGaugeStyle.Ring,
+        label = "Presenza",
+        valueText = { "${it.roundToInt()}%" },
+        color = presenceColor(prof.presenceRate),
+        size = 40.dp,
       )
     },
-    secondary = {
-      FluidSectionHeader("Presenza")
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        FluidMetricTile("Presenti", professor.actualDays.toString(), "Lezioni firmate.", Modifier.weight(1f), FluidTone.Success, glass = true)
-        FluidMetricTile("Attesi", professor.expectedDays.toString(), "Giornate tipiche.", Modifier.weight(1f), FluidTone.Info, glass = true)
-        FluidMetricTile("Tasso", "${(professor.presenceRate * 100).toInt()}%", "Presenze / attesi.", Modifier.weight(1f), presenceTone, glass = true)
+    onClick = onClick,
+    selected = selected,
+    disclosure = disclosure,
+    animatePress = true,
+  )
+}
+
+/** Il monogramma del docente, nel colore della sua prima materia. */
+@Composable
+private fun ProfessorAvatar(prof: ProfessorStats, size: Dp) {
+  val palette = subjectPalette()
+  val color = prof.subjects.firstOrNull()?.let { palette.fill(it) } ?: Color.Unspecified
+  FluidAvatar(
+    name = prof.teacherName,
+    size = size,
+    color = color,
+    contentDescription = null,
+  )
+}
+
+/** Sotto il 65% la presenza e' un segnale: l'anello lo dice col colore dell'errore. */
+@Composable
+private fun presenceColor(rate: Float): Color =
+  if (rate < 0.65f) MaterialTheme.colorScheme.error else Color.Unspecified
+
+// ─── Dettaglio (uno solo, per la pagina e per il pannello) ──────────────────
+
+@Stable
+private class ProfessorMaterialOpener(
+  private val messageState: MutableState<String?>,
+  private val onOpen: (MaterialItem) -> Unit,
+) {
+  /** L'esito dell'ultima apertura quando non e' un file da mostrare: un errore o un testo breve. */
+  val message: String? get() = messageState.value
+
+  fun open(item: MaterialItem) {
+    messageState.value = null
+    onOpen(item)
+  }
+}
+
+@Composable
+private fun rememberProfessorMaterialOpener(viewModel: ProfessorsViewModel): ProfessorMaterialOpener {
+  val context = LocalContext.current
+  val viewer = LocalSchoolFileViewer.current
+  val allowLeaving = LocalAllowAppLeaving.current
+  val message = remember { mutableStateOf<String?>(null) }
+  return remember(viewModel, context, viewer, allowLeaving) {
+    ProfessorMaterialOpener(message) { item ->
+      viewModel.openMaterial(
+        item = item,
+        onAsset = { asset ->
+          val preview = asset.textPreview?.takeIf(String::isNotBlank)
+          when {
+            preview != null -> message.value = preview.take(600)
+            !context.openMaterialAsset(asset, item, viewer, allowLeaving) ->
+              message.value = "Nessun contenuto o link disponibile per «${item.title}»."
+          }
+        },
+        onError = { error -> message.value = error },
+      )
+    }
+  }
+}
+
+private fun Context.openMaterialAsset(
+  asset: MaterialAsset,
+  item: MaterialItem,
+  viewer: SchoolFileViewerOpener?,
+  allowLeaving: () -> Unit,
+): Boolean {
+  val contentUri = asset.contentUri?.takeIf(String::isNotBlank)
+  if (contentUri != null) {
+    val uri = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return false
+    val mimeType = asset.mimeType?.takeIf(String::isNotBlank)
+      ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+    if (viewer != null) {
+      viewer.open(
+        SchoolViewerFile(
+          uri = uri,
+          name = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
+          mimeType = mimeType,
+          identity = "material:${asset.id}",
+        ),
+      )
+      return true
+    }
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, mimeType ?: "application/octet-stream")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    allowLeaving()
+    return runCatching { startActivity(intent); true }.getOrDefault(false)
+  }
+  val externalUrl = asset.externalUrl?.takeIf(String::isNotBlank) ?: return false
+  allowLeaving()
+  return runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl))); true }.getOrDefault(false)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfessorDetailBody(
+  prof: ProfessorStats,
+  links: ProfessorLinks,
+  onOpenSubject: (String) -> Unit,
+  onOpenMeetings: () -> Unit,
+  onOpenMaterial: (MaterialItem) -> Unit,
+  materialMessage: String?,
+  modifier: Modifier = Modifier,
+) {
+  PublishAriaPage(remember(prof, links) { professorAriaPage(prof, links) })
+  val openAria = LocalAriaOpener.current
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
+  Column(
+    modifier = modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    // ── Persona ──────────────────────────────────────────────────────────
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ProfessorAvatar(prof, size = 64.dp)
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(prof.teacherName, style = MaterialTheme.typography.headlineSmall)
+        Text(
+          text = professorSummaryMeta(prof.averageGrade, prof.gradeCount, prof.strictnessScore),
+          style = MaterialTheme.typography.bodyMedium,
+          color = secondaryText,
+        )
       }
-      if (professor.absenceDays.isNotEmpty()) {
-        FluidSectionHeader("Probabili assenze recenti")
-        professor.absenceDays.takeLast(5).forEach { date ->
-          FluidListRow(
-            title = nearDayLabel(date).replaceFirstChar { it.uppercase() },
-            subtitle = "Giorno tipico senza lezione registrata.",
-            tone = FluidTone.Warning,
-            labels = { FluidStatusBadge("ASSENTE", tone = FluidTone.Warning) },
+    }
+    if (prof.subjects.isNotEmpty()) {
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        prof.subjects.forEach { subject ->
+          FluidChip(
+            label = subject.asReadableSubject(),
+            selected = false,
+            onClick = { onOpenSubject(SubjectKeys.keyOf(subject) ?: subject) },
           )
         }
       }
-      FluidSectionHeader("Indice di rigore — ${professor.strictnessScore}/100")
-      FluidListRow(
-        title = professor.strictnessLabel,
-        subtitle = "Punteggio basato su densità valutativa, scritti, peso e copertura degli argomenti.",
-        tone = strictnessTone,
-        badge = { FluidStatusBadge(professor.strictnessScore.toString(), tone = strictnessTone) },
-      )
-      if (professor.gradeCount > 0) {
-        FluidSectionHeader("Voti")
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+    }
+
+    // ── Presenza e rigore ────────────────────────────────────────────────
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      DetailGauge(
+        modifier = Modifier.weight(1f),
+        caption = "${prof.actualDays} su ${prof.expectedDays} giornate tipiche",
+      ) {
+        FluidGauge(
+          value = prof.presenceRate * 100f,
+          range = 0f..100f,
+          label = "Presenza",
+          valueText = { "${it.roundToInt()}%" },
+          minLabel = "",
+          maxLabel = "",
+          color = presenceColor(prof.presenceRate),
+          size = 120.dp,
+        )
+      }
+      DetailGauge(
+        modifier = Modifier.weight(1f),
+        caption = prof.strictnessLabel,
+      ) {
+        FluidGauge(
+          value = prof.strictnessScore.toFloat(),
+          range = 0f..100f,
+          label = "Rigore",
+          valueText = { it.roundToInt().toString() },
+          minLabel = "",
+          maxLabel = "",
+          thresholds = remember { listOf(FluidGaugeThreshold(55f), FluidGaugeThreshold(75f)) },
+          size = 120.dp,
+        )
+      }
+    }
+
+    // ── Azioni ───────────────────────────────────────────────────────────
+    val canBook = links.meetingTeacher != null
+    if (canBook || openAria != null) {
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (canBook) {
+          FluidButton(
+            text = "Prenota colloquio",
+            onClick = onOpenMeetings,
+            style = FluidButtonStyle.Filled,
+            leading = { FluidIcon(FluidIcons.Event, contentDescription = null) },
+          )
+        }
+        if (openAria != null) {
+          FluidButton(
+            text = "Chiedi ad Aria",
+            onClick = openAria,
+            style = FluidButtonStyle.Tinted,
+            leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+          )
+        }
+      }
+    }
+
+    // ── Assenze probabili ────────────────────────────────────────────────
+    val absenceChips = remember(prof.absenceDays) { absenceChipLabels(prof.absenceDays) }
+    if (absenceChips.isNotEmpty()) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FluidSectionHeader("Assenze probabili", detail = "Giorni tipici senza una sua lezione firmata.")
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          FluidMetricTile("Totale", professor.gradeCount.toString(), "Valutazioni.", Modifier.weight(1f), glass = true)
-          professor.averageGrade?.let { average ->
-            FluidMetricTile("Media", "%.1f".format(average), "Sul tuo profilo.", Modifier.weight(1f), presenceTone, glass = true)
+          absenceChips.forEach { label -> FluidStatusBadge(label, tone = FluidTone.Warning) }
+        }
+      }
+    }
+
+    // ── Ultime lezioni ───────────────────────────────────────────────────
+    if (links.recentLessons.isNotEmpty()) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FluidSectionHeader("Ultime lezioni")
+        FluidListGroup(glass = true) {
+          links.recentLessons.forEachIndexed { index, lesson ->
+            if (index > 0) FluidListDivider()
+            FluidListRow(
+              title = lesson.topic,
+              subtitle = listOf(
+                nearDayLabel(lesson.date).replaceFirstChar { it.uppercase() },
+                lesson.subject.asReadableSubject(),
+              ).filter(String::isNotBlank).joinToString(" · "),
+              titleMaxLines = 3,
+              disclosure = false,
+              animatePress = false,
+            )
           }
         }
       }
-      FluidSectionHeader("Dossier")
-      FluidListRow(
-        title = professor.funNickname,
-        subtitle = "${countLabel(professor.longestPresenceStreakWeeks, "settimana consecutiva", "settimane consecutive")} · ${countLabel(professor.subjects.size, "materia monitorata", "materie monitorate")}.",
-        tone = FluidTone.Success,
-        labels = { FluidStatusBadge("PROFILO", tone = FluidTone.Success) },
-      )
-    },
+    }
+
+    // ── Materiali condivisi ──────────────────────────────────────────────
+    if (links.materials.isNotEmpty()) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FluidSectionHeader("Materiali condivisi")
+        FluidListGroup(glass = true) {
+          links.materials.forEachIndexed { index, material ->
+            if (index > 0) FluidListDivider()
+            val available = material.capabilityState.status != CapabilityStatus.UNAVAILABLE
+            val isLink = material.objectType.equals("link", ignoreCase = true)
+            FluidListRow(
+              title = material.title.ifBlank { "Materiale senza titolo" },
+              subtitle = listOfNotNull(
+                material.folderName.takeIf(String::isNotBlank),
+                material.sharedAt.takeIf(String::isNotBlank)?.let { nearDayLabel(it.take(10)) },
+              ).joinToString(" · "),
+              leading = {
+                FluidIcon(if (isLink) FluidIcons.Link else FluidIcons.Description, contentDescription = null)
+              },
+              onClick = if (available) ({ onOpenMaterial(material) }) else null,
+              disclosure = available,
+              animatePress = available,
+            )
+          }
+        }
+        materialMessage?.let {
+          Text(it, style = MaterialTheme.typography.bodySmall, color = secondaryText)
+        }
+      }
+    }
+
+    // ── Indicatori dettagliati ───────────────────────────────────────────
+    FluidDisclosureGroup(
+      title = "Indicatori dettagliati",
+      summary = "Rigore ${prof.strictnessScore}/100",
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        IndicatorBar(
+          label = "Voti per lezione",
+          value = prof.evaluationDensity,
+          max = maxOf(1f, prof.evaluationDensity),
+          valueText = { italianDecimal(it.toDouble()) },
+        )
+        IndicatorBar(
+          label = "Prove scritte",
+          value = prof.writtenExamRatio * 100f,
+          max = 100f,
+          valueText = { "${it.roundToInt()}%" },
+        )
+        IndicatorBar(
+          label = "Lezioni con argomento firmato",
+          value = prof.topicCoverageRate * 100f,
+          max = 100f,
+          valueText = { "${it.roundToInt()}%" },
+        )
+        DetailLine("Peso medio dei voti", italianDecimal(prof.avgGradeWeight.toDouble()))
+        DetailLine("Voti registrati", prof.gradeCount.toString())
+        prof.mostFrequentGradeType?.takeIf(String::isNotBlank)?.let { DetailLine("Tipo di prova più frequente", it) }
+      }
+    }
+
+    // ── Profilo ──────────────────────────────────────────────────────────
+    val facts = remember(prof) { professorProfileFacts(prof) }
+    if (prof.funNickname.isNotBlank() || facts.isNotEmpty()) {
+      FluidDisclosureGroup(
+        title = "Profilo",
+        summary = prof.funNickname.takeIf(String::isNotBlank),
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (prof.funNickname.isNotBlank()) {
+            Text(prof.funNickname, style = MaterialTheme.typography.titleMedium)
+          }
+          facts.forEach { fact ->
+            Text(fact, style = MaterialTheme.typography.bodyMedium, color = secondaryText)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DetailGauge(
+  caption: String,
+  modifier: Modifier = Modifier,
+  gauge: @Composable () -> Unit,
+) {
+  Column(
+    modifier = modifier,
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    gauge()
+    Text(
+      text = caption,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  }
+}
+
+@Composable
+private fun IndicatorBar(
+  label: String,
+  value: Float,
+  max: Float,
+  valueText: (Float) -> String,
+) {
+  FluidGauge(
+    value = value,
+    range = 0f..max,
+    modifier = Modifier.fillMaxWidth(),
+    style = FluidGaugeStyle.Capacity,
+    label = label,
+    valueText = valueText,
+    minLabel = "",
+    maxLabel = "",
   )
 }
 
 @Composable
-private fun ProfessorDetailContent(
-  prof: ProfessorStats,
-) {
-  val strictnessTone = when (prof.strictnessLabel) {
-    "Molto esigente" -> FluidTone.Danger
-    "Esigente" -> FluidTone.Warning
-    "Equilibrato" -> FluidTone.Info
-    else -> FluidTone.Success
-  }
-
-  Box {
-    LazyColumn(
-      modifier = Modifier.fillMaxWidth(),
-      contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      item {
-        Text(prof.teacherName, style = MaterialTheme.typography.headlineSmall)
-      }
-      item { FluidSectionHeader("Materie") }
-      item {
-        Text(
-          text = prof.subjects.joinToString(", ").ifBlank { "Non specificato" },
-          style = MaterialTheme.typography.bodyMedium,
-        )
-      }
-
-      // ── Presenza ──────────────────────────────────────────────────────
-      item { FluidSectionHeader("Presenza") }
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          FluidMetricTile(
-            label = "Giorni presenti",
-            value = "${prof.actualDays}",
-            detail = "Lezioni firmate.",
-            modifier = Modifier.weight(1f),
-            tone = FluidTone.Success,
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Giorni attesi",
-            value = "${prof.expectedDays}",
-            detail = "Dalle sue giornate tipiche.",
-            modifier = Modifier.weight(1f),
-            tone = FluidTone.Info,
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Tasso",
-            value = "${(prof.presenceRate * 100).toInt()}%",
-            detail = "Presenze / attesi.",
-            modifier = Modifier.weight(1f),
-            tone = when {
-              prof.presenceRate >= 0.85f -> FluidTone.Success
-              prof.presenceRate >= 0.65f -> FluidTone.Warning
-              else -> FluidTone.Danger
-            },
-            glass = true,
-          )
-        }
-      }
-      if (prof.absenceDays.isNotEmpty()) {
-        item { FluidSectionHeader("Probabili assenze recenti") }
-        fluidGlassGroups(prof.absenceDays.takeLast(5)) { date ->
-          FluidListRow(
-            title = nearDayLabel(date).replaceFirstChar { it.uppercase() },
-            subtitle = "Giorno tipico senza lezione registrata.",
-            tone = FluidTone.Warning,
-            labels = { FluidStatusBadge("ASSENTE", tone = FluidTone.Warning) },
-          )
-        }
-      }
-
-      // ── Indice di rigore ──────────────────────────────────────────────
-      item { FluidSectionHeader("Indice di rigore — ${prof.strictnessScore}/100") }
-      item {
-        FluidListRow(
-          title = prof.strictnessLabel,
-          subtitle = "Punteggio calcolato su 4 indicatori oggettivi di classe.",
-          tone = strictnessTone,
-          badge = { FluidStatusBadge("${prof.strictnessScore}", tone = strictnessTone) },
-        )
-      }
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          FluidMetricTile(
-            label = "Voti/lezione",
-            value = "%.2f".format(prof.evaluationDensity),
-            detail = "Densità valutativa.",
-            modifier = Modifier.weight(1f),
-            tone = FluidTone.Info,
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Scritti",
-            value = "${(prof.writtenExamRatio * 100).toInt()}%",
-            detail = "Esami scritti.",
-            modifier = Modifier.weight(1f),
-            tone = FluidTone.Info,
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Peso medio",
-            value = "%.1f".format(prof.avgGradeWeight),
-            detail = "Importanza voti.",
-            modifier = Modifier.weight(1f),
-            tone = FluidTone.Info,
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Argomenti",
-            value = "${(prof.topicCoverageRate * 100).toInt()}%",
-            detail = "Lezioni firmate.",
-            modifier = Modifier.weight(1f),
-            tone = FluidTone.Info,
-            glass = true,
-          )
-        }
-      }
-
-      // ── Voti ──────────────────────────────────────────────────────────
-      if (prof.gradeCount > 0) {
-        item { FluidSectionHeader("Voti") }
-        item {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            FluidMetricTile(
-              label = "Totale voti",
-              value = "${prof.gradeCount}",
-              detail = "Valutazioni assegnate.",
-              modifier = Modifier.weight(1f),
-              glass = true,
-            )
-            prof.averageGrade?.let { avg ->
-              FluidMetricTile(
-                label = "La tua media",
-                value = "%.1f".format(avg),
-                detail = "Dipende dallo studente.",
-                modifier = Modifier.weight(1f),
-                tone = when {
-                  avg >= 7.5 -> FluidTone.Success
-                  avg >= 6.0 -> FluidTone.Warning
-                  else -> FluidTone.Danger
-                },
-                glass = true,
-              )
-            }
-            prof.mostFrequentGradeType?.let { type ->
-              FluidMetricTile(
-                label = "Tipo prevalente",
-                value = type,
-                detail = "Tipologia più comune.",
-                modifier = Modifier.weight(1f),
-                tone = FluidTone.Info,
-                glass = true,
-              )
-            }
-          }
-        }
-      }
-
-      // ── Dossier Segreto 🔥 ─────────────────────────────────────────────
-      item { FluidSectionHeader("Dossier Segreto 🕵️") }
-      item {
-        FluidListRow(
-          title = prof.funNickname,
-          subtitle = buildString {
-            append("Classificazione segreta basata su ")
-            append("${countLabel(prof.actualDays, "giorno", "giorni")} di osservazione, ")
-            append("${prof.gradeCount} valutazioni e ")
-            append("${countLabel(prof.subjects.size, "materia monitorata", "materie monitorate")}.")
-          },
-          tone = FluidTone.Success,
-          labels = { FluidStatusBadge("TOP SECRET", tone = FluidTone.Success) },
-        )
-      }
-      item {
-        val roast = when {
-          prof.presenceRate < 0.5f -> "Avvistamento raro come un unicorno. Leggenda narra che esista davvero."
-          prof.presenceRate < 0.65f -> "Presenza a singhiozzo. Forse ha un lavoro part-time come esploratore?"
-          prof.presenceRate > 0.95f && prof.strictnessScore > 70 -> "Sempre presente e sempre pronto a interrogare. Nessuna via di fuga."
-          prof.presenceRate > 0.95f -> "Sempre al suo posto. La campanella suona per lui."
-          prof.strictnessScore > 85 -> "Terrorizza i corridoi. I voti tremano al suo passaggio."
-          prof.strictnessScore > 70 -> "Non si scherza in classe. Porta sempre il registro carico."
-          prof.strictnessScore < 20 -> "Relax totale. Se i voti fossero cuscini, sarebbe un materasso."
-          prof.evaluationDensity > 0.8f -> "Voti come se piovesse. Ogni lezione è una roulette russa."
-          prof.subjects.size > 2 -> "Multi-classe, multi-materia. Probabilmente clonato."
-          prof.subjects.size > 1 -> "Cambia materia come cambia umore. Oggi Fisica, domani Filosofia."
-          prof.topicCoverageRate > 0.95f -> "Firma sempre l'argomento. Il registro è la sua seconda casa."
-          prof.topicCoverageRate < 0.3f -> "L'argomento? Misterioso come il triangolo delle Bermuda."
-          else -> "Un prof nella media, ma in fondo, chi vuole essere nella media?"
-        }
-        FluidListRow(
-          title = "Profilo Psicologico",
-          subtitle = roast,
-          tone = FluidTone.Warning,
-          labels = { FluidStatusBadge("ROAST", tone = FluidTone.Warning) },
-        )
-      }
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          FluidMetricTile(
-            label = "Streak 🔥",
-            value = "${prof.longestPresenceStreakWeeks}",
-            detail = "Settimane consecutive.",
-            modifier = Modifier.weight(1f),
-            tone = if (prof.longestPresenceStreakWeeks >= 8) FluidTone.Success else FluidTone.Info,
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Giorno top",
-            value = prof.favoriteDayOfWeek?.let { DayOfWeek.of(it).shortLabel() } ?: "N/D",
-            detail = "Giorno con più firme.",
-            modifier = Modifier.weight(1f),
-            tone = FluidTone.Info,
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Materie",
-            value = "${prof.subjects.size}",
-            detail = prof.subjects.joinToString(", ").take(30),
-            modifier = Modifier.weight(1f),
-            tone = if (prof.subjects.size > 1) FluidTone.Warning else FluidTone.Info,
-            glass = true,
-          )
-        }
-      }
-      // ── Livello di Pericolo ────────────────────────────────────────────
-      item {
-        val dangerLevel = when {
-          prof.strictnessScore > 80 && prof.presenceRate > 0.9f -> "☠️ MASSIMO"
-          prof.strictnessScore > 70 -> "🔴 ALTO"
-          prof.strictnessScore > 50 -> "🟡 MEDIO"
-          prof.strictnessScore > 30 -> "🟢 BASSO"
-          else -> "💤 INESISTENTE"
-        }
-        val dangerTone = when {
-          prof.strictnessScore > 70 -> FluidTone.Danger
-          prof.strictnessScore > 50 -> FluidTone.Warning
-          else -> FluidTone.Success
-        }
-        FluidListRow(
-          title = "Livello di Pericolo",
-          subtitle = "Indice di probabilità di essere interrogati/verificati a sorpresa.",
-          eyebrow = dangerLevel,
-          tone = dangerTone,
-          labels = { FluidStatusBadge(dangerLevel.takeLast(dangerLevel.length - 2).trim(), tone = dangerTone) },
-        )
-      }
-    }
+private fun DetailLine(label: String, value: String) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      modifier = Modifier.weight(1f),
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(text = value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
   }
 }

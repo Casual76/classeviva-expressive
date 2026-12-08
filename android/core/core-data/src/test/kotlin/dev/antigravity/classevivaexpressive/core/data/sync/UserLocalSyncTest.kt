@@ -5,6 +5,8 @@ import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategor
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideEntity
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventDao
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventEntity
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalDao
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
@@ -95,6 +97,7 @@ class UserLocalSyncTest {
     val customEvents = LinkedHashMap<String, CustomEventEntity>()
     val subjectGoals = LinkedHashMap<String, SubjectGoalEntity>()
     val categoryOverrides = LinkedHashMap<String, AgendaCategoryOverrideEntity>()
+    val homeworkCompletions = LinkedHashMap<String, HomeworkCompletionEntity>()
     val templates = LinkedHashMap<String, TimetableTemplate>()
     var currentSettings = AppSettings()
 
@@ -124,6 +127,20 @@ class UserLocalSyncTest {
       coEvery { upsert(any()) } answers {
         val e = firstArg<AgendaCategoryOverrideEntity>()
         categoryOverrides["${e.studentId}|${e.schoolYearId}|${e.agendaItemId}"] = e
+      }
+    }
+
+    val homeworkCompletionDao: HomeworkCompletionDao = mockk {
+      coEvery { getByStudent(any()) } answers {
+        val sid = firstArg<String>()
+        homeworkCompletions.values.filter { it.studentId == sid }
+      }
+      coEvery { upsert(any()) } answers {
+        val e = firstArg<HomeworkCompletionEntity>()
+        homeworkCompletions["${e.studentId}|${e.schoolYearId}|${e.homeworkId}"] = e
+      }
+      coEvery { delete(any(), any(), any()) } answers {
+        homeworkCompletions.remove("${firstArg<String>()}|${secondArg<String>()}|${thirdArg<String>()}")
       }
     }
 
@@ -189,6 +206,7 @@ class UserLocalSyncTest {
     customEventDao = device.customEventDao,
     subjectGoalDao = device.subjectGoalDao,
     agendaCategoryOverrideDao = device.agendaCategoryOverrideDao,
+    homeworkCompletionDao = device.homeworkCompletionDao,
     timetableTemplateStore = device.timetableTemplateStore,
     settingsStore = device.settingsStore,
     sessionStore = device.sessionStore,
@@ -311,6 +329,124 @@ class UserLocalSyncTest {
     assertEquals(9.25, devB.subjectGoals.getValue("S12345::MATEMATICA::Q1").targetAverage, 0.001)
     assertEquals(0xFF00AA55.toInt(), devB.currentSettings.subjectColors.getValue("matematica"))
     assertEquals(recreatedSlot, devB.templates.getValue("2025-2026").manualOverrides.getValue("mon-2"))
+  }
+
+  @Test
+  fun homeworkCompletionIsTheSixthSpaceAndConvergesDoneUndoneAndRemovalWithCiphertextOnlyRelay() = runTest {
+    assertEquals(6, UserLocalSyncSpaces.All.size)
+    assertTrue(UserLocalSyncSpaces.HomeworkCompletions in UserLocalSyncSpaces.All)
+    assertEquals("homework_completions", UserLocalSyncSpaces.HomeworkCompletions.value)
+    assertEquals("Compiti svolti", UserLocalSyncSpaces.labelOf(UserLocalSyncSpaces.HomeworkCompletions))
+
+    val backingRelay = MemorySyncRelay()
+    val capturedPushes = mutableListOf<String>()
+    val auditingRelay = object : SyncRelay by backingRelay {
+      override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch) = backingRelay.push(space, batch).also {
+        batch.changes.forEach { change ->
+          capturedPushes += change.recordId
+          change.payload?.bytes?.let { capturedPushes += it.decodeToString() }
+        }
+      }
+    }
+    val devA = FakeDeviceStorage(studentId = "S12345")
+    val devB = FakeDeviceStorage(studentId = "S12345")
+    var now = 1_760_000_000_000L
+    val syncA = newController(devA, auditingRelay, node = "device_a_0000001", clock = { now += 1_000L; now })
+    val syncB = newController(devB, auditingRelay, node = "device_b_0000002", clock = { now += 1_000L; now })
+
+    // «Fatto» su A -> B.
+    devA.homeworkCompletions["S12345|2025-2026|hw-secret-42"] = HomeworkCompletionEntity("S12345", "2025-2026", "hw-secret-42", true, 100L)
+    syncA.onHomeworkCompletionSaved("S12345", "2025-2026", "hw-secret-42", true)
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncB.syncNow().failure)
+    val onB = devB.homeworkCompletions.getValue("S12345|2025-2026|hw-secret-42")
+    assertTrue(onB.done)
+    assertEquals("S12345", onB.studentId)
+
+    // Il relay vede solo id HMAC e byte sigillati: mai studente, anno o id del compito in chiaro.
+    val wireDump = capturedPushes.joinToString("\n")
+    for (forbidden in listOf("S12345", "hw-secret-42", "2025-2026", "demo-tok-123")) {
+      assertFalse("Relay payload leaked plaintext '$forbidden'", wireDump.contains(forbidden))
+    }
+
+    // «Da fare» su B (LWW: l'ultima scrittura vince) -> A.
+    devB.homeworkCompletions["S12345|2025-2026|hw-secret-42"] = onB.copy(done = false)
+    syncB.onHomeworkCompletionSaved("S12345", "2025-2026", "hw-secret-42", false)
+    assertNull(syncB.syncNow().failure)
+    assertNull(syncA.syncNow().failure)
+    assertFalse(devA.homeworkCompletions.getValue("S12345|2025-2026|hw-secret-42").done)
+
+    // Soft-delete (FieldRemoved) su A -> la riga sparisce su B, senza resurrezioni.
+    devA.homeworkCompletions.remove("S12345|2025-2026|hw-secret-42")
+    syncA.onHomeworkCompletionDeleted("S12345", "2025-2026", "hw-secret-42")
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncB.syncNow().failure)
+    assertTrue(devB.homeworkCompletions.isEmpty())
+    assertNull(syncB.syncNow().failure)
+    assertTrue(devB.homeworkCompletions.isEmpty())
+  }
+
+  @Test
+  fun preExistingHomeworkCompletionsAreSeededAndNeverCrossStudents() = runTest {
+    val relay = MemorySyncRelay()
+    val devA = FakeDeviceStorage(studentId = "STU_A")
+    val devA2 = FakeDeviceStorage(studentId = "STU_A")
+    val devOther = FakeDeviceStorage(studentId = "STU_B")
+    // Riga gia' presente in Room prima di attivare il sync (nessun hook chiamato).
+    devA.homeworkCompletions["STU_A|2025-2026|hw-1"] = HomeworkCompletionEntity("STU_A", "2025-2026", "hw-1", true, 10L)
+    // Una riga di un altro studente nello stesso DB non deve mai essere seminata sotto STU_A.
+    devA.homeworkCompletions["STU_B|2025-2026|hw-9"] = HomeworkCompletionEntity("STU_B", "2025-2026", "hw-9", true, 10L)
+    val syncA = newController(devA, relay, node = "device_a_0000001")
+    val syncA2 = newController(devA2, relay, node = "device_a_0000002")
+    val syncOther = newController(devOther, relay, node = "device_b_0000003")
+
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncA2.syncNow().failure)
+    assertNull(syncOther.syncNow().failure)
+
+    assertEquals(listOf("STU_A|2025-2026|hw-1"), devA2.homeworkCompletions.keys.toList())
+    assertTrue(devA2.homeworkCompletions.getValue("STU_A|2025-2026|hw-1").done)
+    assertTrue("Lo studente B non deve vedere le spunte dello studente A", devOther.homeworkCompletions.isEmpty())
+
+    // Gli id record sono HMAC distinti per studente, anno e compito e non contengono dati in chiaro.
+    val key = deriveRecordIdKey(AppKeyResult.Ok(current = 1, keys = mapOf(1 to appKeyEpoch1.copyOf())))
+    val idA = syncRecordId(key, "hc", "STU_A", "2025-2026", "hw-1")
+    assertNotEquals(idA, syncRecordId(key, "hc", "STU_B", "2025-2026", "hw-1"))
+    assertNotEquals(idA, syncRecordId(key, "hc", "STU_A", "2026-2027", "hw-1"))
+    assertFalse(idA.contains("STU_A") || idA.contains("hw-1") || idA.contains('|'))
+  }
+
+  @Test
+  fun backupSnapshotWithoutHomeworkCompletionsStaysSourceCompatibleAndForeignRowsAreSkipped() = runTest {
+    val legacy = UserLocalBackupSnapshot(
+      customEvents = emptyList(),
+      subjectGoals = emptyList(),
+      timetableTemplates = emptyMap(),
+      subjectColors = emptyMap(),
+    )
+    assertTrue(legacy.homeworkCompletions.isEmpty())
+
+    val relay = MemorySyncRelay()
+    val dev = FakeDeviceStorage(studentId = "STU_A")
+    val peer = FakeDeviceStorage(studentId = "STU_A")
+    val controller = newController(dev, relay, node = "device_backup_hc")
+    val peerSync = newController(peer, relay, node = "device_peer_hc")
+    assertNull(controller.syncNow().failure)
+    controller.onBackupImported(
+      "STU_A",
+      dev.sessionStore.dataEpoch.value,
+      legacy.copy(
+        homeworkCompletions = listOf(
+          HomeworkCompletionEntity("STU_A", "2025-2026", "hw-ok", false, 1L),
+          HomeworkCompletionEntity("STU_OTHER", "2025-2026", "hw-foreign", true, 1L),
+        ),
+      ),
+    )
+    assertNull(controller.syncNow().failure)
+    assertNull(peerSync.syncNow().failure)
+
+    assertEquals(listOf("STU_A|2025-2026|hw-ok"), peer.homeworkCompletions.keys.toList())
+    assertFalse(peer.homeworkCompletions.getValue("STU_A|2025-2026|hw-ok").done)
   }
 
   @Test

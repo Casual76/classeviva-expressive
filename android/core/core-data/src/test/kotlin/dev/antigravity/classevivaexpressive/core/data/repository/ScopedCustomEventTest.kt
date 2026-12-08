@@ -25,7 +25,7 @@ class ScopedCustomEventTest {
   private fun repository() = SchoolDataRepository(
     json = Json, snapshotCacheDao = mockk(), syncMetadataDao = mockk(), customEventDao = events,
     studentScoreDao = mockk(), downloadRecordDao = mockk(), seenGradeDao = mockk(), subjectGoalDao = mockk(),
-    changeHistoryDao = mockk(), gradeDao = mockk(), agendaDao = mockk(), agendaCategoryOverrideDao = mockk(),
+    changeHistoryDao = mockk(), gradeDao = mockk(), agendaDao = mockk(), agendaCategoryOverrideDao = mockk(), homeworkCompletionDao = mockk(),
     absenceDao = mockk(), communicationDao = mockk(), attachmentCacheDao = mockk(), materialDao = mockk(),
     documentDao = mockk(), syncCoordinator = mockk(), downloadManager = mockk(), sessionStore = store,
     schoolYearStore = mockk(), timetableTemplateStore = mockk(), capabilityResolver = mockk(),

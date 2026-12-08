@@ -18,6 +18,8 @@ import dev.antigravity.classevivaexpressive.core.database.database.CustomEventDa
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventEntity
 import dev.antigravity.classevivaexpressive.core.database.database.GradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SeenGradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.SeenGradeEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
@@ -124,6 +126,22 @@ internal data class GradeMetadataBackupEntry(
   val updatedAtEpochMillis: Long = 0L,
 )
 
+/**
+ * La spunta locale «Fatto» / «Da fare» di un compito dentro il file di backup.
+ *
+ * Tipo separato da `HomeworkCompletionEntity` per lo stesso motivo di [GradeBackupEntry]: il formato
+ * del file non deve diventare lo schema del database. Solo identita' e spunta, mai contenuti del
+ * registro.
+ */
+@Serializable
+internal data class HomeworkCompletionBackupEntry(
+  val studentId: String,
+  val schoolYearId: String,
+  val homeworkId: String,
+  val done: Boolean,
+  val updatedAtEpochMillis: Long = 0L,
+)
+
 @Serializable
 private data class AppBackupPayload(
   val version: Int = BackupVersion,
@@ -144,6 +162,9 @@ private data class AppBackupPayload(
   // Dalla versione 3, con lo stesso default vuoto: un file v2 decodifica senza.
   val agendaHistory: List<GradeHistoryBackupEntry> = emptyList(),
   val homeworkHistory: List<GradeHistoryBackupEntry> = emptyList(),
+  // Campo opzionale aggiunto senza cambiare versione: un file v1-v3 senza spunte decodifica con la
+  // lista vuota, e un'app precedente (ignoreUnknownKeys) legge un file nuovo ignorandole.
+  val homeworkCompletions: List<HomeworkCompletionBackupEntry> = emptyList(),
 )
 
 @Singleton
@@ -161,6 +182,7 @@ class DefaultAppBackupRepository @Inject constructor(
   private val snapshotCacheDao: SnapshotCacheDao,
   private val transactionRunner: BackupTransactionRunner,
   private val sessionStore: SessionStore,
+  private val homeworkCompletionDao: HomeworkCompletionDao,
   private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) : AppBackupRepository {
 
@@ -193,6 +215,7 @@ class DefaultAppBackupRepository @Inject constructor(
             subjectGoals = subjectGoalDao.getAll().filter { it.studentId == studentId },
             timetableTemplates = timetableTemplateStore.readAllTemplates(),
             subjectColors = settingsStore.readSettings().subjectColors,
+            homeworkCompletions = homeworkCompletionDao.getByStudent(studentId),
           )
           Triple(imported, sessionStore.dataEpoch.value, captured)
         }
@@ -244,6 +267,7 @@ class DefaultAppBackupRepository @Inject constructor(
           .map(ChangeHistoryEntity::toGradeBackup),
         homeworkHistory = changeHistoryDao.getAllByKind(HistoryKindHomework)
           .map(ChangeHistoryEntity::toGradeBackup),
+        homeworkCompletions = homeworkCompletionDao.getAll().map(HomeworkCompletionEntity::toBackup),
       ),
     )
   }
@@ -268,6 +292,11 @@ class DefaultAppBackupRepository @Inject constructor(
       changeHistoryDao.upsertAll(backup.gradeHistory.map { it.toEntity() })
       changeHistoryDao.upsertAll(backup.agendaHistory.map { it.toEntity(HistoryKindAgenda) })
       changeHistoryDao.upsertAll(backup.homeworkHistory.map { it.toEntity(HistoryKindHomework) })
+      homeworkCompletionDao.upsertAll(
+        backup.homeworkCompletions
+          .filter { it.studentId.isNotBlank() && it.schoolYearId.isNotBlank() && it.homeworkId.isNotBlank() }
+          .map(HomeworkCompletionBackupEntry::toEntity),
+      )
       backup.gradeMetadata.forEach { metadata -> snapshotCacheDao.upsert(metadata.toEntity()) }
       rebuildGradesSnapshot(gradeEntities)
     }
@@ -418,6 +447,22 @@ internal fun GradeBackupEntry.toEntity(): GradeEntity = GradeEntity(
   teacher = teacher,
   color = color,
   firstSeenAtMs = firstSeenAtMs,
+)
+
+internal fun HomeworkCompletionEntity.toBackup(): HomeworkCompletionBackupEntry = HomeworkCompletionBackupEntry(
+  studentId = studentId,
+  schoolYearId = schoolYearId,
+  homeworkId = homeworkId,
+  done = done,
+  updatedAtEpochMillis = updatedAtEpochMillis,
+)
+
+internal fun HomeworkCompletionBackupEntry.toEntity(): HomeworkCompletionEntity = HomeworkCompletionEntity(
+  studentId = studentId,
+  schoolYearId = schoolYearId,
+  homeworkId = homeworkId,
+  done = done,
+  updatedAtEpochMillis = updatedAtEpochMillis,
 )
 
 internal fun ChangeHistoryEntity.toGradeBackup(): GradeHistoryBackupEntry = GradeHistoryBackupEntry(

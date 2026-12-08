@@ -7,6 +7,8 @@ import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategor
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideEntity
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventDao
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventEntity
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalDao
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
@@ -118,10 +120,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * Le **sole 5 raccolte utente locali** sincronizzate in modo cifrato via `:engine-sync` e Account Pampa.
+ * Le **sole 6 raccolte utente locali** sincronizzate in modo cifrato via `:engine-sync` e Account Pampa.
  *
  * **Invariante di sicurezza:** credenziali Classeviva, token REST, cookie del portale, CIE e dati del
- * registro ufficiale non entrano MAI in questi spazi.
+ * registro ufficiale non entrano MAI in questi spazi. Per i compiti viaggia solo la spunta locale
+ * `{student_id, school_year_id, homework_id, done, removed}`: mai testo, materia o docente.
  */
 object UserLocalSyncSpaces {
   val CustomEvents: SyncSpaceId = SyncSpaceId("custom_events")
@@ -129,6 +132,7 @@ object UserLocalSyncSpaces {
   val TimetableOverrides: SyncSpaceId = SyncSpaceId("timetable_overrides")
   val SubjectColors: SyncSpaceId = SyncSpaceId("subject_colors")
   val AgendaCategoryOverrides: SyncSpaceId = SyncSpaceId("agenda_category_overrides")
+  val HomeworkCompletions: SyncSpaceId = SyncSpaceId("homework_completions")
 
   val All: List<SyncSpaceId> = listOf(
     CustomEvents,
@@ -136,6 +140,7 @@ object UserLocalSyncSpaces {
     TimetableOverrides,
     SubjectColors,
     AgendaCategoryOverrides,
+    HomeworkCompletions,
   )
 
   fun labelOf(space: SyncSpaceId): String = when (space) {
@@ -144,6 +149,7 @@ object UserLocalSyncSpaces {
     TimetableOverrides -> "Orario personalizzato"
     SubjectColors -> "Colori materie"
     AgendaCategoryOverrides -> "Categorie agenda"
+    HomeworkCompletions -> "Compiti svolti"
     else -> space.value
   }
 }
@@ -201,6 +207,8 @@ data class UserLocalBackupSnapshot(
   val subjectGoals: List<SubjectGoalEntity>,
   val timetableTemplates: Map<String, dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate>,
   val subjectColors: Map<String, Int>,
+  /** Dal 6° tipo user-local: default vuoto, cosi' i chiamanti e i backup precedenti restano validi. */
+  val homeworkCompletions: List<HomeworkCompletionEntity> = emptyList(),
 )
 
 /**
@@ -217,6 +225,8 @@ interface UserLocalSyncRecorder {
   suspend fun onSubjectColorChanged(studentId: String, subjectKey: String, argb: Int?)
   suspend fun onSubjectColorsReset(studentId: String, clearedKeys: Set<String>)
   suspend fun onAgendaCategoryOverrideSaved(studentId: String, schoolYearId: String, agendaItemId: String, category: AgendaCategory)
+  suspend fun onHomeworkCompletionSaved(studentId: String, schoolYearId: String, homeworkId: String, done: Boolean)
+  suspend fun onHomeworkCompletionDeleted(studentId: String, schoolYearId: String, homeworkId: String)
   fun beginLocalBulkWrite() {}
   fun markLocalWrite() {}
   fun endLocalBulkWrite() {}
@@ -234,6 +244,8 @@ interface UserLocalSyncRecorder {
       override suspend fun onSubjectColorChanged(studentId: String, subjectKey: String, argb: Int?) = Unit
       override suspend fun onSubjectColorsReset(studentId: String, clearedKeys: Set<String>) = Unit
       override suspend fun onAgendaCategoryOverrideSaved(studentId: String, schoolYearId: String, agendaItemId: String, category: AgendaCategory) = Unit
+      override suspend fun onHomeworkCompletionSaved(studentId: String, schoolYearId: String, homeworkId: String, done: Boolean) = Unit
+      override suspend fun onHomeworkCompletionDeleted(studentId: String, schoolYearId: String, homeworkId: String) = Unit
       override suspend fun onBackupImported(studentId: String, expectedDataEpoch: Long, snapshot: UserLocalBackupSnapshot) = Unit
       override suspend fun onClassevivaAccountCleared() = Unit
     }
@@ -571,8 +583,9 @@ class PampaUserSyncSealer(
 }
 
 /**
- * Motore e coordinatore della sincronizzazione cifrata multi-dispositivo per i **soli 5 tipi di dati utente locali**:
- * `custom_events`, `subject_goals`, `timetable_overrides`, `subject_colors`, `agenda_category_overrides`.
+ * Motore e coordinatore della sincronizzazione cifrata multi-dispositivo per i **soli 6 tipi di dati utente locali**:
+ * `custom_events`, `subject_goals`, `timetable_overrides`, `subject_colors`, `agenda_category_overrides`,
+ * `homework_completions`.
  *
  * Invarianti di concorrenza e sicurezza:
  * - `lifecycleMutex` non viene MAI tenuto durante I/O di rete (`syncAll`), `PampaAccount.token`/`appKey`
@@ -595,6 +608,7 @@ class UserLocalSyncController internal constructor(
   private val customEventDao: CustomEventDao,
   private val subjectGoalDao: SubjectGoalDao,
   private val agendaCategoryOverrideDao: AgendaCategoryOverrideDao,
+  private val homeworkCompletionDao: HomeworkCompletionDao,
   private val timetableTemplateStore: TimetableTemplateStore,
   private val settingsStore: SettingsStore,
   private val sessionStore: SessionStore,
@@ -618,6 +632,7 @@ class UserLocalSyncController internal constructor(
     customEventDao: CustomEventDao,
     subjectGoalDao: SubjectGoalDao,
     agendaCategoryOverrideDao: AgendaCategoryOverrideDao,
+    homeworkCompletionDao: HomeworkCompletionDao,
     timetableTemplateStore: TimetableTemplateStore,
     settingsStore: SettingsStore,
     sessionStore: SessionStore,
@@ -627,6 +642,7 @@ class UserLocalSyncController internal constructor(
     customEventDao = customEventDao,
     subjectGoalDao = subjectGoalDao,
     agendaCategoryOverrideDao = agendaCategoryOverrideDao,
+    homeworkCompletionDao = homeworkCompletionDao,
     timetableTemplateStore = timetableTemplateStore,
     settingsStore = settingsStore,
     sessionStore = sessionStore,
@@ -1058,7 +1074,7 @@ class UserLocalSyncController internal constructor(
   )
 
   /**
-   * Sincronizza adesso tutte le 5 raccolte utente locali:
+   * Sincronizza adesso tutte le 6 raccolte utente locali:
    * 1. fuori da `lifecycleMutex`: legge lo stato Pampa e deriva l'eventuale chiave HMAC vincolata all'account;
    * 2. sotto `lifecycleMutex` (veloce, locale): riverifica che l'account live non sia cambiato durante la
    *    sospensione (così un vecchio ID A non cancella mai il journal già attivato per B) e carica i dati locali;
@@ -1318,7 +1334,7 @@ class UserLocalSyncController internal constructor(
     }
   }
 
-  // --- Barriera bulk write (import backup) & registrazione delle 5 modifiche locali --------------------------------
+  // --- Barriera bulk write (import backup) & registrazione delle 6 modifiche locali --------------------------------
 
   override fun beginLocalBulkWrite() {
     activeLocalBulkWrites.incrementAndGet()
@@ -1501,6 +1517,42 @@ class UserLocalSyncController internal constructor(
     }
   }
 
+  override suspend fun onHomeworkCompletionSaved(
+    studentId: String,
+    schoolYearId: String,
+    homeworkId: String,
+    done: Boolean,
+  ) {
+    if (studentId.isBlank() || schoolYearId.isBlank() || homeworkId.isBlank()) return
+    runSyncWriteSafely(studentId) { bundle, idKey ->
+      val recordId = syncRecordId(idKey, "hc", studentId, schoolYearId, homeworkId)
+      val space = bundle.engine.space(UserLocalSyncSpaces.HomeworkCompletions)
+      space.edit(recordId) {
+        text(FieldStudentId, studentId)
+        text(FieldSchoolYearId, schoolYearId)
+        text(FieldHomeworkId, homeworkId)
+        bool(FieldDone, done)
+        bool(FieldRemoved, false)
+      }
+      recordLocalAppliedStampLocked(bundle.store, space, UserLocalSyncSpaces.HomeworkCompletions, studentId, recordId, recordId)
+    }
+  }
+
+  override suspend fun onHomeworkCompletionDeleted(studentId: String, schoolYearId: String, homeworkId: String) {
+    if (studentId.isBlank() || schoolYearId.isBlank() || homeworkId.isBlank()) return
+    runSyncWriteSafely(studentId) { bundle, idKey ->
+      val recordId = syncRecordId(idKey, "hc", studentId, schoolYearId, homeworkId)
+      val space = bundle.engine.space(UserLocalSyncSpaces.HomeworkCompletions)
+      space.edit(recordId) {
+        text(FieldStudentId, studentId)
+        text(FieldSchoolYearId, schoolYearId)
+        text(FieldHomeworkId, homeworkId)
+        bool(FieldRemoved, true)
+      }
+      recordLocalAppliedStampLocked(bundle.store, space, UserLocalSyncSpaces.HomeworkCompletions, studentId, recordId, null)
+    }
+  }
+
   override suspend fun onBackupImported(
     studentId: String,
     expectedDataEpoch: Long,
@@ -1572,6 +1624,22 @@ class UserLocalSyncController internal constructor(
           bool(FieldRemoved, false)
         }
         recordLocalAppliedStampLocked(bundle.store, scSpace, UserLocalSyncSpaces.SubjectColors, studentId, recordId, recordId)
+      }
+
+      val hcSpace = bundle.engine.space(UserLocalSyncSpaces.HomeworkCompletions)
+      for (completion in snapshot.homeworkCompletions) {
+        // Isolamento per studente: una riga di un altro profilo presente nel backup non viaggia mai.
+        if (completion.studentId != studentId) continue
+        if (completion.schoolYearId.isBlank() || completion.homeworkId.isBlank()) continue
+        val recordId = syncRecordId(idKey, "hc", studentId, completion.schoolYearId, completion.homeworkId)
+        hcSpace.edit(recordId) {
+          text(FieldStudentId, studentId)
+          text(FieldSchoolYearId, completion.schoolYearId)
+          text(FieldHomeworkId, completion.homeworkId)
+          bool(FieldDone, completion.done)
+          bool(FieldRemoved, false)
+        }
+        recordLocalAppliedStampLocked(bundle.store, hcSpace, UserLocalSyncSpaces.HomeworkCompletions, studentId, recordId, recordId)
       }
     }
   }
@@ -1822,6 +1890,23 @@ class UserLocalSyncController internal constructor(
           bool(FieldRemoved, false)
         }
         recordLocalAppliedStampLocked(bundle.store, acSpace, UserLocalSyncSpaces.AgendaCategoryOverrides, studentId, recordId, recordId)
+      }
+    }
+
+    // 6. Homework completions (solo la spunta locale, mai contenuti del registro)
+    val hcSpace = bundle.engine.space(UserLocalSyncSpaces.HomeworkCompletions)
+    for (completion in homeworkCompletionDao.getByStudent(studentId)) {
+      if (completion.schoolYearId.isBlank() || completion.homeworkId.isBlank()) continue
+      val recordId = syncRecordId(idKey, "hc", studentId, completion.schoolYearId, completion.homeworkId)
+      if (shouldSeed(UserLocalSyncSpaces.HomeworkCompletions, recordId)) {
+        hcSpace.edit(recordId) {
+          text(FieldStudentId, studentId)
+          text(FieldSchoolYearId, completion.schoolYearId)
+          text(FieldHomeworkId, completion.homeworkId)
+          bool(FieldDone, completion.done)
+          bool(FieldRemoved, false)
+        }
+        recordLocalAppliedStampLocked(bundle.store, hcSpace, UserLocalSyncSpaces.HomeworkCompletions, studentId, recordId, recordId)
       }
     }
   }
@@ -2082,6 +2167,44 @@ class UserLocalSyncController internal constructor(
             updatedAtEpochMillis = doc.latestStamp.millis.takeIf { it > 0L } ?: wall(),
           ),
         )
+      }
+
+      if (!isBundleStillCurrent(prepared.generation, prepared.abortEpoch)) {
+        return@commitAccountWork MaterializationAttempt.AbortedByWipe
+      }
+
+      // 6. Homework completions (solo delta)
+      val hcSnap = snapshot.getValue(UserLocalSyncSpaces.HomeworkCompletions)
+      for ((_, doc) in hcSnap.deltaAlive) {
+        val schoolYearId = doc.text(FieldSchoolYearId)?.takeIf(String::isNotBlank) ?: continue
+        val homeworkId = doc.text(FieldHomeworkId)?.takeIf(String::isNotBlank) ?: continue
+        val done = doc.bool(FieldDone) ?: continue
+        homeworkCompletionDao.upsert(
+          HomeworkCompletionEntity(
+            studentId = studentId,
+            schoolYearId = schoolYearId,
+            homeworkId = homeworkId,
+            done = done,
+            updatedAtEpochMillis = doc.latestStamp.millis.takeIf { it > 0L } ?: wall(),
+          ),
+        )
+      }
+      if (hcSnap.deltaRemoved.isNotEmpty() || hcSnap.purgedKeys.isNotEmpty()) {
+        for (doc in hcSnap.deltaRemoved.values) {
+          // Un record cancellato a livello di relay puo' non avere piu' campi: lo copre il giro per recordId sotto.
+          if (doc.text(FieldStudentId) != studentId) continue
+          val schoolYearId = doc.text(FieldSchoolYearId)?.takeIf(String::isNotBlank) ?: continue
+          val homeworkId = doc.text(FieldHomeworkId)?.takeIf(String::isNotBlank) ?: continue
+          homeworkCompletionDao.delete(studentId, schoolYearId, homeworkId)
+        }
+        if (idKey != null) {
+          for (local in homeworkCompletionDao.getByStudent(studentId)) {
+            val recordId = syncRecordId(idKey, "hc", studentId, local.schoolYearId, local.homeworkId)
+            if (recordId !in hcSnap.allAliveKeys && (recordId in hcSnap.deltaRemoved || recordId in hcSnap.purgedKeys)) {
+              homeworkCompletionDao.delete(studentId, local.schoolYearId, local.homeworkId)
+            }
+          }
+        }
       }
 
       MaterializationAttempt.Committed(
@@ -2412,6 +2535,8 @@ class UserLocalSyncController internal constructor(
     const val FieldSubjectKey = "subject_key"
     const val FieldArgb = "argb"
     const val FieldAgendaItemId = "agenda_item_id"
+    const val FieldHomeworkId = "homework_id"
+    const val FieldDone = "done"
     const val FieldRemoved = "removed"
   }
 }

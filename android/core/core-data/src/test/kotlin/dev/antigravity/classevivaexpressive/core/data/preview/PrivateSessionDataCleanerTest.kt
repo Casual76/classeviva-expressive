@@ -5,6 +5,7 @@ import android.content.Context
 import dev.antigravity.classevivaexpressive.core.database.database.AttachmentCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.DownloadRecordDao
 import dev.antigravity.classevivaexpressive.core.database.database.DownloadRecordEntity
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -31,16 +32,18 @@ class PrivateSessionDataCleanerTest {
     val attachments = mockk<AttachmentCacheDao>(relaxed = true)
     val records = mockk<DownloadRecordDao>(relaxed = true)
     val downloads = mockk<DownloadManager>(relaxed = true)
+    val completions = mockk<HomeworkCompletionDao>(relaxed = true)
     every { context.filesDir } returns temporaryFolder.newFolder("resilient-files")
     every { context.getExternalFilesDir(any()) } returns temporaryFolder.newFolder("resilient-downloads")
     every { assets.clearStudent("student-a") } throws java.io.IOException("storage unavailable")
     coEvery { records.getByPrefix(any()) } returns emptyList()
 
-    val error = runCatching { PrivateSessionDataCleaner(context, assets, attachments, records, downloads).clear("student-a") }.exceptionOrNull()
+    val error = runCatching { PrivateSessionDataCleaner(context, assets, attachments, records, downloads, completions).clear("student-a") }.exceptionOrNull()
 
     assertEquals("storage unavailable", error?.message)
     coVerify(exactly = 1) { attachments.deleteByPrefix("student-a::") }
     coVerify(exactly = 1) { records.deleteByPrefix("student-a::") }
+    coVerify(exactly = 1) { completions.deleteAllForStudent("student-a") }
   }
 
   @Test
@@ -50,6 +53,7 @@ class PrivateSessionDataCleanerTest {
     val attachmentCacheDao = mockk<AttachmentCacheDao>(relaxed = true)
     val downloadRecordDao = mockk<DownloadRecordDao>(relaxed = true)
     val downloadManager = mockk<DownloadManager>(relaxed = true)
+    val homeworkCompletionDao = mockk<HomeworkCompletionDao>(relaxed = true)
     val filesDirectory = temporaryFolder.newFolder("files")
     val downloadsDirectory = temporaryFolder.newFolder("downloads")
     every { context.filesDir } returns filesDirectory
@@ -76,6 +80,7 @@ class PrivateSessionDataCleanerTest {
       attachmentCacheDao = attachmentCacheDao,
       downloadRecordDao = downloadRecordDao,
       downloadManager = downloadManager,
+      homeworkCompletionDao = homeworkCompletionDao,
     )
 
     cleaner.clear("student-a")
@@ -90,5 +95,7 @@ class PrivateSessionDataCleanerTest {
     coVerify(exactly = 1) { downloadRecordDao.deleteByPrefix("student-a::") }
     coVerify(exactly = 0) { attachmentCacheDao.clearAll() }
     coVerify(exactly = 0) { downloadRecordDao.clearAll() }
+    coVerify(exactly = 1) { homeworkCompletionDao.deleteAllForStudent("student-a") }
+    coVerify(exactly = 0) { homeworkCompletionDao.deleteAll() }
   }
 }

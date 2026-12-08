@@ -52,9 +52,22 @@ internal fun resolveAppLink(rawUri: String): AppLink? = runCatching {
     "/meetings" -> "meetings"
     "/settings" -> "settings"
     "/assistant" -> value("conversationId")?.let { "assistant/${encodeAppLinkArgument(it)}" } ?: "assistant"
-    else -> return null
+    "/analytics" -> AnalyticsRouteName
+    // La Scheda Materia ha bisogno della sua materia: `/subject/{key}` o `/subject?subjectKey=`.
+    "/subject" -> value(SubjectRouteArgument)?.let(::subjectRoute) ?: return null
+    else -> subjectKeyFromPath(uri.rawPath)?.let(::subjectRoute) ?: return null
   }
   AppLink(target, value("studentId"), value("schoolYearId"))
 }.getOrNull()
 
-private fun encodeAppLinkArgument(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+/**
+ * La chiave di `/subject/{key}`: un solo segmento, non vuoto. Nel percorso `+` resta un `+`, e un
+ * `%2F` codificato resta parte della chiave invece di aprire un altro segmento.
+ */
+private fun subjectKeyFromPath(rawPath: String?): String? {
+  val raw = rawPath?.removePrefix("/subject/")?.takeIf { it != rawPath } ?: return null
+  if (raw.isEmpty() || '/' in raw) return null
+  return URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8").takeIf(String::isNotBlank)
+}
+
+internal fun encodeAppLinkArgument(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

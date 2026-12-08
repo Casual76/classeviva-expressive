@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.antigravity.classevivaexpressive.core.database.database.AttachmentCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.DownloadRecordDao
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -156,6 +157,7 @@ class PrivateSessionDataCleaner @Inject constructor(
   private val attachmentCacheDao: AttachmentCacheDao,
   private val downloadRecordDao: DownloadRecordDao,
   private val downloadManager: DownloadManager,
+  private val homeworkCompletionDao: HomeworkCompletionDao,
 ) {
   fun markNotificationSessionActive(studentId: String?) {
     runCatching {
@@ -195,6 +197,9 @@ class PrivateSessionDataCleaner @Inject constructor(
     }
     attempt { attachmentCacheDao.deleteByPrefix("$targetStudentId::") }
     attempt { downloadRecordDao.deleteByPrefix(downloadPrefix) }
+    // Le spunte locali «Fatto» / «Da fare» dei compiti sono dati dello studente che esce: via solo
+    // le sue, mai quelle di un altro profilo (con l'Account Pampa tornano dal sync al nuovo accesso).
+    attempt { homeworkCompletionDao.deleteAllForStudent(targetStudentId) }
     failure?.let { throw it }
   }
 }

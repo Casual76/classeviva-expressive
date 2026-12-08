@@ -156,6 +156,25 @@ data class AgendaCategoryOverrideEntity(
   val updatedAtEpochMillis: Long,
 )
 
+/**
+ * La spunta locale «Fatto» / «Da fare» di un compito.
+ *
+ * E' un dato **dell'utente**, non del registro: non viene mai inviato a Classeviva e, quando
+ * esiste, sovrascrive `Homework.done` ovunque il compito venga mostrato. Isolata per studente e
+ * per anno scolastico come gli override di categoria dell'agenda.
+ */
+@Entity(
+  tableName = "homework_completions",
+  primaryKeys = ["studentId", "schoolYearId", "homeworkId"],
+)
+data class HomeworkCompletionEntity(
+  val studentId: String,
+  val schoolYearId: String,
+  val homeworkId: String,
+  val done: Boolean,
+  val updatedAtEpochMillis: Long,
+)
+
 @Serializable
 @Entity(tableName = "absences")
 data class AbsenceEntity(
@@ -466,6 +485,41 @@ interface AgendaCategoryOverrideDao {
 }
 
 @Dao
+interface HomeworkCompletionDao {
+  @Query("SELECT * FROM homework_completions WHERE studentId = :studentId AND schoolYearId = :schoolYearId")
+  fun observeForScope(studentId: String, schoolYearId: String): Flow<List<HomeworkCompletionEntity>>
+
+  @Query("SELECT * FROM homework_completions WHERE studentId = :studentId AND schoolYearId = :schoolYearId")
+  suspend fun getForScope(studentId: String, schoolYearId: String): List<HomeworkCompletionEntity>
+
+  /** Tutte le spunte di ogni studente e ogni anno, per il backup (come voti e obiettivi). */
+  @Query("SELECT * FROM homework_completions ORDER BY studentId ASC, schoolYearId ASC, homeworkId ASC")
+  suspend fun getAll(): List<HomeworkCompletionEntity>
+
+  /** Tutte le spunte di uno studente, di ogni anno: serve al seeding del sync e al backup. */
+  @Query("SELECT * FROM homework_completions WHERE studentId = :studentId")
+  suspend fun getByStudent(studentId: String): List<HomeworkCompletionEntity>
+
+  @Query("SELECT * FROM homework_completions WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND homeworkId = :homeworkId LIMIT 1")
+  suspend fun getOne(studentId: String, schoolYearId: String, homeworkId: String): HomeworkCompletionEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(entity: HomeworkCompletionEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(entities: List<HomeworkCompletionEntity>)
+
+  @Query("DELETE FROM homework_completions WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND homeworkId = :homeworkId")
+  suspend fun delete(studentId: String, schoolYearId: String, homeworkId: String)
+
+  @Query("DELETE FROM homework_completions WHERE studentId = :studentId")
+  suspend fun deleteAllForStudent(studentId: String)
+
+  @Query("DELETE FROM homework_completions")
+  suspend fun deleteAll()
+}
+
+@Dao
 interface AbsenceDao {
   @Query("SELECT * FROM absences WHERE studentId = :studentId AND schoolYearId = :schoolYearId ORDER BY date DESC")
   fun observeByYear(studentId: String, schoolYearId: String): Flow<List<AbsenceEntity>>
@@ -598,6 +652,7 @@ interface AttachmentCacheDao {
     GradeEntity::class,
     AgendaItemEntity::class,
     AgendaCategoryOverrideEntity::class,
+    HomeworkCompletionEntity::class,
     AbsenceEntity::class,
     CommunicationEntity::class,
     MaterialEntity::class,
@@ -608,7 +663,7 @@ interface AttachmentCacheDao {
     AssistantMessageEntity::class,
     AssistantRunEntity::class,
   ],
-  version = 13,
+  version = 14,
   exportSchema = true,
   // 11 -> 12 aggiunge solo le tre tabelle dell'assistente: Room la deriva dallo schema esportato.
   autoMigrations = [AutoMigration(from = 11, to = 12)],
@@ -625,6 +680,7 @@ abstract class SchoolDatabase : RoomDatabase() {
   abstract fun gradeDao(): GradeDao
   abstract fun agendaDao(): AgendaDao
   abstract fun agendaCategoryOverrideDao(): AgendaCategoryOverrideDao
+  abstract fun homeworkCompletionDao(): HomeworkCompletionDao
   abstract fun absenceDao(): AbsenceDao
   abstract fun communicationDao(): CommunicationDao
   abstract fun materialDao(): MaterialDao
@@ -803,6 +859,41 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
   }
 }
 
+/**
+ * Le spunte locali «Fatto» / «Da fare» dei compiti.
+ *
+ * Solo una tabella nuova: nessun dato esistente viene toccato. `IF NOT EXISTS` perche' la
+ * migrazione deve poter essere rigiocata senza danni. Lo schema deve combaciare colonna per colonna
+ * con [HomeworkCompletionEntity] (Room lo valida all'apertura).
+ */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+  override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS `homework_completions` (
+        `studentId` TEXT NOT NULL,
+        `schoolYearId` TEXT NOT NULL,
+        `homeworkId` TEXT NOT NULL,
+        `done` INTEGER NOT NULL,
+        `updatedAtEpochMillis` INTEGER NOT NULL,
+        PRIMARY KEY(`studentId`, `schoolYearId`, `homeworkId`)
+      )
+      """.trimIndent(),
+    )
+  }
+}
+
+/** Tutte le migrazioni manuali, in ordine: unica lista usata dal builder del database. */
+val SchoolDatabaseMigrations: Array<Migration> = arrayOf(
+  MIGRATION_6_7,
+  MIGRATION_7_8,
+  MIGRATION_8_9,
+  MIGRATION_9_10,
+  MIGRATION_10_11,
+  MIGRATION_12_13,
+  MIGRATION_13_14,
+)
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -811,7 +902,7 @@ object DatabaseModule {
   fun provideDatabase(@ApplicationContext context: Context): SchoolDatabase {
     return Room
       .databaseBuilder(context, SchoolDatabase::class.java, "classeviva_expressive_native.db")
-      .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_12_13)
+      .addMigrations(*SchoolDatabaseMigrations)
       .build()
   }
 
@@ -848,6 +939,10 @@ object DatabaseModule {
   @Provides
   fun provideAgendaCategoryOverrideDao(database: SchoolDatabase): AgendaCategoryOverrideDao =
     database.agendaCategoryOverrideDao()
+
+  @Provides
+  fun provideHomeworkCompletionDao(database: SchoolDatabase): HomeworkCompletionDao =
+    database.homeworkCompletionDao()
 
   @Provides
   fun provideAbsenceDao(database: SchoolDatabase): AbsenceDao = database.absenceDao()

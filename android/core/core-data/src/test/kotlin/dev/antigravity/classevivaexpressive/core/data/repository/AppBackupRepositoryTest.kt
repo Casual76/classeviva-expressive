@@ -10,6 +10,8 @@ import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistory
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventDao
 import dev.antigravity.classevivaexpressive.core.database.database.GradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SeenGradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
@@ -66,6 +68,7 @@ class AppBackupRepositoryTest {
   private val gradeDao = mockk<GradeDao>(relaxed = true)
   private val changeHistoryDao = mockk<ChangeHistoryDao>(relaxed = true)
   private val snapshotCacheDao = mockk<SnapshotCacheDao>(relaxed = true)
+  private val homeworkCompletionDao = mockk<HomeworkCompletionDao>(relaxed = true)
 
   /** Esegue il blocco e registra che c'e' stata una transazione: basta a provare l'atomicita'. */
   private class RecordingTransactionRunner : BackupTransactionRunner {
@@ -98,6 +101,7 @@ class AppBackupRepositoryTest {
     snapshotCacheDao = snapshotCacheDao,
     transactionRunner = transactionRunner,
     sessionStore = sessionStore,
+    homeworkCompletionDao = homeworkCompletionDao,
   )
 
   private fun grade(
@@ -134,6 +138,63 @@ class AppBackupRepositoryTest {
     coEvery { studentScoreDao.getAll() } returns emptyList()
     coEvery { changeHistoryDao.getAllByKind(any()) } returns emptyList()
     coEvery { snapshotCacheDao.getByKeys(any()) } returns emptyList()
+    coEvery { homeworkCompletionDao.getAll() } returns emptyList()
+    coEvery { homeworkCompletionDao.getByStudent(any()) } returns emptyList()
+  }
+
+  @Test
+  fun homeworkCompletionsRoundTripThroughExportAndImportInsideTheTransaction() = runTest {
+    val completions = listOf(
+      HomeworkCompletionEntity("student-1", "2025-2026", "hw-1", done = true, updatedAtEpochMillis = 1_760_000_000_000L),
+      HomeworkCompletionEntity("student-1", "2025-2026", "hw-2", done = false, updatedAtEpochMillis = 1_760_000_100_000L),
+    )
+    stubEmptyStores()
+    coEvery { homeworkCompletionDao.getAll() } returns completions
+
+    val payload = repository().exportBackup().getOrThrow()
+    // Nel file viaggiano solo identita' e spunta, mai testo del compito.
+    assertTrue(payload.contains("\"homeworkCompletions\""))
+
+    val restored = slot<List<HomeworkCompletionEntity>>()
+    var writtenInsideTransaction = false
+    coEvery { homeworkCompletionDao.upsertAll(capture(restored)) } answers {
+      writtenInsideTransaction = transactionRunner.inside
+    }
+    repository().importBackup(payload).getOrThrow()
+
+    assertEquals(completions, restored.captured)
+    assertTrue("le spunte vanno scritte dentro la transazione", writtenInsideTransaction)
+  }
+
+  @Test
+  fun v3PayloadWithoutHomeworkCompletionsStillImports() = runTest {
+    stubEmptyStores()
+    val v3 = """
+      {
+        "version": 3,
+        "exportedAtEpochMillis": 1700000000000,
+        "settings": {},
+        "customEvents": [],
+        "agendaHistory": [],
+        "homeworkHistory": []
+      }
+    """.trimIndent()
+    val restored = slot<List<HomeworkCompletionEntity>>()
+    coEvery { homeworkCompletionDao.upsertAll(capture(restored)) } returns Unit
+
+    val summary = repository().importBackup(v3).getOrThrow()
+
+    assertTrue(summary.settingsImported)
+    assertTrue(restored.captured.isEmpty())
+  }
+
+  @Test
+  fun homeworkCompletionEntryDecodesWithoutTimestamp() {
+    val entry = json.decodeFromString<HomeworkCompletionBackupEntry>(
+      """{"studentId":"student-1","schoolYearId":"2025-2026","homeworkId":"hw-1","done":true}""",
+    )
+    assertEquals(0L, entry.updatedAtEpochMillis)
+    assertEquals(HomeworkCompletionEntity("student-1", "2025-2026", "hw-1", true, 0L), entry.toEntity())
   }
 
   @Test

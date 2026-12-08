@@ -36,6 +36,7 @@ class SchoolDashboardRepositoryTest {
   private val seen = mockk<SeenGradeDao>()
   private val customEvents = mockk<CustomEventDao>()
   private val overrides = mockk<AgendaCategoryOverrideDao>()
+  private val completions = mockk<HomeworkCompletionDao>()
   private val sync = mockk<SchoolSyncCoordinator>()
   private val timetable = mockk<PredictiveTimetableUseCase>()
 
@@ -51,6 +52,7 @@ class SchoolDashboardRepositoryTest {
     every { seen.observeByStudent(any()) } returns flowOf(emptyList())
     every { customEvents.observeAll() } returns flowOf(emptyList())
     every { overrides.observeByYear(any(), any()) } returns flowOf(emptyList())
+    every { completions.observeForScope(any(), any()) } returns flowOf(emptyList())
     every { sync.syncStatus } returns MutableStateFlow(SyncStatus())
     every { timetable.generateTimetableTemplate(any()) } returns TimetableTemplate()
     every { timetable.getScheduleForDate(any(), any()) } returns emptyList()
@@ -61,7 +63,7 @@ class SchoolDashboardRepositoryTest {
   ) = SchoolDataRepository(
     json = Json, snapshotCacheDao = cache, syncMetadataDao = mockk(), customEventDao = customEvents,
     studentScoreDao = mockk(), downloadRecordDao = mockk(), seenGradeDao = seen, subjectGoalDao = mockk(),
-    changeHistoryDao = history, gradeDao = grades, agendaDao = agenda, agendaCategoryOverrideDao = overrides,
+    changeHistoryDao = history, gradeDao = grades, agendaDao = agenda, agendaCategoryOverrideDao = overrides, homeworkCompletionDao = completions,
     absenceDao = absences, communicationDao = communications, attachmentCacheDao = mockk(), materialDao = mockk(),
     documentDao = documents, syncCoordinator = sync, downloadManager = mockk(), sessionStore = store,
     schoolYearStore = schoolYears, timetableTemplateStore = mockk(), capabilityResolver = mockk(),

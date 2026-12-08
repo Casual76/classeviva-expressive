@@ -1013,6 +1013,17 @@ interface HomeworkRepository {
   suspend fun getHomeworkDetail(id: String): Result<HomeworkDetail>
   suspend fun submitHomework(submission: HomeworkSubmission): Result<HomeworkSubmissionReceipt>
   suspend fun queueAttachmentDownload(attachment: RemoteAttachment): Result<Long>
+
+  /**
+   * Segna un compito come «Fatto» / «Da fare» solo su questo dispositivo (e sui dispositivi
+   * dello stesso utente via sync user-local). Il registro non viene mai toccato: la spunta locale
+   * sovrascrive [Homework.done] ovunque il compito venga mostrato.
+   */
+  suspend fun setHomeworkDone(homeworkId: String, done: Boolean) {}
+
+  /** Scarica (o riusa dalla cache privata) l'allegato di un compito e ne restituisce il percorso locale. */
+  suspend fun resolveAttachmentLocalPath(attachment: RemoteAttachment): Result<String> =
+    Result.failure(UnsupportedOperationException("Attachment download unavailable"))
 }
 
 interface CommunicationsRepository {

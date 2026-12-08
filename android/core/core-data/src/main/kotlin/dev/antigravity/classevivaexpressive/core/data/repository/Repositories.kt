@@ -45,6 +45,8 @@ import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategor
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaItemEntity
 import dev.antigravity.classevivaexpressive.core.database.database.GradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
 import dev.antigravity.classevivaexpressive.core.database.database.AttachmentCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.AttachmentCacheEntity
@@ -535,6 +537,7 @@ class SchoolDataRepository @Inject constructor(
   private val gradeDao: GradeDao,
   private val agendaDao: AgendaDao,
   private val agendaCategoryOverrideDao: AgendaCategoryOverrideDao,
+  private val homeworkCompletionDao: HomeworkCompletionDao,
   private val absenceDao: AbsenceDao,
   private val communicationDao: CommunicationDao,
   private val attachmentCacheDao: AttachmentCacheDao,
@@ -1059,9 +1062,42 @@ class SchoolDataRepository @Inject constructor(
       observeYearScopedValue(HomeworkSection, emptyList<Homework>()),
       observeDbAgenda(),
       observeHomeworkHistory(),
-    ) { homeworks, agenda, homeworkHistory ->
-      enrichHomeworksFromAgenda(homeworks, agenda, homeworkHistory)
+      observeHomeworkCompletions(),
+    ) { homeworks, agenda, homeworkHistory, completions ->
+      // La spunta locale «Fatto» / «Da fare» vince sul registro: da qui si propaga da sola ad
+      // Agenda (mergeHomeworksIntoAgenda), Home (upcomingOpenAgendaItems), Hub «Altro» e widget.
+      applyHomeworkCompletions(enrichHomeworksFromAgenda(homeworks, agenda, homeworkHistory), completions)
     }.flowOn(Dispatchers.Default)
+  }
+
+  /** Le spunte locali dei compiti dello studente e dell'anno selezionati. */
+  private fun observeHomeworkCompletions(): Flow<List<HomeworkCompletionEntity>> {
+    return combine(sessionStore.session, schoolYearStore.observeSelectedSchoolYear()) { session, schoolYear ->
+      session to schoolYear
+    }.flatMapLatest { (session, schoolYear) ->
+      val studentId = session?.studentId?.takeIf(String::isNotBlank) ?: return@flatMapLatest flowOf(emptyList())
+      homeworkCompletionDao.observeForScope(studentId, schoolYear.id)
+    }
+  }
+
+  override suspend fun setHomeworkDone(homeworkId: String, done: Boolean) {
+    require(homeworkId.isNotBlank()) { "homework_id_required" }
+    val work = sessionStore.captureAccountWork(allowOffline = true)
+    sessionStore.commitAccountWork(work) {
+    val session = work.session
+    val schoolYear = schoolYearStore.selectedSchoolYear()
+    homeworkCompletionDao.upsert(
+      HomeworkCompletionEntity(
+        studentId = session.studentId,
+        schoolYearId = schoolYear.id,
+        homeworkId = homeworkId,
+        done = done,
+        updatedAtEpochMillis = System.currentTimeMillis(),
+      ),
+    )
+    userLocalSync.onHomeworkCompletionSaved(session.studentId, schoolYear.id, homeworkId, done)
+    notifyExternalDashboardInvalidators()
+    }
   }
 
   /** Le versioni precedenti dei compiti della sezione Compiti, per id, dalla piu' recente. */
@@ -1165,6 +1201,11 @@ class SchoolDataRepository @Inject constructor(
     queueDownloadInternal(attachment.url!!, attachment.name, attachment.mimeType)
   }
 
+  /**
+   * Unica pipeline di download + cache privata per studente degli allegati: implementa insieme
+   * `CommunicationsRepository.resolveAttachmentLocalPath` e `HomeworkRepository.resolveAttachmentLocalPath`,
+   * cosi' gli allegati dei compiti riusano autenticazione, `attachment_cache` e pulizia al logout della Bacheca.
+   */
   override suspend fun resolveAttachmentLocalPath(attachment: RemoteAttachment): Result<String> = runCatching {
     require(!attachment.url.isNullOrBlank()) { "Nessun URL disponibile per l'allegato." }
     val work = sessionStore.captureAccountWork(allowOffline = true)
@@ -1966,6 +2007,22 @@ internal fun AgendaItemEntity.toAgendaItem(
   createdAt = createdAt ?: fallbackCreatedAt,
   history = history,
 )
+
+/**
+ * Applica le spunte locali «Fatto» / «Da fare»: quando esiste una riga per l'id del compito, il suo
+ * `done` sostituisce quello del registro; gli altri compiti restano come sono, nello stesso ordine.
+ */
+internal fun applyHomeworkCompletions(
+  homeworks: List<Homework>,
+  completions: List<HomeworkCompletionEntity>,
+): List<Homework> {
+  if (completions.isEmpty()) return homeworks
+  val doneById = completions.associate { it.homeworkId to it.done }
+  return homeworks.map { homework ->
+    val done = doneById[homework.id] ?: return@map homework
+    if (done == homework.done) homework else homework.copy(done = done)
+  }
+}
 
 internal fun applyAgendaCategoryOverrides(
   items: List<AgendaItem>,
