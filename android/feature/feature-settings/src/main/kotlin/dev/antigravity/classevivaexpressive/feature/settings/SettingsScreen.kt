@@ -69,17 +69,45 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.HomeworkChan
 import dev.antigravity.classevivaexpressive.core.data.notifications.LiveTimetableChannelId
 import dev.antigravity.classevivaexpressive.core.data.notifications.NotesChannelId
 import dev.antigravity.classevivaexpressive.core.data.notifications.TestChannelId
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncController
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncUiState
+import dev.antigravity.classevivaexpressive.core.data.sync.UserSyncConflictItem
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalSharedAppearanceLayer
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.appearancePatchForEngineChange
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.applyingEngineAppearance
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.expressiveAccentPresets
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.remainingLocalOverridesAfterFollowShared
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.sharedAppearanceOrigin
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.shownEngineSettings
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectBlock
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatchDot
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatches
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toEngine
+import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.ui.PampaAccountLabels
+import dev.antigravity.fluidengine.account.ui.PampaAccountRow
+import dev.antigravity.fluidengine.account.ui.openPampaAccountAction
+import dev.antigravity.fluidengine.feedback.FluidFeedbackLabels
+import dev.antigravity.fluidengine.feedback.FluidFeedbackRow
+import dev.antigravity.fluidengine.feedback.LocalFluidFeedback
+import dev.antigravity.fluidengine.revisions.FluidVersion
+import dev.antigravity.fluidengine.revisions.FluidVersionChoice
+import dev.antigravity.fluidengine.revisions.FluidVersionChoiceSheet
+import dev.antigravity.fluidengine.revisions.FluidVersionDecision
+import dev.antigravity.fluidengine.revisions.FluidVersionLabels
+import dev.antigravity.fluidengine.security.FluidAppLockSettingsGroup
+import dev.antigravity.fluidengine.security.FluidSecurityLabels
+import dev.antigravity.fluidengine.security.LocalFluidAppLock
+import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
+import dev.antigravity.fluidengine.sync.SyncResolution
+import dev.antigravity.fluidengine.ui.theme.FluidSyncAction
+import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
@@ -124,6 +152,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCenter
@@ -271,25 +301,78 @@ data class SettingsUiState(
 )
 
 @HiltViewModel
-class SettingsViewModel @Inject constructor(
+class SettingsViewModel private constructor(
   private val settingsRepository: SettingsRepository,
   private val authRepository: AuthRepository,
   private val schoolYearRepository: SchoolYearRepository,
   private val capabilityResolver: CapabilityResolver,
   private val appBackupRepository: AppBackupRepository,
-  @param:ApplicationContext private val applicationContext: Context,
+  private val applicationContext: Context,
   gradesRepository: GradesRepository,
   lessonsRepository: LessonsRepository,
+  private val userLocalSyncController: UserLocalSyncController?,
+  @Suppress("UNUSED_PARAMETER") constructorMarker: Byte,
 ) : ViewModel() {
+
+  @Inject
+  constructor(
+    settingsRepository: SettingsRepository,
+    authRepository: AuthRepository,
+    schoolYearRepository: SchoolYearRepository,
+    capabilityResolver: CapabilityResolver,
+    appBackupRepository: AppBackupRepository,
+    @ApplicationContext applicationContext: Context,
+    gradesRepository: GradesRepository,
+    lessonsRepository: LessonsRepository,
+    userLocalSyncController: UserLocalSyncController,
+  ) : this(
+    settingsRepository = settingsRepository,
+    authRepository = authRepository,
+    schoolYearRepository = schoolYearRepository,
+    capabilityResolver = capabilityResolver,
+    appBackupRepository = appBackupRepository,
+    applicationContext = applicationContext,
+    gradesRepository = gradesRepository,
+    lessonsRepository = lessonsRepository,
+    userLocalSyncController = userLocalSyncController,
+    constructorMarker = 0,
+  )
+
+  constructor(
+    settingsRepository: SettingsRepository,
+    authRepository: AuthRepository,
+    schoolYearRepository: SchoolYearRepository,
+    capabilityResolver: CapabilityResolver,
+    appBackupRepository: AppBackupRepository,
+    applicationContext: Context,
+    gradesRepository: GradesRepository,
+    lessonsRepository: LessonsRepository,
+  ) : this(
+    settingsRepository = settingsRepository,
+    authRepository = authRepository,
+    schoolYearRepository = schoolYearRepository,
+    capabilityResolver = capabilityResolver,
+    appBackupRepository = appBackupRepository,
+    applicationContext = applicationContext,
+    gradesRepository = gradesRepository,
+    lessonsRepository = lessonsRepository,
+    userLocalSyncController = null,
+    constructorMarker = 0,
+  )
+
+  private val appearanceMutex = Mutex()
+
   private val lastMessage = MutableStateFlow<String?>(null)
   private val isRefreshing = MutableStateFlow(false)
   private val isChangingSchoolYear = MutableStateFlow(false)
-  private val glassPreferenceUpdates = MutableSharedFlow<Float>(
+  private val glassPreferenceUpdates = MutableSharedFlow<Pair<EngineAppearanceLayer?, Float>>(
     extraBufferCapacity = 1,
     onBufferOverflow = BufferOverflow.DROP_OLDEST,
   )
   private val _backupConfirmation = MutableStateFlow<BackupConfirmation?>(null)
   val backupConfirmation: StateFlow<BackupConfirmation?> = _backupConfirmation
+  val userSyncState: StateFlow<UserLocalSyncUiState> =
+    userLocalSyncController?.uiState ?: MutableStateFlow(UserLocalSyncUiState())
 
   private val contentState = combine(
     settingsRepository.observeSettings(),
@@ -343,8 +426,19 @@ class SettingsViewModel @Inject constructor(
   init {
     refresh(showIndicator = false)
     viewModelScope.launch {
-      glassPreferenceUpdates.collect { preference ->
-        settingsRepository.setGlassPreference(preference)
+      glassPreferenceUpdates.collect { (shared, preference) ->
+        appearanceMutex.withLock {
+          if (shared == null) {
+            settingsRepository.setGlassPreference(preference)
+          } else {
+            val before = settingsRepository.observeSettings().first()
+            val shown = before.shownEngineSettings(shared)
+            val patch = before.appearancePatchForEngineChange(shared, shown.copy(glassPreference = preference))
+            if (patch != AppearancePatch()) {
+              settingsRepository.updateAppearance(patch)
+            }
+          }
+        }
       }
     }
   }
@@ -388,23 +482,101 @@ class SettingsViewModel @Inject constructor(
   }
 
   fun setGlassPreference(preference: Float) {
-    glassPreferenceUpdates.tryEmit(preference)
+    setGlassPreference(shared = null, preference = preference)
+  }
+
+  fun setGlassPreference(shared: EngineAppearanceLayer?, preference: Float) {
+    glassPreferenceUpdates.tryEmit(shared to preference)
   }
 
   fun applyEngineAppearance(next: EngineSettings) {
-    val before = state.value.settings
-    val mapped = before.applyingEngineAppearance(next)
-    val patch = AppearancePatch(
-      themeMode = mapped.themeMode.takeIf { it != before.themeMode },
-      accentMode = mapped.accentMode.takeIf { it != before.accentMode },
-      customAccentName = mapped.customAccentName.takeIf { it != before.customAccentName },
-      dynamicColorEnabled = mapped.dynamicColorEnabled.takeIf { it != before.dynamicColorEnabled },
-      amoledEnabled = mapped.amoledEnabled.takeIf { it != before.amoledEnabled },
-      hapticsEnabled = mapped.hapticsEnabled.takeIf { it != before.hapticsEnabled },
-    )
-    if (patch == AppearancePatch()) return
+    applyEngineAppearance(shared = null, next = next)
+  }
+
+  fun applyEngineAppearance(shared: EngineAppearanceLayer?, next: EngineSettings) {
     viewModelScope.launch {
-      settingsRepository.updateAppearance(patch)
+      appearanceMutex.withLock {
+        val before = settingsRepository.observeSettings().first()
+        val patch = if (shared != null) {
+          before.appearancePatchForEngineChange(shared, next)
+        } else {
+          val mapped = before.applyingEngineAppearance(next)
+          AppearancePatch(
+            themeMode = mapped.themeMode.takeIf { it != before.themeMode },
+            accentMode = mapped.accentMode.takeIf { it != before.accentMode },
+            customAccentName = mapped.customAccentName.takeIf { it != before.customAccentName },
+            dynamicColorEnabled = mapped.dynamicColorEnabled.takeIf { it != before.dynamicColorEnabled },
+            amoledEnabled = mapped.amoledEnabled.takeIf { it != before.amoledEnabled },
+            hapticsEnabled = mapped.hapticsEnabled.takeIf { it != before.hapticsEnabled },
+          )
+        }
+        if (patch != AppearancePatch()) {
+          settingsRepository.updateAppearance(patch)
+        }
+      }
+    }
+  }
+
+  fun followSharedAppearance() {
+    viewModelScope.launch {
+      appearanceMutex.withLock {
+        val remaining = settingsRepository.observeSettings().first().remainingLocalOverridesAfterFollowShared()
+        settingsRepository.setLocalAppearanceOverrides(remaining)
+      }
+    }
+  }
+
+  fun syncUserDataNow() {
+    val controller = userLocalSyncController ?: return
+    viewModelScope.launch {
+      try {
+        val report = controller.syncNow()
+        if (report.failure == null) {
+          val pushed = report.spaces.sumOf { it.pushed }
+          val pulled = report.spaces.sumOf { it.pulled }
+          lastMessage.value = when {
+            pushed > 0 || pulled > 0 -> "Dati locali sincronizzati ($pushed inviati, $pulled ricevuti)."
+            else -> "Dati locali già aggiornati."
+          }
+        }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        lastMessage.value = "Sincronizzazione dei dati locali non riuscita."
+      }
+    }
+  }
+
+  fun resolveUserSyncConflict(
+    conflict: UserSyncConflictItem,
+    decision: FluidVersionDecision,
+    onDone: (Boolean) -> Unit,
+  ) {
+    val controller = userLocalSyncController ?: run {
+      onDone(true)
+      return
+    }
+    viewModelScope.launch {
+      val closeSheet = try {
+        when (val result = controller.resolveConflict(conflict, decision.keep, decision.shown)) {
+          is SyncResolution.Resolved -> {
+            lastMessage.value = if (result.copies.isEmpty()) {
+              "Conflitto risolto."
+            } else {
+              "Entrambe le versioni sono state conservate."
+            }
+            true
+          }
+          SyncResolution.NotFound -> true
+          is SyncResolution.Stale -> false
+        }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        lastMessage.value = "Non è stato possibile salvare la scelta. Riprova."
+        false
+      }
+      onDone(closeSheet)
     }
   }
 
@@ -566,8 +738,13 @@ fun SettingsRoute(
   assistantViewModel: AssistantSettingsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val userSyncState by viewModel.userSyncState.collectAsStateWithLifecycle()
   val backupConfirmation by viewModel.backupConfirmation.collectAsStateWithLifecycle()
   val rootConfirmation = LocalFluidConfirmationState.current
+  val allowLeaving = LocalAllowAppLeaving.current
+  val sharedAppearance = LocalSharedAppearanceLayer.current
+  val appLock = LocalFluidAppLock.current
+  val feedbackHost = LocalFluidFeedback.current
   val assistantState by assistantViewModel.state.collectAsStateWithLifecycle()
   AriaSettingsSideEffects(viewModel = assistantViewModel)
   LaunchedEffect(backupConfirmation, rootConfirmation) {
@@ -605,7 +782,10 @@ fun SettingsRoute(
   val subjectRows by viewModel.subjectRows.collectAsStateWithLifecycle()
   var editingSubject by remember { mutableStateOf<SubjectColorRow?>(null) }
   var editingOrigin by remember { mutableStateOf<Rect?>(null) }
+  var activeConflictKey by rememberSaveable { mutableStateOf<Triple<String, String, String>?>(null) }
   val context = LocalContext.current
+  val pampaAccountState by remember(context) { PampaAccount.state(context) }.collectAsStateWithLifecycle()
+  LaunchedEffect(context) { runCatching { PampaAccount.refresh(context) } }
   // Disconnettersi toglie la sessione e le credenziali salvate: per rientrare servono di nuovo
   // codice e password. Un tocco solo, su un tasto grande, era troppo poco.
   var confirmLogout by rememberSaveable { mutableStateOf(false) }
@@ -804,6 +984,31 @@ fun SettingsRoute(
           }
         }
         item {
+          FluidSectionHeader(title = "Account Pampa")
+        }
+        item {
+          FluidListGroup(glass = true) {
+            PampaAccountRow(
+              state = pampaAccountState,
+              labels = PampaAccountLabels(),
+              onAction = { action ->
+                allowLeaving()
+                openPampaAccountAction(context, action)
+              },
+            )
+          }
+        }
+        if (appLock != null) {
+          item { FluidSectionHeader(title = "Sicurezza app") }
+          item {
+            FluidAppLockSettingsGroup(
+              lock = appLock,
+              appName = "Classeviva Expressive",
+              labels = FluidSecurityLabels(),
+            )
+          }
+        }
+        item {
           FluidButton(
             text = "Disconnetti questo dispositivo",
             onClick = { confirmLogout = true },
@@ -815,15 +1020,19 @@ fun SettingsRoute(
       }
 
       if (section == SettingsSection.Appearance) {
+        val shownEngine = state.settings.shownEngineSettings(sharedAppearance)
+        val appearanceOrigin = state.settings.sharedAppearanceOrigin(sharedAppearance)
         fluidAppearanceSection(
-          settings = state.settings.toEngine(),
-          onSettingsChange = viewModel::applyEngineAppearance,
+          settings = shownEngine,
+          onSettingsChange = { next -> viewModel.applyEngineAppearance(sharedAppearance, next) },
           brand = BrandAccent,
           presets = expressiveAccentPresets,
           glass = true,
           title = null,
-          glassPreference = state.settings.glassPreference ?: FluidGlassPreference.Default,
-          onGlassPreferenceChange = viewModel::setGlassPreference,
+          glassPreference = shownEngine.glassPreference ?: FluidGlassPreference.Default,
+          onGlassPreferenceChange = { pref -> viewModel.setGlassPreference(sharedAppearance, pref) },
+          shared = appearanceOrigin,
+          onFollowShared = viewModel::followSharedAppearance,
         )
         item { FluidSectionHeader(title = "Materie") }
         item {
@@ -882,6 +1091,7 @@ fun SettingsRoute(
               onCheckedChange = { enabled ->
                 viewModel.setNotifications(enabled)
                 if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.runtimeState.permissionGranted) {
+                  allowLeaving()
                   permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
               },
@@ -957,12 +1167,68 @@ fun SettingsRoute(
             subtitle = "Il backup viene creato solo quando scegli esplicitamente dove salvarlo.",
           )
         }
+        item { FluidSectionHeader(title = "Sincronizzazione cifrata") }
+        item {
+          FluidListGroup(glass = true) {
+            FluidListRow(
+              title = "Dati locali tra dispositivi",
+              subtitle = "Eventi personali, obiettivi, orario personalizzato, colori materie e categorie agenda. Mai le credenziali Classeviva.",
+              leading = { FluidIcon(FluidIcons.Sync, contentDescription = null) },
+              badge = {
+                FluidSyncAction(
+                  status = userSyncState.status,
+                  onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
+                )
+              },
+            )
+            if (userSyncState.canSyncNow) {
+              FluidListDivider()
+              FluidListRow(
+                title = if (userSyncState.isSyncing) "Sincronizzazione in corso…" else "Sincronizza ora",
+                subtitle = if (userSyncState.pendingCount > 0) {
+                  countLabel(userSyncState.pendingCount, "modifica in attesa", "modifiche in attesa")
+                } else {
+                  "Cifratura end-to-end con Account Pampa."
+                },
+                tone = FluidTone.Primary,
+                disclosure = false,
+                onClick = { if (!userSyncState.isSyncing) viewModel.syncUserDataNow() },
+              )
+            }
+          }
+        }
+        item {
+          FluidSyncNotice(
+            status = userSyncState.status,
+            onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
+          )
+        }
+        if (userSyncState.conflicts.isNotEmpty()) {
+          item { FluidSectionHeader(title = "Conflitti da risolvere") }
+          item {
+            FluidListGroup(glass = true) {
+              userSyncState.conflicts.forEachIndexed { index, conflict ->
+                FluidListRow(
+                  title = conflict.title,
+                  subtitle = "${conflict.versions.size} versioni da confrontare",
+                  tone = FluidTone.Warning,
+                  onClick = {
+                    activeConflictKey = Triple(conflict.spaceId.value, conflict.recordId, conflict.field)
+                  },
+                )
+                if (index != userSyncState.conflicts.lastIndex) FluidListDivider()
+              }
+            }
+          }
+        }
+        item { FluidSectionHeader(title = "Backup manuale") }
         item {
           FluidButton(
             text = "Esporta backup",
             onClick = {
               if (pendingExportEpoch == null) viewModel.backupAuthenticationEpoch()?.let { epoch ->
                 pendingExportEpoch = epoch
+                allowLeaving()
                 exportBackupLauncher.launch(viewModel.backupFileName())
               }
             },
@@ -978,6 +1244,7 @@ fun SettingsRoute(
             onClick = {
               if (pendingImportEpoch == null) viewModel.backupAuthenticationEpoch()?.let { epoch ->
                 pendingImportEpoch = epoch
+                allowLeaving()
                 importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
               }
             },
@@ -997,6 +1264,14 @@ fun SettingsRoute(
       }
 
       if (section == SettingsSection.About) {
+        if (feedbackHost != null) {
+          item { FluidSectionHeader(title = "Supporto") }
+          item {
+            FluidListGroup(glass = true) {
+              FluidFeedbackRow(labels = FluidFeedbackLabels())
+            }
+          }
+        }
         if (update != null) {
           fluidUpdateSection(
             state = update.state,
@@ -1046,10 +1321,14 @@ fun SettingsRoute(
             totalSystemChannels = state.runtimeState.channels.size,
             onRequestPermission = {
               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                allowLeaving()
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
               }
             },
-            onOpenNotificationSettings = { context.openAppNotificationSettings() },
+            onOpenNotificationSettings = {
+              allowLeaving()
+              context.openAppNotificationSettings()
+            },
           )
         }
         items(state.runtimeState.channels, key = { it.id }) { channel ->
@@ -1061,7 +1340,10 @@ fun SettingsRoute(
             badge = {
               FluidButton(
                 text = "Android",
-                onClick = { context.openChannelNotificationSettings(channel.id) },
+                onClick = {
+                  allowLeaving()
+                  context.openChannelNotificationSettings(channel.id)
+                },
                 style = FluidButtonStyle.Plain,
               )
             },
@@ -1132,6 +1414,40 @@ fun SettingsRoute(
         onReset = { viewModel.setSubjectColor(row.key, null) },
       )
     }
+
+    val activeConflict = activeConflictKey?.let { (spaceIdValue, recordId, field) ->
+      userSyncState.conflicts.firstOrNull {
+        it.spaceId.value == spaceIdValue && it.recordId == recordId && it.field == field
+      }
+    }
+    val activeConflictChoice = remember(activeConflict) {
+      activeConflict?.takeIf { it.versions.size >= 2 }?.let { conflict ->
+        FluidVersionChoice(
+          title = conflict.title,
+          key = Triple(conflict.spaceId.value, conflict.recordId, conflict.field),
+          versions = conflict.versions.map { v ->
+            FluidVersion(
+              id = v.revision,
+              source = v.source,
+              timeMillis = v.timeMillis,
+              text = v.text,
+              current = v.current,
+            )
+          },
+        )
+      }
+    }
+    FluidVersionChoiceSheet(
+      choice = activeConflictChoice,
+      onDecision = { decision ->
+        val current = activeConflict ?: return@FluidVersionChoiceSheet
+        viewModel.resolveUserSyncConflict(current, decision) { shouldClose ->
+          if (shouldClose) activeConflictKey = null
+        }
+      },
+      onDismissRequest = { activeConflictKey = null },
+      labels = FluidVersionLabels(),
+    )
 
     if (rootConfirmation == null) {
       FluidFullScreenConfirmation(

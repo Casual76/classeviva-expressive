@@ -1,11 +1,17 @@
 package dev.antigravity.classevivaexpressive
 
+import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.foundation.AppUpdater
+import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
+import dev.antigravity.fluidengine.storage.EngineSharedAppearance
 import dev.antigravity.classevivaexpressive.core.data.sync.AccountSyncScheduler
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncController
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
@@ -20,8 +26,11 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +38,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
@@ -40,6 +52,7 @@ import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 
@@ -114,7 +127,8 @@ private data class LiveTimetableConfig(
 }
 
 @HiltViewModel
-class MainViewModel @Inject constructor(
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel private constructor(
   private val authRepository: AuthRepository,
   private val settingsRepository: SettingsRepository,
   /** L'aggiornamento dall'app (engine-update): il controllore dell'interfaccia lo prende da qui. */
@@ -122,7 +136,63 @@ class MainViewModel @Inject constructor(
   private val schoolYearRepository: SchoolYearRepository,
   dashboardRepository: DashboardRepository,
   private val accountSyncScheduler: AccountSyncScheduler,
+  private val userLocalSyncController: UserLocalSyncController?,
+  private val appContext: Context?,
+  @Suppress("UNUSED_PARAMETER") constructorMarker: Byte,
 ) : ViewModel() {
+
+  @Inject
+  constructor(
+    authRepository: AuthRepository,
+    settingsRepository: SettingsRepository,
+    updater: AppUpdater,
+    schoolYearRepository: SchoolYearRepository,
+    dashboardRepository: DashboardRepository,
+    accountSyncScheduler: AccountSyncScheduler,
+    userLocalSyncController: UserLocalSyncController,
+    @ApplicationContext appContext: Context,
+  ) : this(
+    authRepository = authRepository,
+    settingsRepository = settingsRepository,
+    updater = updater,
+    schoolYearRepository = schoolYearRepository,
+    dashboardRepository = dashboardRepository,
+    accountSyncScheduler = accountSyncScheduler,
+    userLocalSyncController = userLocalSyncController,
+    appContext = appContext,
+    constructorMarker = 0,
+  )
+
+  constructor(
+    authRepository: AuthRepository,
+    settingsRepository: SettingsRepository,
+    updater: AppUpdater,
+    schoolYearRepository: SchoolYearRepository,
+    dashboardRepository: DashboardRepository,
+    accountSyncScheduler: AccountSyncScheduler,
+  ) : this(
+    authRepository = authRepository,
+    settingsRepository = settingsRepository,
+    updater = updater,
+    schoolYearRepository = schoolYearRepository,
+    dashboardRepository = dashboardRepository,
+    accountSyncScheduler = accountSyncScheduler,
+    userLocalSyncController = null,
+    appContext = null,
+    constructorMarker = 0,
+  )
+
+  /** F8.78 · Strato dell'aspetto condiviso di Pampa Store (risolto fuori dal thread principale). */
+  val sharedAppearance: StateFlow<EngineAppearanceLayer?> = flow {
+    val ctx = appContext ?: run {
+      emit(null)
+      return@flow
+    }
+    val source = withContext(Dispatchers.IO) { runCatching { EngineSharedAppearance.current() }.getOrNull() }
+    emit(source?.let { ctx to it })
+  }.flatMapLatest { pair ->
+    pair?.let { (ctx, source) -> source.layer(ctx) } ?: flowOf(null)
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
   private val isRestoring = MutableStateFlow(true)
   private val isAuthenticating = MutableStateFlow(false)
   private val isLoggingOut = MutableStateFlow(false)
@@ -309,6 +379,11 @@ class MainViewModel @Inject constructor(
       force = false,
       allowDisabled = false,
     )
+    appContext?.let { ctx ->
+      viewModelScope.launch(Dispatchers.IO) {
+        runCatching { PampaAccount.refresh(ctx) }
+      }
+    }
   }
 
   /** Called only after the root host has accepted the notice into its in-memory queue. */

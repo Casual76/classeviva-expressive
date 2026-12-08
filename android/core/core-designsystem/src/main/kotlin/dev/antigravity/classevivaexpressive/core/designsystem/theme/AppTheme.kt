@@ -8,8 +8,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch
+import dev.antigravity.fluidengine.foundation.EngineAppearanceItem
+import dev.antigravity.fluidengine.foundation.EngineAppearanceOrigin
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
+import dev.antigravity.fluidengine.storage.EngineLocalAppearance
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.theme.AccentPoles
@@ -79,10 +84,14 @@ fun classevivaBrandAccent(isDark: Boolean): Color = BrandAccent.resolve(isDark)
 @Composable
 fun ClassevivaExpressiveTheme(
   settings: AppSettings,
+  sharedAppearance: EngineAppearanceLayer? = null,
   content: @Composable () -> Unit,
 ) {
+  val effectiveEngine = remember(settings, sharedAppearance) {
+    settings.toEngineLocalAppearance().shown(sharedAppearance)
+  }
   FluidTheme(
-    settings = settings.toEngine(),
+    settings = effectiveEngine,
     brand = BrandAccent,
     presets = expressiveAccentPresets,
   ) {
@@ -98,6 +107,7 @@ fun ClassevivaExpressiveTheme(
     CompositionLocalProvider(
       LocalSubjectPalette provides subjects,
       LocalFluidLanguage provides FluidLanguage.Italian,
+      LocalSharedAppearanceLayer provides sharedAppearance,
       content = content,
     )
   }
@@ -114,8 +124,9 @@ fun classevivaColorScheme(
   settings: AppSettings,
   isDark: Boolean,
   dynamicScheme: ColorScheme? = null,
+  sharedAppearance: EngineAppearanceLayer? = null,
 ): ColorScheme = fluidColorScheme(
-  settings = settings.toEngine(),
+  settings = settings.toEngineLocalAppearance().shown(sharedAppearance),
   isDark = isDark,
   brand = BrandAccent,
   presets = expressiveAccentPresets,
@@ -150,6 +161,73 @@ fun AppSettings.toEngine(): EngineSettings = EngineSettings(
 
 /** Stato radice per `FluidFullScreenConfirmation`, montato sopra modali e tab bar in `MainApp`. */
 val LocalFluidConfirmationState = staticCompositionLocalOf<FluidConfirmationState?> { null }
+
+/**
+ * Consente ai moduli feature di avvisare `FluidAppLock.allowLeaving()` prima di aprire Activity
+ * esterne (picker di sistema, browser, CIE, condivisione, impostazioni Android) senza dipendere
+ * direttamente da `:engine-security`.
+ */
+val LocalAllowAppLeaving = staticCompositionLocalOf<() -> Unit> { {} }
+
+/** F8.78 · Strato dell'aspetto condiviso di Pampa Store osservato alla radice, o `null` senza Store. */
+val LocalSharedAppearanceLayer = staticCompositionLocalOf<EngineAppearanceLayer?> { null }
+
+fun AppSettings.localAppearanceItems(): Set<EngineAppearanceItem> =
+  localAppearanceOverrides.mapNotNullTo(mutableSetOf()) { name ->
+    EngineAppearanceItem.entries.firstOrNull { it.name == name }
+  }
+
+fun AppSettings.toEngineLocalAppearance(): EngineLocalAppearance =
+  EngineLocalAppearance(own = toEngine(), local = localAppearanceItems())
+
+fun AppSettings.shownEngineSettings(shared: EngineAppearanceLayer?): EngineSettings =
+  toEngineLocalAppearance().shown(shared)
+
+fun AppSettings.sharedAppearanceOrigin(shared: EngineAppearanceLayer?): EngineAppearanceOrigin? =
+  toEngineLocalAppearance().origin(shared)
+
+/**
+ * F8.78 · Converte una modifica proveniente da `fluidAppearanceSection` in [AppearancePatch],
+ * registrando automaticamente come eccezioni locali le sole voci cambiate dall'utente mentre e'
+ * presente Pampa Store (`EngineLocalAppearance.change`).
+ */
+fun AppSettings.appearancePatchForEngineChange(
+  shared: EngineAppearanceLayer?,
+  nextEngine: EngineSettings,
+): AppearancePatch {
+  val currentLocal = toEngineLocalAppearance()
+  val shown = currentLocal.shown(shared)
+  val updated = currentLocal.change(shared = shared, shown = shown, next = nextEngine)
+  val own = updated.own
+  return AppearancePatch(
+    themeMode = when (own.themeMode) {
+      EngineThemeMode.SYSTEM -> AppThemeMode.SYSTEM
+      EngineThemeMode.LIGHT -> AppThemeMode.LIGHT
+      EngineThemeMode.DARK -> AppThemeMode.DARK
+      EngineThemeMode.AMOLED -> AppThemeMode.AMOLED
+    },
+    accentMode = when (own.accentMode) {
+      EngineAccentMode.BRAND -> AppAccentMode.BRAND
+      EngineAccentMode.DYNAMIC -> AppAccentMode.DYNAMIC
+      EngineAccentMode.CUSTOM_PRESET -> AppAccentMode.CUSTOM_PRESET
+    },
+    customAccentName = own.customAccentName,
+    dynamicColorEnabled = own.dynamicColorEnabled,
+    amoledEnabled = own.amoledEnabled,
+    hapticsEnabled = own.hapticsEnabled,
+    glassPreference = own.glassPreference,
+    updateGlassPreference = own.glassPreference != glassPreference,
+    localAppearanceOverrides = updated.local.mapTo(mutableSetOf()) { it.name },
+  )
+}
+
+/**
+ * F8.78 · Rimuove le eccezioni locali indicate (di serie tutte) per tornare a seguire l'aspetto
+ * condiviso di Pampa Store.
+ */
+fun AppSettings.remainingLocalOverridesAfterFollowShared(
+  items: Set<EngineAppearanceItem> = EngineAppearanceItem.entries.toSet(),
+): Set<String> = toEngineLocalAppearance().followShared(items).local.mapTo(mutableSetOf()) { it.name }
 
 /** Riporta nelle preferenze dell'app le scelte di aspetto prodotte da `fluidAppearanceSection`. */
 fun AppSettings.applyingEngineAppearance(next: EngineSettings): AppSettings = copy(

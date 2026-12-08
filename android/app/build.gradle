@@ -49,7 +49,8 @@ android {
       if (keystorePropertiesFile.exists()) {
         signingConfig signingConfigs.release
       }
-      minifyEnabled false
+      minifyEnabled true
+      shrinkResources true
       proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
     }
     benchmark {
@@ -108,6 +109,13 @@ dependencies {
   implementation project(":feature:feature-assistant")
   implementation project(":core:core-assistant")
   implementation project(":feature:feature-widgets")
+  implementation project(":engine-vault")
+  implementation project(":engine-security")
+  implementation project(":engine-account")
+  implementation project(":engine-account-ui")
+  implementation project(":engine-sync")
+  implementation project(":engine-revisions")
+  implementation project(":engine-feedback")
   implementation project(":engine-notify")
   implementation project(":engine-viewer")
   implementation project(":engine-viewer-pdf")

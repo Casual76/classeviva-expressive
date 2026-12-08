@@ -152,6 +152,7 @@ class SchoolSyncCoordinator @Inject constructor(
   private val predictiveTimetableUseCase: PredictiveTimetableUseCase,
   private val customEventDao: CustomEventDao,
   private val studentScoreDao: StudentScoreDao,
+  private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) {
   @Volatile private var activeSession: UserSession? = null
   val syncStatus = MutableStateFlow(SyncStatus())
@@ -384,6 +385,7 @@ class SchoolSyncCoordinator @Inject constructor(
     attempt { timetableTemplateStore.writeAllTemplates(emptyMap()) }
     attempt { customEventDao.clearAll() }
     attempt { studentScoreDao.clearAll() }
+    attempt { userLocalSync.onClassevivaAccountCleared() }
     lastInteractiveRefreshAttempts.clear()
     lastDedicatedHomeworkFetch.clear()
     syncStatus.value = SyncStatus()

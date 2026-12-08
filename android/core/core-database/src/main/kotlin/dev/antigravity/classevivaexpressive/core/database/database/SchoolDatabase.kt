@@ -458,6 +458,9 @@ interface AgendaCategoryOverrideDao {
   @Query("SELECT * FROM agenda_category_overrides WHERE studentId = :studentId AND schoolYearId = :schoolYearId")
   fun observeByYear(studentId: String, schoolYearId: String): Flow<List<AgendaCategoryOverrideEntity>>
 
+  @Query("SELECT * FROM agenda_category_overrides WHERE studentId = :studentId")
+  suspend fun getByStudent(studentId: String): List<AgendaCategoryOverrideEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsert(entity: AgendaCategoryOverrideEntity)
 }

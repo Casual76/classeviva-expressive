@@ -34,10 +34,11 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import dev.antigravity.classevivaexpressive.core.data.repository.observeSchoolDate
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.BrandAccent
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.toEngine
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.shownEngineSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
+import dev.antigravity.fluidengine.storage.EngineSharedAppearance
 import dev.antigravity.fluidengine.widget.EngineWidgetActionButton
 import dev.antigravity.fluidengine.widget.EngineWidgetGroup
 import dev.antigravity.fluidengine.widget.EngineWidgetHairline
@@ -51,8 +52,10 @@ import dev.antigravity.fluidengine.widget.EngineWidgetSurface
 import dev.antigravity.fluidengine.widget.EngineWidgetTone
 import dev.antigravity.fluidengine.widget.engineWidgetPalette
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 
 class SchoolOverviewWidget : GlanceAppWidget() {
   override val stateDefinition = PreferencesGlanceStateDefinition
@@ -76,6 +79,9 @@ class SchoolOverviewWidget : GlanceAppWidget() {
       dates = flowOf(LocalDate.now()),
     ).first { it.content.loaded }
 
+    val sharedAppearanceSource = withContext(Dispatchers.IO) {
+      runCatching { EngineSharedAppearance.current() }.getOrNull()
+    }
     provideContent {
       // updateAll does not restart provideGlance during an active Glance session. Widget state,
       // school data, account admission, appearance and calendar must all stay observable here.
@@ -90,12 +96,16 @@ class SchoolOverviewWidget : GlanceAppWidget() {
         )
       }
       val presentation by presentations.collectAsState(initial)
+      val sharedAppearanceFlow = remember(context, sharedAppearanceSource) {
+        sharedAppearanceSource?.layer(context) ?: flowOf(null)
+      }
+      val sharedAppearance by sharedAppearanceFlow.collectAsState(initial = null)
       SchoolOverviewWidgetContent(
         context = context,
         model = presentation.model(auth),
         palette = engineWidgetPalette(
           context = context,
-          settings = presentation.settings.toEngine(),
+          settings = presentation.settings.shownEngineSettings(sharedAppearance),
           brand = BrandAccent,
         ),
       )

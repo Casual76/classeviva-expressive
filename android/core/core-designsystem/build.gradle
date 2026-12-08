@@ -31,6 +31,7 @@ dependencies {
   // dell'engine direttamente, quindi il design system deve arrivare fino a loro. Cosi' nessun
   // build.gradle delle feature cambia.
   api project(":engine-ui")
+  api project(":engine-storage")
   implementation project(":core:core-domain")
   implementation platform(libs.compose.bom)
   implementation libs.bundles.compose

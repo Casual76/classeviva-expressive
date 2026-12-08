@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -164,6 +165,7 @@ fun AriaSettingsSideEffects(viewModel: AssistantSettingsViewModel) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val rootConfirmation = LocalFluidConfirmationState.current
+  val allowLeaving = LocalAllowAppLeaving.current
 
   DisposableEffect(lifecycleOwner, viewModel) {
     val observer = LifecycleEventObserver { _, event ->
@@ -179,6 +181,7 @@ fun AriaSettingsSideEffects(viewModel: AssistantSettingsViewModel) {
     viewModel.effects.collect { effect ->
       when (effect) {
         is AssistantSettingsEffect.OpenExternalIntent -> {
+          allowLeaving()
           runCatching { context.startActivity(effect.intent) }
         }
         is AssistantSettingsEffect.MigrationConfirmed -> {

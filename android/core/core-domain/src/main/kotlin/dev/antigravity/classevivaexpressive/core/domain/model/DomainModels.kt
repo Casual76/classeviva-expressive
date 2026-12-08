@@ -925,6 +925,11 @@ data class AppSettings(
    * mai toccato niente.
    */
   val subjectColors: Map<String, Int> = emptyMap(),
+  /**
+   * F8.78 · Voci dell'aspetto modificate localmente in quest'app mentre e' presente l'aspetto
+   * condiviso di Pampa Store (`EngineAppearanceItem.name`: `Theme`, `Accent`, `Glass`, ...).
+   */
+  val localAppearanceOverrides: Set<String> = emptySet(),
 ) {
   val notificationsEnabled: Boolean
     get() = notificationPreferences.enabled
@@ -1157,6 +1162,9 @@ data class AppearancePatch(
   val dynamicColorEnabled: Boolean? = null,
   val amoledEnabled: Boolean? = null,
   val hapticsEnabled: Boolean? = null,
+  val glassPreference: Float? = null,
+  val updateGlassPreference: Boolean = false,
+  val localAppearanceOverrides: Set<String>? = null,
 )
 
 interface SettingsRepository {
@@ -1170,6 +1178,7 @@ interface SettingsRepository {
   suspend fun setHapticsEnabled(enabled: Boolean)
   suspend fun setGlassPreference(preference: Float?)
   suspend fun updateAppearance(patch: AppearancePatch)
+  suspend fun setLocalAppearanceOverrides(overrides: Set<String>) {}
   suspend fun setNotificationsEnabled(enabled: Boolean)
   suspend fun setPeriodicSyncEnabled(enabled: Boolean)
   suspend fun updateNotificationPreferences(preferences: NotificationPreferences)

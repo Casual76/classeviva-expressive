@@ -22,7 +22,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,6 +56,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
@@ -123,7 +123,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailRead
 import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailUnread
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Share
-import dev.antigravity.fluidengine.ui.fluid.FluidSectionAnchor
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionIndex
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionSelectionMotion
@@ -724,6 +723,7 @@ fun CommunicationsRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = androidx.compose.ui.platform.LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   var selectedTab by rememberSaveable { mutableStateOf(tabFromRoute(initialTab)) }
   var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
   var boardQuery by rememberSaveable { mutableStateOf("") }
@@ -829,6 +829,7 @@ fun CommunicationsRoute(
       setDataAndType(uri, resolvedType)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+    allowLeaving()
     runCatching {
       context.startActivity(intent)
     }.recoverCatching {
@@ -962,6 +963,7 @@ fun CommunicationsRoute(
   var twoPane by rememberSaveable { mutableStateOf(false) }
   val onUpload: (CommunicationDetail) -> Unit = { current ->
     pendingUploadDetail = current
+    allowLeaving()
     uploadLauncher.launch(arrayOf("*/*"))
   }
   // Su due pannelli indietro chiude prima la circolare aperta accanto, come sul telefono chiude il
@@ -1237,7 +1239,7 @@ fun CommunicationsRoute(
                               FluidContextAction(
                                 label = "Condividi",
                                 icon = FluidIcons.Share,
-                                onClick = { shareCommunication(context, communication) },
+                                onClick = { allowLeaving(); shareCommunication(context, communication) },
                               ),
                             )
                           }
@@ -1313,7 +1315,7 @@ fun CommunicationsRoute(
                             FluidContextAction(
                               label = "Condividi",
                               icon = FluidIcons.Share,
-                              onClick = { shareNote(context, note) },
+                              onClick = { allowLeaving(); shareNote(context, note) },
                             ),
                           )
                         },
@@ -1487,6 +1489,7 @@ private fun CommunicationDetailContent(
         FluidStatusBadge(label = detail.communication.category!!, tone = FluidTone.Info)
       }
     }
+    val allowLeaving = LocalAllowAppLeaving.current
     val quickAttachment = detail.communication.noticeboardAttachments
       .filter { !it.url.isNullOrBlank() }.singleOrNull()
     FluidGlassButtonGroup(
@@ -1497,7 +1500,7 @@ private fun CommunicationDetailContent(
       FluidGlassButtonGroupItem(
         icon = FluidIcons.Share,
         contentDescription = "Condividi",
-        onClick = { shareCommunication(context, detail.communication) },
+        onClick = { allowLeaving(); shareCommunication(context, detail.communication) },
       )
       if (quickAttachment != null) {
         FluidGlassButtonGroupSeparator()
@@ -1665,6 +1668,7 @@ private fun CommunicationsDetailPane(
     key = { it?.key },
     order = order,
   ) { shown ->
+    val allowLeaving = LocalAllowAppLeaving.current
     when (shown) {
       null -> FluidDetailPlaceholder(
         title = "Nessuna comunicazione aperta",
@@ -1694,7 +1698,7 @@ private fun CommunicationsDetailPane(
         subtitle = shown.detail.note.date.toReadableDate(),
         ambient = FeatureIdentity.Communications.ambient(),
         toolbar = {
-          button("share-note", FluidIcons.Share, "Condividi", onClick = { shareNote(context, shown.detail.note) })
+          button("share-note", FluidIcons.Share, "Condividi", onClick = { allowLeaving(); shareNote(context, shown.detail.note) })
           close(onClick = viewModel::dismissDetail, label = "Chiudi")
         },
       ) {
@@ -2024,6 +2028,7 @@ internal fun sanitizedCircularHtml(content: String): String? {
 
 @Composable
 private fun CommunicationBody(detail: CommunicationDetail, context: Context) {
+  val allowLeaving = LocalAllowAppLeaving.current
   val html = remember(detail.content) { sanitizedCircularHtml(detail.content) }
   val rendered = remember(detail.content, detail.communication.title) {
     renderCommunicationContent(detail.content, detail.communication.title)
@@ -2050,6 +2055,7 @@ private fun CommunicationBody(detail: CommunicationDetail, context: Context) {
       onLinkClick = { link ->
         val uri = Uri.parse(link.url).normalizeScheme()
         if ((uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
+          allowLeaving()
           runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
         }
       },

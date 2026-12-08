@@ -16,6 +16,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishe
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalSchoolFileViewer
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFileViewerOpener
@@ -482,6 +483,7 @@ fun MeetingsRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   val teachersById = remember(state.teachers) { state.teachers.associateBy { it.id } }
   var teacherId by rememberSaveable { mutableStateOf("") }
   val availableSlots = remember(state.slots) { state.slots.filter(MeetingSlot::available) }
@@ -603,7 +605,7 @@ fun MeetingsRoute(
             item {
               FluidButton(
                 text = "Apri portale colloqui",
-                onClick = { context.openUrl(viewModel.portalUrl()) },
+                onClick = { allowLeaving(); context.openUrl(viewModel.portalUrl()) },
                 style = FluidButtonStyle.Tinted,
                 fillWidth = true,
                 leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
@@ -642,7 +644,7 @@ fun MeetingsRoute(
             )
             FluidButton(
               text = "Apri portale",
-              onClick = { context.openUrl(viewModel.portalUrl()) },
+              onClick = { allowLeaving(); context.openUrl(viewModel.portalUrl()) },
               style = FluidButtonStyle.Plain,
               fillWidth = true,
             )
@@ -683,7 +685,7 @@ fun MeetingsRoute(
             )
             FluidButton(
               text = "Apri portale",
-              onClick = { context.openUrl(viewModel.portalUrl()) },
+              onClick = { allowLeaving(); context.openUrl(viewModel.portalUrl()) },
               style = FluidButtonStyle.Plain,
               fillWidth = true,
             )
@@ -727,6 +729,7 @@ private fun Context.openResource(
   fileViewer: SchoolFileViewerOpener? = null,
   fileName: String? = null,
   identity: String? = null,
+  onExternalLaunch: () -> Unit = {},
 ): Boolean {
   if (!contentUri.isNullOrBlank()) {
     val uri = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return false
@@ -750,12 +753,14 @@ private fun Context.openResource(
       setDataAndType(uri, mimeType ?: "application/octet-stream")
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+    onExternalLaunch()
     return runCatching {
       startActivity(intent)
       true
     }.getOrDefault(false)
   }
   if (!externalUrl.isNullOrBlank()) {
+    onExternalLaunch()
     return runCatching {
       startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)))
       true
@@ -799,6 +804,7 @@ fun MaterialsRoute(
   var isDownloading by remember { mutableStateOf(false) }
   var downloadMessage by rememberSaveable { mutableStateOf<String?>(null) }
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   val schoolFileViewer = LocalSchoolFileViewer.current
 
   // Il rettangolo di cio' che si e' toccato: la finestra ci nasce sopra e ci ritorna.
@@ -955,6 +961,7 @@ fun MaterialsRoute(
                     fileViewer = schoolFileViewer,
                     fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
                     identity = "material:${asset.id}",
+                    onExternalLaunch = allowLeaving,
                   )
                 ) {
                   assetErrorMessage = "Nessun contenuto o link disponibile per questo materiale."
@@ -986,6 +993,7 @@ fun MaterialsRoute(
                     fileViewer = schoolFileViewer,
                     fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
                     identity = "material:${asset.id}",
+                    onExternalLaunch = allowLeaving,
                   )
                 },
                 onError = { error ->
@@ -1017,6 +1025,7 @@ fun MaterialDetailRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val item = remember(state.items, itemId) { state.items.firstOrNull { it.id == itemId } }
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   val schoolFileViewer = LocalSchoolFileViewer.current
   var showActions by rememberSaveable(itemId) { mutableStateOf(false) }
   var assetPreviewText by remember { mutableStateOf<String?>(null) }
@@ -1131,6 +1140,7 @@ fun MaterialDetailRoute(
                     fileViewer = schoolFileViewer,
                     fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
                     identity = "material:${asset.id}",
+                    onExternalLaunch = allowLeaving,
                   )
                 ) {
                   assetErrorMessage = "Nessun contenuto o link disponibile per questo materiale."
@@ -1162,6 +1172,7 @@ fun MaterialDetailRoute(
                     fileViewer = schoolFileViewer,
                     fileName = asset.fileName?.takeIf(String::isNotBlank) ?: item.title,
                     identity = "material:${asset.id}",
+                    onExternalLaunch = allowLeaving,
                   )
                 },
                 onError = {
@@ -1839,6 +1850,7 @@ fun DocumentsRoute(
     state.schoolbooksAreStale
   }
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   val schoolFileViewer = LocalSchoolFileViewer.current
 
   // Il rettangolo di cio' che si e' toccato: la finestra ci nasce sopra e ci ritorna.
@@ -2019,6 +2031,7 @@ fun DocumentsRoute(
                     fileViewer = schoolFileViewer,
                     fileName = asset.fileName?.takeIf(String::isNotBlank) ?: doc.title,
                     identity = "document:${asset.id}",
+                    onExternalLaunch = allowLeaving,
                   )
                 },
                 style = FluidButtonStyle.Filled,
@@ -2085,6 +2098,7 @@ fun DocumentDetailRoute(
     state.documents.firstOrNull { it.id == documentId }
   }
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   val schoolFileViewer = LocalSchoolFileViewer.current
   var showActions by rememberSaveable(documentId) { mutableStateOf(false) }
 
@@ -2182,6 +2196,7 @@ fun DocumentDetailRoute(
                     fileViewer = schoolFileViewer,
                     fileName = asset.fileName?.takeIf(String::isNotBlank) ?: document.title,
                     identity = "document:${asset.id}",
+                    onExternalLaunch = allowLeaving,
                   )
                 },
                 style = FluidButtonStyle.Filled,
@@ -2287,6 +2302,7 @@ fun StudentScoreRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
 
   LaunchedEffect(initialImportPayload) {
     if (!initialImportPayload.isNullOrBlank()) {
@@ -2344,6 +2360,7 @@ fun StudentScoreRoute(
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, payload)
               }
+              allowLeaving()
               context.startActivity(Intent.createChooser(sendIntent, "Condividi punteggio"))
             }
           },

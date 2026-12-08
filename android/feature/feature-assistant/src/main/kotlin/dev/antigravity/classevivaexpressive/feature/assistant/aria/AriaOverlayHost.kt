@@ -38,6 +38,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AppPage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistConsent
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistConsentState
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistEntry
@@ -113,6 +114,7 @@ fun BoxScope.AriaOverlayHost(
   handleNavigation: Boolean = true,
 ) {
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val status by viewModel.status.collectAsStateWithLifecycle()
   val turn by viewModel.turn.collectAsStateWithLifecycle()
@@ -173,6 +175,7 @@ fun BoxScope.AriaOverlayHost(
     val launch = pendingConsentLaunch ?: return@LaunchedEffect
     launchedConsentRequestId = launch.requestId
     viewModel.consumeConsentLaunch(launch.requestId)
+    allowLeaving()
     val started = runCatching { consentLauncher.launch(launch.intent) }.isSuccess
     if (!started) {
       launchedConsentRequestId = null
@@ -207,9 +210,11 @@ fun BoxScope.AriaOverlayHost(
     viewModel.effects.collect { effect ->
       when (effect) {
         is AriaUiEffect.OpenExternalIntent -> {
+          allowLeaving()
           runCatching { context.startActivity(effect.intent) }
         }
         is AriaUiEffect.OpenChatForResult -> {
+          allowLeaving()
           runCatching { openChatLauncher.launch(effect.intent) }
         }
         is AriaUiEffect.ShowInstallHint -> {
@@ -464,6 +469,7 @@ fun BoxScope.AriaOverlayHost(
                 subtitle = "PDF, immagini o testo inviati ad Aria in modo sicuro",
                 leading = { FluidIcon(FluidIcons.AttachFile, contentDescription = null) },
                 onClick = {
+                  allowLeaving()
                   runCatching { documentPickerLauncher.launch(arrayOf("*/*")) }
                 },
               )

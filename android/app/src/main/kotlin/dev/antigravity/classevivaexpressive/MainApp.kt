@@ -8,14 +8,22 @@ import dev.antigravity.fluidengine.ui.fluid.fluidColumns
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import dev.antigravity.fluidengine.feedback.FluidFeedbackConfig
+import dev.antigravity.fluidengine.feedback.FluidFeedbackGitHub
+import dev.antigravity.fluidengine.feedback.FluidFeedbackHost
+import dev.antigravity.fluidengine.feedback.FluidFeedbackLabels
+import dev.antigravity.fluidengine.feedback.LocalFluidFeedback
+import dev.antigravity.fluidengine.feedback.rememberFluidFeedbackState
+import dev.antigravity.fluidengine.security.FluidAppLockHost
+import dev.antigravity.fluidengine.security.FluidSecurityLabels
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareLabels
 import dev.antigravity.classevivaexpressive.cie.CieBrowserSession
 import dev.antigravity.classevivaexpressive.cie.CieLoginActivity
 import dev.antigravity.classevivaexpressive.cie.CieLoginOutcome
@@ -64,6 +72,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -92,6 +101,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -199,7 +209,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Backpack
 import dev.antigravity.fluidengine.ui.fluid.icons.CalendarMonth
 import dev.antigravity.fluidengine.ui.fluid.icons.Campaign
 import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
-import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
 import dev.antigravity.fluidengine.ui.fluid.icons.Error
 import dev.antigravity.fluidengine.ui.fluid.icons.EventBusy
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -210,7 +219,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Group
 import dev.antigravity.fluidengine.ui.fluid.icons.Home
 import dev.antigravity.fluidengine.ui.fluid.icons.Leaderboard
 import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
-import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
 import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
 import dev.antigravity.fluidengine.ui.fluid.icons.Warning
@@ -248,13 +256,17 @@ import dev.antigravity.fluidengine.ui.theme.FluidLoading
 import dev.antigravity.fluidengine.ui.theme.FluidScreenSurface
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 
-private const val BugReportRepositoryOwner = "Casual76"
-private const val BugReportRepositoryName = "classeviva-expressive"
-private const val BugReportTemplateName = "app_bug_report.md"
-internal const val BugReportRoute = "bugReport"
+internal val ClassevivaFeedbackConfig = FluidFeedbackConfig(
+  appName = "Classeviva Expressive",
+  github = FluidFeedbackGitHub(
+    owner = "Casual76",
+    repo = "classeviva-expressive",
+    template = "app_bug_report.md",
+    labels = listOf("bug", "app-report"),
+  ),
+)
 internal const val AssistantHistoryRouteName = "assistant"
 internal const val AssistantConversationRouteName = "assistant/{conversationId}"
-private const val BugReportSourceRoute = "more"
 private const val ConsumedAgendaRequestKey = "consumed-agenda-request"
 private const val ConsumedGradeRequestKey = "consumed-grade-request"
 private const val ConsumedHomeworkRequestKey = "consumed-homework-request"
@@ -287,6 +299,7 @@ fun MainApp(
   shortcuts: Flow<KeyboardShortcut> = emptyFlow(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val sharedAppearance by viewModel.sharedAppearance.collectAsStateWithLifecycle()
   val selectedSchoolYear by viewModel.selectedSchoolYear.collectAsStateWithLifecycle()
   val tabBadges by viewModel.tabBadges.collectAsStateWithLifecycle()
   val pendingAuthConfirmation by viewModel.pendingAuthConfirmation.collectAsStateWithLifecycle()
@@ -327,11 +340,16 @@ fun MainApp(
   }
 
   val context = LocalContext.current
+  val appLock = remember(context) {
+    (context.applicationContext as? ClassevivaExpressiveApp)?.appLock
+  }
+  val allowLeaving: () -> Unit = remember(appLock) { { appLock?.allowLeaving() } }
   var reauthenticationVisible by remember { mutableStateOf(false) }
   var authNoticeSequence by remember { mutableStateOf(0L) }
   val cieLauncher = rememberLauncherForActivityResult(CieLoginActivity.Contract(), viewModel::completeCieLogin)
   val openCieLogin: () -> Unit = {
     viewModel.beginCieLogin()?.let { epoch ->
+      allowLeaving()
       runCatching { cieLauncher.launch(epoch) }.onFailure { viewModel.completeCieLogin(CieLoginOutcome.Failed) }
     }
   }
@@ -409,11 +427,12 @@ fun MainApp(
 
     if (shouldRequestPermission) {
       notificationPermissionRequested = true
+      allowLeaving()
       notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
   }
 
-  ClassevivaExpressiveTheme(settings = uiState.settings) {
+  ClassevivaExpressiveTheme(settings = uiState.settings, sharedAppearance = sharedAppearance) {
     val chromeController = rememberFluidChromeController()
     val sweepController = rememberFluidSweepController()
     val fallbackRootBackdrop = rememberGlassBackdrop()
@@ -441,6 +460,8 @@ fun MainApp(
           openViewerRequest = null
           if (lastViewerStudentId != null) {
             withContext(Dispatchers.IO) {
+              runCatching { File(context.cacheDir, "fluid-feedback").deleteRecursively() }
+              runCatching { File(context.cacheDir, "fluid-share").deleteRecursively() }
               runCatching {
                 val store = FluidViewerResumeStore.get(context)
                 store.prune { false }
@@ -454,6 +475,8 @@ fun MainApp(
           if (lastViewerStudentId != null && currentStudentId != lastViewerStudentId) {
             openViewerRequest = null
             withContext(Dispatchers.IO) {
+              runCatching { File(context.cacheDir, "fluid-feedback").deleteRecursively() }
+              runCatching { File(context.cacheDir, "fluid-share").deleteRecursively() }
               runCatching {
                 val store = FluidViewerResumeStore.get(context)
                 store.prune { false }
@@ -480,14 +503,26 @@ fun MainApp(
       LocalFluidNotificationHostState provides notificationHostState,
       LocalFluidGlassModalHostState provides glassModalHostState,
       LocalFluidConfirmationState provides confirmationState,
+      LocalAllowAppLeaving provides allowLeaving,
       LocalAriaOpener provides ariaOverlaySlot.open,
       LocalSchoolFileViewer provides schoolFileViewer,
     ) {
       FluidMotionPolicyProvider {
-        FluidScreenSurface(modifier = Modifier.fillMaxSize()) {
-          FluidSweepHost(controller = sweepController, modifier = Modifier.fillMaxSize()) {
-            FluidSelectHost(modifier = Modifier.fillMaxSize()) {
-              Box(modifier = Modifier.fillMaxSize()) {
+        val feedbackScopeKey = "${appGate.name}:${currentStudentId.orEmpty()}"
+        val rootSurfaceContent: @Composable () -> Unit = {
+          // Scope legato a gate + studente: su logout o cambio studente l'host di feedback (incluso
+          // `FluidShareSheet` e l'eventuale `shareItem` ZIP) viene smontato e ricreato da zero.
+          key(feedbackScopeKey) {
+            val feedbackState = rememberFluidFeedbackState(config = ClassevivaFeedbackConfig)
+            FluidFeedbackHost(
+              state = feedbackState,
+              labels = FluidFeedbackLabels(),
+              shareLabels = FluidShareLabels(),
+            ) {
+            FluidScreenSurface(modifier = Modifier.fillMaxSize()) {
+              FluidSweepHost(controller = sweepController, modifier = Modifier.fillMaxSize()) {
+                FluidSelectHost(modifier = Modifier.fillMaxSize()) {
+                  Box(modifier = Modifier.fillMaxSize()) {
                 // Quando un foglio/avviso di Aria o il visore file in-app e' aperto sul proprio host
                 // dedicato, oscura semanticamente pagina, modali sottostanti e superficie Aria
                 // cosi' TalkBack non attraversa lo scrim verso il contenuto dietro.
@@ -644,61 +679,29 @@ fun MainApp(
                 )
                 FluidFullScreenConfirmation(
                   state = confirmationState,
-                  sweepController = sweepController,
-                  backdrop = chromeController.activeBackdrop.value,
-                )
+                    sweepController = sweepController,
+                    backdrop = chromeController.activeBackdrop.value,
+                  )
+                  }
+                }
               }
             }
           }
+          }
+        }
+        if (appLock != null) {
+          FluidAppLockHost(
+            lock = appLock,
+            appName = "Classeviva Expressive",
+            labels = FluidSecurityLabels(),
+            content = rootSurfaceContent,
+          )
+        } else {
+          rootSurfaceContent()
         }
       }
     }
   }
-}
-
-private fun buildBugReportIssueUri(
-  title: String,
-  body: String,
-): Uri {
-  val issueTitle = "[Bug] ${title.trim().ifBlank { "Segnalazione app" }.take(90)}"
-  return Uri.Builder()
-    .scheme("https")
-    .authority("github.com")
-    .appendPath(BugReportRepositoryOwner)
-    .appendPath(BugReportRepositoryName)
-    .appendPath("issues")
-    .appendPath("new")
-    .appendQueryParameter("template", BugReportTemplateName)
-    .appendQueryParameter("labels", "bug,app-report")
-    .appendQueryParameter("title", issueTitle)
-    .appendQueryParameter("body", body)
-    .build()
-}
-
-private fun reportValue(value: String): String {
-  return value.trim().ifBlank { "_Non specificato._" }
-}
-
-private fun Context.appVersionLabel(): String {
-  return runCatching {
-    val info = packageManager.getPackageInfo(packageName, 0)
-    val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      info.longVersionCode
-    } else {
-      @Suppress("DEPRECATION")
-      info.versionCode.toLong()
-    }
-    "${info.versionName ?: BuildConfig.VERSION_NAME} ($versionCode)"
-  }.getOrElse {
-    "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-  }
-}
-
-private fun Context.copyBugReport(report: String) {
-  val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-  clipboard.setPrimaryClip(
-    ClipData.newPlainText("Classeviva Expressive bug report", report),
-  )
 }
 
 internal enum class MainAppGate { Loading, StorageUnavailable, Login, Authenticated }
@@ -1070,154 +1073,6 @@ internal fun TopLevelNavigationSuite(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun BugReportScreen(
-  currentRoute: String,
-  onBack: () -> Unit,
-) {
-  val context = LocalContext.current
-  var title by rememberSaveable { mutableStateOf("") }
-  var description by rememberSaveable { mutableStateOf("") }
-  var steps by rememberSaveable { mutableStateOf("") }
-  var expected by rememberSaveable { mutableStateOf("") }
-  var actual by rememberSaveable { mutableStateOf("") }
-  var showAdvanced by rememberSaveable { mutableStateOf(false) }
-  var copied by rememberSaveable { mutableStateOf(false) }
-  var diagnostics by rememberSaveable(currentRoute) {
-    mutableStateOf(
-      "App: ${context.appVersionLabel()}\nSDK: ${Build.VERSION.SDK_INT}\nSchermata: ${normalizeRoute(currentRoute) ?: "sconosciuta"}",
-    )
-  }
-  val reportBody = remember(description, steps, expected, actual, diagnostics) {
-    buildMinimalBugReportBody(description, steps, expected, actual, diagnostics)
-  }
-  val issueUri = remember(title, reportBody) { buildBugReportIssueUri(title, reportBody) }
-
-  FluidScreen(
-    title = "Segnala un problema",
-    subtitle = "Controlla cosa verrà condiviso prima di aprire GitHub.",
-    // Il fondale di "Altro", da cui si arriva: era l'unica pagina grigia dell'app insieme al login.
-    ambient = FeatureIdentity.Settings.ambient(),
-    onBack = onBack,
-    itemSpacing = 12.dp,
-  ) {
-    item {
-      FluidInlineMessage(
-        message = "La segnalazione sarà pubblica su GitHub e attribuita all'account GitHub con cui la invii. Non è anonima: non inserire credenziali o dati scolastici personali.",
-        tone = FluidTone.Warning,
-        leading = { FluidIcon(FluidIcons.Warning, contentDescription = null) },
-      )
-    }
-    item {
-      FluidTextField(
-        value = title,
-        onValueChange = { title = it; copied = false },
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("bug_report_title"),
-        label = "Titolo",
-        singleLine = true,
-      )
-    }
-    item {
-      FluidTextField(
-        value = description,
-        onValueChange = { description = it; copied = false },
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("bug_report_description"),
-        label = "Cosa non ha funzionato?",
-        minLines = 4,
-      )
-    }
-    item {
-      FluidButton(
-        text = if (showAdvanced) "Nascondi dettagli" else "Aggiungi passaggi e diagnostica",
-        onClick = { showAdvanced = !showAdvanced },
-        style = FluidButtonStyle.Plain,
-      )
-    }
-    if (showAdvanced) {
-      item { BugReportField("Passaggi per riprodurre", steps) { steps = it; copied = false } }
-      item { BugReportField("Comportamento atteso", expected) { expected = it; copied = false } }
-      item { BugReportField("Comportamento ottenuto", actual) { actual = it; copied = false } }
-      item {
-        BugReportField(
-          label = "Diagnostica inclusa (modificabile)",
-          value = diagnostics,
-          onValueChange = { diagnostics = it; copied = false },
-          modifier = Modifier.testTag("bug_report_diagnostics"),
-        )
-      }
-    }
-    if (copied) {
-      item { Text("Segnalazione copiata negli appunti.", color = MaterialTheme.colorScheme.primary) }
-    }
-    item {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FluidButton(
-          text = "Copia",
-          onClick = { context.copyBugReport(reportBody); copied = true },
-          modifier = Modifier.weight(1f),
-          style = FluidButtonStyle.Tinted,
-          leading = { FluidIcon(FluidIcons.ContentCopy, contentDescription = null) },
-        )
-        FluidButton(
-          text = "Apri GitHub",
-          onClick = {
-            context.startActivity(Intent(Intent.ACTION_VIEW, issueUri))
-            onBack()
-          },
-          modifier = Modifier.weight(1f),
-          style = FluidButtonStyle.Filled,
-          enabled = title.isNotBlank() && description.isNotBlank(),
-          leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun BugReportField(
-  label: String,
-  value: String,
-  modifier: Modifier = Modifier,
-  onValueChange: (String) -> Unit,
-) {
-  FluidTextField(
-    value = value,
-    onValueChange = onValueChange,
-    modifier = modifier.fillMaxWidth(),
-    label = label,
-    minLines = 3,
-  )
-}
-
-private fun buildMinimalBugReportBody(
-  description: String,
-  steps: String,
-  expected: String,
-  actual: String,
-  diagnostics: String,
-): String = """
-  ## Descrizione
-  ${reportValue(description)}
-
-  ## Passaggi per riprodurre
-  ${reportValue(steps)}
-
-  ## Comportamento atteso
-  ${reportValue(expected)}
-
-  ## Comportamento ottenuto
-  ${reportValue(actual)}
-
-  ## Diagnostica inclusa
-  ${reportValue(diagnostics)}
-""".trimIndent()
-
 @Preview(name = "Login Light", showBackground = true)
 @Preview(
   name = "Login Dark",
@@ -1406,7 +1261,8 @@ private fun AuthenticatedApp(
   val ariaViewModel: AriaViewModel = hiltViewModel()
   val ariaStatus by ariaViewModel.status.collectAsStateWithLifecycle()
   val ariaUnavailable = ariaViewModel.unavailableFor(ariaStatus)
-  val showAriaHome = currentRoute !in setOf("settings", BugReportRoute)
+  val showAriaHome = currentRoute != "settings"
+  val feedback = LocalFluidFeedback.current
   // Mappa immutabile per `NavBackStackEntry` (`LocalLifecycleOwner`): zero race durante le transizioni
   // e nessun reset distruttivo quando la nuova pagina ha gia' pubblicato il proprio dettaglio.
   var publishedAriaPages by remember { mutableStateOf<Map<Any, Pair<Any, AriaPublishedPage>>>(emptyMap()) }
@@ -1692,7 +1548,7 @@ private fun AuthenticatedApp(
         }
         composable("more") { entry ->
           MoreHubScreen(
-            onOpenBugReport = { navigateRoute(BugReportRoute) },
+            onOpenBugReport = { feedback?.open() },
             onOpenNotes = { navigateRoute("notes") },
             onOpenLessons = { navigateRoute("lessons") },
             onOpenAbsences = { navigateRoute("absences") },
@@ -1703,14 +1559,6 @@ private fun AuthenticatedApp(
             onOpenProfessors = { navigateRoute("professors") },
             onOpenMeetings = { navigateRoute("meetings") },
             onOpenAssistant = { ariaState.onHome() },
-          )
-        }
-        composable(BugReportRoute, transition = FluidPageTransition.Expand) { entry ->
-          // Keep the route that opened the form in the diagnostics. Reading currentRoute here would
-          // report "bugReport", because this is now (correctly) its own back-stack destination.
-          BugReportScreen(
-            currentRoute = BugReportSourceRoute,
-            onBack = navController::navigateUp,
           )
         }
         composable("materials", transition = FluidPageTransition.Expand) { entry ->
@@ -2116,7 +1964,7 @@ private fun MoreHubScreen(
               }
               FluidListRow(
                 title = "Segnala un problema",
-                subtitle = "Una segnalazione pubblica su GitHub, con una diagnostica che puoi rivedere.",
+                subtitle = "Uno screenshot e due righe: puoi mandare uno ZIP o aprire una issue su GitHub.",
                 eyebrow = "Feedback",
                 tone = FluidTone.Info,
                 leading = { FluidIcon(FluidIcons.Error, contentDescription = null) },

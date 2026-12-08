@@ -15,6 +15,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncController
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
 import dev.antigravity.classevivaexpressive.core.data.sync.observePersistedSyncStatus
 import dev.antigravity.classevivaexpressive.core.data.sync.withPersistedLastSuccess
 import dev.antigravity.classevivaexpressive.core.data.preview.PrivateSessionDataCleaner
@@ -272,6 +274,7 @@ class SchoolSettingsRepository @Inject constructor(
   private val snapshotCacheDao: SnapshotCacheDao,
   private val schoolYearStore: SchoolYearStore,
   private val json: Json,
+  private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) : SettingsRepository {
   private val notificationRuntimeState = MutableStateFlow(readNotificationRuntimeState(context))
 
@@ -307,7 +310,12 @@ class SchoolSettingsRepository @Inject constructor(
       dynamicColorEnabled = nextDynamic,
       amoledEnabled = patch.amoledEnabled ?: current.amoledEnabled,
       hapticsEnabled = patch.hapticsEnabled ?: current.hapticsEnabled,
+      glassPreference = if (patch.updateGlassPreference) patch.glassPreference?.coerceIn(0f, 1f) else current.glassPreference,
+      localAppearanceOverrides = patch.localAppearanceOverrides ?: current.localAppearanceOverrides,
     )
+  }
+  override suspend fun setLocalAppearanceOverrides(overrides: Set<String>) = settingsStore.update {
+    it.copy(localAppearanceOverrides = overrides)
   }
   override suspend fun setNotificationsEnabled(enabled: Boolean) {
     settingsStore.update {
@@ -441,10 +449,20 @@ class SchoolSettingsRepository @Inject constructor(
     settingsStore.update {
       it.copy(subjectColors = if (argb == null) it.subjectColors - key else it.subjectColors + (key to argb))
     }
+    sessionStore.session.value?.studentId?.let { studentId ->
+      userLocalSync.onSubjectColorChanged(studentId, key, argb)
+    }
   }
 
   override suspend fun resetSubjectColors() {
-    settingsStore.update { it.copy(subjectColors = emptyMap()) }
+    var clearedKeys: Set<String> = emptySet()
+    settingsStore.update { current ->
+      clearedKeys = current.subjectColors.keys
+      current.copy(subjectColors = emptyMap())
+    }
+    sessionStore.session.value?.studentId?.let { studentId ->
+      userLocalSync.onSubjectColorsReset(studentId, clearedKeys)
+    }
   }
 }
 
@@ -532,6 +550,7 @@ class SchoolDataRepository @Inject constructor(
   private val externalDashboardInvalidators: Set<@JvmSuppressWildcards ExternalDashboardInvalidator>,
   @param:ApplicationContext private val context: Context,
   private val reminderRefresher: SchoolReminderRefresher,
+  private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) : DashboardRepository,
   GradesRepository,
   AgendaRepository,
@@ -780,6 +799,7 @@ class SchoolDataRepository @Inject constructor(
         updatedAtEpochMillis = System.currentTimeMillis(),
       ),
     )
+    userLocalSync.onSubjectGoalSaved(session.studentId, subject, periodCode, targetAverage)
     }
   }
 
@@ -788,6 +808,7 @@ class SchoolDataRepository @Inject constructor(
     sessionStore.commitAccountWork(work) {
     val session = work.session
     subjectGoalDao.delete(session.studentId, subject, periodCode)
+    userLocalSync.onSubjectGoalDeleted(session.studentId, subject, periodCode)
     }
   }
 
@@ -897,15 +918,17 @@ class SchoolDataRepository @Inject constructor(
       return@commitAccountWork
     }
     val createdAt = event.createdAt ?: java.time.LocalDateTime.now().toString().take(16)
+    val persisted = event.copy(createdAt = createdAt)
     customEventDao.upsert(
       CustomEventEntity(
-        id = event.id,
-        payload = json.encodeToString(event.copy(createdAt = createdAt)),
-        date = event.date,
-        time = event.time,
+        id = persisted.id,
+        payload = json.encodeToString(persisted),
+        date = persisted.date,
+        time = persisted.time,
         createdAt = createdAt,
       ),
     )
+    userLocalSync.onCustomEventSaved(work.session.studentId, persisted)
     }
   }
 
@@ -913,6 +936,7 @@ class SchoolDataRepository @Inject constructor(
     val work = sessionStore.captureAccountWork(allowOffline = true)
     sessionStore.commitAccountWork(work) {
     customEventDao.deleteById(id)
+    userLocalSync.onCustomEventDeleted(work.session.studentId, id)
     }
   }
 
@@ -931,6 +955,7 @@ class SchoolDataRepository @Inject constructor(
         updatedAtEpochMillis = System.currentTimeMillis(),
       ),
     )
+    userLocalSync.onAgendaCategoryOverrideSaved(session.studentId, schoolYear.id, itemId, category)
     }
   }
 
@@ -971,14 +996,18 @@ class SchoolDataRepository @Inject constructor(
   override suspend fun saveSlotOverride(fingerprint: String, slot: TemplateSlot) {
     val work = sessionStore.captureAccountWork(allowOffline = true)
     sessionStore.commitAccountWork(work) {
-      timetableTemplateStore.writeOverride(schoolYearStore.currentSchoolYearRef().id, fingerprint, slot)
+      val schoolYearId = schoolYearStore.currentSchoolYearRef().id
+      timetableTemplateStore.writeOverride(schoolYearId, fingerprint, slot)
+      userLocalSync.onTimetableOverrideSaved(work.session.studentId, schoolYearId, fingerprint, slot)
     }
   }
 
   override suspend fun deleteSlotOverride(fingerprint: String) {
     val work = sessionStore.captureAccountWork(allowOffline = true)
     sessionStore.commitAccountWork(work) {
-      timetableTemplateStore.deleteOverride(schoolYearStore.currentSchoolYearRef().id, fingerprint)
+      val schoolYearId = schoolYearStore.currentSchoolYearRef().id
+      timetableTemplateStore.deleteOverride(schoolYearId, fingerprint)
+      userLocalSync.onTimetableOverrideDeleted(work.session.studentId, schoolYearId, fingerprint)
     }
   }
 
@@ -1838,6 +1867,7 @@ abstract class RepositoryModule {
   @Binds abstract fun bindSettingsRepository(impl: SchoolSettingsRepository): SettingsRepository
   @Binds abstract fun bindCapabilityResolver(impl: DefaultCapabilityResolver): CapabilityResolver
   @Binds abstract fun bindSchoolReminderRefresher(impl: DefaultSchoolReminderRefresher): SchoolReminderRefresher
+  @Binds abstract fun bindUserLocalSyncRecorder(impl: UserLocalSyncController): UserLocalSyncRecorder
 }
 
 internal fun CommunicationEntity.toCommunication(json: Json): Communication = Communication(

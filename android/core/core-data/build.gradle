@@ -31,6 +31,8 @@ dependencies {
   implementation project(":core:core-database")
   implementation project(":core:core-datastore")
   api project(":engine-foundation")
+  api project(":engine-sync")
+  implementation project(":engine-account")
   implementation project(":engine-notify")
   implementation project(":engine-net")
   implementation project(":engine-update")
@@ -41,6 +43,7 @@ dependencies {
   implementation libs.androidx.hilt.work
   implementation libs.work.runtime
   implementation libs.serialization.json
+  implementation libs.okhttp
 
   ksp libs.hilt.compiler
   ksp libs.androidx.hilt.compiler

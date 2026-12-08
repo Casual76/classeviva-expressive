@@ -26,8 +26,11 @@ android {
 
 dependencies {
   implementation project(":core:core-domain")
+  implementation project(":engine-vault")
   implementation libs.androidx.core.ktx
   implementation libs.datastore.preferences
+  // Conservato solo per la migrazione trasparente in lettura da `classeviva_secure_session.xml`
+  // verso `:engine-vault` (nessuna nuova scrittura su `EncryptedSharedPreferences`).
   implementation libs.security.crypto
   implementation libs.hilt.android
   implementation libs.serialization.json

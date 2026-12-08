@@ -42,6 +42,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeCard
@@ -297,6 +298,7 @@ fun GradesRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = androidx.compose.ui.platform.LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   var selectedTab by rememberSaveable { mutableStateOf(TAB_RECENT) }
   var searchQuery by rememberSaveable { mutableStateOf("") }
   var goalDialogSubject by rememberSaveable { mutableStateOf<String?>(null) }
@@ -587,7 +589,7 @@ fun GradesRoute(
                   FluidContextAction(
                     label = "Condividi",
                     icon = FluidIcons.Share,
-                    onClick = { shareGrade(context, grade) },
+                    onClick = { allowLeaving(); shareGrade(context, grade) },
                   ),
                 )
               },

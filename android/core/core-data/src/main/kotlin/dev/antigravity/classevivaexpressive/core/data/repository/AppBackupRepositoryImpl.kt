@@ -1,6 +1,8 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalBackupSnapshot
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
 import dev.antigravity.classevivaexpressive.core.data.sync.captureAccountWork
 import dev.antigravity.classevivaexpressive.core.data.sync.commitAccountWork
 import dev.antigravity.classevivaexpressive.core.data.sync.withAccountWork
@@ -159,6 +161,7 @@ class DefaultAppBackupRepository @Inject constructor(
   private val snapshotCacheDao: SnapshotCacheDao,
   private val transactionRunner: BackupTransactionRunner,
   private val sessionStore: SessionStore,
+  private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) : AppBackupRepository {
 
   override suspend fun exportBackupTo(expectedAuthenticationEpoch: Long, write: suspend (String) -> Unit): Result<Unit> = backupResult("Esportazione backup non riuscita.") {
@@ -179,7 +182,25 @@ class DefaultAppBackupRepository @Inject constructor(
       currentCoroutineContext().ensureActive()
       val backup = json.decodeFromString<AppBackupPayload>(payload)
       if (backup.version !in 1..BackupVersion) throw UnsupportedBackupVersionException()
-      sessionStore.commitAccountWork(work) { applyBackup(backup) }
+      userLocalSync.beginLocalBulkWrite()
+      try {
+        val studentId = work.session.studentId
+        val (summary, dataEpoch, snapshot) = sessionStore.commitAccountWork(work) {
+          val imported = applyBackup(backup)
+          userLocalSync.markLocalWrite()
+          val captured = UserLocalBackupSnapshot(
+            customEvents = customEventDao.getAll(),
+            subjectGoals = subjectGoalDao.getAll().filter { it.studentId == studentId },
+            timetableTemplates = timetableTemplateStore.readAllTemplates(),
+            subjectColors = settingsStore.readSettings().subjectColors,
+          )
+          Triple(imported, sessionStore.dataEpoch.value, captured)
+        }
+        userLocalSync.onBackupImported(studentId, dataEpoch, snapshot)
+        summary
+      } finally {
+        userLocalSync.endLocalBulkWrite()
+      }
     } }
   }
 

@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewerFile
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewerRequest
 import dev.antigravity.classevivaexpressive.feature.assistant.aria.AriaAttachedFile
@@ -35,7 +36,12 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPageRange
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaHomeMark
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaUnavailable
 import dev.antigravity.fluidengine.aiui.aria.rememberFluidAskAriaState
+import dev.antigravity.fluidengine.security.LocalFluidAppLock
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
+import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenResult
+import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenWith
+import dev.antigravity.fluidengine.ui.fluid.share.rememberFluidNoOtherAppNotice
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileViewer
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPagePassword
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageSource
@@ -117,6 +123,9 @@ private fun SchoolFileViewerSheetContent(
   viewerAriaViewModel: AriaViewModel = hiltViewModel(key = "viewer-aria"),
 ) {
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
+  val appLock = LocalFluidAppLock.current
+  val noOtherAppNotice = rememberFluidNoOtherAppNotice(LocalFluidLabels.current.viewer.frame.noOtherApp)
   val appContext = remember(context) { context.applicationContext }
   val viewerFiles = remember(request.files) {
     request.files.map { file ->
@@ -343,7 +352,48 @@ private fun SchoolFileViewerSheetContent(
         initial = request.coercedInitialIndex,
         content = files::content,
         onPageChange = { page -> currentIndex = page },
-        fileActions = { index -> files.fileActions(index) },
+        fileActions = { index ->
+          files.fileActions(index)?.let { actions ->
+            val targetFile = request.files.getOrNull(index)
+            // Avvolge solo le azioni che lasciano subito l'app (`share`, `openWith`, `print`, `more`):
+            // - per `openWith`, verifica prima che esista almeno un'altra app compatibile (evita di
+            //   concedere `allowLeaving()` se `FluidOpenWith` mostra solo l'avviso in-app) e revoca
+            //   il permesso se l'avvio fallisce;
+            // - NON concede `allowLeaving()` all'apertura del foglio interno `FluidShareSheet`
+            //   (`shareItem` / `shareItemAtTap`), cosi' premere Home con il foglio aperto non aggira `FluidAppLock`.
+            actions.copy(
+              share = actions.share?.let { action -> { allowLeaving(); action() } },
+              openWith = actions.openWith?.let { originalOpenWith ->
+                if (targetFile != null) {
+                  {
+                    val hasTarget = FluidOpenWith.chooserIntent(
+                      context,
+                      FluidOpenWith.viewIntent(targetFile.uri, targetFile.mimeType, targetFile.name),
+                      targetFile.name,
+                    ) != null
+                    if (hasTarget) allowLeaving()
+                    val result = FluidOpenWith.openWith(
+                      context = context,
+                      uri = targetFile.uri,
+                      mimeType = targetFile.mimeType,
+                      title = targetFile.name,
+                      onNoOtherApp = { noOtherAppNotice(targetFile.name) },
+                    )
+                    if (result != FluidOpenResult.Opened && result != FluidOpenResult.Chooser) {
+                      appLock?.cancelLeaving()
+                    }
+                  }
+                } else {
+                  originalOpenWith
+                }
+              },
+              print = actions.print?.let { action -> { allowLeaving(); action() } },
+              more = actions.more.map { infoAction ->
+                infoAction.copy(onClick = { allowLeaving(); infoAction.onClick() })
+              },
+            )
+          }
+        },
         onDismissRequest = {
           viewerAriaViewModel.closeOrNewChat()
           viewerAriaViewModel.clearAttachedFile()

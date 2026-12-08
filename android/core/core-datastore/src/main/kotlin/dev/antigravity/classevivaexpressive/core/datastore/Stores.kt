@@ -59,6 +59,7 @@ private val SettingsPeriodicSyncKey = booleanPreferencesKey("periodic_sync")
 private val SettingsNetworkConfigKey = stringPreferencesKey("network_config")
 private val SettingsIgnoredStableUpdateVersionKey = stringPreferencesKey("ignored_stable_update_version")
 private val SettingsSubjectColorsKey = stringPreferencesKey("subject_colors")
+private val SettingsLocalAppearanceOverridesKey = stringPreferencesKey("local_appearance_overrides")
 private val SelectedSchoolYearKey = stringPreferencesKey("selected_school_year")
 private val SchoolYearFallbackEventsKey = stringPreferencesKey("school_year_fallback_events")
 private val TimetableTemplatesKey = stringPreferencesKey("timetable_templates")
@@ -146,6 +147,9 @@ class SettingsStore internal constructor(
       subjectColors = prefs[SettingsSubjectColorsKey]
         ?.let { stored -> runCatching { json.decodeFromString<Map<String, Int>>(stored) }.getOrNull() }
         ?: emptyMap(),
+      localAppearanceOverrides = prefs[SettingsLocalAppearanceOverridesKey]
+        ?.let { stored -> runCatching { json.decodeFromString<Set<String>>(stored) }.getOrNull() }
+        ?: emptySet(),
     )
   }
 
@@ -179,6 +183,11 @@ class SettingsStore internal constructor(
       remove(SettingsSubjectColorsKey)
     } else {
       this[SettingsSubjectColorsKey] = json.encodeToString(next.subjectColors)
+    }
+    if (next.localAppearanceOverrides.isEmpty()) {
+      remove(SettingsLocalAppearanceOverridesKey)
+    } else {
+      this[SettingsLocalAppearanceOverridesKey] = json.encodeToString(next.localAppearanceOverrides)
     }
   }
 

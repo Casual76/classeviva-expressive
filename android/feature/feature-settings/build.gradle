@@ -33,6 +33,12 @@ dependencies {
   implementation project(":core:core-designsystem")
   implementation project(":core:core-data")
   implementation project(":feature:feature-assistant")
+  implementation project(":engine-security")
+  implementation project(":engine-account")
+  implementation project(":engine-account-ui")
+  implementation project(":engine-sync")
+  implementation project(":engine-revisions")
+  implementation project(":engine-feedback")
   implementation platform(libs.compose.bom)
   implementation libs.bundles.compose
   implementation libs.hilt.android

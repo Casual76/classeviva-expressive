@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -441,6 +442,7 @@ fun AgendaRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   var showDialog by rememberSaveable { mutableStateOf(false) }
   val saveState by viewModel.eventSaveState.collectAsStateWithLifecycle()
   var saveOrigin by remember { mutableStateOf<FluidSweepOrigin?>(null) }
@@ -583,7 +585,7 @@ fun AgendaRoute(
               FluidContextAction(
                 label = "Condividi",
                 icon = FluidIcons.Share,
-                onClick = { shareEntry(context, entry) },
+                onClick = { allowLeaving(); shareEntry(context, entry) },
               ),
             )
           },
@@ -940,7 +942,7 @@ fun AgendaRoute(
     ) { entry ->
       AgendaDetailContent(
         entry = entry,
-        onShare = { shareEntry(context, entry) },
+        onShare = { allowLeaving(); shareEntry(context, entry) },
       )
     }
 
@@ -1828,6 +1830,7 @@ fun AgendaDetailRoute(
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
   val entry = remember(state.items, state.customEvents, entryId) {
     state.toAgendaEntries().firstOrNull { it.id == entryId }
   }
@@ -1908,7 +1911,7 @@ fun AgendaDetailRoute(
       }
       FluidButton(
         text = "Condividi",
-        onClick = { shareEntry(context, entry) },
+        onClick = { allowLeaving(); shareEntry(context, entry) },
         style = FluidButtonStyle.Tinted,
         fillWidth = true,
       )

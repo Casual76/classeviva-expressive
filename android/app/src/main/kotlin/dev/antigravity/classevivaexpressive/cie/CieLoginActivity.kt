@@ -23,6 +23,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import dev.antigravity.classevivaexpressive.ClassevivaExpressiveApp
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,8 +40,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,10 +56,13 @@ import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import dev.antigravity.classevivaexpressive.disableNavigationBarContrast
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaExpressiveTheme
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
 import dev.antigravity.classevivaexpressive.core.network.client.logCieDiag
+import dev.antigravity.fluidengine.security.FluidAppLockHost
+import dev.antigravity.fluidengine.security.FluidSecurityLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.theme.FluidLoading
@@ -229,33 +236,49 @@ class CieLoginActivity : ComponentActivity() {
 
     setContent {
       val settings by settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = AppSettings())
+      val appLock = remember { (application as? ClassevivaExpressiveApp)?.appLock }
+      val allowLeaving: () -> Unit = remember(appLock) { { appLock?.allowLeaving() } }
       ClassevivaExpressiveTheme(settings = settings) {
-        FluidScreenSurface {
-          Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-              Column(Modifier.weight(1f)) {
-                Text("Accesso con la CIE", style = MaterialTheme.typography.titleMedium)
-                Text(provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              }
-              FluidButton("Chiudi", { finishWith(CieLoginOutcome.Cancelled) }, style = FluidButtonStyle.Plain)
-            }
-            if (appMissing) {
-              Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Per continuare serve l’app CieID ufficiale.", style = MaterialTheme.typography.bodyLarge)
-                FluidButton("Installa CieID", ::openCieIdStore, fillWidth = true)
-                FluidButton("Riprova CieID", { pendingHandoff?.let(::openCieId) }, style = FluidButtonStyle.Tinted, fillWidth = true)
-              }
-            } else {
-              Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (ready) AndroidView(factory = { browser }, modifier = Modifier.fillMaxSize().testTag("cie_browser"))
-                if (!ready || loading || exchanging) {
-                  Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FluidLoading()
-                    if (exchanging) Text("Sto completando l’accesso…", style = MaterialTheme.typography.bodyMedium)
+        CompositionLocalProvider(LocalAllowAppLeaving provides allowLeaving) {
+          val cieContent: @Composable () -> Unit = {
+            FluidScreenSurface {
+              Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Column(Modifier.weight(1f)) {
+                    Text("Accesso con la CIE", style = MaterialTheme.typography.titleMedium)
+                    Text(provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                  FluidButton("Chiudi", { finishWith(CieLoginOutcome.Cancelled) }, style = FluidButtonStyle.Plain)
+                }
+                if (appMissing) {
+                  Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("Per continuare serve l’app CieID ufficiale.", style = MaterialTheme.typography.bodyLarge)
+                    FluidButton("Installa CieID", ::openCieIdStore, fillWidth = true)
+                    FluidButton("Riprova CieID", { pendingHandoff?.let(::openCieId) }, style = FluidButtonStyle.Tinted, fillWidth = true)
+                  }
+                } else {
+                  Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (ready) AndroidView(factory = { browser }, modifier = Modifier.fillMaxSize().testTag("cie_browser"))
+                    if (!ready || loading || exchanging) {
+                      Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FluidLoading()
+                        if (exchanging) Text("Sto completando l’accesso…", style = MaterialTheme.typography.bodyMedium)
+                      }
+                    }
                   }
                 }
               }
             }
+          }
+          if (appLock != null) {
+            FluidAppLockHost(
+              lock = appLock,
+              appName = "Classeviva Expressive",
+              labels = FluidSecurityLabels(),
+              content = cieContent,
+            )
+          } else {
+            cieContent()
           }
         }
       }
@@ -354,6 +377,7 @@ class CieLoginActivity : ComponentActivity() {
     pendingHandoff = url
     appMissing = false
     try {
+      (application as? ClassevivaExpressiveApp)?.appLock?.allowLeaving()
       // Official redirect contract: no components, flags or fallback URLs supplied by web content.
       @Suppress("DEPRECATION")
       startActivityForResult(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClassName(CieIdPackage, "it.ipzs.cieid.BaseActivity"), CieIdRequest)
@@ -362,6 +386,7 @@ class CieLoginActivity : ComponentActivity() {
   }
 
   private fun openCieIdStore() {
+    (application as? ClassevivaExpressiveApp)?.appLock?.allowLeaving()
     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$CieIdPackage"))) }
   }
 

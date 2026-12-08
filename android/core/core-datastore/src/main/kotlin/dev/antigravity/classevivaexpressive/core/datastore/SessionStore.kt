@@ -1,8 +1,6 @@
 package dev.antigravity.classevivaexpressive.core.datastore
 
 import android.content.Context
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthMethod
@@ -80,40 +78,12 @@ interface SecureSessionPersistence {
   fun commit(snapshot: String?): Boolean
 }
 
-private class AndroidSecureSessionPersistence(context: Context) : SecureSessionPersistence {
-  private val preferences by lazy {
-    EncryptedSharedPreferences.create(
-      context,
-      "classeviva_secure_session",
-      MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-      EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-      EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
-  }
-  private val durable = RollbackSessionPersistence(
-    access = object : SessionPreferenceAccess {
-      override fun readValues(): Map<String, String?> = SessionPreferenceKeys.associateWith { preferences.getString(it, null) }
-      override fun commitValues(values: Map<String, String?>): Boolean = preferences.edit().apply {
-        SessionPreferenceKeys.forEach { key ->
-          values[key]?.let { putString(key, it) } ?: remove(key)
-        }
-      }.commit()
-    },
-    monitor = AndroidSessionPersistenceMonitors.forFile(context.applicationInfo.dataDir + "/shared_prefs/classeviva_secure_session.xml"),
-  )
-  override fun readSnapshot(): String? = durable.readSnapshot()
-  override fun readLegacySession(): String? = durable.readLegacySession()
-  override fun readLegacyCredentials(): StoredCredentials? = durable.readLegacyCredentials()
-  override fun recoverBeforeRead(): Boolean = durable.recoverBeforeRead()
-  override fun commit(snapshot: String?): Boolean = durable.commit(snapshot)
-}
-
 /** Generic on purpose: raw serialization/crypto errors can contain pieces of a secret payload. */
 class SecureSessionStorageException : IllegalStateException("Impossibile leggere o salvare l'accesso protetto. Riprova.")
 
 @Singleton
 class SessionStore(private val persistence: SecureSessionPersistence) : SessionStorage {
-  constructor(@ApplicationContext context: Context) : this(AndroidSecureSessionPersistence(context))
+  constructor(@ApplicationContext context: Context) : this(createAndroidVaultSessionPersistence(context))
 
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
   override val accountGuard = AccountSessionGuard()

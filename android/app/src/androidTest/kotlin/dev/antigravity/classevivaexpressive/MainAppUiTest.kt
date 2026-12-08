@@ -73,11 +73,17 @@ import org.junit.Rule
 import org.junit.Test
 import androidx.compose.ui.test.assertTextEquals
 import dev.antigravity.classevivaexpressive.feature.settings.CieContributionCredit
+import dev.antigravity.fluidengine.feedback.FluidFeedbackHost
+import dev.antigravity.fluidengine.feedback.FluidFeedbackLabels
+import dev.antigravity.fluidengine.feedback.FluidFeedbackTags
+import dev.antigravity.fluidengine.feedback.LocalFluidFeedback
+import dev.antigravity.fluidengine.feedback.rememberFluidFeedbackState
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionAnchor
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionIndex
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareLabels
 import dev.antigravity.fluidengine.ui.theme.FluidScreenSurface
 
 class MainAppUiTest {
@@ -329,55 +335,78 @@ class MainAppUiTest {
   }
 
   @Test
-  fun bugReport_isARealDestination_andRestoresFormState() {
-    lateinit var navController: NavHostController
+  fun feedbackHost_opensSheetAndRestoresDraftAcrossRecreation() {
     val restorationTester = StateRestorationTester(composeRule)
     restorationTester.setContent {
       ClassevivaExpressiveTheme(settings = AppSettings(dynamicColorEnabled = false)) {
-        FluidScreenSurface {
-          BugReportNavigationTestGraph(onController = { navController = it })
+        val modalHost = rememberFluidGlassModalHostState()
+        val feedbackState = rememberFluidFeedbackState(config = ClassevivaFeedbackConfig)
+        CompositionLocalProvider(LocalFluidGlassModalHostState provides modalHost) {
+          FluidFeedbackHost(
+            state = feedbackState,
+            labels = FluidFeedbackLabels(),
+            shareLabels = FluidShareLabels(),
+          ) {
+            FluidScreenSurface {
+              Box(modifier = Modifier.fillMaxSize()) {
+                val feedback = LocalFluidFeedback.current
+                Button(
+                  onClick = { feedback?.open() },
+                  modifier = Modifier.testTag("open_bug_report"),
+                ) {
+                  Text("Segnala un problema")
+                }
+                FluidGlassModalHost(state = modalHost, backdrop = null)
+              }
+            }
+          }
         }
       }
     }
 
     composeRule.onNodeWithTag("open_bug_report").performClick()
-    editableTagged("bug_report_title").performTextInput("Animazione interrotta")
-    editableTagged("bug_report_description").performTextInput("La pagina si sovrappone")
-
-    composeRule.runOnIdle {
-      assertEquals(BugReportRoute, navController.currentDestination?.route)
-      assertEquals("more", navController.previousBackStackEntry?.destination?.route)
-    }
+    composeRule.onNodeWithTag(FluidFeedbackTags.Sheet).assertIsDisplayed()
+    editableTagged(FluidFeedbackTags.Description).performTextInput("La pagina si sovrappone")
 
     restorationTester.emulateSavedInstanceStateRestore()
 
-    editableTagged("bug_report_title")
-      .assertTextContains("Animazione interrotta")
-    editableTagged("bug_report_description")
+    composeRule.onNodeWithTag(FluidFeedbackTags.Sheet).assertIsDisplayed()
+    editableTagged(FluidFeedbackTags.Description)
       .assertTextContains("La pagina si sovrappone")
-    composeRule.runOnIdle {
-      assertEquals(BugReportRoute, navController.currentDestination?.route)
-      assertTrue(navController.navigateUp())
-    }
-    composeRule.onNodeWithTag("bug_report_origin").assertIsDisplayed()
   }
 
   @Test
-  fun bugReport_keepsTheOpeningRouteInEditableDiagnostics() {
+  fun feedbackHost_exposesPreviewOfWhatIsSent() {
     composeRule.setContent {
       ClassevivaExpressiveTheme(settings = AppSettings(dynamicColorEnabled = false)) {
-        FluidScreenSurface {
-          BugReportNavigationTestGraph(onController = {})
+        val modalHost = rememberFluidGlassModalHostState()
+        val feedbackState = rememberFluidFeedbackState(config = ClassevivaFeedbackConfig)
+        CompositionLocalProvider(LocalFluidGlassModalHostState provides modalHost) {
+          FluidFeedbackHost(
+            state = feedbackState,
+            labels = FluidFeedbackLabels(),
+            shareLabels = FluidShareLabels(),
+          ) {
+            FluidScreenSurface {
+              Box(modifier = Modifier.fillMaxSize()) {
+                val feedback = LocalFluidFeedback.current
+                Button(
+                  onClick = { feedback?.open() },
+                  modifier = Modifier.testTag("open_bug_report"),
+                ) {
+                  Text("Segnala un problema")
+                }
+                FluidGlassModalHost(state = modalHost, backdrop = null)
+              }
+            }
+          }
         }
       }
     }
 
     composeRule.onNodeWithTag("open_bug_report").performClick()
-    composeRule.onNodeWithText("Aggiungi passaggi e diagnostica").performScrollTo().performClick()
-    composeRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("bug_report_diagnostics"))
-    editableTagged("bug_report_diagnostics")
-      .performScrollTo()
-      .assertTextContains("Schermata: more", substring = true)
+    composeRule.onNodeWithTag(FluidFeedbackTags.PreviewToggle).performScrollTo().performClick()
+    composeRule.onNodeWithTag(FluidFeedbackTags.Preview).assertExists()
   }
 
   @Test
@@ -578,43 +607,6 @@ private fun NavigationTestGraph(
       composable("more") { TestRoute("route_more", "Altro") }
     }
   }
-}
-
-@Composable
-private fun BugReportNavigationTestGraph(
-  onController: (NavHostController) -> Unit,
-) {
-  val navController = rememberNavController()
-  SideEffect { onController(navController) }
-
-  NavHost(
-    navController = navController,
-    startDestination = "more",
-    modifier = Modifier.fillMaxSize(),
-  ) {
-    composable("more") {
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .testTag("bug_report_origin"),
-        contentAlignment = androidx.compose.ui.Alignment.Center,
-      ) {
-        Button(
-          onClick = { navController.navigate(BugReportRoute) },
-          modifier = Modifier.testTag("open_bug_report"),
-        ) {
-          Text("Segnala un problema")
-        }
-      }
-    }
-    composable(BugReportRoute) {
-      BugReportScreen(
-        currentRoute = "more",
-        onBack = navController::navigateUp,
-      )
-    }
-  }
-
 }
 
 @Composable
