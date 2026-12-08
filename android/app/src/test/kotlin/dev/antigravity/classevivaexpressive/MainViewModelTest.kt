@@ -12,6 +12,20 @@ import dev.antigravity.classevivaexpressive.cie.CieLoginOutcome
 import dev.antigravity.classevivaexpressive.cie.CieLoginResult
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
+import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
+import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
+import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
+import dev.antigravity.classevivaexpressive.core.domain.model.Homework
+import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
+import dev.antigravity.classevivaexpressive.core.domain.model.Note
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.NotificationRuntimeState
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearFallbackEvent
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
@@ -42,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -723,6 +738,145 @@ class MainViewModelTest {
     assertEquals("2024/25", schoolYearLabelOf("2024-2025"))
     assertEquals("anno-x", schoolYearLabelOf("anno-x"))
   }
+
+  @Test
+  fun moreHubSummary_collectsLiveCountsFromEverySectionOnlyWhileObserved() = runTest(testDispatcher) {
+    // Giovedi' 10 dicembre 2026, 9:30: Matematica e' in corso.
+    val now = java.time.LocalDateTime.of(2026, 12, 10, 9, 30)
+    val viewModel = MainViewModel(
+      authRepository = FakeAuthRepository(session().copy(profile = StudentProfile(name = "Mario", surname = "Rossi", schoolClass = "4F"))),
+      settingsRepository = FakeSettingsRepository(AppSettings()),
+      updater = RecordingAppUpdater(),
+      schoolYearRepository = FakeSchoolYearRepository(SchoolYearRef(2026, 2027)),
+      dashboardRepository = FakeDashboardRepository(),
+      accountSyncScheduler = accountSyncScheduler,
+      moreHubSources = MoreHubSources(
+        absences = flowOf(listOf(
+          absence("a1", justified = false),
+          absence("a2", justified = true),
+          absence("a3", justified = false),
+        )),
+        homeworks = flowOf(listOf(
+          Homework(id = "h1", subject = "MATEMATICA", description = "Esercizi", dueDate = "2026-12-11"),
+          Homework(id = "h2", subject = "FISICA", description = "", dueDate = "2026-12-14"),
+          Homework(id = "h3", subject = "STORIA", description = "", dueDate = "2026-12-01"),
+          Homework(id = "h4", subject = "INGLESE", description = "", dueDate = "2026-12-12", done = true),
+        )),
+        timetable = flowOf(TimetableTemplate(slots = listOf(
+          TemplateSlot(dayOfWeek = 4, time = "09:00", durationMinutes = 60, subject = "MATEMATICA", teacher = "Rossi"),
+          TemplateSlot(dayOfWeek = 4, time = "10:00", durationMinutes = 60, subject = "FISICA", teacher = "Bianchi"),
+        ))),
+        notes = flowOf(listOf(note("n1", read = false), note("n2", read = true))),
+        materials = flowOf(listOf(material("m1"), material("m2"))),
+        documents = flowOf(listOf(DocumentItem(id = "d1", title = "Pagella", detail = "", kind = DocumentKind.SCHOOL_REPORT))),
+        meetingBookings = flowOf(listOf(MeetingBooking(
+          id = "b1",
+          teacher = MeetingTeacher(id = "t1", name = "Rossi"),
+          slot = MeetingSlot(id = "s1", teacherId = "t1", date = "2026-12-17", startTime = "15:30"),
+          status = "BOOKED",
+        ))),
+        studentScore = flowOf(StudentScoreSnapshot(84.4, "Ottimo", 0L, emptyList(), "")),
+        clock = flowOf(now),
+      ),
+    )
+    testScheduler.advanceUntilIdle()
+    // Nessuno guarda la pagina «Altro»: il riepilogo non si calcola (e l'avvio non paga niente).
+    assertEquals(MoreHubSummary(), viewModel.moreHubSummary.value)
+
+    val observer = backgroundScope.launch { viewModel.moreHubSummary.collect {} }
+    testScheduler.advanceUntilIdle()
+
+    assertEquals(
+      MoreHubSummary(
+        pendingAbsencesCount = 2,
+        totalAbsencesCount = 3,
+        openHomeworksCount = 2,
+        nextHomeworkSubject = "Matematica",
+        nextLessonLabel = "Adesso · Matematica",
+        unreadNotesCount = 1,
+        totalNotesCount = 2,
+        materialsCount = 2,
+        documentsBadge = "Pagella",
+        meetingsBadge = "Gio 15:30",
+        professorsCount = 2,
+        studentScoreLabel = "84/100",
+        studentName = "Mario Rossi",
+        schoolClass = "4F",
+        schoolYearLabel = "2026/27",
+        isSyncHealthy = true,
+      ),
+      viewModel.moreHubSummary.value,
+    )
+    observer.cancel()
+  }
+
+  @Test
+  fun moreHubSummary_aBrokenSectionLosesOnlyItsOwnBadge() = runTest(testDispatcher) {
+    val dashboard = FakeDashboardRepository()
+    val viewModel = MainViewModel(
+      authRepository = FakeAuthRepository(session()),
+      settingsRepository = FakeSettingsRepository(AppSettings()),
+      updater = RecordingAppUpdater(),
+      schoolYearRepository = FakeSchoolYearRepository(),
+      dashboardRepository = dashboard,
+      accountSyncScheduler = accountSyncScheduler,
+      moreHubSources = MoreHubSources(
+        homeworks = kotlinx.coroutines.flow.flow { throw java.io.IOException("database chiuso") },
+        notes = flowOf(listOf(note("n1", read = false))),
+        // Una sorgente che non risponde mai non deve tenere ferma la pagina.
+        materials = kotlinx.coroutines.flow.flow { CompletableDeferred<Unit>().await() },
+        clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)),
+      ),
+    )
+    val observer = backgroundScope.launch { viewModel.moreHubSummary.collect {} }
+    testScheduler.advanceUntilIdle()
+
+    val summary = viewModel.moreHubSummary.value
+    assertEquals(0, summary.openHomeworksCount)
+    assertEquals(null, summary.nextHomeworkSubject)
+    assertEquals(0, summary.materialsCount)
+    assertEquals(1, summary.unreadNotesCount)
+    assertEquals("Studente", summary.studentName)
+    assertEquals(true, summary.isSyncHealthy)
+
+    dashboard.publish(SyncStatus(state = SyncState.ERROR, message = "offline"))
+    testScheduler.advanceUntilIdle()
+    assertEquals(false, viewModel.moreHubSummary.value.isSyncHealthy)
+    assertEquals(1, viewModel.moreHubSummary.value.unreadNotesCount)
+    observer.cancel()
+  }
+
+  private fun absence(id: String, justified: Boolean) = AbsenceRecord(
+    id = id,
+    date = "2026-11-0${id.last()}",
+    type = AbsenceType.ABSENCE,
+    justified = justified,
+  )
+
+  private fun note(id: String, read: Boolean) = Note(
+    id = id,
+    categoryCode = "NTCL",
+    categoryLabel = "Nota disciplinare",
+    title = "Nota",
+    contentPreview = "",
+    date = "2026-11-20",
+    author = "Docente",
+    read = read,
+    severity = "",
+  )
+
+  private fun material(id: String) = MaterialItem(
+    id = id,
+    teacherId = "t1",
+    teacherName = "Rossi",
+    folderId = "f1",
+    folderName = "Cartella",
+    title = "File $id",
+    objectId = id,
+    objectType = "file",
+    sharedAt = "2026-11-20",
+    capabilityState = CapabilityState(),
+  )
 
   private fun session() = UserSession(
     token = "token",

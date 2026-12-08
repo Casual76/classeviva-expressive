@@ -45,12 +45,12 @@ class CommunicationsSectionsTest {
 
     val anchors = communicationSectionAnchors(
       sections = sections,
-      includeMarkAllReadAction = true,
       includeUnreadAnchor = true,
     )
 
+    // Title, tabs and the single row of filter chips precede the first month.
     assertEquals(listOf("month:2026-08", "unread", "month:2026-07"), anchors.map { it.key })
-    assertEquals(listOf(5, 7, 8), anchors.map { it.itemIndex })
+    assertEquals(listOf(3, 5, 6), anchors.map { it.itemIndex })
   }
 
   @Test
@@ -65,6 +65,7 @@ class CommunicationsSectionsTest {
     )
 
     assertEquals(listOf(3, 6), noteSectionAnchors(sections).map { it.itemIndex })
+    assertEquals(listOf(2, 5), noteSectionAnchors(sections, includeSummaryRow = false).map { it.itemIndex })
   }
 
   @Test
@@ -76,14 +77,13 @@ class CommunicationsSectionsTest {
 
     val anchors = communicationSectionAnchors(
       sections = sections,
-      includeMarkAllReadAction = false,
       includeUnreadAnchor = true,
       groupSize = 8,
       includeSyncNotice = true,
     )
 
     assertEquals(listOf("month:2026-08", "unread", "month:2026-07"), anchors.map { it.key })
-    assertEquals(listOf(5, 7, 8), anchors.map { it.itemIndex })
+    assertEquals(listOf(4, 6, 7), anchors.map { it.itemIndex })
   }
 
   private fun communication(id: String, date: String, read: Boolean) = Communication(

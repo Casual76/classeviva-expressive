@@ -1,0 +1,209 @@
+package dev.antigravity.classevivaexpressive.feature.communications
+
+import android.content.Context
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Communication
+import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** Bozze di risposta, allegati senza dialogo e «Aggiungi all'agenda» nel ViewModel della bacheca. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CommunicationsInteractionStateTest {
+  private val dispatcher = UnconfinedTestDispatcher(TestCoroutineScheduler())
+  private val communications = mockk<CommunicationsRepository>(relaxed = true)
+  private val dashboard = mockk<DashboardRepository>()
+  private val agenda = mockk<AgendaRepository>(relaxed = true)
+
+  @Before
+  fun setUp() {
+    Dispatchers.setMain(dispatcher)
+    every { communications.observeCommunications() } returns flowOf(listOf(communication("c1"), communication("c2")))
+    every { communications.observeNotes() } returns flowOf(emptyList())
+    every { dashboard.observeDashboard() } returns flowOf(DashboardSnapshot())
+    coEvery { communications.refreshCommunications(any()) } returns Result.success(emptyList())
+  }
+
+  @After
+  fun tearDown() {
+    Dispatchers.resetMain()
+  }
+
+  private fun communication(id: String) = Communication(
+    id = id, pubId = id, evtCode = "CIR", title = "Circolare $id", contentPreview = "Anteprima $id",
+    sender = "Scuola", date = "2026-12-01", read = false,
+  )
+
+  private fun detail(id: String, content: String = "Contenuto $id") = CommunicationDetail(communication(id), content)
+
+  /** Tiene vivo lo stato (WhileSubscribed) come farebbe la schermata. */
+  private fun TestScope.subscribed(): CommunicationsViewModel {
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+    return vm
+  }
+
+  // ─── Bozza persistente per circolare ───────────────────────────────────────
+
+  @Test
+  fun replyDraft_survivesSwitchingCircularsAndClosingTheDetail() = runTest(dispatcher) {
+    coEvery { communications.getCommunicationDetail("c1", "CIR") } returns Result.success(detail("c1"))
+    coEvery { communications.getCommunicationDetail("c2", "CIR") } returns Result.success(detail("c2"))
+    val vm = subscribed()
+
+    vm.openCommunication("c1", "CIR")
+    vm.updateReplyDraft("c1", "Mio figlio parteciperà")
+    // Il dettaglio passa dal pop-up al pannello, o si apre un'altra circolare: la bozza resta.
+    vm.dismissDetail()
+    vm.openCommunication("c2", "CIR")
+    vm.updateReplyDraft("c2", "Altra risposta")
+    vm.openCommunication("c1", "CIR")
+
+    val drafts = vm.state.value.replyDrafts
+    assertEquals("Mio figlio parteciperà", drafts["c1"])
+    assertEquals("Altra risposta", drafts["c2"])
+    assertEquals("c1", vm.state.value.selectedCommunication?.communication?.id)
+  }
+
+  @Test
+  fun replyDraft_isClearedOnlyForTheCircularThatWasAnswered() = runTest(dispatcher) {
+    val answered = detail("c1")
+    coEvery { communications.replyToCommunication(answered, "Sì") } returns
+      Result.success(answered.copy(replyText = "Sì"))
+    val vm = subscribed()
+
+    vm.updateReplyDraft("c1", "Sì")
+    vm.updateReplyDraft("c2", "Bozza da tenere")
+    vm.reply(answered, "Sì")
+
+    assertNull(vm.state.value.replyDrafts["c1"])
+    assertEquals("Bozza da tenere", vm.state.value.replyDrafts["c2"])
+  }
+
+  @Test
+  fun replyDraft_staysWhenSendingFails() = runTest(dispatcher) {
+    val target = detail("c1")
+    coEvery { communications.replyToCommunication(target, "Sì") } returns Result.failure(Exception("Offline"))
+    val vm = subscribed()
+
+    vm.updateReplyDraft("c1", "Sì")
+    vm.reply(target, "Sì")
+
+    assertEquals("Sì", vm.state.value.replyDrafts["c1"])
+    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+  }
+
+  @Test
+  fun emptyDraft_isForgotten() = runTest(dispatcher) {
+    val vm = subscribed()
+
+    vm.updateReplyDraft("c1", "Ciao")
+    vm.updateReplyDraft("c1", "")
+
+    assertFalse("c1" in vm.state.value.replyDrafts)
+  }
+
+  // ─── Allegati senza dialogo bloccante ──────────────────────────────────────
+
+  @Test
+  fun attachmentFailure_isShownOnTheAttachment_withoutBlockingActions() = runTest(dispatcher) {
+    val attachment = RemoteAttachment(id = "att1", name = "modulo.pdf", url = "https://x.test/att1")
+    coEvery { communications.resolveAttachmentLocalPath(attachment) } returns Result.failure(Exception("Rete assente"))
+    val vm = subscribed()
+
+    vm.openAttachment(attachment, mockk<Context>(relaxed = true))
+
+    val state = vm.state.value
+    assertEquals(AttachmentTransfer.Failed, state.attachmentTransfers["att1"])
+    assertFalse(state.isSubmittingAction)
+    assertEquals("Rete assente", state.lastMessage?.text)
+    assertNull(state.pendingOpenAttachment)
+  }
+
+  @Test
+  fun portalOnlyAttachment_doesNotStartADownload() = runTest(dispatcher) {
+    val attachment = RemoteAttachment(id = "att2", name = "firma.pdf", url = null, portalOnly = true)
+    val vm = subscribed()
+
+    vm.openAttachment(attachment, mockk<Context>(relaxed = true))
+
+    assertNull(vm.state.value.attachmentTransfers["att2"])
+    assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
+    coVerify(exactly = 0) { communications.resolveAttachmentLocalPath(any()) }
+  }
+
+  // ─── Aggiungi all'agenda ───────────────────────────────────────────────────
+
+  @Test
+  fun addToAgenda_savesACustomEventOnTheFirstFutureDate() = runTest(dispatcher) {
+    val saved = slot<CustomEvent>()
+    coEvery { agenda.addCustomEvent(capture(saved)) } returns Unit
+    val vm = subscribed()
+    val today = LocalDate.of(2026, 12, 8)
+
+    vm.addToAgenda(detail("c1", content = "Colloqui generali il 16/12 dalle 15:30."), today)
+
+    assertEquals("communication-agenda:c1", saved.captured.id)
+    assertEquals("2026-12-16", saved.captured.date)
+    assertEquals("15:30", saved.captured.time)
+    assertEquals(
+      AgendaShortcutState.Added(LocalDate.of(2026, 12, 16), foundInText = true),
+      vm.state.value.agendaShortcuts["c1"],
+    )
+    assertEquals(CommunicationsMessageKind.Success, vm.state.value.lastMessage?.kind)
+    assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains("16 dicembre"))
+  }
+
+  @Test
+  fun addToAgenda_withoutADateFallsBackToTomorrow() = runTest(dispatcher) {
+    val saved = slot<CustomEvent>()
+    coEvery { agenda.addCustomEvent(capture(saved)) } returns Unit
+    val vm = subscribed()
+
+    vm.addToAgenda(detail("c1", content = "Avviso senza date."), LocalDate.of(2026, 12, 8))
+
+    assertEquals("2026-12-09", saved.captured.date)
+    assertEquals(
+      AgendaShortcutState.Added(LocalDate.of(2026, 12, 9), foundInText = false),
+      vm.state.value.agendaShortcuts["c1"],
+    )
+  }
+
+  @Test
+  fun addToAgenda_failureResetsTheButtonAndReportsTheError() = runTest(dispatcher) {
+    coEvery { agenda.addCustomEvent(any()) } throws IllegalStateException("Database chiuso")
+    val vm = subscribed()
+
+    vm.addToAgenda(detail("c1"), LocalDate.of(2026, 12, 8))
+
+    assertNull(vm.state.value.agendaShortcuts["c1"])
+    assertEquals("Database chiuso", vm.state.value.lastMessage?.text)
+    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+  }
+}

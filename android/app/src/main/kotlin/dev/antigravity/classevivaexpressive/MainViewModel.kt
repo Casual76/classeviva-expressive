@@ -19,6 +19,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthentication
 import dev.antigravity.classevivaexpressive.cie.CieLoginOutcome
 import dev.antigravity.classevivaexpressive.cie.CieLoginResult
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
@@ -33,7 +35,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -50,6 +54,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.channels.Channel
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -127,6 +132,12 @@ private data class LiveTimetableConfig(
     get() = liveTimetableEnabled || agendaEnabled || homeworkEnabled
 }
 
+/**
+ * Parte subito da [empty] e, se la sorgente si rompe, ci torna invece di propagare l'errore: per i
+ * flussi dell'hub «Altro», dove una sezione mancante e' un badge in meno, non una pagina rotta.
+ */
+private fun <T> Flow<T>.orEmptyOnFailure(empty: T): Flow<T> = onStart { emit(empty) }.catch { emit(empty) }
+
 /** Lo stato di un cambio d'anno chiesto da un collegamento: vedi [MainViewModel.switchSchoolYearForLink]. */
 sealed interface LinkYearSwitchState {
   data object Idle : LinkYearSwitchState
@@ -160,6 +171,7 @@ class MainViewModel private constructor(
   private val accountSyncScheduler: AccountSyncScheduler,
   private val userLocalSyncController: UserLocalSyncController?,
   private val appContext: Context?,
+  moreHubSources: MoreHubSources,
   @Suppress("UNUSED_PARAMETER") constructorMarker: Byte,
 ) : ViewModel() {
 
@@ -173,6 +185,7 @@ class MainViewModel private constructor(
     accountSyncScheduler: AccountSyncScheduler,
     userLocalSyncController: UserLocalSyncController,
     @ApplicationContext appContext: Context,
+    moreHubSources: MoreHubSources,
   ) : this(
     authRepository = authRepository,
     settingsRepository = settingsRepository,
@@ -182,6 +195,7 @@ class MainViewModel private constructor(
     accountSyncScheduler = accountSyncScheduler,
     userLocalSyncController = userLocalSyncController,
     appContext = appContext,
+    moreHubSources = moreHubSources,
     constructorMarker = 0,
   )
 
@@ -192,6 +206,7 @@ class MainViewModel private constructor(
     schoolYearRepository: SchoolYearRepository,
     dashboardRepository: DashboardRepository,
     accountSyncScheduler: AccountSyncScheduler,
+    moreHubSources: MoreHubSources = MoreHubSources.Empty,
   ) : this(
     authRepository = authRepository,
     settingsRepository = settingsRepository,
@@ -201,6 +216,7 @@ class MainViewModel private constructor(
     accountSyncScheduler = accountSyncScheduler,
     userLocalSyncController = null,
     appContext = null,
+    moreHubSources = moreHubSources,
     constructorMarker = 0,
   )
 
@@ -250,6 +266,82 @@ class MainViewModel private constructor(
     }
     .distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainTabBadges())
+
+  /**
+   * I numeri dell'hub «Altro» (Wave 3-C): assenze, compiti, prossima lezione, note, archivio.
+   *
+   * Pigro per costruzione: `WhileSubscribed`, e lo raccoglie solo la pagina «Altro», quindi l'avvio
+   * non apre un flusso in piu'. Ogni sezione parte dal suo valore vuoto ([orEmptyOnFailure]): una
+   * sezione lenta non tiene ferma la pagina, una che fallisce resta senza badge e non spegne le altre.
+   */
+  val moreHubSummary: StateFlow<MoreHubSummary> = run {
+    val shell = combine(
+      authRepository.session,
+      selectedSchoolYear,
+      sharedDashboard.orEmptyOnFailure(DashboardSnapshot()),
+      moreHubSources.clock.orEmptyOnFailure(LocalDateTime.now()),
+    ) { session, year, dashboard, now ->
+      val profile = session?.profile
+      MoreHubInputs(
+        now = now,
+        studentName = profile?.let { "${it.name} ${it.surname}".trim() }.orEmpty(),
+        schoolClass = profile?.schoolClass?.trim().orEmpty(),
+        schoolYearLabel = year?.label,
+        syncStatus = dashboard.syncStatus,
+        todayLessons = dashboard.todayLessons,
+      )
+    }
+    val registro = combine(
+      moreHubSources.absences.orEmptyOnFailure(emptyList()),
+      moreHubSources.homeworks.orEmptyOnFailure(emptyList()),
+      moreHubSources.lessons.orEmptyOnFailure(emptyList()),
+      moreHubSources.timetable.orEmptyOnFailure(TimetableTemplate()),
+      moreHubSources.notes.orEmptyOnFailure(emptyList()),
+    ) { absences, homeworks, lessons, timetable, notes ->
+      MoreHubInputs(absences = absences, homeworks = homeworks, lessons = lessons, timetable = timetable, notes = notes)
+    }
+    val archive = combine(
+      moreHubSources.materials.orEmptyOnFailure(emptyList()),
+      moreHubSources.documents.orEmptyOnFailure(emptyList()),
+      moreHubSources.meetingBookings.orEmptyOnFailure(emptyList()),
+      moreHubSources.meetingSlots.orEmptyOnFailure(emptyList()),
+      moreHubSources.meetingTeachers.orEmptyOnFailure(emptyList()),
+    ) { materials, documents, bookings, slots, teachers ->
+      MoreHubInputs(
+        materials = materials,
+        documents = documents,
+        meetingBookings = bookings,
+        meetingSlots = slots,
+        meetingTeachers = teachers,
+      )
+    }
+    combine(
+      shell,
+      registro,
+      archive,
+      moreHubSources.studentScore.orEmptyOnFailure(null),
+    ) { base, school, files, score ->
+      buildMoreHubSummary(
+        base.copy(
+          absences = school.absences,
+          homeworks = school.homeworks,
+          lessons = school.lessons,
+          timetable = school.timetable,
+          notes = school.notes,
+          materials = files.materials,
+          documents = files.documents,
+          meetingBookings = files.meetingBookings,
+          meetingSlots = files.meetingSlots,
+          meetingTeachers = files.meetingTeachers,
+          studentScore = score,
+        ),
+      )
+    }
+      .distinctUntilChanged()
+      // Un riepilogo e' un di piu': se il calcolo stesso fallisce resta l'ultimo valore buono.
+      .catch { }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MoreHubSummary())
+  }
 
   private val baseState = combine(
     authRepository.session,

@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
 import app.cash.turbine.test
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
@@ -42,6 +43,7 @@ class CommunicationsViewModelTest {
   private val testDispatcher = UnconfinedTestDispatcher(TestCoroutineScheduler())
   private val communicationsRepository = mockk<CommunicationsRepository>(relaxed = true)
   private val dashboardRepository = mockk<DashboardRepository>(relaxed = true)
+  private val agendaRepository = mockk<AgendaRepository>(relaxed = true)
 
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
@@ -49,7 +51,7 @@ class CommunicationsViewModelTest {
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
-  private fun buildViewModel() = CommunicationsViewModel(communicationsRepository, dashboardRepository)
+  private fun buildViewModel() = CommunicationsViewModel(communicationsRepository, dashboardRepository, agendaRepository)
 
   private fun stubBase() {
     every { communicationsRepository.observeCommunications() } returns flowOf(emptyList())
@@ -350,14 +352,25 @@ class CommunicationsViewModelTest {
   }
 
   @Test
-  fun unreadCommunicationWithAction_keepsUnreadBadgePriority() {
+  fun unreadCommunicationWithAction_showsTheConcreteActionInAmber() {
     val communication = buildCommunication().copy(
       read = false,
       actions = listOf(NoticeboardAction(NoticeboardActionType.JOIN, "Aderisci")),
     )
 
-    assertEquals("NUOVA", communicationBadgeLabel(communication))
-    assertEquals(FluidTone.Danger, communicationTone(communication))
+    assertEquals("Aderisci", communicationBadgeLabel(communication))
+    assertEquals(FluidTone.Warning, communicationTone(communication))
+  }
+
+  @Test
+  fun plainUnreadCommunication_isPrimaryWithoutBadge_andReadOneIsQuiet() {
+    val unread = buildCommunication().copy(read = false)
+    val read = buildCommunication().copy(read = true)
+
+    assertNull(communicationBadgeLabel(unread))
+    assertEquals(FluidTone.Primary, communicationTone(unread))
+    assertNull(communicationBadgeLabel(read))
+    assertEquals(FluidTone.Neutral, communicationTone(read))
   }
 
   @Test

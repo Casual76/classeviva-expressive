@@ -1,0 +1,300 @@
+package dev.antigravity.classevivaexpressive
+
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
+import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
+import dev.antigravity.classevivaexpressive.core.domain.model.DocumentsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Homework
+import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
+import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Note
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+import javax.inject.Inject
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+
+/**
+ * Quello che l'hub «Altro» sa del registro, gia' ridotto a numeri ed etichette brevi.
+ *
+ * Non e' un secondo cruscotto: ogni campo e' il valore che sta a destra di una voce dell'indice, e
+ * null (o zero) vuol dire «non c'e' niente da dire», cioe' niente badge. Calcolato solo mentre la
+ * pagina e' sulla schermata ([MainViewModel.moreHubSummary] e' `WhileSubscribed`): l'avvio dell'app
+ * non legge una riga in piu'.
+ */
+data class MoreHubSummary(
+  /** Assenze, ritardi e uscite non ancora giustificati. */
+  val pendingAbsencesCount: Int = 0,
+  /** Tutte le assenze dell'anno: la base dell'anello «giustificate». */
+  val totalAbsencesCount: Int = 0,
+  /** Compiti non svolti che scadono oggi o dopo. */
+  val openHomeworksCount: Int = 0,
+  /** La materia del compito aperto piu' vicino, scritta per leggerla («Matematica», non «MATEMATICA»). */
+  val nextHomeworkSubject: String? = null,
+  /** «Adesso · Matematica», «10:00 · Fisica», «Domani 08:00 · Fisica», «Lun 08:00 · Inglese». */
+  val nextLessonLabel: String? = null,
+  val unreadNotesCount: Int = 0,
+  val totalNotesCount: Int = 0,
+  val materialsCount: Int = 0,
+  /** «Pagella» se c'e' un esito, altrimenti «3 documenti»; null se non c'e' niente. */
+  val documentsBadge: String? = null,
+  /** «Gio 15:30» per il prossimo colloquio prenotato, «4 liberi» se ci sono posti, altrimenti null. */
+  val meetingsBadge: String? = null,
+  val professorsCount: Int = 0,
+  /** «84/100» dall'ultimo punteggio, se c'e'. */
+  val studentScoreLabel: String? = null,
+  val studentName: String = "",
+  val schoolClass: String = "",
+  val schoolYearLabel: String? = null,
+  val isSyncHealthy: Boolean = true,
+)
+
+/**
+ * I flussi da cui l'hub legge, uno per sezione.
+ *
+ * Una classe a parte, e non otto parametri del [MainViewModel], per due ragioni: il ViewModel della
+ * shell non diventa il deposito di tutti i repository, e un test passa solo i flussi che gli servono.
+ * Ogni flusso e' freddo: nessuno lo apre finche' la pagina «Altro» non chiede il riepilogo.
+ */
+class MoreHubSources(
+  val absences: Flow<List<AbsenceRecord>> = emptyFlow(),
+  val homeworks: Flow<List<Homework>> = emptyFlow(),
+  val lessons: Flow<List<Lesson>> = emptyFlow(),
+  val timetable: Flow<TimetableTemplate> = emptyFlow(),
+  val notes: Flow<List<Note>> = emptyFlow(),
+  val materials: Flow<List<MaterialItem>> = emptyFlow(),
+  val documents: Flow<List<DocumentItem>> = emptyFlow(),
+  val meetingBookings: Flow<List<MeetingBooking>> = emptyFlow(),
+  val meetingSlots: Flow<List<MeetingSlot>> = emptyFlow(),
+  val meetingTeachers: Flow<List<MeetingTeacher>> = emptyFlow(),
+  val studentScore: Flow<StudentScoreSnapshot?> = emptyFlow(),
+  /** L'ora con cui si leggono «adesso» e «domani»: di serie l'orologio, ribattuto ogni minuto. */
+  val clock: Flow<LocalDateTime> = minuteClock(),
+) {
+  @Inject
+  constructor(
+    absences: AbsencesRepository,
+    homework: HomeworkRepository,
+    lessons: LessonsRepository,
+    communications: CommunicationsRepository,
+    materials: MaterialsRepository,
+    documents: DocumentsRepository,
+    meetings: MeetingsRepository,
+    studentScore: StudentScoreRepository,
+  ) : this(
+    absences = absences.observeAbsences(),
+    homeworks = homework.observeHomeworks(),
+    lessons = lessons.observeLessons(),
+    timetable = lessons.observeTimetableTemplate(),
+    notes = communications.observeNotes(),
+    materials = materials.observeMaterials(),
+    documents = documents.observeDocuments(),
+    meetingBookings = meetings.observeMeetingBookings(),
+    meetingSlots = meetings.observeMeetingSlots(),
+    meetingTeachers = meetings.observeMeetingTeachers(),
+    studentScore = studentScore.observeCurrentScore(),
+  )
+
+  companion object {
+    /** Nessuna sezione: l'hub mostra solo l'indice. Per i test e le anteprime. */
+    val Empty = MoreHubSources(clock = emptyFlow())
+  }
+}
+
+/** L'ora adesso e poi allo scoccare di ogni minuto, finche' qualcuno ascolta. */
+private fun minuteClock(): Flow<LocalDateTime> = flow {
+  while (true) {
+    val now = LocalDateTime.now()
+    emit(now)
+    delay((60 - now.second) * 1_000L - now.nano / 1_000_000L)
+  }
+}
+
+/** Tutti gli ingressi del riepilogo in un posto: l'aritmetica sotto non sa niente di flussi. */
+internal data class MoreHubInputs(
+  val now: LocalDateTime = LocalDateTime.now(),
+  val studentName: String = "",
+  val schoolClass: String = "",
+  val schoolYearLabel: String? = null,
+  val syncStatus: SyncStatus = SyncStatus(),
+  val todayLessons: List<Lesson> = emptyList(),
+  val absences: List<AbsenceRecord> = emptyList(),
+  val homeworks: List<Homework> = emptyList(),
+  val lessons: List<Lesson> = emptyList(),
+  val timetable: TimetableTemplate = TimetableTemplate(),
+  val notes: List<Note> = emptyList(),
+  val materials: List<MaterialItem> = emptyList(),
+  val documents: List<DocumentItem> = emptyList(),
+  val meetingBookings: List<MeetingBooking> = emptyList(),
+  val meetingSlots: List<MeetingSlot> = emptyList(),
+  val meetingTeachers: List<MeetingTeacher> = emptyList(),
+  val studentScore: StudentScoreSnapshot? = null,
+)
+
+internal fun buildMoreHubSummary(inputs: MoreHubInputs): MoreHubSummary {
+  val today = inputs.now.toLocalDate()
+  val openHomeworks = inputs.homeworks
+    .filter { !it.done }
+    .mapNotNull { homework -> homework.dueDate.toLocalDateOrNull()?.takeIf { !it.isBefore(today) }?.let { homework to it } }
+    .sortedBy { (_, due) -> due }
+  val nextHomework = openHomeworks.firstOrNull()?.first
+  return MoreHubSummary(
+    pendingAbsencesCount = inputs.absences.count { !it.justified },
+    totalAbsencesCount = inputs.absences.size,
+    openHomeworksCount = openHomeworks.size,
+    nextHomeworkSubject = nextHomework?.let { readableSubject(it.subject) ?: SubjectKeys.familyIn(it.description)?.let(SubjectKeys::familyLabel) },
+    nextLessonLabel = nextLessonLabel(inputs.now, inputs.todayLessons + inputs.lessons, inputs.timetable),
+    unreadNotesCount = inputs.notes.count { !it.read },
+    totalNotesCount = inputs.notes.size,
+    materialsCount = inputs.materials.size,
+    documentsBadge = documentsBadge(inputs.documents),
+    meetingsBadge = meetingsBadge(inputs.now, inputs.meetingBookings, inputs.meetingSlots),
+    professorsCount = professorsCount(inputs.timetable, inputs.meetingTeachers),
+    studentScoreLabel = inputs.studentScore?.let { "${it.score.roundToInt().coerceIn(0, 100)}/100" },
+    studentName = inputs.studentName,
+    schoolClass = inputs.schoolClass,
+    schoolYearLabel = inputs.schoolYearLabel,
+    isSyncHealthy = inputs.syncStatus.isHealthy(),
+  )
+}
+
+/**
+ * Un anno non ancora aperto non e' un guasto (vedi la notifica della shell): il pallino resta verde.
+ * In aggiornamento nemmeno: e' il registro che lavora.
+ */
+private fun SyncStatus.isHealthy(): Boolean = schoolYearNotStarted ||
+  state == SyncState.IDLE || state == SyncState.SYNCING
+
+private fun documentsBadge(documents: List<DocumentItem>): String? = when {
+  documents.any { it.kind == DocumentKind.SCHOOL_REPORT } -> "Pagella"
+  documents.isNotEmpty() -> if (documents.size == 1) "1 documento" else "${documents.size} documenti"
+  else -> null
+}
+
+private fun meetingsBadge(now: LocalDateTime, bookings: List<MeetingBooking>, slots: List<MeetingSlot>): String? {
+  val nextBooking = bookings
+    .mapNotNull { booking -> booking.slot.startsAt()?.takeIf { !it.isBefore(now) } }
+    .minOrNull()
+  if (nextBooking != null) return "${dayLabel(nextBooking.toLocalDate(), now.toLocalDate())} ${nextBooking.toLocalTime().format(ClockFormat)}"
+  val free = slots.count { slot -> slot.available && slot.startsAt()?.isBefore(now) != true }
+  return when {
+    free <= 0 -> null
+    free == 1 -> "1 libero"
+    else -> "$free liberi"
+  }
+}
+
+/** Data e ora di un posto, o null se il portale non le ha scritte in modo leggibile. */
+private fun MeetingSlot.startsAt(): LocalDateTime? {
+  val day = date.take(10).toLocalDateOrNull() ?: return null
+  return LocalDateTime.of(day, startTime.toLocalTimeOrNull() ?: LocalTime.MIDNIGHT)
+}
+
+private fun professorsCount(timetable: TimetableTemplate, meetingTeachers: List<MeetingTeacher>): Int {
+  val fromTimetable = timetable.withOverridesApplied().slots
+    .mapNotNull { it.teacher?.trim()?.takeIf(String::isNotEmpty)?.lowercase(Locale.ITALIAN) }
+    .toSet()
+  if (fromTimetable.isNotEmpty()) return fromTimetable.size
+  return meetingTeachers.map { it.name.trim().lowercase(Locale.ITALIAN) }.filter(String::isNotEmpty).toSet().size
+}
+
+/** Un'ora del giorno: una lezione firmata o uno slot dell'orario tipo. */
+private data class LessonWindow(val start: LocalTime, val end: LocalTime, val subject: String)
+
+/**
+ * La lezione in corso o la prossima, in una riga breve.
+ *
+ * Oggi conta prima il registro (le lezioni firmate e quelle del giorno), poi l'orario tipo per le
+ * ore non ancora firmate; i giorni dopo li conosce solo l'orario tipo. Nessuna lezione nei prossimi
+ * sette giorni (estate, orario non ancora ricavato): null, e la card dice solo «Orario settimanale».
+ */
+internal fun nextLessonLabel(now: LocalDateTime, lessons: List<Lesson>, timetable: TimetableTemplate): String? {
+  val today = now.toLocalDate()
+  val clock = now.toLocalTime()
+  val template = timetable.withOverridesApplied()
+  val fromRegister = lessons
+    .filter { it.subject.isNotBlank() && it.date.take(10).toLocalDateOrNull() == today }
+    .mapNotNull { lesson ->
+      val start = lesson.time.toLocalTimeOrNull() ?: return@mapNotNull null
+      val end = lesson.endTime?.toLocalTimeOrNull() ?: start.plusMinutes(lesson.durationMinutes.coerceAtLeast(1).toLong())
+      LessonWindow(start, end, lesson.subject)
+    }
+  val registerStarts = fromRegister.map { it.start }.toSet()
+  val todayWindows = (fromRegister + template.windowsOn(today.dayOfWeek).filter { it.start !in registerStarts })
+    .distinctBy { it.start }
+    .sortedBy { it.start }
+
+  todayWindows.firstOrNull { !clock.isBefore(it.start) && clock.isBefore(it.end) }?.let { current ->
+    return "Adesso · ${readableSubject(current.subject) ?: current.subject.trim()}"
+  }
+  todayWindows.firstOrNull { it.start.isAfter(clock) }?.let { next ->
+    return "${next.start.format(ClockFormat)} · ${readableSubject(next.subject) ?: next.subject.trim()}"
+  }
+  for (offset in 1L..7L) {
+    val day = today.plusDays(offset)
+    val first = template.windowsOn(day.dayOfWeek).firstOrNull() ?: continue
+    return "${dayLabel(day, today)} ${first.start.format(ClockFormat)} · ${readableSubject(first.subject) ?: first.subject.trim()}"
+  }
+  return null
+}
+
+private fun TimetableTemplate.windowsOn(day: DayOfWeek): List<LessonWindow> = slots
+  .filter { it.weekday == day && it.subject.isNotBlank() }
+  .mapNotNull { slot ->
+    val start = slot.time.toLocalTimeOrNull() ?: return@mapNotNull null
+    val end = slot.endTime?.toLocalTimeOrNull() ?: start.plusMinutes(slot.durationMinutes.coerceAtLeast(1).toLong())
+    LessonWindow(start, end, slot.subject)
+  }
+  .sortedBy { it.start }
+
+/** «Oggi», «Domani», o il giorno in tre lettere («Gio»). */
+internal fun dayLabel(day: LocalDate, today: LocalDate): String = when (day) {
+  today -> "Oggi"
+  today.plusDays(1) -> "Domani"
+  else -> day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ITALIAN)
+    .removeSuffix(".")
+    .replaceFirstChar { it.titlecase(Locale.ITALIAN) }
+}
+
+/**
+ * Il nome di una materia da leggere: quello della famiglia se c'e' («Scienze naturali» per «SCIENZE
+ * NATURALI, CHIMICA E GEOGRAFIA»), altrimenti il nome del registro con le maiuscole al posto giusto.
+ * Null per un nome vuoto.
+ */
+internal fun readableSubject(raw: String?): String? {
+  val trimmed = raw?.substringBefore(" / ")?.trim()?.takeIf(String::isNotEmpty) ?: return null
+  SubjectKeys.keyOf(trimmed)?.let(SubjectKeys::familyLabel)?.let { return it }
+  val lower = trimmed.lowercase(Locale.ITALIAN)
+  return if (trimmed == trimmed.uppercase(Locale.ITALIAN)) lower.replaceFirstChar { it.titlecase(Locale.ITALIAN) } else trimmed
+}
+
+private val ClockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+private fun String.toLocalDateOrNull(): LocalDate? =
+  takeIf(String::isNotBlank)?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+
+private fun String.toLocalTimeOrNull(): LocalTime? =
+  trim().takeIf(String::isNotEmpty)?.let { runCatching { LocalTime.parse(it) }.getOrNull() }

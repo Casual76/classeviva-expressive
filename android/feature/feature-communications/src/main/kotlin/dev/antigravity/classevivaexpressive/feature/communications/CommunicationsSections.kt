@@ -48,15 +48,17 @@ private fun String.toArchiveLocalDate(): LocalDate? {
   return runCatching { LocalDate.parse(candidate) }.getOrNull()
 }
 
-/** LazyColumn indices include FluidScreen's title and the static controls above the archive. */
+/**
+ * LazyColumn indices include FluidScreen's title and the static controls above the archive: the
+ * Circolari/Note tabs and the single row of filter chips (plus the sync notice when there is one).
+ */
 internal fun communicationSectionAnchors(
   sections: List<ArchiveMonthSection<Communication>>,
-  includeMarkAllReadAction: Boolean,
   includeUnreadAnchor: Boolean,
   groupSize: Int = 1,
   includeSyncNotice: Boolean = false,
 ): List<FluidSectionAnchor> {
-  var itemIndex = 4 + (if (includeMarkAllReadAction) 1 else 0) + (if (includeSyncNotice) 1 else 0)
+  var itemIndex = 3 + (if (includeSyncNotice) 1 else 0)
   var unreadAdded = false
   val anchors = buildList {
     sections.forEach { section ->
@@ -80,13 +82,14 @@ internal fun communicationSectionAnchors(
   return anchors.sortedBy(FluidSectionAnchor::itemIndex)
 }
 
+/** Title, tabs and — when there are notes — the summary row that doubles as the filter. */
 internal fun noteSectionAnchors(
   sections: List<ArchiveMonthSection<Note>>,
   groupSize: Int = 1,
   includeSyncNotice: Boolean = false,
-  includeUnreadFilter: Boolean = false,
+  includeSummaryRow: Boolean = true,
 ): List<FluidSectionAnchor> {
-  var itemIndex = 3 + (if (includeSyncNotice) 1 else 0) + (if (includeUnreadFilter) 1 else 0)
+  var itemIndex = 2 + (if (includeSyncNotice) 1 else 0) + (if (includeSummaryRow) 1 else 0)
   return sections.map { section ->
     FluidSectionAnchor(
       key = "month:${section.key}",
@@ -97,7 +100,6 @@ internal fun noteSectionAnchors(
     }
   }
 }
-
 
 private fun archiveGroupCount(itemCount: Int, groupSize: Int): Int =
   (itemCount + groupSize - 1) / groupSize

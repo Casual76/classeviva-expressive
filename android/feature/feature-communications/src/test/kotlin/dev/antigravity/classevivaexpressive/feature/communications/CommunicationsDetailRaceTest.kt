@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
 import app.cash.turbine.test
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
@@ -36,6 +37,7 @@ class CommunicationsDetailRaceTest {
   private val dispatcher = UnconfinedTestDispatcher(TestCoroutineScheduler())
   private val communications = mockk<CommunicationsRepository>(relaxed = true)
   private val dashboard = mockk<DashboardRepository>()
+  private val agenda = mockk<AgendaRepository>(relaxed = true)
 
   @Before
   fun setUp() {
@@ -75,7 +77,7 @@ class CommunicationsDetailRaceTest {
       withContext(NonCancellable) { firstResponse.await() }
     }
     coEvery { communications.getCommunicationDetail("b", "CIR") } returns Result.success(detail("b"))
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -95,7 +97,7 @@ class CommunicationsDetailRaceTest {
       withContext(NonCancellable) { firstResponse.await() }
     }
     coEvery { communications.getNoteDetail("n1", "NTWN") } returns Result.success(noteDetail())
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -115,7 +117,7 @@ class CommunicationsDetailRaceTest {
       withContext(NonCancellable) { firstResponse.await() }
     }
     coEvery { communications.getCommunicationDetail("b", "CIR") } returns Result.success(detail("b"))
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -135,7 +137,7 @@ class CommunicationsDetailRaceTest {
     coEvery { communications.getCommunicationDetail("a", "CIR") } coAnswers {
       withContext(NonCancellable) { response.await() }
     }
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -155,7 +157,7 @@ class CommunicationsDetailRaceTest {
     coEvery { communications.getNoteDetail("n1", "NTWN") } coAnswers {
       withContext(NonCancellable) { response.await() }
     }
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -173,7 +175,7 @@ class CommunicationsDetailRaceTest {
     val response = CompletableDeferred<Result<CommunicationDetail>>()
     coEvery { communications.getCommunicationDetail("a", "CIR") } returns Result.success(detail("a"))
     coEvery { communications.acknowledgeCommunication(any()) } coAnswers { response.await() }
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -195,7 +197,7 @@ class CommunicationsDetailRaceTest {
       Result.success(detail(firstArg()))
     }
     coEvery { communications.acknowledgeCommunication(any()) } coAnswers { response.await() }
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -214,7 +216,7 @@ class CommunicationsDetailRaceTest {
   fun cancellationWrappedInResultDoesNotBecomeAUserError() = runTest {
     coEvery { communications.getCommunicationDetail("a", "CIR") } returns
       Result.failure(CancellationException("Account changed"))
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -230,7 +232,7 @@ class CommunicationsDetailRaceTest {
     every { communications.observeCommunications() } returns flowOf(listOf(communication("a")))
     coEvery { communications.getCommunicationDetail("a", "CIR") } returns
       Result.failure(IllegalStateException("Offline"))
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -248,7 +250,7 @@ class CommunicationsDetailRaceTest {
       flowOf(listOf(communication("a").copy(contentPreview = "")))
     coEvery { communications.getCommunicationDetail("a", "CIR") } returns
       Result.failure(IllegalStateException("Offline"))
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -266,7 +268,7 @@ class CommunicationsDetailRaceTest {
     val response = CompletableDeferred<Result<CommunicationDetail>>()
     coEvery { communications.getCommunicationDetail("a", "CIR") } coAnswers { response.await() }
     coEvery { communications.acknowledgeCommunication(any()) } returns Result.success(detail("a"))
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
@@ -285,7 +287,7 @@ class CommunicationsDetailRaceTest {
   fun cancelledActionClearsBusyStateWithoutAnErrorMessageOrAReopenedDetail() = runTest {
     coEvery { communications.acknowledgeCommunication(any()) } returns
       Result.failure(CancellationException("Account changed"))
-    val vm = CommunicationsViewModel(communications, dashboard)
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()

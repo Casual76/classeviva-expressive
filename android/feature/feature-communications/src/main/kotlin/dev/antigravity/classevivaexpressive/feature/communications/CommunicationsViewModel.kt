@@ -1,0 +1,673 @@
+package dev.antigravity.classevivaexpressive.feature.communications
+
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Communication
+import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Note
+import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class CommunicationsMessageKind {
+  Success,
+  Error,
+  Info,
+}
+
+data class CommunicationsMessage(
+  val text: String,
+  val kind: CommunicationsMessageKind,
+)
+
+internal fun CommunicationsMessageKind.toFluidNotificationTone(): FluidNotificationTone = when (this) {
+  CommunicationsMessageKind.Success -> FluidNotificationTone.Success
+  CommunicationsMessageKind.Error -> FluidNotificationTone.Error
+  CommunicationsMessageKind.Info -> FluidNotificationTone.Info
+}
+
+data class PendingOpenAttachment(
+  val uri: Uri,
+  val fileName: String,
+  val mimeType: String? = null,
+  val sizeBytes: Long? = null,
+  val identity: String? = null,
+  val revision: String? = null,
+)
+
+/**
+ * Dove si trova un allegato, detto sulla sua tessera ([dev.antigravity.fluidengine.ui.fluid.FluidFileTile]).
+ * Assente dalla mappa: e' ancora remoto. Il vecchio dialogo bloccante («Controllo la memoria locale...»)
+ * non c'e' piu': il progresso e l'errore stanno sull'allegato stesso.
+ */
+enum class AttachmentTransfer {
+  Downloading,
+  Ready,
+  Failed,
+}
+
+/** Lo stato del tasto «Aggiungi all'agenda» di una circolare. */
+sealed interface AgendaShortcutState {
+  data object Saving : AgendaShortcutState
+  data class Added(val date: LocalDate, val foundInText: Boolean) : AgendaShortcutState
+}
+
+data class CommunicationsUiState(
+  val communications: List<Communication> = emptyList(),
+  val notes: List<Note> = emptyList(),
+  val selectedCommunication: CommunicationDetail? = null,
+  val selectedNote: NoteDetail? = null,
+  val lastMessage: CommunicationsMessage? = null,
+  val isSubmittingAction: Boolean = false,
+  val isRefreshing: Boolean = false,
+  val pendingOpenAttachment: PendingOpenAttachment? = null,
+  /** Per chiave d'allegato ([transferKey]). */
+  val attachmentTransfers: Map<String, AttachmentTransfer> = emptyMap(),
+  /**
+   * Le bozze di risposta, per id di circolare. Stanno qui e non in un `remember` del dettaglio: il
+   * dettaglio passa dal pop-up del telefono al pannello del tablet (rotazione, finestra ridimensionata)
+   * e con lui se ne andava quello che si stava scrivendo.
+   */
+  val replyDrafts: Map<String, String> = emptyMap(),
+  /** Per id di circolare. */
+  val agendaShortcuts: Map<String, AgendaShortcutState> = emptyMap(),
+  val syncStatus: SyncStatus = SyncStatus(),
+)
+
+/**
+ * What the docked bar says about this screen once the title has left it.
+ *
+ * Only things that ask for attention. A running total — how many notices exist in the board — is
+ * true, is never actionable, and pushed the one number that *is* actionable out of view for as long
+ * as it held the bar. If nothing here needs attention the bar has nothing to add, and says the name
+ * of the page instead.
+ */
+internal fun buildCommunicationsFacets(
+  communications: List<Communication>,
+  notes: List<Note>,
+): List<String> = buildList {
+  val unread = communications.count { !it.read }
+  if (unread > 0) add(if (unread == 1) "1 da leggere" else "$unread da leggere")
+  // A notice asking to be signed, answered or joined is outstanding whether or not it has been
+  // opened, so it is counted separately from the unread ones rather than folded into them.
+  val pending = communications.count { it.needsAck || it.needsReply || it.needsJoin || it.needsFile }
+  if (pending > 0) add(if (pending == 1) "1 da confermare" else "$pending da confermare")
+  val unreadNotes = notes.count { !it.read }
+  if (unreadNotes > 0) add(if (unreadNotes == 1) "1 nota nuova" else "$unreadNotes note nuove")
+}
+
+private data class CommunicationsInteractionState(
+  val attachmentTransfers: Map<String, AttachmentTransfer>,
+  val replyDrafts: Map<String, String>,
+  val agendaShortcuts: Map<String, AgendaShortcutState>,
+)
+
+private data class CommunicationsRuntimeState(
+  val isRefreshing: Boolean,
+  val pendingOpenAttachment: PendingOpenAttachment?,
+  val interaction: CommunicationsInteractionState,
+  val syncStatus: SyncStatus,
+)
+
+@HiltViewModel
+class CommunicationsViewModel @Inject constructor(
+  private val communicationsRepository: CommunicationsRepository,
+  private val dashboardRepository: DashboardRepository,
+  private val agendaRepository: AgendaRepository,
+) : ViewModel() {
+  private val selectedCommunication = MutableStateFlow<CommunicationDetail?>(null)
+  private val selectedNote = MutableStateFlow<NoteDetail?>(null)
+  private val lastMessage = MutableStateFlow<CommunicationsMessage?>(null)
+  private val isSubmittingAction = MutableStateFlow(false)
+  private val isRefreshing = MutableStateFlow(false)
+  private val pendingOpenAttachment = MutableStateFlow<PendingOpenAttachment?>(null)
+  private val attachmentTransfers = MutableStateFlow<Map<String, AttachmentTransfer>>(emptyMap())
+  private val replyDrafts = MutableStateFlow<Map<String, String>>(emptyMap())
+  private val agendaShortcuts = MutableStateFlow<Map<String, AgendaShortcutState>>(emptyMap())
+  private var detailRequest: Job? = null
+  private var detailRequestVersion = 0L
+
+  private val contentState = combine(
+    communicationsRepository.observeCommunications(),
+    communicationsRepository.observeNotes(),
+    selectedCommunication,
+  ) { communications, notes, communication ->
+    // Il dettaglio e' una copia presa quando si apre, e aprirlo la segna letta: l'elenco lo
+    // sapeva subito, il dettaglio no, e continuava a offrire "Segna come letta" accanto a una
+    // circolare gia' letta. Lo stato di lettura si prende dall'elenco.
+    val reconciled = communication?.let { detail ->
+      val listed = communications.firstOrNull { it.id == detail.communication.id }
+      if (listed != null && listed.read && !detail.communication.read) {
+        detail.copy(communication = detail.communication.copy(read = true))
+      } else {
+        detail
+      }
+    }
+    Triple(communications, notes, reconciled)
+  }
+
+  private val interactionState = combine(
+    attachmentTransfers,
+    replyDrafts,
+    agendaShortcuts,
+  ) { transfers, drafts, agenda ->
+    CommunicationsInteractionState(transfers, drafts, agenda)
+  }
+
+  val state = combine(
+    contentState,
+    selectedNote,
+    lastMessage,
+    isSubmittingAction,
+    combine(
+      isRefreshing,
+      pendingOpenAttachment,
+      interactionState,
+      dashboardRepository.observeDashboard(),
+    ) { refreshing, openAttachment, interaction, dashboard ->
+      CommunicationsRuntimeState(refreshing, openAttachment, interaction, dashboard.syncStatus)
+    },
+  ) { content, note, message, submitting, runtime ->
+    val (communications, notes, communication) = content
+    CommunicationsUiState(
+      communications = communications,
+      notes = notes,
+      selectedCommunication = communication,
+      selectedNote = note,
+      lastMessage = message,
+      isSubmittingAction = submitting,
+      isRefreshing = runtime.isRefreshing,
+      pendingOpenAttachment = runtime.pendingOpenAttachment,
+      attachmentTransfers = runtime.interaction.attachmentTransfers,
+      replyDrafts = runtime.interaction.replyDrafts,
+      agendaShortcuts = runtime.interaction.agendaShortcuts,
+      syncStatus = runtime.syncStatus,
+    )
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CommunicationsUiState())
+
+  init {
+    requestRefresh(force = false, showIndicator = false)
+  }
+
+  fun refresh() {
+    requestRefresh(force = true, showIndicator = true)
+  }
+
+  fun openCommunication(pubId: String, evtCode: String) {
+    val requestVersion = beginDetailRequest()
+    selectedNote.value = null
+    selectedCommunication.value = null
+    detailRequest = viewModelScope.launch {
+      val cached = state.value.communications.firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
+      if (cached != null) {
+        selectedNote.value = null
+        selectedCommunication.value = CommunicationDetail(
+          communication = cached,
+          content = cached.contentPreview.ifBlank { "Caricamento contenuto..." },
+          actions = cached.actions,
+        )
+      }
+      val result = communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
+      currentCoroutineContext().ensureActive()
+      if (requestVersion != detailRequestVersion) return@launch
+      result
+        .onSuccess {
+          selectedNote.value = null
+          selectedCommunication.value = it
+        }
+        .onFailure { error ->
+          if (cached != null && cached.contentPreview.isBlank()) {
+            selectedCommunication.value = selectedCommunication.value?.copy(
+              content = "Contenuto completo non disponibile. Riprova ad aprire la comunicazione.",
+            )
+          }
+          lastMessage.value = CommunicationsMessage(
+            text = error.message ?: "Impossibile caricare il contenuto completo della comunicazione.",
+            kind = CommunicationsMessageKind.Error,
+          )
+        }
+    }
+  }
+
+  fun openNote(id: String, categoryCode: String) {
+    val requestVersion = beginDetailRequest()
+    selectedCommunication.value = null
+    selectedNote.value = null
+    detailRequest = viewModelScope.launch {
+      val result = communicationsRepository.getNoteDetail(id, categoryCode).rethrowCancellation()
+      currentCoroutineContext().ensureActive()
+      if (requestVersion != detailRequestVersion) return@launch
+      result
+        .onSuccess {
+          selectedCommunication.value = null
+          selectedNote.value = it
+        }
+        .onFailure {
+          lastMessage.value = CommunicationsMessage(
+            text = it.message ?: "Impossibile aprire la nota.",
+            kind = CommunicationsMessageKind.Error,
+          )
+        }
+    }
+  }
+
+  fun downloadAttachment(attachment: RemoteAttachment) {
+    viewModelScope.launch {
+      communicationsRepository.queueDownload(attachment)
+        .onSuccess {
+          lastMessage.value = CommunicationsMessage(
+            text = "Download avviato per ${attachment.name}",
+            kind = CommunicationsMessageKind.Info,
+          )
+        }
+        .onFailure {
+          lastMessage.value = CommunicationsMessage(
+            text = it.message ?: "Download fallito.",
+            kind = CommunicationsMessageKind.Error,
+          )
+        }
+    }
+  }
+
+  /**
+   * Scarica (se serve) e apre un allegato, senza fermare il resto della pagina.
+   *
+   * Il progresso e l'eventuale errore stanno sulla tessera dell'allegato ([attachmentTransfers]); le
+   * azioni della circolare restano disponibili mentre il file arriva. Lo stesso allegato non parte due
+   * volte, due allegati diversi si.
+   */
+  fun openAttachment(attachment: RemoteAttachment, context: Context) {
+    val key = attachment.transferKey()
+    if (attachmentTransfers.value[key] == AttachmentTransfer.Downloading) return
+    val fileName = attachment.name.ifBlank { "allegato" }
+    if (!attachment.isOpenable()) {
+      lastMessage.value = CommunicationsMessage(
+        text = "$fileName si apre solo dal portale ClasseViva.",
+        kind = CommunicationsMessageKind.Info,
+      )
+      return
+    }
+    setTransfer(key, AttachmentTransfer.Downloading)
+    viewModelScope.launch {
+      try {
+        communicationsRepository.resolveAttachmentLocalPath(attachment).rethrowCancellation()
+          .onSuccess { path ->
+            val localFile = java.io.File(path)
+            runCatching {
+              FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", localFile)
+            }.onSuccess { uri ->
+              setTransfer(key, AttachmentTransfer.Ready)
+              val resolvedMime = attachmentMimeType(attachment)
+                ?: runCatching { context.contentResolver.getType(uri) }.getOrNull()
+              pendingOpenAttachment.value = PendingOpenAttachment(
+                uri = uri,
+                fileName = fileName,
+                mimeType = resolvedMime,
+                sizeBytes = localFile.length().takeIf { it > 0L },
+                identity = attachmentIdentity(key),
+                revision = "${localFile.length()}:${localFile.lastModified()}",
+              )
+            }.onFailure { failAttachment(key, it) }
+          }
+          .onFailure { failAttachment(key, it) }
+      } catch (cancelled: CancellationException) {
+        attachmentTransfers.update { it - key }
+        throw cancelled
+      }
+    }
+  }
+
+  fun clearPendingUri() {
+    pendingOpenAttachment.value = null
+  }
+
+  fun reportAttachmentOpenFailure(error: Throwable) {
+    val identity = pendingOpenAttachment.value?.identity
+    pendingOpenAttachment.value = null
+    val key = identity?.removePrefix(ATTACHMENT_IDENTITY_PREFIX)
+    if (key != null) setTransfer(key, AttachmentTransfer.Failed)
+    lastMessage.value = CommunicationsMessage(
+      text = error.message ?: "Nessuna app disponibile per aprire questo allegato.",
+      kind = CommunicationsMessageKind.Error,
+    )
+  }
+
+  private fun failAttachment(key: String, error: Throwable) {
+    setTransfer(key, AttachmentTransfer.Failed)
+    lastMessage.value = CommunicationsMessage(
+      text = error.message ?: "Impossibile aprire l'allegato.",
+      kind = CommunicationsMessageKind.Error,
+    )
+  }
+
+  private fun setTransfer(key: String, transfer: AttachmentTransfer) {
+    attachmentTransfers.update { it + (key to transfer) }
+  }
+
+  // ─── Bozze di risposta ────────────────────────────────────────────────────
+
+  /** La bozza di risposta di una circolare: sopravvive al passaggio fra pop-up e pannello. */
+  fun updateReplyDraft(communicationId: String, text: String) {
+    replyDrafts.update { drafts ->
+      if (text.isEmpty()) drafts - communicationId else drafts + (communicationId to text)
+    }
+  }
+
+  // ─── Aggiungi all'agenda ──────────────────────────────────────────────────
+
+  fun addToAgenda(detail: CommunicationDetail) = addToAgenda(detail, LocalDate.now())
+
+  /**
+   * Mette la circolare in agenda come evento personale, alla prima data futura che nomina (domani se
+   * non ne nomina). Il tasto mostra subito il risultato; la notifica dice che data si e' scelta.
+   */
+  internal fun addToAgenda(detail: CommunicationDetail, today: LocalDate) {
+    val id = detail.communication.id
+    if (agendaShortcuts.value[id] == AgendaShortcutState.Saving) return
+    val body = renderCommunicationContent(detail.content, detail.communication.title)
+    val suggestion = suggestAgendaDate(detail.communication.title, body, today)
+    agendaShortcuts.update { it + (id to AgendaShortcutState.Saving) }
+    viewModelScope.launch {
+      try {
+        agendaRepository.addCustomEvent(buildAgendaEvent(detail, suggestion))
+        agendaShortcuts.update { it + (id to AgendaShortcutState.Added(suggestion.date, suggestion.foundInText)) }
+        val day = suggestion.date.format(DateTimeFormatter.ofPattern("d MMMM", italianLocale))
+        lastMessage.value = CommunicationsMessage(
+          text = if (suggestion.foundInText) {
+            "Aggiunta all'agenda per il $day."
+          } else {
+            "Nessuna data nel testo: aggiunta all'agenda per domani."
+          },
+          kind = CommunicationsMessageKind.Success,
+        )
+      } catch (cancelled: CancellationException) {
+        agendaShortcuts.update { it - id }
+        throw cancelled
+      } catch (error: Exception) {
+        agendaShortcuts.update { it - id }
+        lastMessage.value = CommunicationsMessage(
+          text = error.message ?: "Non sono riuscito ad aggiungere la circolare all'agenda.",
+          kind = CommunicationsMessageKind.Error,
+        )
+      }
+    }
+  }
+
+  // ─── Azioni sulla circolare ───────────────────────────────────────────────
+
+  fun acknowledge(detail: CommunicationDetail) = acknowledge(detail, onSent = {})
+
+  internal fun acknowledge(detail: CommunicationDetail, onSent: (String) -> Unit) {
+    runCommunicationAction(
+      onSent = onSent,
+      successMessage = "Conferma inviata.",
+      errorMessage = "Non sono riuscito a confermare la comunicazione.",
+    ) {
+      communicationsRepository.acknowledgeCommunication(detail)
+    }
+  }
+
+  fun reply(detail: CommunicationDetail, text: String) = reply(detail, text, onSent = {})
+
+  internal fun reply(detail: CommunicationDetail, text: String, onSent: (String) -> Unit) {
+    val id = detail.communication.id
+    runCommunicationAction(
+      onSent = { message ->
+        // Inviata: la bozza ha finito il suo lavoro, da qui parla la risposta del registro.
+        replyDrafts.update { it - id }
+        onSent(message)
+      },
+      successMessage = "Risposta inviata.",
+      errorMessage = "Non sono riuscito a inviare la risposta.",
+    ) {
+      communicationsRepository.replyToCommunication(detail, text)
+    }
+  }
+
+  fun join(detail: CommunicationDetail) = join(detail, onSent = {})
+
+  internal fun join(detail: CommunicationDetail, onSent: (String) -> Unit) {
+    runCommunicationAction(
+      onSent = onSent,
+      successMessage = "Adesione registrata.",
+      errorMessage = "Non sono riuscito a completare l'adesione.",
+    ) {
+      communicationsRepository.joinCommunication(detail)
+    }
+  }
+
+  fun upload(detail: CommunicationDetail, fileName: String, mimeType: String?, bytes: ByteArray) {
+    runCommunicationAction(
+      successMessage = "File inviato alla comunicazione.",
+      errorMessage = "Non sono riuscito a caricare il file richiesto.",
+    ) {
+      communicationsRepository.uploadCommunicationFile(detail, fileName, mimeType, bytes)
+    }
+  }
+
+  fun dismissDetail() {
+    beginDetailRequest()
+    selectedCommunication.value = null
+    selectedNote.value = null
+  }
+
+  /** A later tap or dismissal owns the detail even if the earlier network call finishes late. */
+  private fun beginDetailRequest(): Long {
+    detailRequestVersion += 1L
+    detailRequest?.cancel()
+    detailRequest = null
+    return detailRequestVersion
+  }
+
+  /**
+   * Firma dalla riga (scorrimento o menu contestuale), senza aprire il dettaglio.
+   *
+   * La conferma vuole il [CommunicationDetail] (porta con se' l'URL di acknowledge), che la riga
+   * di lista non ha: lo si recupera e si firma in un gesto solo. Il dettaglio NON viene mostrato —
+   * chi voleva leggere avrebbe toccato la riga.
+   */
+  fun acknowledgeFromList(pubId: String, evtCode: String) =
+    acknowledgeFromList(pubId, evtCode, onSent = {})
+
+  internal fun acknowledgeFromList(pubId: String, evtCode: String, onSent: (String) -> Unit) {
+    if (isSubmittingAction.value) return
+    isSubmittingAction.value = true
+    viewModelScope.launch {
+      try {
+        communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
+          .onSuccess { detail ->
+            communicationsRepository.acknowledgeCommunication(detail).rethrowCancellation()
+              .onSuccess {
+                onSent("Conferma inviata.")
+                lastMessage.value = CommunicationsMessage(
+                  text = "Conferma inviata.",
+                  kind = CommunicationsMessageKind.Success,
+                )
+              }
+              .onFailure {
+                lastMessage.value = CommunicationsMessage(
+                  text = it.message ?: "Non sono riuscito a confermare la comunicazione.",
+                  kind = CommunicationsMessageKind.Error,
+                )
+              }
+          }
+          .onFailure {
+            lastMessage.value = CommunicationsMessage(
+              text = it.message ?: "Non sono riuscito a confermare la comunicazione.",
+              kind = CommunicationsMessageKind.Error,
+            )
+          }
+      } finally {
+        isSubmittingAction.value = false
+      }
+    }
+  }
+
+  fun markAllAsRead() {
+    if (isSubmittingAction.value) return
+    isSubmittingAction.value = true
+    viewModelScope.launch {
+      try {
+        communicationsRepository.markAllAsRead().rethrowCancellation()
+          .onSuccess {
+            lastMessage.value = CommunicationsMessage(
+              text = "Tutte le comunicazioni segnate come lette.",
+              kind = CommunicationsMessageKind.Success,
+            )
+          }
+          .onFailure {
+            lastMessage.value = CommunicationsMessage(
+              text = it.message ?: "Errore durante l'operazione.",
+              kind = CommunicationsMessageKind.Error,
+            )
+          }
+      } finally {
+        isSubmittingAction.value = false
+      }
+    }
+  }
+
+  fun markCommunicationRead(id: String) {
+    if (isSubmittingAction.value) return
+    isSubmittingAction.value = true
+    viewModelScope.launch {
+      try {
+        markRead(id).onFailure { error ->
+          lastMessage.value = CommunicationsMessage(
+            error.message ?: "Errore durante l'operazione.",
+            CommunicationsMessageKind.Error,
+          )
+        }
+      } finally {
+        isSubmittingAction.value = false
+      }
+    }
+  }
+
+  internal fun markSelectedAsRead(ids: Set<String>) {
+    if (isSubmittingAction.value) return
+    val unread = state.value.communications.filter { !it.read && it.id in ids }.distinctBy { it.id }
+    if (unread.isEmpty()) return
+    isSubmittingAction.value = true
+    viewModelScope.launch {
+      try {
+        var failed = 0
+        unread.forEach { communication ->
+          currentCoroutineContext().ensureActive()
+          markRead(communication.id).onFailure { failed++ }
+        }
+        lastMessage.value = if (failed == 0) {
+          CommunicationsMessage("Comunicazioni selezionate segnate come lette.", CommunicationsMessageKind.Success)
+        } else {
+          CommunicationsMessage(
+            if (failed == 1) "Impossibile segnare una comunicazione come letta."
+            else "Impossibile segnare $failed comunicazioni come lette.",
+            CommunicationsMessageKind.Error,
+          )
+        }
+      } finally {
+        isSubmittingAction.value = false
+      }
+    }
+  }
+
+  private suspend fun markRead(id: String): Result<Unit> =
+    communicationsRepository.markCommunicationRead(id).rethrowCancellation()
+      .onSuccess {
+        val current = selectedCommunication.value
+        if (current?.communication?.id == id) {
+          selectedCommunication.value = current.copy(communication = current.communication.copy(read = true))
+        }
+      }
+
+  fun clearMessage() {
+    lastMessage.value = null
+  }
+
+  private fun runCommunicationAction(
+    successMessage: String,
+    errorMessage: String,
+    onSent: (String) -> Unit = {},
+    block: suspend () -> Result<CommunicationDetail>,
+  ) {
+    if (isSubmittingAction.value) return
+    val requestVersion = beginDetailRequest()
+    val selectedId = selectedCommunication.value?.communication?.id
+    isSubmittingAction.value = true
+    viewModelScope.launch {
+      try {
+        val result = block().rethrowCancellation()
+        currentCoroutineContext().ensureActive()
+        result
+          .onSuccess {
+            // The server action still completes when the user leaves. Its response must not reopen
+            // the old notice or replace the notice selected while the action was in flight.
+            if (requestVersion == detailRequestVersion && selectedId != null &&
+              selectedCommunication.value?.communication?.id == selectedId
+            ) {
+              selectedCommunication.value = it
+            }
+            onSent(successMessage)
+            lastMessage.value = CommunicationsMessage(
+              text = successMessage,
+              kind = CommunicationsMessageKind.Success,
+            )
+          }
+          .onFailure {
+            lastMessage.value = CommunicationsMessage(
+              text = it.message ?: errorMessage,
+              kind = CommunicationsMessageKind.Error,
+            )
+          }
+      } finally {
+        isSubmittingAction.value = false
+      }
+    }
+  }
+
+  private fun requestRefresh(force: Boolean, showIndicator: Boolean) {
+    viewModelScope.launch {
+      if (showIndicator) {
+        isRefreshing.value = true
+      }
+      communicationsRepository.refreshCommunications(force = force)
+        .onFailure {
+          lastMessage.value = CommunicationsMessage(
+            text = it.message ?: "Impossibile aggiornare la bacheca.",
+            kind = CommunicationsMessageKind.Error,
+          )
+        }
+      isRefreshing.value = false
+    }
+  }
+}
+
+private const val ATTACHMENT_IDENTITY_PREFIX = "comm:"
+
+internal fun attachmentIdentity(key: String): String = "$ATTACHMENT_IDENTITY_PREFIX$key"
+
+private fun <T> Result<T>.rethrowCancellation(): Result<T> = also {
+  val failure = exceptionOrNull()
+  if (failure is CancellationException) throw failure
+}

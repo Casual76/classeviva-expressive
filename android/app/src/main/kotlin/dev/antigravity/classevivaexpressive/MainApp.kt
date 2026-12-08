@@ -2,9 +2,23 @@ package dev.antigravity.classevivaexpressive
 
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbientSurface
 import dev.antigravity.fluidengine.ui.fluid.fluidReadingWidth
-import dev.antigravity.fluidengine.ui.fluid.FluidColumnSection
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
-import dev.antigravity.fluidengine.ui.fluid.fluidColumns
+import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
+import dev.antigravity.fluidengine.ui.fluid.FluidGauge
+import dev.antigravity.fluidengine.ui.fluid.FluidGaugeStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
+import dev.antigravity.fluidengine.ui.theme.FluidCard
+import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatchDot
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.isSpecified
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
@@ -168,6 +182,7 @@ import androidx.compose.foundation.layout.BoxScope
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
@@ -591,6 +606,7 @@ fun MainApp(
                         ?.takeIf(String::isNotBlank),
                       schoolClass = uiState.session?.profile?.schoolClass?.takeIf(String::isNotBlank),
                       tabBadges = tabBadges,
+                      moreHubSummary = viewModel.moreHubSummary,
                       // Le stesse cose che coprono la barra: un modale, il visore, l'accesso, un avviso.
                       // Ctrl+1…5 non deve cambiare sezione sotto qualcosa che la nasconde.
                       isShellObscured = {
@@ -1163,6 +1179,23 @@ private fun TopLevelNavigationSuitePreview() {
           onOpenProfessors = {},
           onOpenMeetings = {},
           onOpenStudentScore = {},
+          summary = MoreHubSummary(
+            pendingAbsencesCount = 2,
+            totalAbsencesCount = 9,
+            openHomeworksCount = 3,
+            nextHomeworkSubject = "Matematica",
+            nextLessonLabel = "Adesso · Fisica",
+            unreadNotesCount = 1,
+            totalNotesCount = 4,
+            materialsCount = 14,
+            documentsBadge = "Pagella",
+            meetingsBadge = "Gio 15:30",
+            professorsCount = 11,
+            studentScoreLabel = "84/100",
+            studentName = "Studente Esempio",
+            schoolClass = "4F",
+            schoolYearLabel = "2026/27",
+          ),
         )
       }
     }
@@ -1241,6 +1274,8 @@ private fun AuthenticatedApp(
   studentName: String? = null,
   schoolClass: String? = null,
   tabBadges: MainTabBadges = MainTabBadges(),
+  /** I numeri vivi dell'hub «Altro»: raccolti solo mentre la pagina e' aperta. */
+  moreHubSummary: StateFlow<MoreHubSummary>? = null,
   /** Vero quando qualcosa di globale copre la shell (modale, visore, accesso): vedi Ctrl+1…5. */
   isShellObscured: () -> Boolean = { false },
   /** Il cambio d'anno chiesto da un collegamento, dal [MainViewModel]. */
@@ -1700,7 +1735,9 @@ private fun AuthenticatedApp(
           LaunchedEffect(Unit) { navigateTopLevelRoute(NotesRoute) }
         }
         composable("more") { entry ->
+          val summary = moreHubSummary?.collectAsStateWithLifecycle()?.value ?: MoreHubSummary()
           MoreHubScreen(
+            summary = summary,
             onOpenBugReport = { feedback?.open() },
             onOpenNotes = { navigateTopLevelRoute(NotesRoute) },
             onOpenLessons = { navigateRoute("lessons") },
@@ -2128,14 +2165,20 @@ private fun AuthenticatedApp(
   }
 }
 
-private data class MoreHubAction(
-  val title: String,
-  val subtitle: String,
-  val tone: FluidTone,
-  val icon: ImageVector,
-  val onClick: () -> Unit,
-)
+/** Sotto questa larghezza di colonna l'hub e' una pagina sola; sopra (tablet, ~840 dp di finestra) due riquadri. */
+private val MoreHubTwoPaneMinWidth = 720.dp
 
+/** L'altezza minima di una card del Bento: le quattro hanno la stessa struttura, cosi' le righe restano pari. */
+private val MoreHubTileMinHeight = 128.dp
+
+/**
+ * L'hub «Altro» come sala di controllo (Wave 3-C).
+ *
+ * In alto le quattro sezioni che si aprono ogni giorno, ognuna col suo numero vivo; sotto l'archivio
+ * della scuola, una riga per voce col valore a destra e niente spiegazioni (il nome basta); in fondo
+ * chi sei e lo stato dei dati, che apre le Impostazioni. Il testo e' quello che serve a decidere se
+ * toccare, non a descrivere la voce.
+ */
 @Composable
 private fun MoreHubScreen(
   onOpenBugReport: () -> Unit,
@@ -2149,27 +2192,47 @@ private fun MoreHubScreen(
   onOpenProfessors: () -> Unit,
   onOpenMeetings: () -> Unit,
   onOpenStudentScore: () -> Unit,
+  summary: MoreHubSummary = MoreHubSummary(),
   /**
    * Aria dalla pagina; null quando la Perla e' gia' sulla pagina (la shell la mostra quasi ovunque)
    * o l'assistente e' spento, e allora la riga non c'e'.
    */
   onOpenAssistant: (() -> Unit)? = null,
 ) {
-  val registerActions = listOf(
-    MoreHubAction("Orario", "Lezioni di oggi e della settimana.", FluidTone.Info, FluidIcons.Schedule, onOpenLessons),
-    MoreHubAction("Compiti", "Attività assegnate e scadenze.", FluidTone.Warning, FluidIcons.Checklist, onOpenHomework),
-    MoreHubAction("Didattica", "File, link e cartelle dei docenti.", FluidTone.Info, FluidIcons.Folder, onOpenMaterials),
-    MoreHubAction("Documenti e libri", "Pagelle, documenti e testi adottati.", FluidTone.Info, FluidIcons.MenuBook, onOpenDocuments),
-    MoreHubAction("Media studente", "Media, frequenza e costanza in un punteggio.", FluidTone.Primary, FluidIcons.Insights, onOpenStudentScore),
-  )
-  val peopleActions = listOf(
-    MoreHubAction("Note disciplinari", "Note e sanzioni del registro.", FluidTone.Danger, FluidIcons.Gavel, onOpenNotes),
-    MoreHubAction("Assenze", "Assenze, ritardi e uscite.", FluidTone.Warning, FluidIcons.EventBusy, onOpenAbsences),
-    MoreHubAction("Colloqui", "Disponibilità e prenotazioni.", FluidTone.Info, FluidIcons.Forum, onOpenMeetings),
-    MoreHubAction("Docenti", "Presenza, valutazioni e materie di ognuno.", FluidTone.Neutral, FluidIcons.Group, onOpenProfessors),
-  )
-
   val metrics = rememberFluidScreenMetrics()
+  // Su tablet due riquadri equilibrati: Bento e profilo a sinistra, l'archivio a destra. Le
+  // colonne si contano anche con la scala del testo, quindi a 200% si torna a una colonna sola.
+  val twoPane = metrics.contentWidth.isSpecified &&
+    metrics.contentWidth >= MoreHubTwoPaneMinWidth &&
+    metrics.columns(maxColumns = 2) >= 2
+  val bento: @Composable () -> Unit = {
+    MoreHubBento(
+      summary = summary,
+      onOpenAbsences = onOpenAbsences,
+      onOpenHomework = onOpenHomework,
+      onOpenLessons = onOpenLessons,
+      onOpenNotes = onOpenNotes,
+    )
+  }
+  val archive: @Composable () -> Unit = {
+    MoreHubArchiveSection(
+      summary = summary,
+      onOpenMaterials = onOpenMaterials,
+      onOpenDocuments = onOpenDocuments,
+      onOpenMeetings = onOpenMeetings,
+      onOpenProfessors = onOpenProfessors,
+      onOpenStudentScore = onOpenStudentScore,
+    )
+  }
+  val profile: @Composable () -> Unit = {
+    MoreHubProfileSection(
+      summary = summary,
+      onOpenSettings = onOpenSettings,
+      onOpenBugReport = onOpenBugReport,
+      onOpenAssistant = onOpenAssistant,
+    )
+  }
+
   FluidScreen(
     title = "Altro",
     // Era l'unica scheda senza fondale: le altre quattro hanno la loro lavata di colore e il loro
@@ -2179,78 +2242,445 @@ private fun MoreHubScreen(
     contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
     metrics = metrics,
   ) {
-    fluidColumns(
-      key = "more:columns",
-      columns = metrics.columns(),
-      sections = listOf(
-        FluidColumnSection(key = "more:register") {
-          MoreHubSection("Registro") { MoreHubActionGroup(registerActions) }
-        },
-        FluidColumnSection(key = "more:people") {
-          MoreHubSection("Persone e presenza") { MoreHubActionGroup(peopleActions) }
-        },
-        FluidColumnSection(key = "more:app") {
-          MoreHubSection("App") {
-            FluidListGroup(glass = true) {
-              if (onOpenAssistant != null) {
-                FluidListRow(
-                  title = "Aria",
-                  subtitle = "Chiedi ad Aria sul registro tramite PampAI.",
-                  tone = FluidTone.Primary,
-                  leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
-                  onClick = onOpenAssistant,
-                )
-                FluidListDivider()
-              }
-              FluidListRow(
-                title = "Segnala un problema",
-                subtitle = "Invia una segnalazione o uno screenshot",
-                tone = FluidTone.Info,
-                leading = { FluidIcon(FluidIcons.Error, contentDescription = null) },
-                onClick = onOpenBugReport,
-              )
-              FluidListDivider()
-              FluidListRow(
-                title = "Impostazioni",
-                subtitle = "Account, aspetto, notifiche, dati e aggiornamenti.",
-                leading = { FluidIcon(FluidIcons.Settings, contentDescription = null) },
-                onClick = onOpenSettings,
-              )
-            }
+    if (twoPane) {
+      item(key = "more:panes", contentType = "more:panes") {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(FluidColumnsDefaults.Spacing),
+          verticalAlignment = Alignment.Top,
+        ) {
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(FluidScreenDefaults.ItemSpacing),
+          ) {
+            bento()
+            profile()
           }
-        },
-      ),
-    )
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(FluidScreenDefaults.ItemSpacing),
+          ) {
+            archive()
+          }
+        }
+      }
+    } else {
+      item(key = "more:bento", contentType = "more:bento") { bento() }
+      item(key = "more:archive", contentType = "more:section") { archive() }
+      item(key = "more:profile", contentType = "more:section") { profile() }
+    }
   }
 }
 
 /**
- * Una sezione dell'indice: la testata e il suo gruppo, in un blocco solo.
+ * Le quattro sezioni ad alta frequenza, in una griglia 2×2.
  *
- * Sul telefono sono un item ciascuna, come prima; in colonne stanno insieme, e la testata non puo'
- * finire in cima a una colonna col suo gruppo in fondo a un'altra.
+ * Con il testo di sistema a 150% e oltre su uno schermo stretto le card vanno una per riga: due
+ * colonne da 160 dp con un numero a 64 sp spezzano le parole a meta' (il fix del 200%).
+ */
+@Composable
+private fun MoreHubBento(
+  summary: MoreHubSummary,
+  onOpenAbsences: () -> Unit,
+  onOpenHomework: () -> Unit,
+  onOpenLessons: () -> Unit,
+  onOpenNotes: () -> Unit,
+) {
+  val tiles = listOf<@Composable (Modifier) -> Unit>(
+    { modifier -> MoreHubAbsencesTile(summary, onOpenAbsences, modifier) },
+    { modifier -> MoreHubHomeworkTile(summary, onOpenHomework, modifier) },
+    { modifier -> MoreHubLessonsTile(summary, onOpenLessons, modifier) },
+    { modifier -> MoreHubNotesTile(summary, onOpenNotes, modifier) },
+  )
+  val fontScale = LocalDensity.current.fontScale
+  BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    val singleColumn = fontScale >= 1.5f && maxWidth < 600.dp
+    Column(verticalArrangement = Arrangement.spacedBy(FluidColumnsDefaults.GridSpacing)) {
+      if (singleColumn) {
+        tiles.forEach { tile -> tile(Modifier.fillMaxWidth()) }
+      } else {
+        tiles.chunked(2).forEach { row ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(FluidColumnsDefaults.GridSpacing),
+          ) {
+            row.forEach { tile -> tile(Modifier.weight(1f)) }
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Una card del Bento: icona e nome in alto, il dato grande in mezzo, una riga di stato in fondo.
+ *
+ * Il bordo e il velo [urgent] sono l'unico colore forte della pagina, e solo dove c'e' qualcosa da
+ * fare: una card che chiede attenzione tutti i giorni smette di chiederla.
+ */
+@Composable
+private fun MoreHubTile(
+  title: String,
+  icon: ImageVector,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  urgent: Boolean = false,
+  trailing: (@Composable () -> Unit)? = null,
+  value: @Composable () -> Unit,
+  footer: @Composable () -> Unit,
+) {
+  val accent = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+  FluidCard(
+    modifier = modifier
+      .heightIn(min = MoreHubTileMinHeight)
+      .then(
+        if (urgent) {
+          Modifier.border(1.dp, accent.copy(alpha = 0.45f), ContinuousCornerShape(FluidRadius.Card))
+        } else {
+          Modifier
+        },
+      ),
+    glass = true,
+    highlighted = urgent,
+    onClick = onClick,
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FluidIcon(icon, contentDescription = null, tint = accent, size = 20.dp)
+      Text(
+        text = title,
+        modifier = Modifier.weight(1f),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+      trailing?.invoke()
+    }
+    value()
+    footer()
+  }
+}
+
+@Composable
+private fun MoreHubBigNumber(value: Int) {
+  Text(
+    text = value.toString(),
+    style = MaterialTheme.typography.headlineLarge,
+    fontWeight = FontWeight.Bold,
+    maxLines = 1,
+  )
+}
+
+@Composable
+private fun MoreHubQuietText(text: String) {
+  Text(
+    text = text,
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 2,
+    overflow = TextOverflow.Ellipsis,
+  )
+}
+
+@Composable
+private fun MoreHubAbsencesTile(summary: MoreHubSummary, onClick: () -> Unit, modifier: Modifier) {
+  val pending = summary.pendingAbsencesCount
+  val total = summary.totalAbsencesCount
+  MoreHubTile(
+    title = "Assenze",
+    icon = FluidIcons.EventBusy,
+    onClick = onClick,
+    modifier = modifier,
+    urgent = pending > 0,
+    trailing = if (total > 0) {
+      {
+        // L'anello dice quanta parte e' gia' a posto: pieno e' «in ordine», anche senza leggere.
+        FluidGauge(
+          value = (total - pending).coerceAtLeast(0).toFloat(),
+          range = 0f..total.toFloat(),
+          style = FluidGaugeStyle.Ring,
+          label = "Assenze giustificate",
+          valueText = { justified -> "${justified.roundToInt()} su $total" },
+          size = 28.dp,
+        )
+      }
+    } else {
+      null
+    },
+    value = { MoreHubBigNumber(pending) },
+    footer = {
+      if (pending > 0) {
+        FluidStatusBadge(label = "da giustificare", tone = FluidTone.Danger)
+      } else {
+        FluidStatusBadge(label = "In ordine", tone = FluidTone.Success)
+      }
+    },
+  )
+}
+
+@Composable
+private fun MoreHubHomeworkTile(summary: MoreHubSummary, onClick: () -> Unit, modifier: Modifier) {
+  val open = summary.openHomeworksCount
+  val subject = summary.nextHomeworkSubject
+  MoreHubTile(
+    title = "Compiti",
+    icon = FluidIcons.Checklist,
+    onClick = onClick,
+    modifier = modifier,
+    value = { MoreHubBigNumber(open) },
+    footer = {
+      when {
+        open == 0 -> MoreHubQuietText("Nessuno aperto")
+        subject != null -> {
+          val palette = subjectPalette()
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            SubjectKeys.keyOf(subject)?.let { key -> SubjectSwatchDot(color = palette.baseForKey(key), size = 10.dp) }
+            Text(
+              text = subject,
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        else -> MoreHubQuietText("da fare")
+      }
+    },
+  )
+}
+
+@Composable
+private fun MoreHubLessonsTile(summary: MoreHubSummary, onClick: () -> Unit, modifier: Modifier) {
+  val label = summary.nextLessonLabel
+  // «Adesso · Matematica» si legge in due righe: quando (piccolo) e cosa (grande).
+  val whenText = label?.substringBefore(" · ", missingDelimiterValue = "")?.takeIf(String::isNotBlank)
+  val whatText = label?.substringAfter(" · ")
+  val isNow = whenText == "Adesso"
+  MoreHubTile(
+    title = "Orario",
+    icon = FluidIcons.Schedule,
+    onClick = onClick,
+    modifier = modifier,
+    value = {
+      if (whenText != null) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (isNow) FluidLiveDot()
+          Text(
+            text = whenText,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+          )
+        }
+      }
+    },
+    footer = {
+      Text(
+        text = whatText ?: "Orario settimanale",
+        style = if (whatText != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+    },
+  )
+}
+
+@Composable
+private fun MoreHubNotesTile(summary: MoreHubSummary, onClick: () -> Unit, modifier: Modifier) {
+  val unread = summary.unreadNotesCount
+  val total = summary.totalNotesCount
+  MoreHubTile(
+    title = "Note",
+    icon = FluidIcons.Gavel,
+    onClick = onClick,
+    modifier = modifier,
+    urgent = unread > 0,
+    value = { MoreHubBigNumber(if (unread > 0) unread else total) },
+    footer = {
+      when {
+        unread > 0 -> FluidStatusBadge(label = if (unread == 1) "nuova" else "nuove", tone = FluidTone.Warning)
+        total == 0 -> MoreHubQuietText("Nessuna nota")
+        else -> MoreHubQuietText(if (total == 1) "nota" else "note")
+      }
+    },
+  )
+}
+
+/** L'archivio della scuola: una riga per voce, il valore vivo a destra, niente sottotitoli. */
+@Composable
+private fun MoreHubArchiveSection(
+  summary: MoreHubSummary,
+  onOpenMaterials: () -> Unit,
+  onOpenDocuments: () -> Unit,
+  onOpenMeetings: () -> Unit,
+  onOpenProfessors: () -> Unit,
+  onOpenStudentScore: () -> Unit,
+) {
+  MoreHubSection("Scuola e archivio") {
+    FluidListGroup(glass = true) {
+      MoreHubArchiveRow(
+        title = "Didattica",
+        icon = FluidIcons.Folder,
+        badge = summary.materialsCount.takeIf { it > 0 }?.let { "$it file" },
+        onClick = onOpenMaterials,
+      )
+      FluidListDivider()
+      MoreHubArchiveRow(
+        title = "Documenti e libri",
+        icon = FluidIcons.MenuBook,
+        badge = summary.documentsBadge,
+        badgeTone = if (summary.documentsBadge == "Pagella") FluidTone.Primary else FluidTone.Neutral,
+        onClick = onOpenDocuments,
+      )
+      FluidListDivider()
+      MoreHubArchiveRow(
+        title = "Colloqui",
+        icon = FluidIcons.Forum,
+        badge = summary.meetingsBadge,
+        // Un colloquio prenotato e' un appuntamento; dei posti liberi sono solo un'informazione.
+        badgeTone = if (summary.meetingsBadge?.let { it.endsWith("liberi") || it.endsWith("libero") } == true) {
+          FluidTone.Neutral
+        } else {
+          FluidTone.Info
+        },
+        onClick = onOpenMeetings,
+      )
+      FluidListDivider()
+      MoreHubArchiveRow(
+        title = "Docenti",
+        icon = FluidIcons.Group,
+        badge = summary.professorsCount.takeIf { it > 0 }?.toString(),
+        onClick = onOpenProfessors,
+      )
+      FluidListDivider()
+      MoreHubArchiveRow(
+        title = "Media studente",
+        icon = FluidIcons.Insights,
+        badge = summary.studentScoreLabel,
+        badgeTone = FluidTone.Primary,
+        onClick = onOpenStudentScore,
+      )
+    }
+  }
+}
+
+@Composable
+private fun MoreHubArchiveRow(
+  title: String,
+  icon: ImageVector,
+  badge: String?,
+  onClick: () -> Unit,
+  badgeTone: FluidTone = FluidTone.Neutral,
+) {
+  FluidListRow(
+    title = title,
+    subtitle = "",
+    titleMaxLines = 2,
+    leading = { FluidIcon(icon, contentDescription = null) },
+    badge = if (badge != null) {
+      { FluidStatusBadge(label = badge, tone = badgeTone) }
+    } else {
+      null
+    },
+    onClick = onClick,
+  )
+}
+
+/**
+ * Chi sei e lo stato dei dati, in una card che apre le Impostazioni; sotto le due azioni sull'app.
+ *
+ * La riga di Aria c'e' solo quando la Perla non e' gia' sulla pagina (vedi [MoreHubScreen]).
+ */
+@Composable
+private fun MoreHubProfileSection(
+  summary: MoreHubSummary,
+  onOpenSettings: () -> Unit,
+  onOpenBugReport: () -> Unit,
+  onOpenAssistant: (() -> Unit)?,
+) {
+  val name = summary.studentName.ifBlank { "Studente" }
+  val details = listOfNotNull(
+    summary.schoolClass.takeIf(String::isNotBlank)?.let { "Classe $it" },
+    summary.schoolYearLabel?.takeIf(String::isNotBlank),
+  ).joinToString(" · ")
+  MoreHubSection("Profilo e app") {
+    FluidCard(glass = true, onClick = onOpenSettings) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        FluidAvatar(name = name)
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+            text = name,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (details.isNotEmpty()) MoreHubQuietText(details)
+        }
+        FluidLiveDot(
+          color = if (summary.isSyncHealthy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+          pulsing = summary.isSyncHealthy,
+          contentDescription = if (summary.isSyncHealthy) "Dati aggiornati" else "Aggiornamento non riuscito",
+        )
+        FluidIcon(
+          FluidIcons.Settings,
+          contentDescription = "Impostazioni",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    FluidListGroup(glass = true) {
+      if (onOpenAssistant != null) {
+        FluidListRow(
+          title = "Aria",
+          subtitle = "",
+          tone = FluidTone.Primary,
+          leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+          onClick = onOpenAssistant,
+        )
+        FluidListDivider()
+      }
+      FluidListRow(
+        title = "Segnala un problema",
+        subtitle = "",
+        leading = { FluidIcon(FluidIcons.Error, contentDescription = null) },
+        onClick = onOpenBugReport,
+      )
+    }
+  }
+}
+
+/**
+ * Una sezione dell'hub: la testata e il suo contenuto, in un blocco solo.
+ *
+ * Sul telefono sono un item ciascuna; nei due riquadri del tablet stanno insieme, e la testata non
+ * puo' finire in cima a una colonna col suo gruppo in fondo a un'altra.
  */
 @Composable
 private fun MoreHubSection(title: String, content: @Composable () -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(FluidScreenDefaults.ItemSpacing)) {
     FluidSectionHeader(title)
     content()
-  }
-}
-
-@Composable
-private fun MoreHubActionGroup(actions: List<MoreHubAction>) {
-  FluidListGroup(glass = true) {
-    actions.forEachIndexed { index, action ->
-      FluidListRow(
-        title = action.title,
-        subtitle = action.subtitle,
-        tone = action.tone,
-        leading = { FluidIcon(action.icon, contentDescription = null) },
-        onClick = action.onClick,
-      )
-      if (index != actions.lastIndex) FluidListDivider()
-    }
   }
 }
 
