@@ -72,4 +72,12 @@ class GradeMathTest {
     assertEquals("6.33", GradeMath.format(6.3333))
     assertEquals("—", GradeMath.format(null))
   }
+
+  @Test
+  fun `le simulazioni passano alla matematica di core-domain`() {
+    val grades = listOf(grade(6.0, 1.0, date = "2026-01-01"), grade(8.0, 1.0, date = "2026-02-01"))
+    assertEquals(8.5, GradeMath.simulateAverage(grades, listOf(10.0 to 2.0))!!, 1e-9)
+    // il 6 abbassa la media di 1: senza e' 8, con e' 7
+    assertEquals(-1.0, GradeMath.gradeImpact(grades, grades.first())!!, 1e-9)
+  }
 }

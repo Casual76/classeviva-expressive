@@ -92,6 +92,8 @@ object SchoolWidgetMapper {
     val privacy = preferences.privacyMode
     val upcoming = snapshot.upcomingItems
       .asSequence()
+      // Un compito gia' svolto non e' piu' una scadenza aperta: sul widget non si conta ne' si mostra.
+      .filterNot { it.done }
       .mapNotNull { item -> item.toWidgetUpcomingItem(preferences, privacy, today) }
       .sortedWith(compareBy<WidgetUpcomingItem> { it.sortKey }.thenBy { it.title })
       .toList()

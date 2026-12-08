@@ -7,7 +7,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 
 class DashboardLessonPresentationTest {
   @Test
-  fun signedLessonWithoutTopic_usesSuccessToneAndSignedBadge() {
+  fun signedLessonWithoutTopic_hasNoPlaceholderAndNoSignedBadge() {
     val lesson = Lesson(
       id = "lesson-1",
       subject = "Matematica",
@@ -21,10 +21,10 @@ class DashboardLessonPresentationTest {
 
     val presentation = lesson.toDashboardPresentation()
 
-    assertEquals("Lezione firmata senza argomento", presentation.subtitle)
+    assertEquals("", presentation.subtitle)
     assertEquals(FluidTone.Success, presentation.tone)
-    assertEquals("FIRMATA", presentation.badgeLabel)
-    assertEquals(FluidTone.Success, presentation.badgeTone)
+    assertEquals("60 min", presentation.badgeLabel)
+    assertEquals(FluidTone.Info, presentation.badgeTone)
   }
 
   @Test
@@ -39,7 +39,7 @@ class DashboardLessonPresentationTest {
 
     val presentation = lesson.toDashboardPresentation()
 
-    assertEquals("Argomento non disponibile", presentation.subtitle)
+    assertEquals("", presentation.subtitle)
     assertEquals(FluidTone.Neutral, presentation.tone)
     assertEquals("60 min", presentation.badgeLabel)
     assertEquals(FluidTone.Info, presentation.badgeTone)
@@ -59,9 +59,27 @@ class DashboardLessonPresentationTest {
 
     val presentation = lesson.toDashboardPresentation()
 
-    assertEquals("Argomento non disponibile", presentation.subtitle)
+    assertEquals("", presentation.subtitle)
     assertEquals(FluidTone.Neutral, presentation.tone)
     assertEquals("60 min", presentation.badgeLabel)
     assertEquals(FluidTone.Info, presentation.badgeTone)
+  }
+
+  @Test
+  fun lessonWithTopic_showsTheTopic() {
+    val lesson = Lesson(
+      id = "lesson-4",
+      subject = "Storia",
+      date = "2026-05-15",
+      time = "11:00",
+      durationMinutes = 60,
+      topic = "  La rivoluzione francese ",
+      isSigned = true,
+    )
+
+    val presentation = lesson.toDashboardPresentation()
+
+    assertEquals("La rivoluzione francese", presentation.subtitle)
+    assertEquals(FluidTone.Success, presentation.tone)
   }
 }

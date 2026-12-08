@@ -45,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -147,6 +148,8 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Add
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.CalendarMonth
 import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
+import dev.antigravity.fluidengine.ui.fluid.icons.Delete
+import dev.antigravity.fluidengine.ui.fluid.icons.Edit
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
 import dev.antigravity.fluidengine.ui.fluid.icons.EditCalendar
@@ -353,6 +356,10 @@ class AgendaViewModel @Inject constructor(
     }
   }
 
+  /**
+   * Salva il modulo dell'evento. Con [editing] riscrive quell'evento personale tenendone l'id e la
+   * data di creazione; senza, ne crea uno nuovo.
+   */
   internal fun saveCustomEvent(
     title: String,
     description: String,
@@ -360,13 +367,27 @@ class AgendaViewModel @Inject constructor(
     date: String,
     time: String?,
     category: AgendaCategory,
+    editing: CustomEvent? = null,
   ) {
     val previous = eventSave.value
     if (previous is FluidActionState.Working || previous == FluidActionState.Succeeded) return
     if (!eventSave.compareAndSet(previous, FluidActionState.Working())) return
     viewModelScope.launch {
       try {
-        persistCustomEvent(title, description, subject, date, time, category)
+        if (editing != null) {
+          agendaRepository.updateCustomEvent(
+            editing.copy(
+              title = title.trim(),
+              description = description.trim(),
+              subject = subject.trim(),
+              date = date.trim(),
+              time = time?.trim().takeUnless { it.isNullOrBlank() },
+              category = category,
+            ),
+          )
+        } else {
+          persistCustomEvent(title, description, subject, date, time, category)
+        }
         eventSave.value = FluidActionState.Succeeded
       } catch (cancelled: CancellationException) {
         eventSave.value = FluidActionState.Idle
@@ -414,6 +435,20 @@ class AgendaViewModel @Inject constructor(
     )
   }
 
+  /** Riscrive un evento personale gia' salvato. */
+  fun updateCustomEvent(event: CustomEvent) {
+    viewModelScope.launch {
+      agendaRepository.updateCustomEvent(event)
+    }
+  }
+
+  /** Toglie un evento personale. Gli impegni del registro non passano da qui: non sono nostri. */
+  fun deleteCustomEvent(id: String) {
+    viewModelScope.launch {
+      agendaRepository.removeCustomEvent(id)
+    }
+  }
+
   fun setCategory(itemId: String, category: AgendaCategory) {
     viewModelScope.launch {
       agendaRepository.setCategoryOverride(itemId, category)
@@ -452,6 +487,9 @@ fun AgendaRoute(
   val modalHost = LocalFluidGlassModalHostState.current
   var selectedEntry by remember { mutableStateOf<AgendaEntry?>(null) }
   var categoryEntry by remember { mutableStateOf<AgendaEntry?>(null) }
+  // L'evento personale che il modulo sta modificando; null quando il modulo ne crea uno nuovo.
+  var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
+  var deletingEvent by remember { mutableStateOf<CustomEvent?>(null) }
   var detailOrigin by remember { mutableStateOf<Rect?>(null) }
   val addSource = rememberFluidToolbarTransitionSource(AgendaAddActionId)
   val initialDateValue = remember(initialDate) {
@@ -465,6 +503,17 @@ fun AgendaRoute(
   val selectedMonth = remember(selectedMonthText) { YearMonth.parse(selectedMonthText) }
   val selectedDate = remember(selectedDateText) { LocalDate.parse(selectedDateText) }
   val entries = remember(state.items, state.customEvents) { state.toAgendaEntries() }
+  // Gli eventi personali stanno nell'agenda con lo stesso id: e' cosi' che una riga sa di essere
+  // modificabile.
+  val customEventsById = remember(state.customEvents) { state.customEvents.associateBy { it.id } }
+  val editingEvent = editingEventId?.let(customEventsById::get)
+  val startEditing: (CustomEvent) -> Unit = { event ->
+    viewModel.resetEventSaveState()
+    selectedEntry = null
+    editingEventId = event.id
+    showDialog = true
+  }
+  val askDelete: (CustomEvent) -> Unit = { event -> deletingEvent = event }
   val subjects = remember(entries) {
     entries.mapNotNull { it.subject?.trim()?.takeIf(String::isNotEmpty) }
       .distinct()
@@ -568,26 +617,42 @@ fun AgendaRoute(
           // apre un menu che dice cosa sa fare.
           onLongClick = null,
           contextActions = {
-            listOf(
-              FluidContextAction(
-                label = "Dettagli",
-                icon = categoryIcon(entry.category),
-                onClick = {
-                  detailOrigin = rowBounds
-                  if (onOpenEntry != null && !inPane) onOpenEntry(entry.id) else selectedEntry = entry
-                },
-              ),
-              FluidContextAction(
-                label = "Cambia tipo…",
-                icon = FluidIcons.EditCalendar,
-                onClick = { categoryEntry = entry },
-              ),
-              FluidContextAction(
-                label = "Condividi",
-                icon = FluidIcons.Share,
-                onClick = { allowLeaving(); shareEntry(context, entry) },
-              ),
-            )
+            val customEvent = customEventsById[entry.id]
+            buildList {
+              add(
+                FluidContextAction(
+                  label = "Dettagli",
+                  icon = categoryIcon(entry.category),
+                  onClick = {
+                    detailOrigin = rowBounds
+                    if (onOpenEntry != null && !inPane) onOpenEntry(entry.id) else selectedEntry = entry
+                  },
+                ),
+              )
+              if (customEvent != null) {
+                // Un evento scritto da te si cambia per intero, tipo compreso: «Cambia tipo…» qui
+                // sarebbe una modifica a meta'.
+                add(FluidContextAction(label = "Modifica", icon = FluidIcons.Edit, onClick = { startEditing(customEvent) }))
+              } else {
+                add(
+                  FluidContextAction(
+                    label = "Cambia tipo…",
+                    icon = FluidIcons.EditCalendar,
+                    onClick = { categoryEntry = entry },
+                  ),
+                )
+              }
+              add(
+                FluidContextAction(
+                  label = "Condividi",
+                  icon = FluidIcons.Share,
+                  onClick = { allowLeaving(); shareEntry(context, entry) },
+                ),
+              )
+              if (customEvent != null) {
+                add(FluidContextAction(label = "Elimina", icon = FluidIcons.Delete, onClick = { askDelete(customEvent) }))
+              }
+            }
           },
         )
       }
@@ -624,6 +689,7 @@ fun AgendaRoute(
                 "Nuovo evento",
                 onClick = {
                   viewModel.resetEventSaveState()
+                  editingEventId = null
                   showDialog = true
                 },
               )
@@ -841,15 +907,18 @@ fun AgendaRoute(
     // insieme alla condizione che li mostrava.
     // Con `item` e non con `visible`: il portale tiene l'ultimo valore per l'animazione di chiusura.
     FluidGlassModalPortal(
-      item = if (showDialog) selectedDate else null,
+      item = if (showDialog) EventFormRequest(selectedDate, editingEvent) else null,
       onDismissRequest = {
         if (saveState !is FluidActionState.Working) showDialog = false
       },
-      source = addSource,
-      paneTitle = "Nuovo evento",
-    ) { date ->
+      // Il modulo nuovo nasce dal tasto +; quello di modifica dal centro, come il dettaglio da cui
+      // lo si e' aperto.
+      source = if (editingEvent == null) addSource else null,
+      paneTitle = if (editingEvent == null) "Nuovo evento" else "Modifica evento",
+    ) { request ->
       AddEventContent(
-        initialDate = date,
+        initialDate = request.date,
+        editing = request.editing,
         subjects = subjects,
         saveState = saveState,
         saveModifier = Modifier.fluidSweepOrigin(key = saveButtonKey),
@@ -857,8 +926,28 @@ fun AgendaRoute(
         onEdit = viewModel::clearEventSaveFailure,
         onSave = { title, description, subject, eventDate, time, category ->
           saveOrigin = sweepController?.resolveButtonOrigin(saveButtonKey)
-          viewModel.saveCustomEvent(title, description, subject, eventDate, time, category)
+          viewModel.saveCustomEvent(title, description, subject, eventDate, time, category, request.editing)
         },
+      )
+    }
+
+    deletingEvent?.let { event ->
+      FluidAlert(
+        onDismissRequest = { deletingEvent = null },
+        title = "Eliminare l'evento?",
+        message = "«${event.title.ifBlank { "Evento personale" }}» sparira' dalla tua agenda.",
+        actions = listOf(
+          FluidAlertAction("Annulla", { deletingEvent = null }),
+          FluidAlertAction(
+            "Elimina",
+            {
+              viewModel.deleteCustomEvent(event.id)
+              if (selectedEntry?.id == event.id) selectedEntry = null
+              deletingEvent = null
+            },
+            FluidAlertAction.Emphasis.Destructive,
+          ),
+        ),
       )
     }
 
@@ -940,9 +1029,12 @@ fun AgendaRoute(
         }
       },
     ) { entry ->
+      val customEvent = customEventsById[entry.id]
       AgendaDetailContent(
         entry = entry,
         onShare = { allowLeaving(); shareEntry(context, entry) },
+        onEdit = customEvent?.let { event -> { startEditing(event) } },
+        onDelete = customEvent?.let { event -> { askDelete(event) } },
       )
     }
 
@@ -1375,8 +1467,8 @@ private fun AgendaEntryRow(
     // L'ora, quando c'e'. Il genere lo dice gia' l'etichetta accanto: senza ora l'occhiello
     // ripeteva «Compito» due volte sulla stessa riga.
     eyebrow = entry.time?.takeIf(String::isNotBlank),
+    // «Aggiunto: …» resta nel dettaglio: in lista era una data in piu' su ogni riga.
     meta = buildList {
-      entry.createdAtLabel()?.let { add("Aggiunto: $it") }
       latestChange?.let { add(changeMetaLabel(it) { millis -> millis.toReadableDateTime() }) }
       entry.detail?.takeIf(String::isNotBlank)?.let(::add)
       entry.teacher?.takeIf(String::isNotBlank)?.let(::add)
@@ -1388,14 +1480,16 @@ private fun AgendaEntryRow(
     labels = {
       FluidStatusBadge(
         label = categoryLabel(entry.category),
-        tone = categoryTone(entry.category),
+        tone = if (entry.done) FluidTone.Neutral else categoryTone(entry.category),
       )
+      // Un compito gia' svolto resta in agenda ma non deve sembrare ancora aperto.
+      if (entry.done) FluidStatusBadge(label = "SVOLTO", tone = FluidTone.Neutral)
     },
     titleMaxLines = titleMaxLines,
     onClick = onClick,
     onLongClick = onLongClick,
     contextActions = contextActions,
-    modifier = modifier,
+    modifier = if (entry.done) modifier.alpha(AgendaDoneAlpha) else modifier,
     animatePress = onClick != null || onLongClick != null,
   )
 }
@@ -1404,6 +1498,9 @@ private fun AgendaEntryRow(
 private fun AgendaDetailContent(
   entry: AgendaEntry,
   onShare: () -> Unit,
+  /** Solo per gli eventi personali: quelli del registro non si modificano da qui. */
+  onEdit: (() -> Unit)? = null,
+  onDelete: (() -> Unit)? = null,
 ) {
   val timeline = remember(entry) { entry.changeTimeline() }
 
@@ -1474,12 +1571,30 @@ private fun AgendaDetailContent(
         ) {
           // Niente bottone "Chiudi": il popover si congeda con un tocco fuori o col back, e un
           // bottone che duplica il gesto occupava meta' della riga delle azioni.
+          if (onEdit != null) {
+            FluidButton(
+              text = "Modifica",
+              onClick = onEdit,
+              modifier = Modifier.fillMaxWidth(),
+              style = FluidButtonStyle.Tinted,
+              leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
+            )
+          }
           FluidButton(
             text = "Condividi",
             onClick = onShare,
             modifier = Modifier.fillMaxWidth(),
             style = FluidButtonStyle.Tinted,
           )
+          if (onDelete != null) {
+            FluidButton(
+              text = "Elimina",
+              onClick = onDelete,
+              modifier = Modifier.fillMaxWidth(),
+              style = FluidButtonStyle.Plain,
+              leading = { FluidIcon(FluidIcons.Delete, contentDescription = null) },
+            )
+          }
         }
       }
       item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -1518,14 +1633,23 @@ private fun AddEventContent(
   // Il giorno scelto nel calendario: chi apre il modulo da un giorno sta aggiungendo qualcosa a
   // quel giorno, non a oggi.
   initialDate: LocalDate = LocalDate.now(),
+  /** L'evento personale da modificare: il modulo parte con i suoi valori invece che vuoto. */
+  editing: CustomEvent? = null,
 ) {
-  var title by rememberSaveable { mutableStateOf("") }
-  var description by rememberSaveable { mutableStateOf("") }
-  var subject by rememberSaveable { mutableStateOf("") }
-  var selectedSubject by rememberSaveable { mutableStateOf<String?>(null) }
-  var category by rememberSaveable { mutableStateOf(AgendaCategory.CUSTOM) }
-  var date by rememberSaveable { mutableStateOf(initialDate.toString()) }
-  var time by rememberSaveable { mutableStateOf("") }
+  // Chiavi sull'evento: aprire la modifica di un altro evento non deve ritrovare i campi del primo.
+  val formKey = editing?.id
+  val editingSubject = editing?.subject?.trim().orEmpty()
+  var title by rememberSaveable(formKey) { mutableStateOf(editing?.title.orEmpty()) }
+  var description by rememberSaveable(formKey) { mutableStateOf(editing?.description.orEmpty()) }
+  var subject by rememberSaveable(formKey) {
+    mutableStateOf(editingSubject.takeUnless { it in subjects }.orEmpty())
+  }
+  var selectedSubject by rememberSaveable(formKey) {
+    mutableStateOf<String?>(editingSubject.takeIf { it.isNotEmpty() && it in subjects })
+  }
+  var category by rememberSaveable(formKey) { mutableStateOf(editing?.category ?: AgendaCategory.CUSTOM) }
+  var date by rememberSaveable(formKey) { mutableStateOf(editing?.date ?: initialDate.toString()) }
+  var time by rememberSaveable(formKey) { mutableStateOf(editing?.time.orEmpty()) }
   var showDatePicker by rememberSaveable { mutableStateOf(false) }
   var showTimePicker by rememberSaveable { mutableStateOf(false) }
   var validationAttempts by rememberSaveable { mutableStateOf(0) }
@@ -1541,7 +1665,7 @@ private fun AddEventContent(
     ) {
       item {
         Text(
-          text = "Nuovo evento",
+          text = if (editing == null) "Nuovo evento" else "Modifica evento",
           style = MaterialTheme.typography.headlineSmall,
         )
       }
@@ -1765,7 +1889,15 @@ private data class AgendaEntry(
   val sharePayload: String?,
   val createdAt: String?,
   val history: List<AgendaItemVersion>,
+  /** Un compito segnato come svolto: resta visibile, ma attenuato. */
+  val done: Boolean = false,
 )
+
+/** Cosa apre il modulo evento: il giorno di partenza e, in modifica, l'evento personale. */
+private data class EventFormRequest(val date: LocalDate, val editing: CustomEvent?)
+
+/** Quanto si attenua una riga gia' svolta: si legge ancora, ma non chiama piu'. */
+private const val AgendaDoneAlpha = 0.6f
 
 private val UserSelectableAgendaCategories = listOf(
   AgendaCategory.ASSESSMENT,
@@ -1788,6 +1920,7 @@ private fun AgendaUiState.toAgendaEntries(): List<AgendaEntry> = buildList {
       sharePayload = it.sharePayload,
       createdAt = it.createdAt,
       history = it.history,
+      done = it.done,
     )
   })
 }.filter { it.date != null }
@@ -1829,11 +1962,28 @@ fun AgendaDetailRoute(
   viewModel: AgendaViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val saveState by viewModel.eventSaveState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
+  var editing by rememberSaveable { mutableStateOf(false) }
+  var confirmDelete by remember { mutableStateOf(false) }
   val entry = remember(state.items, state.customEvents, entryId) {
     state.toAgendaEntries().firstOrNull { it.id == entryId }
   }
+  val customEvent = remember(state.customEvents, entryId) { state.customEvents.firstOrNull { it.id == entryId } }
+  val subjects = remember(state.items) {
+    state.items.mapNotNull { it.subject?.trim()?.takeIf(String::isNotEmpty) }
+      .distinct()
+      .sortedWith(String.CASE_INSENSITIVE_ORDER)
+  }
+
+  LaunchedEffect(saveState) {
+    if (saveState == FluidActionState.Succeeded) {
+      editing = false
+      viewModel.dismissEventSaved()
+    }
+  }
+
   if (entry == null) {
     FluidScreen(
       title = "Dettaglio agenda",
@@ -1869,54 +2019,127 @@ fun AgendaDetailRoute(
     },
   )
 
-  FluidContainerScaffold(
-    ambient = FeatureIdentity.Agenda.ambient(),
-    title = "Dettaglio agenda",
-    modifier = modifier,
-    onBack = onBack,
-    hero = {
-      AgendaEntryRow(
-        entry = entry,
-        onClick = null,
-        onLongClick = null,
-        modifier = Modifier.fillMaxWidth(),
-        titleMaxLines = Int.MAX_VALUE,
-      )
-    },
-    secondary = {
-      val timeline = remember(entry) { entry.changeTimeline() }
-      if (timeline.isNotEmpty()) {
-        ChangeTimeline(entries = timeline, detectedAtLabel = { it.toReadableDateTime() })
-        FluidListDivider()
-      }
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        InfoLine(label = "Data evento", value = entry.eventDateLabel())
-        entry.createdAtLabel()?.let { InfoLine(label = "Aggiunto", value = it) }
-        entry.subject?.takeIf(String::isNotBlank)?.let { InfoLine(label = "Materia", value = it) }
-        entry.teacher?.takeIf(String::isNotBlank)?.let { InfoLine(label = "Docente", value = it) }
-      }
-      FluidListDivider()
-      FluidCard(highlighted = true, glass = true) {
-        Text(
-          text = "Dettagli",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
-          fontWeight = FontWeight.SemiBold,
+  // Lo stesso ordine del pop-up [AgendaDetailContent], e ogni fatto una volta sola: la testata
+  // diceva materia, docente e dettagli, e sotto li ripetevano le righe e una scheda «Dettagli» che,
+  // vuota, annunciava «Nessuna descrizione completa disponibile».
+  val headerSubtitle = entry.subject?.takeIf(String::isNotBlank) ?: entry.subtitle
+  Box(modifier = modifier.fillMaxSize()) {
+    FluidContainerScaffold(
+      ambient = FeatureIdentity.Agenda.ambient(),
+      title = "Dettaglio agenda",
+      onBack = onBack,
+      hero = {
+        FluidListRow(
+          title = entry.title,
+          subtitle = headerSubtitle,
+          eyebrow = categoryLabel(entry.category),
+          tone = categoryTone(entry.category),
+          disclosure = false,
+          labels = if (entry.done) {
+            { FluidStatusBadge(label = "SVOLTO", tone = FluidTone.Neutral) }
+          } else {
+            null
+          },
+          modifier = Modifier.fillMaxWidth(),
         )
-        Text(
-          text = entry.detail?.takeIf(String::isNotBlank)
-            ?: "Nessuna descrizione completa disponibile.",
-          style = MaterialTheme.typography.bodyLarge,
+      },
+      secondary = {
+        val timeline = remember(entry) { entry.changeTimeline() }
+        if (timeline.isNotEmpty()) {
+          ChangeTimeline(entries = timeline, detectedAtLabel = { it.toReadableDateTime() })
+          FluidListDivider()
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          InfoLine(label = "Data evento", value = entry.eventDateLabel())
+          entry.createdAtLabel()?.let { InfoLine(label = "Aggiunto", value = it) }
+          entry.subject?.takeIf { it.isNotBlank() && it != headerSubtitle }?.let { InfoLine(label = "Materia", value = it) }
+          entry.teacher?.takeIf(String::isNotBlank)?.let { InfoLine(label = "Docente", value = it) }
+        }
+        entry.detail?.takeIf { it.isNotBlank() && it != entry.title }?.let { detail ->
+          FluidListDivider()
+          FluidCard(highlighted = true, glass = true) {
+            Text(
+              text = "Dettagli",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = detail,
+              style = MaterialTheme.typography.bodyLarge,
+            )
+          }
+        }
+        if (customEvent != null) {
+          FluidButton(
+            text = "Modifica",
+            onClick = {
+              viewModel.resetEventSaveState()
+              editing = true
+            },
+            style = FluidButtonStyle.Tinted,
+            fillWidth = true,
+            leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
+          )
+        }
+        FluidButton(
+          text = "Condividi",
+          onClick = { allowLeaving(); shareEntry(context, entry) },
+          style = FluidButtonStyle.Tinted,
+          fillWidth = true,
         )
-      }
-      FluidButton(
-        text = "Condividi",
-        onClick = { allowLeaving(); shareEntry(context, entry) },
-        style = FluidButtonStyle.Tinted,
-        fillWidth = true,
+        if (customEvent != null) {
+          FluidButton(
+            text = "Elimina",
+            onClick = { confirmDelete = true },
+            style = FluidButtonStyle.Plain,
+            fillWidth = true,
+            leading = { FluidIcon(FluidIcons.Delete, contentDescription = null) },
+          )
+        }
+      },
+    )
+
+    FluidGlassModalPortal(
+      item = if (editing) customEvent else null,
+      onDismissRequest = {
+        if (saveState !is FluidActionState.Working) editing = false
+      },
+      paneTitle = "Modifica evento",
+    ) { event ->
+      AddEventContent(
+        editing = event,
+        subjects = subjects,
+        saveState = saveState,
+        saveModifier = Modifier,
+        onDismiss = { editing = false },
+        onEdit = viewModel::clearEventSaveFailure,
+        onSave = { title, description, subject, eventDate, time, category ->
+          viewModel.saveCustomEvent(title, description, subject, eventDate, time, category, event)
+        },
       )
-    },
-  )
+    }
+  }
+
+  if (confirmDelete && customEvent != null) {
+    FluidAlert(
+      onDismissRequest = { confirmDelete = false },
+      title = "Eliminare l'evento?",
+      message = "«${customEvent.title.ifBlank { "Evento personale" }}» sparira' dalla tua agenda.",
+      actions = listOf(
+        FluidAlertAction("Annulla", { confirmDelete = false }),
+        FluidAlertAction(
+          "Elimina",
+          {
+            confirmDelete = false
+            viewModel.deleteCustomEvent(customEvent.id)
+            onBack()
+          },
+          FluidAlertAction.Emphasis.Destructive,
+        ),
+      ),
+    )
+  }
 }
 
 private fun categoryIcon(category: AgendaCategory): ImageVector {

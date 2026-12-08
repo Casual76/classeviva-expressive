@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.feature.absences
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 
@@ -95,5 +96,42 @@ class AbsencesLogicTest {
       justified = false,
     )
     assertEquals(FluidTone.Warning, absenceTone(absence))
+  }
+
+  // ─── pending / storico / dettaglio ───────────────────────────────────────
+
+  @Test
+  fun history_excludesWhatIsAlreadyPending_newestFirst() {
+    val toJustify = AbsenceRecord(id = "a1", date = "2026-11-03", type = AbsenceType.ABSENCE, justified = false, canJustify = true)
+    val justified = AbsenceRecord(id = "a2", date = "2026-11-10", type = AbsenceType.LATE, justified = true)
+    val notFromApp = AbsenceRecord(id = "a3", date = "2026-10-01", type = AbsenceType.EXIT, justified = false, canJustify = false)
+    val all = listOf(toJustify, justified, notFromApp)
+
+    val pending = pendingAbsences(all)
+    val history = absenceHistory(all, pending)
+
+    assertEquals(listOf("a1"), pending.map { it.id })
+    assertEquals(listOf("a2", "a3"), history.map { it.id })
+  }
+
+  @Test
+  fun detailLines_includeHourReasonAndJustificationDate() {
+    val absence = AbsenceRecord(
+      id = "a2",
+      date = "2026-11-10",
+      type = AbsenceType.LATE,
+      hours = 2,
+      justified = true,
+      justificationDate = "2026-11-11",
+      justificationReason = "Visita medica",
+    )
+
+    val lines = absenceDetailLines(absence)
+
+    assertEquals("Giustificata", lines[0])
+    assertEquals("Ingresso alla 2ª ora", lines[1])
+    assertEquals("Motivo: Visita medica", lines[2])
+    assertEquals(4, lines.size)
+    assertTrue(lines[3].startsWith("Giustificata il "))
   }
 }

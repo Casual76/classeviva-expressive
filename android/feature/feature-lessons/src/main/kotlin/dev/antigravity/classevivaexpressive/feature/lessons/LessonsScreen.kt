@@ -144,6 +144,7 @@ private val lessonTabs = listOf(TAB_TIMETABLE, TAB_HISTORY)
 private val italianLocale: Locale = Locale.forLanguageTag("it-IT")
 private val weekdayShortFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", italianLocale)
 private val weekdayLongFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", italianLocale)
+private val searchDayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", italianLocale)
 private val weekHeaderFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", italianLocale)
 private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -390,16 +391,18 @@ fun LessonsRoute(
     }
   }
   val historyDayLabels = remember(historyDayOptions) { historyDayOptions.map(DayOption::label) }
-  val historySections = remember(state.lessons, historyDays, historyQuery) {
-    val term = historyQuery.trim()
-    val matchingLessons = state.lessons.filter { lesson ->
-      term.isEmpty() || lesson.subject.contains(term, ignoreCase = true) ||
-        lesson.teacher?.contains(term, ignoreCase = true) == true ||
-        lesson.topic?.contains(term, ignoreCase = true) == true
-    }
-    buildHistoryDaySections(historyDays, matchingLessons)
+  val historySections = remember(state.lessons, historyDays) {
+    buildHistoryDaySections(historyDays, state.lessons)
   }
   val weekLessonCount = remember(historySections) { historySections.sumOf { it.lessons.size } }
+  // La ricerca guarda tutto l'anno, non la settimana sullo schermo: un argomento si cerca proprio
+  // quando non si ricorda quando lo si e' fatto. Prima filtrava giusto e poi mostrava solo i sei
+  // giorni visibili, e rispondeva «Nessuna lezione corrispondente» a quasi tutto.
+  val searching = selectedTab == TAB_HISTORY && historyQuery.isNotBlank()
+  val searchSections = remember(state.lessons, historyQuery) {
+    if (historyQuery.isBlank()) emptyList() else searchLessonsByDay(state.lessons, historyQuery)
+  }
+  val searchResultCount = remember(searchSections) { searchSections.sumOf { it.lessons.size } }
 
   // A null selection follows today across midnight/resume; only an explicit tap pins a day.
   val effectiveTemplateDayKey = resolveSchoolDayKey(
@@ -473,7 +476,6 @@ fun LessonsRoute(
       contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
       metrics = metrics,
       ambient = FeatureIdentity.Lessons.ambient(),
-      subtitle = "L'orario della settimana e le lezioni svolte, in un'unica vista.",
       onBack = onBack,
       toolbar = {
         button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
@@ -519,18 +521,24 @@ fun LessonsRoute(
 
       item(key = "lessons:hero", contentType = LessonsContentType.Hero) {
         val showingTemplate = selectedTab == TAB_TIMETABLE
-        val visibleCount = if (showingTemplate) state.timetableTemplate.slots.size else weekLessonCount
+        val visibleCount = when {
+          showingTemplate -> state.timetableTemplate.slots.size
+          searching -> searchResultCount
+          else -> weekLessonCount
+        }
         FeatureHero(
           identity = FeatureIdentity.Lessons,
           eyebrow = when {
             showingTemplate -> "Settimana ricorrente"
+            searching -> "Ricerca nell'anno"
             else -> "Storico selezionato"
           },
           value = visibleCount.toString(),
-          label = if (showingTemplate) "slot nell'orario" else if (visibleCount == 1) {
-            "lezione in settimana"
-          } else {
-            "lezioni in settimana"
+          label = when {
+            showingTemplate -> "slot nell'orario"
+            searching -> if (visibleCount == 1) "lezione trovata" else "lezioni trovate"
+            visibleCount == 1 -> "lezione in settimana"
+            else -> "lezioni in settimana"
           },
           icon = FluidIcons.MenuBook,
         )
@@ -548,14 +556,6 @@ fun LessonsRoute(
       val weekAtOnce = metrics.columns() >= FluidColumnsDefaults.MaxColumns
       when {
         selectedTab == TAB_TIMETABLE && weekAtOnce -> {
-          item(key = "lessons:template:instruction", contentType = LessonsContentType.Instruction) {
-            Text(
-              text = "Tocca uno slot per confermarlo · Tieni premuto per modificarlo.",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 4.dp),
-            )
-          }
           item(key = "lessons:template:week", contentType = LessonsContentType.TimetableRow) {
             WeekTimetableGrid(
               sections = templateSections,
@@ -578,14 +578,6 @@ fun LessonsRoute(
               onSelect = { label ->
                 templateDayOptions.firstOrNull { it.label == label }?.let { selectTemplateDay(it.key) }
               },
-            )
-          }
-          item(key = "lessons:template:instruction", contentType = LessonsContentType.Instruction) {
-            Text(
-              text = "Tocca uno slot per confermarlo · Tieni premuto per modificarlo.",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 4.dp),
             )
           }
           templateSection?.let { section ->
@@ -623,6 +615,42 @@ fun LessonsRoute(
                   onEdit = { slotOrigin = blockBounds; viewModel.startEditing(block.primary) },
                   modifier = dayMotionModifier.fluidExpandOrigin { blockBounds = it },
                 )
+              }
+            }
+          }
+        }
+
+        searching -> {
+          item(key = "lessons:search:header", contentType = LessonsContentType.SectionHeader) {
+            FluidSectionHeader(
+              title = "Risultati",
+              detail = when (searchResultCount) {
+                0 -> "Nessuna lezione"
+                1 -> "1 lezione"
+                else -> "$searchResultCount lezioni"
+              },
+            )
+          }
+          if (searchSections.isEmpty()) {
+            item(key = "lessons:search:empty", contentType = LessonsContentType.EmptyDay) {
+              TimelineEmptyDay("Nessuna lezione dell'anno corrisponde alla ricerca.")
+            }
+          } else {
+            searchSections.forEach { section ->
+              item(
+                key = "lessons:search:${section.date}:header",
+                contentType = LessonsContentType.SectionHeader,
+              ) {
+                FluidSectionHeader(
+                  title = section.date.format(searchDayFormatter).replaceFirstChar(Char::uppercase),
+                  detail = if (section.lessons.size == 1) "1 lezione" else "${section.lessons.size} lezioni",
+                )
+              }
+              fluidGlassGroups(
+                items = section.lessons,
+                key = "lessons:search:${section.date}:group",
+              ) { lesson ->
+                HistoryLessonRow(lesson = lesson)
               }
             }
           }
@@ -681,11 +709,7 @@ fun LessonsRoute(
                 key = "lessons:history:${section.date}:empty",
                 contentType = LessonsContentType.EmptyDay,
               ) {
-                if (historyQuery.isBlank()) {
-                  TimelineEmptyDay("Nessuna lezione registrata.", modifier = dayMotionModifier)
-                } else {
-                  Text("Nessuna lezione corrispondente.", modifier = dayMotionModifier)
-                }
+                TimelineEmptyDay("Nessuna lezione registrata.", modifier = dayMotionModifier)
               }
             } else {
               fluidGlassGroups(
@@ -794,6 +818,31 @@ internal fun buildTimetableDaySections(
     day = day,
     blocks = slotsByDay[day].orEmpty().mergeIntoBlocks(),
   )
+}
+
+/**
+ * Le lezioni dell'anno che corrispondono a [query] — nella materia (anche come la mostra l'app),
+ * nel docente o nell'argomento — raggruppate per giorno, dal piu' recente. Dentro un giorno in
+ * ordine d'ora.
+ */
+internal fun searchLessonsByDay(
+  lessons: List<Lesson>,
+  query: String,
+): List<HistoryDaySection> {
+  val term = query.trim()
+  if (term.isEmpty()) return emptyList()
+  return lessons
+    .asSequence()
+    .filter { lesson ->
+      lesson.subject.contains(term, ignoreCase = true) ||
+        lesson.subject.asReadableSubject().contains(term, ignoreCase = true) ||
+        lesson.teacher?.contains(term, ignoreCase = true) == true ||
+        lesson.topic?.contains(term, ignoreCase = true) == true
+    }
+    .mapNotNull { lesson -> lesson.date.toLocalDateOrNull()?.let { it to lesson } }
+    .groupBy({ it.first }, { it.second })
+    .toSortedMap(compareByDescending<LocalDate> { it })
+    .map { (date, dayLessons) -> HistoryDaySection(date = date, lessons = dayLessons.sortedBy { it.time }) }
 }
 
 internal fun buildHistoryDaySections(
@@ -1079,7 +1128,7 @@ private fun HistoryLessonRow(
   modifier: Modifier = Modifier,
 ) {
   FluidListRow(
-    title = lesson.subject,
+    title = lesson.subject.asReadableSubject(),
     subtitle = lesson.topic?.takeIf(String::isNotBlank)
       ?: if (lesson.isSigned) "Argomento non inserito" else "Lezione non firmata",
     eyebrow = lesson.timeRangeLabel(),

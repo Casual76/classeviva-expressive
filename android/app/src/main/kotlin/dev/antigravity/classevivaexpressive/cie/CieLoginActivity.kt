@@ -65,6 +65,9 @@ import dev.antigravity.fluidengine.security.FluidAppLockHost
 import dev.antigravity.fluidengine.security.FluidSecurityLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Lock
 import dev.antigravity.fluidengine.ui.theme.FluidLoading
 import dev.antigravity.fluidengine.ui.theme.FluidScreenSurface
 import java.util.concurrent.atomic.AtomicBoolean
@@ -114,7 +117,8 @@ class CieLoginActivity : ComponentActivity() {
   @Volatile private var paConsumed = false
   private var loading by mutableStateOf(true)
   private var exchanging by mutableStateOf(false)
-  private var provider by mutableStateOf("Accesso con la CIE")
+  /** Il portale della pagina corrente; null finche' la prima pagina non e' arrivata. */
+  private var provider by mutableStateOf<String?>(null)
   private var appMissing by mutableStateOf(false)
   private var pendingHandoff: String? = null // RAM only; never placed in a Bundle.
   private var ready by mutableStateOf(false)
@@ -195,7 +199,7 @@ class CieLoginActivity : ComponentActivity() {
         lastDocument = url
         lastMainFrameRequest = url
         pageSequence++
-        provider = CieNavigationPolicy.providerLabel(url)
+        CieNavigationPolicy.providerLabel(url)?.let { provider = it }
         loading = true
       }
 
@@ -246,7 +250,25 @@ class CieLoginActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                   Column(Modifier.weight(1f)) {
                     Text("Accesso con la CIE", style = MaterialTheme.typography.titleMedium)
-                    Text(provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Sotto il titolo solo il portale che sta rispondendo, mai il titolo ripetuto: il
+                    // lucchetto dice che e' una pagina ufficiale della federazione, non dell'app.
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      FluidIcon(
+                        FluidIcons.Lock,
+                        contentDescription = null,
+                        size = 14.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      Text(
+                        provider ?: "Connessione a Spaggiari…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("cie_provider"),
+                      )
+                    }
                   }
                   FluidButton("Chiudi", { finishWith(CieLoginOutcome.Cancelled) }, style = FluidButtonStyle.Plain)
                 }

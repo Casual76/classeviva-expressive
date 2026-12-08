@@ -123,15 +123,14 @@ internal fun Lesson.toDashboardPresentation(): DashboardLessonPresentation {
   val span = minuteSpan()
   val timeRangeLabel = if (span != null) "${span.start.clockLabel()} - ${span.end.clockLabel()}" else time
   return DashboardLessonPresentation(
-    subtitle = when {
-      topicText.isNotBlank() -> topicText
-      isSigned -> "Lezione firmata senza argomento"
-      else -> "Argomento non disponibile"
-    },
+    // Senza argomento la riga resta senza sottotitolo: un testo di ripiego ("Argomento non
+    // disponibile") dice solo che manca qualcosa, e lo dice a ogni ora.
+    subtitle = topicText,
     timeRangeLabel = timeRangeLabel,
     tone = if (isSigned || topicText.isNotBlank()) FluidTone.Success else FluidTone.Neutral,
-    badgeLabel = if (isSigned) "FIRMATA" else "${durationMinutes} min",
-    badgeTone = if (isSigned) FluidTone.Success else FluidTone.Info,
+    // La durata, non lo stato di firma: «FIRMATA» stava su quasi ogni riga e non distingueva niente.
+    badgeLabel = "${durationMinutes} min",
+    badgeTone = FluidTone.Info,
   )
 }
 
@@ -213,6 +212,12 @@ fun DashboardRoute(
   onNavigateCommunications: () -> Unit,
   onOpenGrade: (String) -> Unit,
   modifier: Modifier = Modifier,
+  /** Apre l'impegno toccato, non l'agenda in generale. */
+  onOpenAgendaItem: (AgendaItem) -> Unit = { onNavigateAgenda() },
+  /** Apre la circolare toccata, non la bacheca in generale. */
+  onOpenCommunication: (Communication) -> Unit = { onNavigateCommunications() },
+  onOpenHomework: (String) -> Unit = { onNavigateAgenda() },
+  onNavigateAbsences: () -> Unit = {},
   viewModel: DashboardViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -283,17 +288,15 @@ fun DashboardRoute(
           onNavigateAgenda = onNavigateAgenda,
           onNavigateLessons = onNavigateLessons,
           onNavigateCommunications = onNavigateCommunications,
+          onOpenAgendaItem = onOpenAgendaItem,
+          onOpenCommunication = onOpenCommunication,
         )
       }
     } else {
-      item {
-        FeatureHero(
-          identity = FeatureIdentity.Overview,
-          eyebrow = "La tua giornata",
-          value = snapshot.todayLessons.size.toString(),
-          label = if (snapshot.todayLessons.size == 1) "lezione oggi" else "lezioni oggi",
-          icon = FluidIcons.Today,
-        )
+      // Anche sul telefono la prima cosa e' cosa c'e' adesso o cosa viene dopo: in classe si apre
+      // l'app per questo. A giornata finita, o senza lezioni, torna la fascia con il conto.
+      item(key = "dashboard:today") {
+        PhoneTodayHero(lessons = snapshot.todayLessons, onOpen = onNavigateLessons)
       }
       item {
         Row(
@@ -351,14 +354,14 @@ fun DashboardRoute(
       if (upcomingItems.isEmpty()) {
         item { NoUpcomingItems() }
       } else {
-        fluidGlassGroups(upcomingItems) { item -> UpcomingRow(item, onNavigateAgenda) }
+        fluidGlassGroups(upcomingItems) { item -> UpcomingRow(item) { onOpenAgendaItem(item) } }
       }
       item { FluidSectionHeader("Bacheca") }
       if (unreadCommunications.isEmpty()) {
         item { NoUrgentCommunications() }
       } else {
         fluidGlassGroups(unreadCommunications) { communication ->
-          UnreadCommunicationRow(communication, onNavigateCommunications)
+          UnreadCommunicationRow(communication) { onOpenCommunication(communication) }
         }
       }
     }
@@ -433,7 +436,7 @@ private fun TodayLessonRow(lesson: Lesson, live: Boolean = false) {
  * nelle loro testate. In orizzontale la destra e' larga il doppio e in arrivo e bacheca stanno
  * affiancate; in verticale i due pannelli sono uguali e la destra impila.
  *
- * Il minuto batte solo qui: sul telefono la home non ha niente che cambi da sola.
+ * Il minuto batte qui e in [PhoneTodayHero]: sono le sole parti della home che cambiano da sole.
  */
 @Composable
 private fun DashboardTabletPanes(
@@ -449,6 +452,8 @@ private fun DashboardTabletPanes(
   onNavigateAgenda: () -> Unit,
   onNavigateLessons: () -> Unit,
   onNavigateCommunications: () -> Unit,
+  onOpenAgendaItem: (AgendaItem) -> Unit,
+  onOpenCommunication: (Communication) -> Unit,
 ) {
   val nowState = rememberMinuteTicker()
   val now: () -> LocalTime = { nowState.value.toLocalTime() }
@@ -539,7 +544,7 @@ private fun DashboardTabletPanes(
           if (upcomingItems.isEmpty()) {
             NoUpcomingItems()
           } else {
-            FluidGlassGroup(upcomingItems) { item -> UpcomingRow(item, onNavigateAgenda) }
+            FluidGlassGroup(upcomingItems) { item -> UpcomingRow(item) { onOpenAgendaItem(item) } }
           }
         }
       }
@@ -553,7 +558,7 @@ private fun DashboardTabletPanes(
             NoUrgentCommunications()
           } else {
             FluidGlassGroup(unreadCommunications) { communication ->
-              UnreadCommunicationRow(communication, onNavigateCommunications)
+              UnreadCommunicationRow(communication) { onOpenCommunication(communication) }
             }
           }
         }
@@ -569,6 +574,18 @@ private fun DashboardTabletPanes(
       }
     }
   }
+}
+
+/**
+ * La testata del telefono: la stessa [TodayHero] del tablet, con il suo orologio al minuto. Sta in
+ * un elemento a parte perche' il battito del minuto ricomponga solo lei, non tutta la pagina.
+ */
+@Composable
+private fun PhoneTodayHero(lessons: List<Lesson>, onOpen: () -> Unit) {
+  val nowState = rememberMinuteTicker()
+  val ordered = remember(lessons) { lessons.inDayOrder() }
+  val moment by remember(ordered) { derivedStateOf { todayMoment(ordered, nowState.value.toLocalTime()) } }
+  TodayHero(lessons = ordered, moment = moment, onOpen = onOpen)
 }
 
 /**

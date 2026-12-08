@@ -39,6 +39,7 @@ internal fun mergeHomeworksIntoAgenda(
       sharePayload = "${homework.subject} - ${homework.description} - ${homework.dueDate}",
       createdAt = homework.createdAt,
       history = homework.history,
+      done = homework.done,
     )
   }
 }
@@ -79,6 +80,16 @@ internal fun enrichHomeworksFromAgenda(
       teacher = homework.teacher ?: twin?.teacher,
     )
   }
+}
+
+/**
+ * Le scadenze ancora aperte da [today] in poi, per la Home: niente lezioni e niente compiti gia'
+ * svolti ([AgendaItem.done]), in ordine di data e ora.
+ */
+internal fun upcomingOpenAgendaItems(agenda: List<AgendaItem>, today: String): List<AgendaItem> {
+  return agenda
+    .filter { it.category != AgendaCategory.LESSON && !it.done && it.date >= today }
+    .sortedBy { "${it.date}-${it.time.orEmpty()}" }
 }
 
 internal fun agendaHomeworkKey(date: String, subject: String?, text: String): String {

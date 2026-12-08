@@ -90,6 +90,8 @@ import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -124,6 +126,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Group
 import dev.antigravity.fluidengine.ui.fluid.icons.Insights
 import dev.antigravity.fluidengine.ui.fluid.icons.Link
 import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
+import dev.antigravity.fluidengine.ui.fluid.FluidDetailPlaceholder
 import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Share
@@ -514,7 +517,6 @@ fun MeetingsRoute(
     FluidScreen(
       title = "Colloqui",
       ambient = FeatureIdentity.Meetings.ambient(),
-      subtitle = "Prenotazioni e disponibilità dei docenti.",
       onBack = onBack,
       toolbar = {
         button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
@@ -818,7 +820,6 @@ fun MaterialsRoute(
   FluidScreen(
     title = "Didattica",
     ambient = FeatureIdentity.Materials.ambient(),
-    subtitle = "Materiali condivisi dai docenti, link a risorse esterne e file da scaricare.",
     onBack = onBack,
     toolbar = {
       button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
@@ -1312,7 +1313,6 @@ fun HomeworkRoute(
   FluidScreen(
     title = "Compiti",
     ambient = FeatureIdentity.Homework.ambient(),
-    subtitle = "Compiti assegnati dai docenti con data di consegna e dettaglio.",
     onBack = onBack,
     toolbar = {
       button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
@@ -1687,6 +1687,15 @@ class DocumentsViewModel @Inject constructor(
   private val documentsRepository: DocumentsRepository,
 ) : ViewModel() {
   private val extras = MutableStateFlow(DocumentsUiExtras())
+  private val closedPaneDocument = MutableStateFlow<String?>(null)
+
+  /**
+   * Il documento che il pannello accanto ha chiuso passando alla scheda Libri. La scelta del
+   * pannello la tiene l'app; qui si ricorda solo che quella scelta non va piu' mostrata, finche'
+   * non se ne tocca un'altra (o la stessa).
+   */
+  internal val closedPaneDocumentId: StateFlow<String?> = closedPaneDocument.asStateFlow()
+
   private var openDocumentJob: Job? = null
   private var downloadDocumentJob: Job? = null
   private var openDocumentGeneration: Long = 0L
@@ -1762,6 +1771,17 @@ class DocumentsViewModel @Inject constructor(
     }
   }
 
+  /** Chiude [documentId] nel pannello accanto: cambiando scheda non deve restare aperto. */
+  fun closePaneDocument(documentId: String) {
+    closedPaneDocument.value = documentId
+    dismissDocument()
+  }
+
+  /** Un nuovo tocco su un documento riapre il pannello. */
+  fun reopenPaneDocument() {
+    closedPaneDocument.value = null
+  }
+
   fun dismissDocument() {
     ++openDocumentGeneration
     openDocumentJob?.cancel()
@@ -1825,6 +1845,7 @@ fun DocumentsRoute(
   viewModel: DocumentsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val closedPaneDocumentId by viewModel.closedPaneDocumentId.collectAsStateWithLifecycle()
   var selectedTab by rememberSaveable { mutableStateOf("Documenti") }
   var query by rememberSaveable { mutableStateOf("") }
   val visibleDocuments = remember(state.documents, query) {
@@ -1860,7 +1881,6 @@ fun DocumentsRoute(
   FluidScreen(
     title = "Documenti e libri",
     ambient = FeatureIdentity.Documents.ambient(),
-    subtitle = "Documenti della scuola, pagelle e libri scolastici adottati.",
     onBack = onBack,
     toolbar = {
       button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
@@ -1902,7 +1922,11 @@ fun DocumentsRoute(
         label = { it },
         options = listOf("Documenti", "Libri"),
         selected = selectedTab,
-        onSelect = { selectedTab = it },
+        onSelect = { tab ->
+          // Su un tablet il documento aperto accanto non resta sotto la scheda Libri.
+          if (tab != selectedTab && inPane && selectedId != null) viewModel.closePaneDocument(selectedId)
+          selectedTab = tab
+        },
       )
     }
 
@@ -1944,9 +1968,10 @@ fun DocumentsRoute(
             tone = doc.documentTone(),
             onClick = {
               documentOrigin = rowBounds
+              viewModel.reopenPaneDocument()
               if (onOpenDocument != null) onOpenDocument(doc.id) else viewModel.openDocument(doc)
             },
-            selected = inPane && doc.id == selectedId,
+            selected = inPane && doc.id == selectedId && doc.id != closedPaneDocumentId,
             disclosure = !inPane,
             labels = { FluidStatusBadge(doc.documentBadgeLabel(), tone = doc.documentTone()) },
             animatePress = true,
@@ -2094,6 +2119,18 @@ fun DocumentDetailRoute(
   viewModel: DocumentsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val closedPaneDocumentId by viewModel.closedPaneDocumentId.collectAsStateWithLifecycle()
+  // Nel pannello accanto (senza indietro) un documento chiuso cambiando scheda lascia il posto
+  // all'invito a sceglierne uno, come a pannello vuoto.
+  if (onBack == null && closedPaneDocumentId == documentId) {
+    FluidDetailPlaceholder(
+      title = "Nessun documento aperto",
+      message = "Scegli una pagella o un documento dall'elenco per vederlo qui.",
+      icon = FluidIcons.MenuBook,
+      modifier = modifier,
+    )
+    return
+  }
   val document = remember(state.documents, documentId) {
     state.documents.firstOrNull { it.id == documentId }
   }
@@ -2276,10 +2313,22 @@ class StudentScoreViewModel @Inject constructor(
     extras.update { it.copy(isRefreshing = false) }
   }
 
-  fun importPayload(payload: String) = viewModelScope.launch {
+  /**
+   * Importa un punteggio esportato. Dagli appunti un errore si dice in parole sue: il messaggio
+   * tecnico del parser non spiegava che negli appunti c'era semplicemente altro.
+   */
+  fun importPayload(payload: String, fromClipboard: Boolean = false) = viewModelScope.launch {
     studentScoreRepository.importPayload(payload)
-      .onSuccess { comparison -> extras.update { it.copy(importResult = comparison) } }
-      .onFailure { e -> extras.update { it.copy(lastMessage = e.message ?: "Dati non validi") } }
+      .onSuccess { comparison -> extras.update { it.copy(importResult = comparison, lastMessage = null) } }
+      .onFailure { e ->
+        val message = if (fromClipboard) ClipboardInvalidMessage else e.message ?: "Dati non validi"
+        extras.update { it.copy(lastMessage = message) }
+      }
+  }
+
+  /** Gli appunti vuoti, o senza testo: lo si dice invece di non fare niente. */
+  fun reportEmptyClipboard() {
+    extras.update { it.copy(lastMessage = ClipboardEmptyMessage) }
   }
 
   fun exportPayload(onPayload: (String) -> Unit) = viewModelScope.launch {
@@ -2294,10 +2343,14 @@ class StudentScoreViewModel @Inject constructor(
   fun clearMessage() { extras.update { it.copy(lastMessage = null) } }
 }
 
+internal const val ClipboardEmptyMessage = "Gli appunti sono vuoti: copia prima un punteggio esportato."
+internal const val ClipboardInvalidMessage = "Gli appunti non contengono un punteggio esportato valido."
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudentScoreRoute(
   initialImportPayload: String? = null,
+  onBack: (() -> Unit)? = null,
   viewModel: StudentScoreViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -2313,7 +2366,7 @@ fun StudentScoreRoute(
   FluidScreen(
     title = "Media studente",
     ambient = FeatureIdentity.StudentScore.ambient(),
-    subtitle = "Punteggio composito calcolato su media voti, frequenza e costanza.",
+    onBack = onBack,
     toolbar = {
       button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
     },
@@ -2374,11 +2427,27 @@ fun StudentScoreRoute(
           text = "Importa dagli appunti",
           onClick = {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-            if (text.isNotBlank()) viewModel.importPayload(text)
+            val clip = clipboard?.primaryClip
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
+            if (text.isNotBlank()) {
+              viewModel.importPayload(text, fromClipboard = true)
+            } else {
+              viewModel.reportEmptyClipboard()
+            }
           },
           style = FluidButtonStyle.Tinted,
           fillWidth = true,
+        )
+      }
+    }
+    // Subito sotto i tasti, non in fondo alla pagina dopo lo storico: e' la risposta al tocco.
+    state.lastMessage?.let { msg ->
+      item(key = "student-score:message") {
+        FluidInlineMessage(
+          message = msg,
+          title = "Media studente",
+          tone = FluidTone.Warning,
+          onDismiss = viewModel::clearMessage,
         )
       }
     }
@@ -2403,16 +2472,6 @@ fun StudentScoreRoute(
       }
     }
 
-    state.lastMessage?.let { msg ->
-      item {
-        FluidInlineMessage(
-          message = msg,
-          title = "Media studente",
-          tone = FluidTone.Warning,
-          onDismiss = viewModel::clearMessage,
-        )
-      }
-    }
   }
 
   FluidGlassModalPortal(

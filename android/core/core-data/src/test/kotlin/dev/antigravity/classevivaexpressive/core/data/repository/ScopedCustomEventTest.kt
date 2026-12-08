@@ -68,6 +68,33 @@ class ScopedCustomEventTest {
     repository().addCustomEvent(legacy.copy(title = "Updated"))
     assertEquals("Updated", repository().observeCustomEvents().first().single().title)
   }
+  @Test fun updateOverwritesAssistantEventWithoutOperationConflict() = runTest {
+    val epoch = store.captureAuthSnapshot().authenticationEpoch
+    repository().addScopedCustomEvent(event, epoch)
+    val createdAt = persisted.getValue(event.id).createdAt
+    repository().updateCustomEvent(event.copy(title = "Changed", time = "15:00"))
+    val saved = repository().observeCustomEvents().first().single()
+    assertEquals("Changed", saved.title)
+    assertEquals("15:00", saved.time)
+    assertEquals(createdAt, saved.createdAt)
+    assertEquals("15:00", persisted.getValue(event.id).time)
+    coVerify(exactly = 2) { events.upsert(any()) }
+    // ripetere l'operazione di Aria con il contenuto originale resta un conflitto: la modifica non la riapre
+    val retry = runCatching { repository().addScopedCustomEvent(event, epoch) }.exceptionOrNull()
+    assertEquals("operation_id_conflict", retry?.message)
+  }
+  @Test fun updateKeepsOriginalCreationDateOfLegacyEvent() = runTest {
+    val legacy = event.copy(id = "legacy-ui-event", createdAt = "2026-11-01T10:00")
+    repository().addCustomEvent(legacy)
+    repository().updateCustomEvent(legacy.copy(title = "Updated", createdAt = null))
+    val saved = repository().observeCustomEvents().first().single()
+    assertEquals("Updated", saved.title)
+    assertEquals("2026-11-01T10:00", saved.createdAt)
+  }
+  @Test fun updateOfMissingEventCreatesIt() = runTest {
+    repository().updateCustomEvent(event)
+    assertEquals(event, repository().observeCustomEvents().first().single().copy(createdAt = null))
+  }
   @Test fun sameStudentAccountSwitchInvalidatesPendingEventEpoch() = runTest {
     val previous = store.readAuthSnapshot()!!
     val epoch = store.captureAuthSnapshot().authenticationEpoch

@@ -1,7 +1,12 @@
 package dev.antigravity.classevivaexpressive
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,11 +15,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidDetailContent
 import dev.antigravity.fluidengine.ui.fluid.FluidDetailPlaceholder
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.icons.Close
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
 import dev.antigravity.fluidengine.ui.fluid.fluidListDetailLayout
 
@@ -38,7 +50,14 @@ internal fun AdaptiveListDetail(
   emptyIcon: ImageVector,
   onOpenPage: (String) -> Unit,
   list: @Composable (inPane: Boolean, selectedId: String?, onOpen: (String) -> Unit) -> Unit,
-  detail: @Composable (id: String, onClose: () -> Unit) -> Unit,
+  /**
+   * Il dettaglio di [id] nel pannello accanto. La chiusura del pannello la disegna questo
+   * composable (la X in alto a destra), cosi' le pagine di dettaglio restano quelle del telefono,
+   * senza un tasto indietro che li' non vorrebbe dire niente.
+   */
+  detail: @Composable (id: String) -> Unit,
+  /** Cosa dice TalkBack sul tasto che chiude il pannello. */
+  closeLabel: String = "Chiudi il dettaglio",
   /**
    * Una cosa da aprire appena la pagina si vede — un deep link, una notifica. Su uno schermo largo
    * va nel pannello accanto con l'elenco visibile, su uno stretto diventa la pagina di dettaglio.
@@ -80,7 +99,21 @@ internal fun AdaptiveListDetail(
         if (id == null) {
           FluidDetailPlaceholder(title = emptyTitle, message = emptyMessage, icon = emptyIcon)
         } else {
-          detail(id) { paneId = null }
+          Box(modifier = Modifier.fillMaxSize()) {
+            detail(id)
+            // Chiudere il pannello senza dover scegliere un'altra riga o usare il gesto indietro:
+            // sul tablet il dettaglio non ha il suo tasto indietro, e senza questo restava aperto.
+            FluidGlassIconButton(
+              onClick = { paneId = null },
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 8.dp, end = 16.dp)
+                .testTag("adaptive_detail_close"),
+            ) {
+              FluidIcon(FluidIcons.Close, contentDescription = closeLabel)
+            }
+          }
         }
       }
     },

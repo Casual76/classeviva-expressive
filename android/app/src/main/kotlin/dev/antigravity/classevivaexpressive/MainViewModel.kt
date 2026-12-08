@@ -19,6 +19,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthentication
 import dev.antigravity.classevivaexpressive.cie.CieLoginOutcome
 import dev.antigravity.classevivaexpressive.cie.CieLoginResult
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
@@ -125,6 +126,27 @@ private data class LiveTimetableConfig(
   val hasForegroundNotificationFeature: Boolean
     get() = liveTimetableEnabled || agendaEnabled || homeworkEnabled
 }
+
+/** Lo stato di un cambio d'anno chiesto da un collegamento: vedi [MainViewModel.switchSchoolYearForLink]. */
+sealed interface LinkYearSwitchState {
+  data object Idle : LinkYearSwitchState
+  data class Switching(val schoolYearId: String) : LinkYearSwitchState
+  data class Switched(val schoolYearId: String) : LinkYearSwitchState
+  data class Failed(val schoolYearId: String, val message: String) : LinkYearSwitchState
+}
+
+/** `"2024-2025"` → l'anno 2024/25; null per tutto cio' che non e' un anno scolastico (due anni consecutivi). */
+internal fun parseSchoolYearId(id: String): SchoolYearRef? {
+  val parts = id.trim().split('-')
+  if (parts.size != 2) return null
+  val start = parts[0].toIntOrNull() ?: return null
+  val end = parts[1].toIntOrNull() ?: return null
+  if (start !in 1900..9998 || end != start + 1) return null
+  return SchoolYearRef(start, end)
+}
+
+/** Come si legge l'anno di un collegamento: `"2024/25"`, o l'id cosi' com'e' se non e' un anno. */
+internal fun schoolYearLabelOf(id: String): String = parseSchoolYearId(id)?.label ?: id
 
 @HiltViewModel
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -518,6 +540,63 @@ class MainViewModel private constructor(
 
   fun clearAuthError() {
     authError.value = null
+  }
+
+  private val _linkYearSwitch = MutableStateFlow<LinkYearSwitchState>(LinkYearSwitchState.Idle)
+
+  /**
+   * Il cambio d'anno chiesto da un collegamento («Cambia anno e apri»): la shell lo osserva per
+   * riaprire il collegamento quando l'anno e' davvero quello giusto, o per spiegare perche' no.
+   */
+  val linkYearSwitch: StateFlow<LinkYearSwitchState> = _linkYearSwitch
+
+  /**
+   * Passa all'anno scolastico [schoolYearId] (`"2024-2025"`) dello stesso profilo, per aprire un
+   * collegamento che riguarda quell'anno. Lo scope e' quello del ViewModel: il cambio comprende un
+   * aggiornamento completo e non deve fermarsi se la pagina cambia mentre lavora.
+   */
+  fun switchSchoolYearForLink(schoolYearId: String) {
+    if (_linkYearSwitch.value is LinkYearSwitchState.Switching) return
+    val requested = parseSchoolYearId(schoolYearId)
+    if (requested == null) {
+      _linkYearSwitch.value = LinkYearSwitchState.Failed(
+        schoolYearId,
+        "Il collegamento indica un anno scolastico non valido.",
+      )
+      return
+    }
+    val owner = authRepository.session.value?.studentId
+    _linkYearSwitch.value = LinkYearSwitchState.Switching(schoolYearId)
+    viewModelScope.launch {
+      val result = try {
+        schoolYearRepository.selectSchoolYear(requested)
+        val effective = schoolYearRepository.observeSelectedSchoolYear().first()
+        if (effective.id == requested.id) {
+          LinkYearSwitchState.Switched(schoolYearId)
+        } else {
+          LinkYearSwitchState.Failed(
+            schoolYearId,
+            "L’anno ${requested.label} non è disponibile per questo profilo: è rimasto selezionato il ${effective.label}.",
+          )
+        }
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        val detail = error.message?.trim()?.takeIf(String::isNotEmpty)
+        LinkYearSwitchState.Failed(
+          schoolYearId,
+          if (detail == null) "Non è stato possibile passare all’anno ${requested.label}. Riprova tra poco."
+          else "Non è stato possibile passare all’anno ${requested.label}: $detail",
+        )
+      }
+      // Un esito arrivato dopo un cambio d'account non riguarda piu' nessuno.
+      _linkYearSwitch.value = if (authRepository.session.value?.studentId == owner) result else LinkYearSwitchState.Idle
+    }
+  }
+
+  /** La shell ha letto l'esito (o ha lasciato perdere il collegamento). */
+  fun consumeLinkYearSwitch() {
+    if (_linkYearSwitch.value !is LinkYearSwitchState.Switching) _linkYearSwitch.value = LinkYearSwitchState.Idle
   }
 
   /** This owner survives the Settings destination disappearing when the session is cleared. */

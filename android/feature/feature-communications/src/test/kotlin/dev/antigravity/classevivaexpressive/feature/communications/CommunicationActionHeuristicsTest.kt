@@ -97,6 +97,23 @@ class CommunicationActionHeuristicsTest {
     assertTrue(document.select("script, img").isEmpty())
   }
 
+  @Test
+  fun boardFilterDaFare_keepsOnlyCircularsThatAskSomething() {
+    val toSign = buildCommunication(read = false, needsAck = true)
+    val toJoin = buildCommunication(read = true, needsJoin = true)
+    val plainUnread = buildCommunication(read = false)
+    val plainRead = buildCommunication(read = true)
+
+    assertTrue(matchesBoardFilter(toSign, "Da fare"))
+    assertTrue(matchesBoardFilter(toJoin, "Da fare"))
+    assertFalse(matchesBoardFilter(plainUnread, "Da fare"))
+    assertFalse(matchesBoardFilter(plainRead, "Da fare"))
+
+    assertTrue(matchesBoardFilter(plainUnread, "Non lette"))
+    assertFalse(matchesBoardFilter(toJoin, "Non lette"))
+    assertTrue(matchesBoardFilter(plainRead, "Tutte"))
+  }
+
   private fun buildCommunication(
     read: Boolean = true,
     needsAck: Boolean = false,

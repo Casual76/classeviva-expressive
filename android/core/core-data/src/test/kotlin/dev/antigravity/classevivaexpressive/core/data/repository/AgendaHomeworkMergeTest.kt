@@ -60,6 +60,38 @@ class AgendaHomeworkMergeTest {
     assertEquals(listOf(twinVersion), enriched.single().history)
   }
 
+  @Test
+  fun doneHomeworkKeepsItsStateInTheMergedAgenda() {
+    val merged = mergeHomeworksIntoAgenda(
+      agenda = listOf(agendaRow(id = "a2", title = "Verifica", category = AgendaCategory.ASSESSMENT)),
+      homeworks = listOf(
+        dedicated().copy(done = true),
+        dedicated(description = "Leggere cap. 3").copy(id = "hw-2"),
+      ),
+    )
+
+    assertEquals(mapOf("a2" to false, "homework-hw-1" to true, "homework-hw-2" to false), merged.associate { it.id to it.done })
+  }
+
+  @Test
+  fun upcomingItemsSkipDoneHomeworkLessonsAndPastDays() {
+    val agenda = mergeHomeworksIntoAgenda(
+      agenda = listOf(
+        agendaRow(id = "verifica", title = "Verifica", category = AgendaCategory.ASSESSMENT),
+        agendaRow(id = "lezione", title = "Lezione", category = AgendaCategory.LESSON),
+        agendaRow(id = "ieri", title = "Ieri", category = AgendaCategory.ASSESSMENT).copy(date = "2026-09-29"),
+      ),
+      homeworks = listOf(
+        dedicated().copy(done = true),
+        dedicated(description = "Leggere cap. 3").copy(id = "hw-2", dueDate = "2026-10-01"),
+      ),
+    )
+
+    val upcoming = upcomingOpenAgendaItems(agenda, today = "2026-09-30")
+
+    assertEquals(listOf("verifica", "homework-hw-2"), upcoming.map { it.id })
+  }
+
   private fun dedicated(
     description: String = "Pag 1371 es 282, 283, 311",
     linkedAgendaIds: List<String> = emptyList(),

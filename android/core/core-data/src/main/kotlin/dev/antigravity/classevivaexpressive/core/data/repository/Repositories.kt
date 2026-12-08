@@ -646,9 +646,7 @@ class SchoolDataRepository @Inject constructor(
       val recentGrades = academic.grades.sortedByDescending { it.date }
       val unseenGrades = recentGrades.filterNot { unseenGradeIds.contains(it.id) }
       val unreadCommunications = school.communications.filter { !it.read }.sortedByDescending { it.date }
-      val upcoming = academic.agenda
-        .filter { it.category != AgendaCategory.LESSON && it.date >= today.toString() }
-        .sortedBy { "${it.date}-${it.time.orEmpty()}" }
+      val upcoming = upcomingOpenAgendaItems(academic.agenda, today.toString())
       DashboardSnapshot(
         profile = profile,
         headline = "",
@@ -918,6 +916,34 @@ class SchoolDataRepository @Inject constructor(
       return@commitAccountWork
     }
     val createdAt = event.createdAt ?: java.time.LocalDateTime.now().toString().take(16)
+    val persisted = event.copy(createdAt = createdAt)
+    customEventDao.upsert(
+      CustomEventEntity(
+        id = persisted.id,
+        payload = json.encodeToString(persisted),
+        date = persisted.date,
+        time = persisted.time,
+        createdAt = createdAt,
+      ),
+    )
+    userLocalSync.onCustomEventSaved(work.session.studentId, persisted)
+    }
+  }
+
+  /**
+   * Sovrascrive un evento esistente. Non passa da [persistCustomEvent]: quello tratta gli id
+   * `cv-event:` come operazioni idempotenti di Aria e rifiuta un contenuto diverso
+   * (`operation_id_conflict`), mentre qui il contenuto diverso e' proprio la modifica voluta.
+   * La data di creazione resta quella dell'evento salvato.
+   */
+  override suspend fun updateCustomEvent(event: CustomEvent) {
+    val work = sessionStore.captureAccountWork(allowOffline = true)
+    sessionStore.commitAccountWork(work) {
+    val existing = customEventDao.getById(event.id)
+    val savedCreatedAt = existing?.let { entity ->
+      runCatching { json.decodeFromString<CustomEvent>(entity.payload).createdAt }.getOrNull() ?: entity.createdAt
+    }
+    val createdAt = savedCreatedAt ?: event.createdAt ?: java.time.LocalDateTime.now().toString().take(16)
     val persisted = event.copy(createdAt = createdAt)
     customEventDao.upsert(
       CustomEventEntity(

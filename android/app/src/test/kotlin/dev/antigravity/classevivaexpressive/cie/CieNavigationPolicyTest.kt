@@ -84,4 +84,12 @@ class CieNavigationPolicyTest {
     assertFalse(CieNavigationPolicy.allowsCieIdResult("intent://arbitrary"))
     assertFalse(CieNavigationPolicy.allowsCieIdResult(callback))
   }
+
+  @Test fun providerLabelNamesOnlyTheFederationPortalsNeverTheTitle() {
+    assertEquals("Spaggiari", CieNavigationPolicy.providerLabel(portal))
+    assertEquals("Ministero dell’Istruzione", CieNavigationPolicy.providerLabel("https://eid.istruzione.it/"))
+    assertEquals("CieID", CieNavigationPolicy.providerLabel("https://idserver.servizicie.interno.gov.it/idp/"))
+    assertNull(CieNavigationPolicy.providerLabel("https://evil.example/"))
+    assertNull(CieNavigationPolicy.providerLabel("not a url"))
+  }
 }

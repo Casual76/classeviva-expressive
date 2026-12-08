@@ -179,6 +179,64 @@ class AgendaViewModelTest {
     assertEquals(FluidActionState.Idle, vm.eventSaveState.value)
   }
 
+  // ─── Modifica ed eliminazione evento personale ───────────────────────────
+
+  @Test
+  fun savingAnEditedEvent_updatesItKeepingIdAndCreationDate() = runTest(testDispatcher) {
+    val original = CustomEvent(
+      id = "custom-7",
+      title = "Ripasso",
+      description = "",
+      subject = "Storia",
+      date = "2026-04-05",
+      time = "15:00",
+      category = AgendaCategory.CUSTOM,
+      createdAt = "2026-04-01T10:00",
+    )
+    val vm = buildViewModel()
+
+    vm.saveCustomEvent(" Ripasso finale ", " Capitoli 3-4 ", "Storia", "2026-04-06", " ", AgendaCategory.HOMEWORK, original)
+    testDispatcher.scheduler.runCurrent()
+
+    coVerify(exactly = 1) {
+      agendaRepository.updateCustomEvent(
+        CustomEvent(
+          id = "custom-7",
+          title = "Ripasso finale",
+          description = "Capitoli 3-4",
+          subject = "Storia",
+          date = "2026-04-06",
+          time = null,
+          category = AgendaCategory.HOMEWORK,
+          createdAt = "2026-04-01T10:00",
+        ),
+      )
+    }
+    coVerify(exactly = 0) { agendaRepository.addCustomEvent(any()) }
+    assertEquals(FluidActionState.Succeeded, vm.eventSaveState.value)
+  }
+
+  @Test
+  fun updateCustomEvent_forwardsToRepository() = runTest(testDispatcher) {
+    val event = CustomEvent(id = "custom-1", title = "Gita", description = "", subject = "", date = "2026-05-02")
+    val vm = buildViewModel()
+
+    vm.updateCustomEvent(event)
+    testDispatcher.scheduler.runCurrent()
+
+    coVerify { agendaRepository.updateCustomEvent(event) }
+  }
+
+  @Test
+  fun deleteCustomEvent_removesItFromRepository() = runTest(testDispatcher) {
+    val vm = buildViewModel()
+
+    vm.deleteCustomEvent("custom-1")
+    testDispatcher.scheduler.runCurrent()
+
+    coVerify { agendaRepository.removeCustomEvent("custom-1") }
+  }
+
   @Test
   fun setCategory_persistsSelectedOverride() = runTest {
     every { agendaRepository.observeAgenda() } returns flowOf(emptyList())

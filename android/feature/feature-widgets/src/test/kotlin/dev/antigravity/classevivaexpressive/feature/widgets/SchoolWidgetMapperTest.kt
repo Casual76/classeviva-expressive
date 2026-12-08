@@ -213,6 +213,20 @@ class SchoolWidgetMapperTest {
     assertEquals("Oggi", model.upcoming.single().dateLabel)
   }
 
+  @Test
+  fun map_hidesHomeworkAlreadyMarkedDone() {
+    val snapshot = DashboardSnapshot(
+      upcomingItems = listOf(
+        agenda("open", AgendaCategory.HOMEWORK, "2026-06-24", "Compito aperto"),
+        agenda("done", AgendaCategory.HOMEWORK, "2026-06-24", "Compito svolto").copy(done = true),
+      ),
+    )
+
+    val model = SchoolWidgetMapper.map(snapshot, SchoolWidgetPreferences(), hasSession = true, today = today)
+
+    assertEquals(listOf("open"), model.upcoming.map { it.id })
+  }
+
   private fun agenda(
     id: String,
     category: AgendaCategory,

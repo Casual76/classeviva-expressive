@@ -46,7 +46,7 @@ internal fun resolveAppLink(rawUri: String): AppLink? = runCatching {
     "/agenda" -> route("agenda", "agendaId", "date")
     "/homework" -> route("homework", "homeworkId")
     "/communications" -> route("communications", "tab", "pubId", "evtCode")
-    "/notes" -> route("communications?tab=notes", "noteId", "categoryCode")
+    "/notes" -> route(NotesRoute, "noteId", "categoryCode")
     "/absences" -> route("absences", "absenceId")
     "/lessons" -> "lessons"
     "/meetings" -> "meetings"

@@ -432,6 +432,11 @@ data class AgendaItem(
   val sharePayload: String? = null,
   val createdAt: String? = null,
   val history: List<AgendaItemVersion> = emptyList(),
+  /**
+   * Il compito e' gia' segnato come svolto ([Homework.done]). Arriva solo dalla fusione con i
+   * compiti (`mergeHomeworksIntoAgenda`), non e' salvato con la riga d'agenda.
+   */
+  val done: Boolean = false,
 )
 
 @Serializable
@@ -984,6 +989,11 @@ interface AgendaRepository {
   suspend fun addCustomEvent(event: CustomEvent)
   suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long? = null) { throw UnsupportedOperationException("Scoped event writes unavailable") }
   suspend fun removeCustomEvent(id: String)
+  /**
+   * Modifica un evento gia' salvato. A differenza di [addCustomEvent] non e' un'operazione
+   * idempotente per id: sovrascrive il contenuto anche per gli eventi creati da Aria (`cv-event:`).
+   */
+  suspend fun updateCustomEvent(event: CustomEvent) { addCustomEvent(event) }
   suspend fun setCategoryOverride(itemId: String, category: AgendaCategory)
   suspend fun refreshAgenda(force: Boolean = false): Result<List<AgendaItem>>
 }

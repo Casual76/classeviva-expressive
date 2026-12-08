@@ -90,13 +90,16 @@ internal object CieNavigationPolicy {
     safeHttps(it) && it.host == "idserver.servizicie.interno.gov.it" && !isCieIdHandoff(value)
   } == true
 
-  fun providerLabel(value: String): String = parse(value)?.host.let { host ->
+  /**
+   * Il portale che sta rispondendo, da mostrare sotto il titolo «Accesso con la CIE». Null quando non
+   * e' uno dei tre: ripetere il titolo come sottotitolo non dice niente di piu'.
+   */
+  fun providerLabel(value: String): String? = parse(value)?.host?.let { host ->
     when {
-      host == null -> "Accesso con la CIE"
       inDomain(host, "spaggiari.eu") -> "Spaggiari"
       inDomain(host, "istruzione.it") -> "Ministero dell’Istruzione"
       inDomain(host, "servizicie.interno.gov.it") -> "CieID"
-      else -> "Accesso con la CIE"
+      else -> null
     }
   }
 

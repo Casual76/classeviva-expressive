@@ -218,6 +218,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Forum
 import dev.antigravity.fluidengine.ui.fluid.icons.Gavel
 import dev.antigravity.fluidengine.ui.fluid.icons.Group
 import dev.antigravity.fluidengine.ui.fluid.icons.Home
+import dev.antigravity.fluidengine.ui.fluid.icons.Insights
 import dev.antigravity.fluidengine.ui.fluid.icons.Leaderboard
 import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
 import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
@@ -271,6 +272,17 @@ internal const val AssistantConversationRouteName = "assistant/{conversationId}"
 private const val ConsumedAgendaRequestKey = "consumed-agenda-request"
 private const val ConsumedGradeRequestKey = "consumed-grade-request"
 private const val ConsumedHomeworkRequestKey = "consumed-homework-request"
+private const val ConsumedMaterialRequestKey = "consumed-material-request"
+private const val ConsumedDocumentRequestKey = "consumed-document-request"
+
+/**
+ * Le note disciplinari: una scheda della Bacheca, non una pagina a parte. Altro → Note, Aria e
+ * `/open/notes` arrivano tutti qui, cosi' la barra mostra Bacheca e Indietro riporta a Home.
+ */
+internal const val NotesRoute = "communications?tab=notes"
+
+/** Un compito dentro l'agenda porta questo prefisso davanti al suo id (`AgendaHomeworkMerge`). */
+private const val HomeworkAgendaPrefix = "homework-"
 
 private data class TopLevelDestination(
   val baseRoute: String,
@@ -304,6 +316,7 @@ fun MainApp(
   val selectedSchoolYear by viewModel.selectedSchoolYear.collectAsStateWithLifecycle()
   val tabBadges by viewModel.tabBadges.collectAsStateWithLifecycle()
   val pendingAuthConfirmation by viewModel.pendingAuthConfirmation.collectAsStateWithLifecycle()
+  val linkYearSwitch by viewModel.linkYearSwitch.collectAsStateWithLifecycle()
   // L'aggiornamento dall'app: un controllore solo, alla radice, cosi' il foglio (qui) e la sezione delle
   // impostazioni (piu' in basso) parlano dello stesso download. Lo scope e' quello del ViewModel: un
   // download non si ferma cambiando pagina.
@@ -572,7 +585,25 @@ fun MainApp(
                       },
                       studentId = uiState.session?.studentId.orEmpty(),
                       schoolYearId = selectedSchoolYear?.id,
+                      schoolYearLabel = selectedSchoolYear?.label,
+                      studentName = uiState.session?.profile
+                        ?.let { profile -> "${profile.name} ${profile.surname}".trim() }
+                        ?.takeIf(String::isNotBlank),
+                      schoolClass = uiState.session?.profile?.schoolClass?.takeIf(String::isNotBlank),
                       tabBadges = tabBadges,
+                      // Le stesse cose che coprono la barra: un modale, il visore, l'accesso, un avviso.
+                      // Ctrl+1…5 non deve cambiare sezione sotto qualcosa che la nasconde.
+                      isShellObscured = {
+                        openViewerRequest != null ||
+                          reauthenticationVisible ||
+                          appLinkError != null ||
+                          glassModalHostState.isOnScreen ||
+                          viewerModalHostState.isPresenting ||
+                          confirmationState.isVisible
+                      },
+                      linkYearSwitch = linkYearSwitch,
+                      onSwitchSchoolYear = viewModel::switchSchoolYearForLink,
+                      onLinkYearSwitchConsumed = viewModel::consumeLinkYearSwitch,
                       onAppLinkRejected = { mismatch ->
                         appLinkError = when (mismatch) {
                           AppLinkScopeMismatch.STUDENT -> "Questa notifica appartiene a un altro account. Accedi con l’account che l’ha ricevuta."
@@ -1131,6 +1162,7 @@ private fun TopLevelNavigationSuitePreview() {
           onOpenDocuments = {},
           onOpenProfessors = {},
           onOpenMeetings = {},
+          onOpenStudentScore = {},
         )
       }
     }
@@ -1141,16 +1173,29 @@ internal fun NavHostController.handleIncomingIntent(intent: Intent): Boolean {
   val uri = intent.data ?: return false
   val link = resolveAppLink(uri.toString())
   if (link != null) {
-    navigate(link.route) {
-      popUpTo(graph.startDestinationId)
-      launchSingleTop = link.route == "home"
-    }
+    openAppLink(link)
     return true
   }
   // A malformed internal command must not fall through to a broader deep-link pattern.
   if (uri.scheme == "classevivaexpressive" && uri.host == "open") return false
   return handleDeepLink(Intent(intent).setFlags(0))
 }
+
+/** Apre la rotta di un collegamento gia' risolto, sopra Home: la stessa pila per notifiche, widget e «Cambia anno e apri». */
+internal fun NavHostController.openAppLink(link: AppLink) {
+  navigate(link.route) {
+    popUpTo(graph.startDestinationId)
+    launchSingleTop = link.route == "home"
+  }
+}
+
+/** Una richiesta d'apertura (`materialId`, `documentId`…) non ancora servita da questa voce della pila. */
+internal fun pendingItemRequest(
+  requestedId: String?,
+  consumedId: String?,
+): String? = requestedId
+  ?.takeIf(String::isNotBlank)
+  ?.takeUnless { it == consumedId }
 
 internal fun pendingGradeRequest(
   requestedGradeId: String?,
@@ -1192,7 +1237,16 @@ private fun AuthenticatedApp(
   onIncomingIntentHandled: (Intent) -> Unit,
   studentId: String,
   schoolYearId: String?,
+  schoolYearLabel: String? = null,
+  studentName: String? = null,
+  schoolClass: String? = null,
   tabBadges: MainTabBadges = MainTabBadges(),
+  /** Vero quando qualcosa di globale copre la shell (modale, visore, accesso): vedi Ctrl+1…5. */
+  isShellObscured: () -> Boolean = { false },
+  /** Il cambio d'anno chiesto da un collegamento, dal [MainViewModel]. */
+  linkYearSwitch: LinkYearSwitchState = LinkYearSwitchState.Idle,
+  onSwitchSchoolYear: (String) -> Unit = {},
+  onLinkYearSwitchConsumed: () -> Unit = {},
   onAppLinkRejected: suspend (AppLinkScopeMismatch?) -> Unit,
   shortcuts: Flow<KeyboardShortcut> = emptyFlow(),
   authentication: AuthenticationState = AuthenticationState(),
@@ -1227,6 +1281,10 @@ private fun AuthenticatedApp(
     navController.navigate(route)
   }
 
+  // Lo stato delle schede lasciate non si conserva (niente `saveState`/`restoreState`): la pila e'
+  // una sola e `navigateToPeer` la svuota fino al grafo compreso, e lo stato salvato sotto il grafo
+  // non torna mai alla scheda che lo riapre (vedi la nota di `FluidPeerNavigation.kt`). Tenerlo
+  // vorrebbe un host per scheda, una scelta dell'engine, non della shell.
   /**
    * Passare a una sezione della barra, che sia dalla barra o toccando qualcosa sulla pagina (la
    * media di Home che apre Voti): una pila sola, il passo laterale delle schede.
@@ -1235,22 +1293,48 @@ private fun AuthenticatedApp(
     navController.navigateToPeer(targetRoute)
   }
 
+  /** Il compito [homeworkId]: l'elenco dei compiti lo apre (pagina sul telefono, pannello sul tablet). */
+  fun openHomework(homeworkId: String) {
+    navigateRoute("homework?homeworkId=${Uri.encode(homeworkId)}")
+  }
+
+  /** Una voce dell'agenda: un compito apre il suo dettaglio, il resto il dettaglio dell'agenda. */
+  fun openAgendaItem(itemId: String) {
+    val homeworkId = itemId.takeIf { it.startsWith(HomeworkAgendaPrefix) }
+      ?.removePrefix(HomeworkAgendaPrefix)
+      ?.takeIf(String::isNotBlank)
+    if (homeworkId != null) {
+      openHomework(homeworkId)
+    } else {
+      navigateTopLevelRoute("agenda?agendaId=${Uri.encode(itemId)}")
+    }
+  }
+
+  /** Una comunicazione della Bacheca, aperta nel suo pop-up; senza `evtCode` solo la Bacheca. */
+  fun openCommunication(pubId: String, evtCode: String?) {
+    val event = evtCode?.takeIf(String::isNotBlank)
+    if (pubId.isBlank() || event == null) {
+      navigateTopLevelRoute("communications?tab=board")
+    } else {
+      navigateTopLevelRoute("communications?tab=board&pubId=${Uri.encode(pubId)}&evtCode=${Uri.encode(event)}")
+    }
+  }
+
+  /** Il collegamento [link], gia' controllato per studente e anno. */
+  fun openResolvedLink(link: AppLink) {
+    onDismissViewer()
+    navController.openAppLink(link)
+  }
+
   // Indietro da una sezione riporta a Home, come ha sempre fatto l'app; da Home esce. La pila delle
   // schede e' una sola (`navigateToPeer`): senza questo un indietro da Voti uscirebbe dall'app.
   BackHandler(enabled = currentRoute in topLevelRoutes && currentRoute != "home") {
     navController.navigateToPeer("home")
   }
 
-  // Ctrl+1…5: le cinque sezioni della barra, nell'ordine in cui stanno — come le schede di un
-  // browser. Sulla sezione in cui si e' gia', come toccare di nuovo la sua scheda: torna in cima.
-  LaunchedEffect(navController, shortcuts) {
-    shortcuts.collect { shortcut ->
-      val index = (shortcut as? KeyboardShortcut.Section)?.index ?: return@collect
-      val destination = topLevelDestinations.getOrNull(index) ?: return@collect
-      val current = navController.currentDestination?.route?.substringBefore("?")?.takeIf { it in topLevelRoutes }
-      if (current == destination.baseRoute) scrollToTop.request() else navigateTopLevelRoute(destination.navigateRoute)
-    }
-  }
+  // Un collegamento di un altro anno dello stesso profilo: non si scarta, si tiene qui finche'
+  // l'utente decide («Cambia anno e apri» o «Annulla»). Legato allo studente: cambiando account sparisce.
+  var pendingYearSwitchLink by rememberSaveable(studentId) { mutableStateOf<String?>(null) }
 
   LaunchedEffect(navController, incomingIntents, studentId, schoolYearId) {
     incomingIntents.collect { intent ->
@@ -1259,7 +1343,11 @@ private fun AuthenticatedApp(
       // the actual selected year is known, instead of comparing it with a temporary default.
       if (link?.schoolYearId != null && schoolYearId == null) return@collect
       val mismatch = link?.scopeMismatch(studentId, schoolYearId.orEmpty())
-      if (mismatch != null) {
+      if (mismatch == AppLinkScopeMismatch.SCHOOL_YEAR) {
+        onIncomingIntentHandled(intent)
+        onLinkYearSwitchConsumed()
+        pendingYearSwitchLink = intent.data?.toString()
+      } else if (mismatch != null) {
         onIncomingIntentHandled(intent)
         onAppLinkRejected(mismatch)
       } else {
@@ -1318,7 +1406,9 @@ private fun AuthenticatedApp(
   val routeAriaContext = AriaRouteContexts.forRoute(
     route = currentDestination?.route,
     routeTab = activeRouteTab,
-    schoolYearLabel = schoolYearId,
+    studentName = studentName,
+    schoolClass = schoolClass,
+    schoolYearLabel = schoolYearLabel ?: schoolYearId,
   )
   val activeAriaPageContext = navBackStackEntry?.let { publishedAriaPages[it]?.second }?.let { published ->
     AriaRouteContexts.fromPublished(published, fallback = routeAriaContext)
@@ -1327,21 +1417,63 @@ private fun AuthenticatedApp(
   /** Dove porta una pagina chiesta da Aria (`cv_apri`): le sezioni principali si aprono, le altre si spingono. */
   fun openAssistantPage(page: AppPage, itemId: String?) {
     onDismissViewer()
+    val id = itemId?.trim()?.takeIf(String::isNotEmpty)
     when (page) {
       AppPage.HOME -> navigateTopLevelRoute("home")
-      AppPage.VOTI -> if (itemId != null) navigateRoute("grades?gradeId=${Uri.encode(itemId)}") else navigateTopLevelRoute("grades")
-      AppPage.AGENDA -> navigateTopLevelRoute("agenda")
-      AppPage.BACHECA -> navigateTopLevelRoute("communications?tab=board")
+      AppPage.VOTI -> navigateTopLevelRoute(if (id != null) "grades?gradeId=${Uri.encode(id)}" else "grades")
+      AppPage.AGENDA -> if (id != null) openAgendaItem(id) else navigateTopLevelRoute("agenda")
+      // Una comunicazione si apre con `pubId:evtCode`; con il solo `pubId` resta la Bacheca.
+      AppPage.BACHECA -> if (id != null) {
+        openCommunication(id.substringBefore(':'), id.substringAfter(':', "").takeIf(String::isNotBlank))
+      } else {
+        navigateTopLevelRoute("communications?tab=board")
+      }
       AppPage.ORARIO -> navigateRoute("lessons")
-      AppPage.COMPITI -> navigateRoute(if (itemId != null) "homework?homeworkId=${Uri.encode(itemId)}" else "homework")
-      AppPage.ASSENZE -> navigateRoute("absences")
-      AppPage.NOTE -> navigateRoute("notes")
-      AppPage.DIDATTICA -> navigateRoute("materials")
-      AppPage.DOCUMENTI -> navigateRoute("documents")
+      AppPage.COMPITI -> if (id != null) openHomework(id) else navigateRoute("homework")
+      AppPage.ASSENZE -> navigateRoute(if (id != null) "absences?absenceId=${Uri.encode(id)}" else "absences")
+      AppPage.NOTE -> navigateTopLevelRoute(NotesRoute)
+      AppPage.DIDATTICA -> navigateRoute(if (id != null) "materials?materialId=${Uri.encode(id)}" else "materials")
+      AppPage.DOCUMENTI -> navigateRoute(if (id != null) "documents?documentId=${Uri.encode(id)}" else "documents")
       AppPage.PROFESSORI -> navigateRoute("professors")
+      AppPage.COLLOQUI -> navigateRoute("meetings")
       AppPage.PUNTEGGIO -> navigateRoute("studentScore")
       AppPage.IMPOSTAZIONI -> navigateRoute("settings")
       AppPage.ASSISTENTE -> ariaState.onHome()
+    }
+  }
+
+  // Ctrl+1…5: le cinque sezioni della barra, nell'ordine in cui stanno — come le schede di un
+  // browser. Sulla sezione in cui si e' gia', come toccare di nuovo la sua scheda: torna in cima.
+  // La stessa guardia dei tocchi sulla barra: con Aria aperta (o il suo «perche'») la barra e'
+  // nascosta e non risponde, e lo stesso sotto un modale globale, il visore o il foglio d'accesso.
+  val shellObscured by rememberUpdatedState(isShellObscured)
+  LaunchedEffect(navController, shortcuts) {
+    shortcuts.collect { shortcut ->
+      val index = (shortcut as? KeyboardShortcut.Section)?.index ?: return@collect
+      if (ariaState.isOpen || ariaState.showsWhy || ariaModalHostState.isPresenting || shellObscured()) {
+        return@collect
+      }
+      val destination = topLevelDestinations.getOrNull(index) ?: return@collect
+      val current = navController.currentDestination?.route?.substringBefore("?")?.takeIf { it in topLevelRoutes }
+      if (current == destination.baseRoute) scrollToTop.request() else navigateTopLevelRoute(destination.navigateRoute)
+    }
+  }
+
+  // Riapre il collegamento appena l'anno selezionato e' quello giusto: dopo «Cambia anno e apri»,
+  // o se l'utente l'ha cambiato da se' mentre l'avviso era aperto.
+  LaunchedEffect(pendingYearSwitchLink, linkYearSwitch, schoolYearId) {
+    val raw = pendingYearSwitchLink ?: return@LaunchedEffect
+    val link = resolveAppLink(raw)
+    val target = link?.schoolYearId
+    if (link == null || target == null || link.studentId != null && link.studentId != studentId) {
+      pendingYearSwitchLink = null
+      onLinkYearSwitchConsumed()
+      return@LaunchedEffect
+    }
+    if (schoolYearId == target && linkYearSwitch !is LinkYearSwitchState.Switching) {
+      pendingYearSwitchLink = null
+      onLinkYearSwitchConsumed()
+      openResolvedLink(link)
     }
   }
 
@@ -1402,7 +1534,14 @@ private fun AuthenticatedApp(
             onNavigateCommunications = {
               navigateTopLevelRoute("communications?tab=board")
             },
-            onOpenGrade = { gradeId -> navigateTopLevelRoute("grades?gradeId=$gradeId") },
+            onOpenGrade = { gradeId -> navigateTopLevelRoute("grades?gradeId=${Uri.encode(gradeId)}") },
+            // Ogni elemento di Home apre se stesso, non soltanto la sua sezione.
+            onOpenAgendaItem = { item -> openAgendaItem(item.id) },
+            onOpenCommunication = { communication ->
+              openCommunication(communication.pubId, communication.evtCode)
+            },
+            onOpenHomework = { homeworkId -> openHomework(homeworkId) },
+            onNavigateAbsences = { navigateRoute("absences") },
           )
         }
         composable(
@@ -1554,16 +1693,15 @@ private fun AuthenticatedApp(
             onBack = if (currentRoute == "communications") null else { { navController.navigateUp() } },
           )
         }
-        composable("notes", transition = FluidPageTransition.Expand) { entry ->
-          CommunicationsRoute(
-            initialTab = "notes",
-            onBack = navController::navigateUp,
-          )
+        // Alias storico: le note sono la scheda della Bacheca. Chi arriva ancora qui (un collegamento
+        // vecchio, una pila ripristinata) passa alla scheda vera, con la barra e l'Indietro della Bacheca.
+        composable("notes") {
+          LaunchedEffect(Unit) { navigateTopLevelRoute(NotesRoute) }
         }
         composable("more") { entry ->
           MoreHubScreen(
             onOpenBugReport = { feedback?.open() },
-            onOpenNotes = { navigateRoute("notes") },
+            onOpenNotes = { navigateTopLevelRoute(NotesRoute) },
             onOpenLessons = { navigateRoute("lessons") },
             onOpenAbsences = { navigateRoute("absences") },
             onOpenMaterials = { navigateRoute("materials") },
@@ -1572,17 +1710,39 @@ private fun AuthenticatedApp(
             onOpenDocuments = { navigateRoute("documents") },
             onOpenProfessors = { navigateRoute("professors") },
             onOpenMeetings = { navigateRoute("meetings") },
-            onOpenAssistant = { ariaState.onHome() },
+            onOpenStudentScore = { navigateRoute("studentScore") },
+            // La Perla di Aria sta gia' su questa pagina: una riga che fa la stessa cosa e' un doppione.
+            onOpenAssistant = if (showAriaHome) null else { { ariaState.onHome() } },
           )
         }
-        composable("materials", transition = FluidPageTransition.Expand) { entry ->
+        composable(
+          route = "materials?materialId={materialId}",
+          transition = FluidPageTransition.Expand,
+          arguments = listOf(
+            navArgument("materialId") {
+              nullable = true
+              defaultValue = null
+              type = NavType.StringType
+            },
+          ),
+        ) { entry ->
           val materialsViewModel: MaterialsViewModel = hiltViewModel()
           val paneRequest by entry.savedStateHandle
             .getStateFlow<String?>(PaneOpenRequestKey, null)
             .collectAsStateWithLifecycle()
+          val consumedMaterialId by entry.savedStateHandle
+            .getStateFlow<String?>(ConsumedMaterialRequestKey, null)
+            .collectAsStateWithLifecycle()
+          val pendingMaterialId = pendingItemRequest(entry.arguments?.getString("materialId"), consumedMaterialId)
           AdaptiveListDetail(
-            openRequest = paneRequest,
-            onOpenRequestConsumed = { entry.savedStateHandle[PaneOpenRequestKey] = null },
+            openRequest = paneRequest ?: pendingMaterialId,
+            onOpenRequestConsumed = { materialId ->
+              if (materialId == paneRequest) {
+                entry.savedStateHandle[PaneOpenRequestKey] = null
+              } else {
+                entry.savedStateHandle[ConsumedMaterialRequestKey] = materialId
+              }
+            },
             ambient = FeatureIdentity.Materials.ambient(),
             emptyTitle = "Nessun materiale aperto",
             emptyMessage = "Scegli un file o un link dall'elenco per vederlo qui.",
@@ -1597,7 +1757,7 @@ private fun AuthenticatedApp(
                 viewModel = materialsViewModel,
               )
             },
-            detail = { itemId, onClose ->
+            detail = { itemId ->
               MaterialDetailRoute(itemId = itemId, onBack = null, viewModel = materialsViewModel)
             },
           )
@@ -1672,7 +1832,7 @@ private fun AuthenticatedApp(
                 viewModel = homeworkViewModel,
               )
             },
-            detail = { homeworkId, onClose ->
+            detail = { homeworkId ->
               HomeworkDetailRoute(homeworkId = homeworkId, onBack = null, viewModel = homeworkViewModel)
             },
           )
@@ -1699,14 +1859,34 @@ private fun AuthenticatedApp(
             )
           }
         }
-        composable("documents", transition = FluidPageTransition.Expand) { entry ->
+        composable(
+          route = "documents?documentId={documentId}",
+          transition = FluidPageTransition.Expand,
+          arguments = listOf(
+            navArgument("documentId") {
+              nullable = true
+              defaultValue = null
+              type = NavType.StringType
+            },
+          ),
+        ) { entry ->
           val documentsViewModel: DocumentsViewModel = hiltViewModel()
           val paneRequest by entry.savedStateHandle
             .getStateFlow<String?>(PaneOpenRequestKey, null)
             .collectAsStateWithLifecycle()
+          val consumedDocumentId by entry.savedStateHandle
+            .getStateFlow<String?>(ConsumedDocumentRequestKey, null)
+            .collectAsStateWithLifecycle()
+          val pendingDocumentId = pendingItemRequest(entry.arguments?.getString("documentId"), consumedDocumentId)
           AdaptiveListDetail(
-            openRequest = paneRequest,
-            onOpenRequestConsumed = { entry.savedStateHandle[PaneOpenRequestKey] = null },
+            openRequest = paneRequest ?: pendingDocumentId,
+            onOpenRequestConsumed = { documentId ->
+              if (documentId == paneRequest) {
+                entry.savedStateHandle[PaneOpenRequestKey] = null
+              } else {
+                entry.savedStateHandle[ConsumedDocumentRequestKey] = documentId
+              }
+            },
             ambient = FeatureIdentity.Documents.ambient(),
             emptyTitle = "Nessun documento aperto",
             emptyMessage = "Scegli una pagella o un documento dall'elenco per vederlo qui.",
@@ -1721,7 +1901,7 @@ private fun AuthenticatedApp(
                 viewModel = documentsViewModel,
               )
             },
-            detail = { documentId, onClose ->
+            detail = { documentId ->
               DocumentDetailRoute(documentId = documentId, onBack = null, viewModel = documentsViewModel)
             },
           )
@@ -1808,7 +1988,7 @@ private fun AuthenticatedApp(
                 viewModel = professorsViewModel,
               )
             },
-            detail = { teacherName, onClose ->
+            detail = { teacherName ->
               ProfessorDetailRoute(teacherName = teacherName, onBack = null, viewModel = professorsViewModel)
             },
           )
@@ -1897,17 +2077,59 @@ private fun AuthenticatedApp(
             navDeepLink { uriPattern = "classevivaexpressive://student-score/import?payload={payload}" },
           ),
         ) { entry ->
-          StudentScoreRoute(initialImportPayload = entry.arguments?.getString("payload"))
+          StudentScoreRoute(
+            initialImportPayload = entry.arguments?.getString("payload"),
+            onBack = { navController.popBackStack() },
+          )
         }
       }
       }
     }
+
+  // «Cambia anno e apri»: un collegamento di un altro anno dello stesso profilo non manda piu'
+  // nelle impostazioni a cercare l'anno a mano. L'avviso resta finche' il cambio non e' riuscito
+  // (poi il collegamento si riapre da solo, vedi sopra) o l'utente non rinuncia.
+  val pendingYearTarget = pendingYearSwitchLink?.let(::resolveAppLink)?.schoolYearId
+  if (pendingYearTarget != null && pendingYearTarget != schoolYearId) {
+    val switching = linkYearSwitch is LinkYearSwitchState.Switching
+    val failure = (linkYearSwitch as? LinkYearSwitchState.Failed)
+      ?.takeIf { it.schoolYearId == pendingYearTarget }
+      ?.message
+    val currentYear = schoolYearLabel ?: schoolYearId?.let(::schoolYearLabelOf)
+    val cancel: () -> Unit = {
+      if (!switching) {
+        pendingYearSwitchLink = null
+        onLinkYearSwitchConsumed()
+      }
+    }
+    FluidAlert(
+      onDismissRequest = cancel,
+      title = "Collegamento di un altro anno",
+      message = failure ?: buildString {
+        append("Questo collegamento riguarda l’anno scolastico ${schoolYearLabelOf(pendingYearTarget)}")
+        if (currentYear != null) append(", mentre stai consultando il $currentYear")
+        append(". Passo a quell’anno e lo apro? Potrai tornare all’anno di prima dalle impostazioni.")
+      },
+      actions = listOf(
+        FluidAlertAction("Annulla", cancel, enabled = !switching),
+        FluidAlertAction(
+          label = when {
+            switching -> "Cambio anno…"
+            failure != null -> "Riprova"
+            else -> "Cambia anno e apri"
+          },
+          onClick = { onSwitchSchoolYear(pendingYearTarget) },
+          emphasis = FluidAlertAction.Emphasis.Preferred,
+          enabled = !switching,
+        ),
+      ),
+    )
+  }
 }
 
 private data class MoreHubAction(
   val title: String,
   val subtitle: String,
-  val eyebrow: String,
   val tone: FluidTone,
   val icon: ImageVector,
   val onClick: () -> Unit,
@@ -1925,26 +2147,30 @@ private fun MoreHubScreen(
   onOpenDocuments: () -> Unit,
   onOpenProfessors: () -> Unit,
   onOpenMeetings: () -> Unit,
-  /** Le conversazioni con l'assistente; null quando l'assistente e' spento, e la voce non c'e'. */
+  onOpenStudentScore: () -> Unit,
+  /**
+   * Aria dalla pagina; null quando la Perla e' gia' sulla pagina (la shell la mostra quasi ovunque)
+   * o l'assistente e' spento, e allora la riga non c'e'.
+   */
   onOpenAssistant: (() -> Unit)? = null,
 ) {
   val registerActions = listOf(
-    MoreHubAction("Orario", "Lezioni di oggi e della settimana.", "Lezioni", FluidTone.Info, FluidIcons.Schedule, onOpenLessons),
-    MoreHubAction("Compiti", "Attività assegnate e scadenze.", "Agenda", FluidTone.Warning, FluidIcons.Checklist, onOpenHomework),
-    MoreHubAction("Didattica", "File, link e cartelle dei docenti.", "Materiali", FluidTone.Info, FluidIcons.Folder, onOpenMaterials),
-    MoreHubAction("Documenti e libri", "Pagelle, documenti e testi adottati.", "Archivio", FluidTone.Info, FluidIcons.MenuBook, onOpenDocuments),
+    MoreHubAction("Orario", "Lezioni di oggi e della settimana.", FluidTone.Info, FluidIcons.Schedule, onOpenLessons),
+    MoreHubAction("Compiti", "Attività assegnate e scadenze.", FluidTone.Warning, FluidIcons.Checklist, onOpenHomework),
+    MoreHubAction("Didattica", "File, link e cartelle dei docenti.", FluidTone.Info, FluidIcons.Folder, onOpenMaterials),
+    MoreHubAction("Documenti e libri", "Pagelle, documenti e testi adottati.", FluidTone.Info, FluidIcons.MenuBook, onOpenDocuments),
+    MoreHubAction("Media studente", "Media, frequenza e costanza in un punteggio.", FluidTone.Primary, FluidIcons.Insights, onOpenStudentScore),
   )
   val peopleActions = listOf(
-    MoreHubAction("Note disciplinari", "Note e sanzioni del registro.", "Bacheca", FluidTone.Danger, FluidIcons.Gavel, onOpenNotes),
-    MoreHubAction("Assenze", "Assenze, ritardi e uscite.", "Presenze", FluidTone.Warning, FluidIcons.EventBusy, onOpenAbsences),
-    MoreHubAction("Colloqui", "Disponibilità e prenotazioni.", "Incontri", FluidTone.Info, FluidIcons.Forum, onOpenMeetings),
-    MoreHubAction("Docenti", "Presenza, valutazioni e materie di ognuno.", "Classe", FluidTone.Neutral, FluidIcons.Group, onOpenProfessors),
+    MoreHubAction("Note disciplinari", "Note e sanzioni del registro.", FluidTone.Danger, FluidIcons.Gavel, onOpenNotes),
+    MoreHubAction("Assenze", "Assenze, ritardi e uscite.", FluidTone.Warning, FluidIcons.EventBusy, onOpenAbsences),
+    MoreHubAction("Colloqui", "Disponibilità e prenotazioni.", FluidTone.Info, FluidIcons.Forum, onOpenMeetings),
+    MoreHubAction("Docenti", "Presenza, valutazioni e materie di ognuno.", FluidTone.Neutral, FluidIcons.Group, onOpenProfessors),
   )
 
   val metrics = rememberFluidScreenMetrics()
   FluidScreen(
     title = "Altro",
-    subtitle = "Strumenti del registro, raccolti per ciò che devi fare.",
     // Era l'unica scheda senza fondale: le altre quattro hanno la loro lavata di colore e il loro
     // motivo, e passando ad "Altro" la pagina diventava grigia come un'altra app. Il tono e' quello
     // della casa, perche' qui non c'e' una sezione: c'e' l'indice di tutte.
@@ -1969,7 +2195,6 @@ private fun MoreHubScreen(
                 FluidListRow(
                   title = "Aria",
                   subtitle = "Chiedi ad Aria sul registro tramite PampAI.",
-                  eyebrow = "PampAI",
                   tone = FluidTone.Primary,
                   leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
                   onClick = onOpenAssistant,
@@ -1978,8 +2203,7 @@ private fun MoreHubScreen(
               }
               FluidListRow(
                 title = "Segnala un problema",
-                subtitle = "Uno screenshot e due righe: puoi mandare uno ZIP o aprire una issue su GitHub.",
-                eyebrow = "Feedback",
+                subtitle = "Invia una segnalazione o uno screenshot",
                 tone = FluidTone.Info,
                 leading = { FluidIcon(FluidIcons.Error, contentDescription = null) },
                 onClick = onOpenBugReport,
@@ -1988,7 +2212,6 @@ private fun MoreHubScreen(
               FluidListRow(
                 title = "Impostazioni",
                 subtitle = "Account, aspetto, notifiche, dati e aggiornamenti.",
-                eyebrow = "Profilo",
                 leading = { FluidIcon(FluidIcons.Settings, contentDescription = null) },
                 onClick = onOpenSettings,
               )
@@ -2021,7 +2244,6 @@ private fun MoreHubActionGroup(actions: List<MoreHubAction>) {
       FluidListRow(
         title = action.title,
         subtitle = action.subtitle,
-        eyebrow = action.eyebrow,
         tone = action.tone,
         leading = { FluidIcon(action.icon, contentDescription = null) },
         onClick = action.onClick,

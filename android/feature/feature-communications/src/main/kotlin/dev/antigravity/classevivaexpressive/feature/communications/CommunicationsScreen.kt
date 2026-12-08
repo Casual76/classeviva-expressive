@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -145,6 +146,8 @@ private const val TAB_BOARD = "Comunicazioni"
 private const val TAB_NOTES = "Note"
 private const val FILTER_ALL = "Tutte"
 private const val FILTER_UNREAD = "Non lette"
+/** Le circolari che chiedono qualcosa: firmare, rispondere, aderire, caricare un file. */
+private const val FILTER_TODO = "Da fare"
 private val italianLocale: Locale = Locale.forLanguageTag("it-IT")
 
 enum class CommunicationsMessageKind {
@@ -891,7 +894,7 @@ fun CommunicationsRoute(
 
   val filteredCommunications = remember(state.communications, selectedFilter, boardQuery) {
     state.communications.filter { communication ->
-      (selectedFilter != FILTER_UNREAD || !communication.read) && matchesArchiveSearch(
+      matchesBoardFilter(communication, selectedFilter) && matchesArchiveSearch(
         boardQuery, communication.title, communication.contentPreview, communication.sender, communication.category,
       )
     }
@@ -1064,7 +1067,12 @@ fun CommunicationsRoute(
                   options = listOf(TAB_BOARD, TAB_NOTES),
                   selected = selectedTab,
                   onSelect = {
-                    if (selectedTab != it) stopSelecting()
+                    if (selectedTab != it) {
+                      stopSelecting()
+                      // La circolare aperta accanto non resta sotto la scheda Note (ne' la nota sotto
+                      // Comunicazioni): il pannello, e quello che Aria legge, seguono la scheda.
+                      viewModel.dismissDetail()
+                    }
                     selectedTab = it
                   },
                 )
@@ -1073,7 +1081,7 @@ fun CommunicationsRoute(
                 item {
                   FluidGlassTabs(
                     label = { it },
-                    options = listOf(FILTER_ALL, FILTER_UNREAD),
+                    options = listOf(FILTER_ALL, FILTER_UNREAD, FILTER_TODO),
                     selected = selectedFilter,
                     onSelect = { selectedFilter = it },
                   )
@@ -1094,6 +1102,7 @@ fun CommunicationsRoute(
                       detail = when {
                         boardQuery.isNotBlank() -> "Prova con un altro titolo, mittente o categoria."
                         selectedFilter == FILTER_UNREAD -> "Non ci sono comunicazioni da leggere."
+                        selectedFilter == FILTER_TODO -> "Nessuna circolare chiede una firma, una risposta o un'adesione."
                         else -> "Nuove circolari e messaggi compariranno qui con stato di lettura, allegati e azioni richieste."
                       },
                     )
@@ -1404,10 +1413,7 @@ fun CommunicationsRoute(
             .padding(horizontal = 24.dp, vertical = 20.dp),
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-          Text(
-            text = noteDetail.note.title.ifBlank { noteDetail.note.categoryLabel },
-            style = MaterialTheme.typography.headlineSmall,
-          )
+          NoteDetailHeader(note = noteDetail.note, inPane = false)
           Text(noteDetail.content)
         }
       }
@@ -1704,10 +1710,7 @@ private fun CommunicationsDetailPane(
       ) {
         item(key = shown.key) {
           Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(
-              text = shown.detail.note.title.ifBlank { shown.detail.note.categoryLabel },
-              style = MaterialTheme.typography.headlineSmall,
-            )
+            NoteDetailHeader(note = shown.detail.note, inPane = true)
             Text(shown.detail.content)
           }
         }
@@ -1934,6 +1937,61 @@ internal fun communicationBadgeLabel(communication: Communication): String {
     communication.asksSomething() -> "AZIONE"
     else -> "LETTA"
   }
+}
+
+/**
+ * La testata di una nota: genere, gravita', oggetto, chi l'ha scritta e quando. Sul telefono il
+ * pop-up mostrava solo l'oggetto, e chi e quando — le prime due cose che si chiedono di una nota —
+ * restavano nella riga dell'elenco appena chiusa. Nel pannello del tablet genere e data stanno gia'
+ * nella barra, e qui non si ripetono.
+ */
+@Composable
+private fun NoteDetailHeader(note: Note, inPane: Boolean) {
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (!inPane && note.categoryLabel.isNotBlank()) {
+        Text(
+          text = note.categoryLabel.uppercase(italianLocale),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.weight(1f, fill = false),
+        )
+      }
+      FluidStatusBadge(label = noteSeverityLabel(note), tone = noteTone(note))
+    }
+    Text(
+      text = note.title.ifBlank { note.categoryLabel },
+      style = MaterialTheme.typography.headlineSmall,
+    )
+    val byline = listOfNotNull(
+      note.author.takeIf(String::isNotBlank),
+      note.date.takeIf { !inPane && it.isNotBlank() }?.toReadableDate(),
+    ).joinToString(" · ")
+    if (byline.isNotBlank()) {
+      Text(
+        text = byline,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+/** Il filtro rapido della bacheca: tutte, solo le non lette, solo quelle che chiedono qualcosa. */
+internal fun matchesBoardFilter(communication: Communication, filter: String): Boolean = when (filter) {
+  FILTER_UNREAD -> !communication.read
+  FILTER_TODO -> communication.asksSomething()
+  else -> true
+}
+
+/** La gravita' della nota detta a parole, con lo stesso tono di [noteTone]. */
+private fun noteSeverityLabel(note: Note): String = when (noteTone(note)) {
+  FluidTone.Danger -> "GRAVE"
+  FluidTone.Warning -> "ATTENZIONE"
+  else -> "INFORMATIVA"
 }
 
 private fun noteTone(note: Note): FluidTone {

@@ -659,6 +659,71 @@ class MainViewModelTest {
     settings: FakeSettingsRepository = FakeSettingsRepository(AppSettings()),
   ) = MainViewModel(auth, settings, RecordingAppUpdater(), FakeSchoolYearRepository(), FakeDashboardRepository(), accountSyncScheduler)
 
+  @Test
+  fun linkYearSwitchSelectsTheRequestedYearAndReportsSuccess() = runTest {
+    val years = FakeSchoolYearRepository(SchoolYearRef(2025, 2026))
+    val viewModel = MainViewModel(FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      years, FakeDashboardRepository(), accountSyncScheduler)
+    testScheduler.advanceUntilIdle()
+
+    viewModel.switchSchoolYearForLink("2024-2025")
+    testScheduler.advanceUntilIdle()
+
+    assertEquals(LinkYearSwitchState.Switched("2024-2025"), viewModel.linkYearSwitch.value)
+    assertEquals(SchoolYearRef(2024, 2025), years.observeSelectedSchoolYear().first())
+    viewModel.consumeLinkYearSwitch()
+    assertEquals(LinkYearSwitchState.Idle, viewModel.linkYearSwitch.value)
+  }
+
+  @Test
+  fun linkYearSwitchExplainsAFallbackInsteadOfOpeningTheWrongYear() = runTest {
+    val years = FakeSchoolYearRepository(SchoolYearRef(2025, 2026))
+    // The repository keeps the current year: the requested one is not available for this profile.
+    years.selectAction = {}
+    val viewModel = MainViewModel(FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      years, FakeDashboardRepository(), accountSyncScheduler)
+    testScheduler.advanceUntilIdle()
+
+    viewModel.switchSchoolYearForLink("2020-2021")
+    testScheduler.advanceUntilIdle()
+
+    val failed = viewModel.linkYearSwitch.value as LinkYearSwitchState.Failed
+    assertEquals("2020-2021", failed.schoolYearId)
+    assertEquals("L’anno 2020/21 non è disponibile per questo profilo: è rimasto selezionato il 2025/26.", failed.message)
+  }
+
+  @Test
+  fun linkYearSwitchRejectsAnInvalidYearAndReportsRepositoryErrors() = runTest {
+    val years = FakeSchoolYearRepository(SchoolYearRef(2025, 2026))
+    years.selectAction = { throw java.io.IOException("offline") }
+    val viewModel = MainViewModel(FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      years, FakeDashboardRepository(), accountSyncScheduler)
+    testScheduler.advanceUntilIdle()
+
+    viewModel.switchSchoolYearForLink("2024-2026")
+    assertEquals(
+      LinkYearSwitchState.Failed("2024-2026", "Il collegamento indica un anno scolastico non valido."),
+      viewModel.linkYearSwitch.value,
+    )
+
+    viewModel.switchSchoolYearForLink("2024-2025")
+    testScheduler.advanceUntilIdle()
+    assertEquals(
+      LinkYearSwitchState.Failed("2024-2025", "Non è stato possibile passare all’anno 2024/25: offline"),
+      viewModel.linkYearSwitch.value,
+    )
+  }
+
+  @Test
+  fun schoolYearIdsParseOnlyConsecutiveYears() {
+    assertEquals(SchoolYearRef(2024, 2025), parseSchoolYearId("2024-2025"))
+    assertEquals(null, parseSchoolYearId("2024-2026"))
+    assertEquals(null, parseSchoolYearId("2024"))
+    assertEquals(null, parseSchoolYearId("abc-def"))
+    assertEquals("2024/25", schoolYearLabelOf("2024-2025"))
+    assertEquals("anno-x", schoolYearLabelOf("anno-x"))
+  }
+
   private fun session() = UserSession(
     token = "token",
     studentId = "student",
@@ -767,7 +832,12 @@ private class FakeSchoolYearRepository(
 
   override fun observeFallbackEvents(): Flow<SchoolYearFallbackEvent> = fallbacks
 
-  override suspend fun selectSchoolYear(year: SchoolYearRef) = Unit
+  /** What selecting a year does; by default it becomes the selected year. */
+  var selectAction: suspend (SchoolYearRef) -> Unit = { select(it) }
+
+  override suspend fun selectSchoolYear(year: SchoolYearRef) {
+    selectAction(year)
+  }
 
   override suspend fun selectAutomaticFallback(requested: SchoolYearRef): SchoolYearFallbackEvent? = null
 
