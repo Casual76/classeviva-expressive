@@ -27,8 +27,8 @@ android {
     applicationId configuredApplicationId
     minSdk 26
     targetSdk 36
-    versionCode 2026112103
-    versionName "7.17.1"
+    versionCode 2026120851
+    versionName "8.0.0-beta.1"
     vectorDrawables.useSupportLibrary = true
   }
 
@@ -84,7 +84,9 @@ android {
   }
 
   lint {
-    // Stesso versionCode a data di :app, monotono per gli aggiornamenti.
+    // versionCode a data come :app (AAAAMMGGNN), ma con NN spostato di 50: il telefono usa 01-49,
+    // l'orologio 51-99. Cosi' i due APK dello stesso pacchetto non hanno mai lo stesso codice
+    // (lo chiede Google Play se escono sulla stessa traccia) e restano monotoni ciascuno.
     warning "HighAppVersionCode"
   }
 
