@@ -101,6 +101,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
     if (error != null) return ToolOutput.error(error)
     if (grades.isEmpty()) return ToolOutput("nessun voto${subject?.let { " in $it" } ?: ""} nel periodo richiesto")
     val goals = ctx.grades.observeSubjectGoals().first()
+    val overall = GradeMath.summary(grades)
     return ToolText.output {
       if (subject == null) {
         val summary = GradeMath.summary(grades)
@@ -130,7 +131,18 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
         line("ultimi voti:")
         grades.take(6).forEach { line(it.toolLine(withSubject = false)) }
       }
-    }
+    }.withCard(
+      // W5-B · La media (generale o della materia) anche come scheda `school/average`.
+      overall.simple?.let { average ->
+        SchoolToolCards.average(
+          subject = subject ?: "Media generale",
+          average = average,
+          // Il periodo solo se richiesto e se i voti filtrati ne hanno uno solo (mai il codice grezzo).
+          period = if (args.str("periodo") != null) grades.mapNotNull { it.period?.takeIf(String::isNotBlank) }.distinct().singleOrNull() else null,
+          gradesCount = overall.counted,
+        )
+      },
+    )
   }
 }
 

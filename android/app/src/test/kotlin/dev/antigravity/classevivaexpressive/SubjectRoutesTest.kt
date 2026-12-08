@@ -20,12 +20,4 @@ class SubjectRoutesTest {
     assertEquals(0, peerDirection("more", normalizeRoute(AnalyticsRouteName)))
     assertEquals(0, peerDirection(normalizeRoute(SubjectRouteName), "grades"))
   }
-
-  @Test fun ariaReadsGradesContextOnSubjectAndAnalyticsAndLeavesOtherRoutesAlone() {
-    assertEquals("grades", ariaContextRoute(SubjectRouteName))
-    assertEquals("grades", ariaContextRoute(AnalyticsRouteName))
-    assertEquals("professor-detail/{teacherName}", ariaContextRoute("professor-detail/{teacherName}"))
-    assertEquals("communications?tab={tab}", ariaContextRoute("communications?tab={tab}"))
-    assertEquals(null, ariaContextRoute(null))
-  }
 }

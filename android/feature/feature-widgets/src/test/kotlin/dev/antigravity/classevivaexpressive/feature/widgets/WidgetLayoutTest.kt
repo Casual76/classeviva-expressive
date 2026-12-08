@@ -132,4 +132,25 @@ class WidgetLayoutTest {
 
     assertTrue("larger text must fit fewer rows", large.rowLimit < normal.rowLimit)
   }
+
+  @Test
+  fun `two columns need more width as the system text grows`() {
+    val tabletAt100 = resolveWidgetLayout(DpSize(460.dp, 300.dp), hasCounters = false, fontScale = 1f)
+    val tabletAt200 = resolveWidgetLayout(DpSize(460.dp, 300.dp), hasCounters = false, fontScale = 2f)
+    val wideAt200 = resolveWidgetLayout(DpSize(760.dp, 400.dp), hasCounters = false, fontScale = 2f)
+
+    assertEquals(2, tabletAt100.columns)
+    assertFalse("at 200% the same cell must not squeeze two columns", tabletAt200.compact)
+    assertEquals("at 200% a 460dp cell keeps one readable column", 1, tabletAt200.columns)
+    assertEquals("a really wide cell still affords two columns at 200%", 2, wideAt200.columns)
+  }
+
+  @Test
+  fun `two-column threshold grows with fontScale and never shrinks below the base`() {
+    assertEquals(WidgetMetrics.TwoColumnWidth, WidgetMetrics.twoColumnWidth(1f))
+    assertEquals(WidgetMetrics.TwoColumnWidth, WidgetMetrics.twoColumnWidth(0.85f))
+    assertEquals(WidgetMetrics.TwoColumnWidth, WidgetMetrics.twoColumnWidth(Float.NaN))
+    assertTrue(WidgetMetrics.twoColumnWidth(1.3f) > WidgetMetrics.TwoColumnWidth)
+    assertEquals(728f, WidgetMetrics.twoColumnWidth(2f).value, 0.5f)
+  }
 }

@@ -4,6 +4,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataPage
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataQuery
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
@@ -176,6 +177,81 @@ object SchoolToolCards {
     ).validated()
   }
 
+  // ---- W5-B · Schede per domande settimanali / imminenti / statistiche ------------------------------
+
+  /**
+   * Scheda `school/agenda` v1 del **primo giorno da [from] in poi** che ha impegni: e' la risposta
+   * visiva alle domande settimanali o imminenti («che verifiche ho questa settimana?»), dove il testo
+   * dello strumento copre l'intero intervallo e la scheda mostra il giorno piu' vicino.
+   * Gli impegni prima di [from] (o con una data illeggibile) sono ignorati.
+   */
+  fun nextAgendaDay(items: List<AgendaItem>, from: LocalDate): ToolCard? {
+    val byDate = items
+      .mapNotNull { item -> Dates.parseAppDate(item.date)?.let { it to item } }
+      .filter { (date, _) -> !date.isBefore(from) }
+      .groupBy({ it.first }, { it.second })
+    val first = byDate.keys.minOrNull() ?: return null
+    val sameDay = byDate.getValue(first).sortedBy { it.time.orEmpty() }
+    return agenda(first, sameDay)
+  }
+
+  /**
+   * Scheda di riepilogo di una giornata: `school/agenda` con impegni e compiti in scadenza quel
+   * giorno (i compiti gemelli di una riga d'agenda non si ripetono); senza impegni, `school/timetable`
+   * con le lezioni. `null` se il giorno e' vuoto.
+   */
+  fun daySummary(
+    date: LocalDate,
+    agendaItems: List<AgendaItem>,
+    homework: List<Homework>,
+    slots: List<PredictiveTimetableUseCase.TimetableSlot>,
+  ): ToolCard? {
+    val dayAgenda = agendaItems.filter { Dates.parseAppDate(it.date) == date }
+    val agendaIds = dayAgenda.mapTo(HashSet()) { it.id }
+    val dayHomework = homework
+      .filter { Dates.parseAppDate(it.dueDate) == date }
+      .filter { hw -> hw.linkedAgendaIds.none { it in agendaIds } }
+      .map(::homeworkAsAgendaItem)
+    val combined = (dayAgenda + dayHomework).sortedBy { it.time.orEmpty() }
+    return agenda(date, combined) ?: timetable(date, slots)
+  }
+
+  /** Un compito come riga d'agenda (`kind = homework`), per le schede `school/agenda`. */
+  fun homeworkAsAgendaItem(homework: Homework): AgendaItem = AgendaItem(
+    id = homework.id,
+    title = homework.description.ifBlank { homework.subject },
+    subtitle = "",
+    date = homework.dueDate,
+    subject = homework.subject.takeIf(String::isNotBlank),
+    teacher = homework.teacher,
+    category = AgendaCategory.HOMEWORK,
+    done = homework.done,
+  )
+
+  /**
+   * Scheda `school/notice` v1 della comunicazione **prioritaria** di un elenco: prima quelle non lette
+   * che chiedono un'azione (presa visione, risposta, adesione, file), poi le non lette, poi le altre;
+   * a parita', la piu' recente. `null` se l'elenco e' vuoto o nessuna ha titolo e data validi.
+   */
+  fun priorityNotice(communications: List<Communication>): ToolCard? =
+    communications
+      .sortedWith(
+        compareByDescending<Communication> { noticePriority(read = it.read, needsAction = it.needsAnyAction()) }
+          .thenByDescending { isoDate(it.date).orEmpty() },
+      )
+      .asSequence()
+      .mapNotNull(::notice)
+      .firstOrNull()
+
+  private fun Communication.needsAnyAction(): Boolean = needsAck || needsReply || needsJoin || needsFile
+
+  private fun noticePriority(read: Boolean?, needsAction: Boolean): Int = when {
+    read == false && needsAction -> 3
+    read == false -> 2
+    needsAction -> 1
+    else -> 0
+  }
+
   // ---- Builders da righe JSON di `registro_dati` ----------------------------------------------------
 
   private fun gradesCardFromPage(query: SchoolDataQuery, page: SchoolDataPage): ToolCard? {
@@ -270,9 +346,29 @@ object SchoolToolCards {
     ).validated()
   }
 
+  /**
+   * Scheda `school/notice` della pagina `communications`: con una sola riga e' quella; con piu' righe
+   * (W5-B) e' l'avviso prioritario — non letto con azione richiesta, poi non letto, poi il piu' recente —
+   * invece di tacere appena le circolari sono due o piu'.
+   */
   private fun noticeCardFromPage(page: SchoolDataPage): ToolCard? {
-    if (page.records.size != 1) return null
-    val row = page.records.single()
+    if (page.records.isEmpty()) return null
+    return page.records
+      .sortedWith(
+        compareByDescending<JsonObject> { row ->
+          val read = (row["read"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+          val needsAction = listOf("needsAck", "needsReply", "needsJoin", "needsFile").any { key ->
+            (row[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+          }
+          noticePriority(read = read, needsAction = needsAction)
+        }.thenByDescending { row -> isoDate(row.strOrNull("date")).orEmpty() },
+      )
+      .asSequence()
+      .mapNotNull(::noticeFromJson)
+      .firstOrNull()
+  }
+
+  private fun noticeFromJson(row: JsonObject): ToolCard? {
     val title = cleanText(row.strOrNull("title"), 240) ?: return null
     val date = isoDate(row.strOrNull("date")) ?: return null
     val sender = cleanText(row.strOrNull("sender"), 120)

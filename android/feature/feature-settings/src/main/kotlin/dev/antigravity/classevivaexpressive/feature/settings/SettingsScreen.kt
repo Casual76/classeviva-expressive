@@ -2,7 +2,6 @@ package dev.antigravity.classevivaexpressive.feature.settings
 
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -34,9 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -130,7 +126,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityResolver
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapability
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
-import dev.antigravity.classevivaexpressive.core.domain.model.NotificationChannelStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.NotificationRuntimeState
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
@@ -188,7 +183,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidEngineLicenses
 import dev.antigravity.fluidengine.ui.fluid.FluidLicense
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection
-import dev.antigravity.fluidengine.ui.fluid.FluidSwitch
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudUpload
 import dev.antigravity.fluidengine.ui.fluid.icons.Download
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -197,7 +191,21 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Palette
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Sync
 import dev.antigravity.fluidengine.ui.theme.FluidCard
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaHeroCard
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradePill
+import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
+import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBadge
+import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidDisclosureState
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
+import dev.antigravity.fluidengine.ui.fluid.icons.Dns
+import dev.antigravity.fluidengine.ui.fluid.icons.Info
+import dev.antigravity.fluidengine.ui.fluid.icons.Lock
+import dev.antigravity.fluidengine.ui.fluid.icons.School
+import dev.antigravity.fluidengine.ui.fluid.icons.Tune
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -209,18 +217,22 @@ import dev.antigravity.classevivaexpressive.feature.assistant.settings.AriaSetti
 import dev.antigravity.classevivaexpressive.feature.assistant.settings.AssistantSettingsViewModel
 import dev.antigravity.classevivaexpressive.feature.assistant.settings.assistantSettingsItems
 
-private enum class SettingsSection(val title: String, val subtitle: String) {
-  Account("Account", "Profilo, anno scolastico e sessione"),
-  Appearance("Aspetto", "Tema, contrasto e colore accento"),
-  Notifications("Notifiche e sincronizzazione", "Preferenze, riepilogo programmato e promemoria"),
-  Data("Dati e backup", "Esporta o ripristina i dati locali"),
-  Assistant("Aria", "Assistente tramite PampAI e chat precedenti"),
-  About("Informazioni e aggiornamenti", "Versione, aggiornamenti e funzionalità"),
-  NotifyCenter("Canali e riepilogo", "Consegna immediata, riepilogo programmato e Live Update"),
-  UpcomingReminders("Cosa succederà", "Promemoria verifiche e compiti in programma e arrivati"),
-  NotifyHealth("Le notifiche non arrivano?", "Controlla permessi, batteria, canali e allarmi"),
-  Diagnostics("Diagnostica avanzata", "Interruttori per categoria, canali e notifica di test"),
-  SubjectColors("Colori delle materie", "Il colore di ogni materia in orario, agenda e home"),
+/**
+ * Le pagine delle Impostazioni. Il sottotitolo e' quello della pagina aperta, non della riga dell'indice: l'indice
+ * mostra solo titolo, icona e uno stato corto ([SettingsIndexValue]).
+ */
+private enum class SettingsSection(val title: String, val subtitle: String?) {
+  Account("Account", "Sessione, anno scolastico e Account Pampa"),
+  Appearance("Aspetto", null),
+  Notifications("Notifiche e sync", null),
+  Assistant("Aria", null),
+  Data("Dati e backup", null),
+  Security("Sicurezza app", null),
+  About("Informazioni e aggiornamenti", null),
+  NotifyCenter("Canali e riepilogo", null),
+  UpcomingReminders("Cosa succederà", null),
+  NotifyHealth("Le notifiche non arrivano?", null),
+  SubjectColors("Colori delle materie", "In orario, agenda e home"),
 }
 
 /**
@@ -230,7 +242,6 @@ private enum class SettingsSection(val title: String, val subtitle: String) {
 private val SettingsSection.parent: SettingsSection?
   get() = when (this) {
     SettingsSection.NotifyCenter,
-    SettingsSection.Diagnostics,
     -> SettingsSection.Notifications
     SettingsSection.UpcomingReminders,
     SettingsSection.NotifyHealth,
@@ -835,6 +846,22 @@ fun SettingsRoute(
     }
   }
 
+  val fontScale = LocalDensity.current.fontScale
+  val accessoryPlacement = settingsAccessoryPlacement(fontScale)
+  val largeText = accessoryPlacement == SettingsAccessoryPlacement.BelowTitle
+  val appLockSettings = appLock?.settings?.collectAsStateWithLifecycle()?.value
+  val sessionHealth = authentication.sessionHealth()
+  val requestNotificationPermission: () -> Unit = {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      allowLeaving()
+      permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+  }
+  val openAndroidNotificationSettings: () -> Unit = {
+    allowLeaving()
+    context.openAppNotificationSettings()
+  }
+
   val settingsPage: @Composable (SettingsSection?, Boolean) -> Unit = settingsPage@{ section, paneMode ->
     val pageBack: (() -> Unit)? = when {
       !paneMode -> if (section != null || onBack != null) navigateBack else null
@@ -873,67 +900,126 @@ fun SettingsRoute(
         else -> Unit
       }
     }
+    // Una riga dell'indice: icona, titolo e uno stato corto. In pannello sceglie cosa mostrare accanto.
+    val indexRow: @Composable (SettingsSection, ImageVector, SettingsIndexValue?, (@Composable () -> Unit)?) -> Unit =
+      { destination, icon, value, preview ->
+        SettingsIndexRow(
+          title = destination.title,
+          icon = icon,
+          value = value,
+          preview = preview,
+          placement = accessoryPlacement,
+          selected = paneMode && destination == highlightedSection,
+          disclosure = !paneMode,
+          onClick = { openRootSection(destination) },
+        )
+      }
     FluidScreen(
       title = section?.title ?: "Impostazioni",
       ambient = FeatureIdentity.Settings.ambient(),
-      subtitle = section?.subtitle ?: "Tutto ciò che serve, senza il muro di opzioni.",
+      subtitle = section?.subtitle,
       onBack = pageBack,
-      toolbar = if (section == SettingsSection.Diagnostics) {
-        {
-          button(
-            id = "refresh_diagnostics",
-            icon = FluidIcons.Refresh,
-            label = "Aggiorna diagnostica",
-            onClick = viewModel::refresh,
-          )
-        }
-      } else {
-        null
-      },
       isRefreshing = state.isRefreshing,
-      onRefresh = viewModel::refresh,
+      onRefresh = {
+        viewModel.refresh()
+        // Aria non ha piu' una riga «Aggiorna stato»: il trascinamento della pagina chiede anche a PampAI.
+        if (section == SettingsSection.Assistant) assistantViewModel.refreshStatus()
+      },
+      // Righe di impostazioni, non testo da leggere: su un pannello largo restano alla misura di una colonna.
+      contentMaxWidth = SettingsContentMaxWidth,
       itemSpacing = 12.dp,
     ) {
       if (section == null) {
-        item {
-          ClassevivaHeroCard(
-            title = state.session?.profile?.name?.ifBlank { "Studente" } ?: "Profilo locale",
-            subtitle = listOfNotNull(
-              state.session?.profile?.schoolClass?.takeIf(String::isNotBlank),
-              state.selectedSchoolYear.label,
-            ).joinToString(" · "),
-          )
-        }
-        item {
+        item(key = "settings:profile") {
+          val profileName = state.session?.profile?.name?.takeIf(String::isNotBlank) ?: "Studente"
+          // Il pallino da solo quando va tutto bene (TalkBack lo legge); la parola quando c'e' qualcosa da sapere o
+          // quando il testo grande lo manda comunque sotto il nome.
+          val sessionDot: @Composable () -> Unit = {
+            SessionStatusMark(health = sessionHealth, showLabel = largeText || sessionHealth != SessionHealth.Active)
+          }
           FluidListGroup(glass = true) {
-            val destinations = SettingsSection.entries.filter { it.parent == null }
-            destinations.forEachIndexed { index, destination ->
-              FluidListRow(
-                title = destination.title,
-                subtitle = destination.subtitle,
-                tone = if (destination == SettingsSection.Notifications &&
-                  state.settings.notificationsEnabled &&
-                  (!state.runtimeState.permissionGranted || !state.runtimeState.appNotificationsEnabled)
-                ) FluidTone.Warning else FluidTone.Neutral,
-                onClick = { openRootSection(destination) },
-                selected = paneMode && destination == highlightedSection,
-                disclosure = !paneMode,
-                badge = {
-                  if (destination == SettingsSection.Notifications) {
-                    FluidStatusBadge(
-                      if (state.settings.notificationsEnabled) "Attive" else "Spente",
-                      tone = if (state.settings.notificationsEnabled) FluidTone.Success else FluidTone.Neutral,
-                    )
-                  }
-                  if (destination == SettingsSection.Assistant) {
-                    FluidStatusBadge(
-                      if (assistantState.isReady) "Pronta" else "PampAI",
-                      tone = if (assistantState.isReady) FluidTone.Success else FluidTone.Neutral,
-                    )
-                  }
-                },
+            FluidListRow(
+              title = profileName,
+              subtitle = profileSubtitle(state.session?.profile?.schoolClass, state.selectedSchoolYear.label),
+              leading = { FluidAvatar(name = profileName, size = 44.dp) },
+              leadingTile = false,
+              labels = if (largeText) sessionDot else null,
+              badge = if (largeText) null else sessionDot,
+              selected = paneMode && highlightedSection == SettingsSection.Account,
+              disclosure = !paneMode,
+              onClick = { openRootSection(SettingsSection.Account) },
+              modifier = Modifier.testTag("settings_profile"),
+            )
+          }
+        }
+        item(key = "settings:daily") {
+          Column {
+            FluidSectionHeader(title = "Uso quotidiano")
+            FluidListGroup(glass = true) {
+              val shownEngine = state.settings.shownEngineSettings(sharedAppearance)
+              indexRow(
+                SettingsSection.Appearance,
+                FluidIcons.Palette,
+                appearanceIndexValue(shownEngine.themeMode, shownEngine.amoledEnabled),
+              ) { AccentDot() }
+              FluidListDivider()
+              indexRow(
+                SettingsSection.Notifications,
+                FluidIcons.NotificationsActive,
+                notificationsIndexValue(
+                  enabled = state.settings.notificationsEnabled,
+                  permissionGranted = state.runtimeState.permissionGranted,
+                  systemEnabled = state.runtimeState.appNotificationsEnabled,
+                ),
+                null,
               )
-              if (index != destinations.lastIndex) FluidListDivider()
+              FluidListDivider()
+              indexRow(SettingsSection.Assistant, FluidIcons.AutoAwesome, assistantIndexValue(assistantState.isReady), null)
+            }
+          }
+        }
+        item(key = "settings:data") {
+          Column {
+            FluidSectionHeader(title = "Dati e sicurezza")
+            FluidListGroup(glass = true) {
+              indexRow(
+                SettingsSection.Data,
+                FluidIcons.Sync,
+                dataIndexValue(
+                  conflicts = userSyncState.conflicts.size,
+                  pending = userSyncState.pendingCount,
+                  isSyncing = userSyncState.isSyncing,
+                  state = userSyncState.status.state,
+                  canSyncNow = userSyncState.canSyncNow,
+                ),
+                null,
+              )
+              if (appLock != null) {
+                FluidListDivider()
+                indexRow(
+                  SettingsSection.Security,
+                  FluidIcons.Lock,
+                  if (appLockSettings?.enabled == true) {
+                    SettingsIndexValue("Attivo", FluidTone.Success)
+                  } else {
+                    SettingsIndexValue("Spento")
+                  },
+                  null,
+                )
+              }
+            }
+          }
+        }
+        item(key = "settings:app") {
+          Column {
+            FluidSectionHeader(title = "App")
+            FluidListGroup(glass = true) {
+              indexRow(
+                SettingsSection.About,
+                FluidIcons.Info,
+                aboutIndexValue(currentVersion, update?.available?.version),
+                null,
+              )
             }
           }
         }
@@ -941,14 +1027,25 @@ fun SettingsRoute(
 
       if (section == SettingsSection.Account) {
         item {
-          ClassevivaHeroCard(
-            title = state.session?.profile?.name?.ifBlank { "Studente" } ?: "Nessuna sessione",
-            subtitle = listOfNotNull(
-              state.session?.username,
-              state.session?.profile?.school,
-              state.session?.profile?.schoolClass,
-            ).filter(String::isNotBlank).joinToString(" · ").ifBlank { "Accedi per sincronizzare il registro" },
-          )
+          FluidListGroup(glass = true) {
+            FluidListRow(
+              title = "Registro elettronico",
+              subtitle = listOfNotNull(
+                state.session?.username,
+                state.session?.profile?.school,
+              ).filter(String::isNotBlank).joinToString(" · ").ifBlank { "Accedi per sincronizzare il registro" },
+              leading = { FluidIcon(FluidIcons.School, contentDescription = null) },
+              labels = if (largeText) {
+                { SessionStatusMark(health = sessionHealth, showLabel = true) }
+              } else {
+                null
+              },
+              badge = if (largeText) null else {
+                { SessionStatusMark(health = sessionHealth, showLabel = true) }
+              },
+              disclosure = false,
+            )
+          }
         }
         item {
           AccountAccessActions(
@@ -983,9 +1080,7 @@ fun SettingsRoute(
             )
           }
         }
-        item {
-          FluidSectionHeader(title = "Account Pampa")
-        }
+        // La riga dell'Account Pampa dice gia' il suo nome: un'intestazione sopra con le stesse parole lo ripeteva.
         item {
           FluidListGroup(glass = true) {
             PampaAccountRow(
@@ -998,23 +1093,24 @@ fun SettingsRoute(
             )
           }
         }
-        if (appLock != null) {
-          item { FluidSectionHeader(title = "Sicurezza app") }
-          item {
-            FluidAppLockSettingsGroup(
-              lock = appLock,
-              appName = "Classeviva Expressive",
-              labels = FluidSecurityLabels(),
-            )
-          }
-        }
         item {
+          // Staccato dalle azioni ordinarie: uscire non e' l'azione per cui si apre questa pagina.
           FluidButton(
             text = "Disconnetti questo dispositivo",
             onClick = { confirmLogout = true },
-            // Rosso e non pieno: uscire non e' l'azione per cui si apre questa pagina.
             style = FluidButtonStyle.Destructive,
             fillWidth = true,
+            modifier = Modifier.padding(top = 20.dp),
+          )
+        }
+      }
+
+      if (section == SettingsSection.Security && appLock != null) {
+        item {
+          FluidAppLockSettingsGroup(
+            lock = appLock,
+            appName = "Classeviva Expressive",
+            labels = FluidSecurityLabels(),
           )
         }
       }
@@ -1022,6 +1118,7 @@ fun SettingsRoute(
       if (section == SettingsSection.Appearance) {
         val shownEngine = state.settings.shownEngineSettings(sharedAppearance)
         val appearanceOrigin = state.settings.sharedAppearanceOrigin(sharedAppearance)
+        item(key = "appearance:preview") { AppearancePreview() }
         fluidAppearanceSection(
           settings = shownEngine,
           onSettingsChange = { next -> viewModel.applyEngineAppearance(sharedAppearance, next) },
@@ -1036,11 +1133,21 @@ fun SettingsRoute(
         )
         item { FluidSectionHeader(title = "Materie") }
         item {
+          val palette = subjectPalette()
+          val swatches: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+              subjectRows.take(SubjectSwatchPreviewCount).forEach { row ->
+                SubjectSwatchDot(palette.baseForKey(row.key), size = 12.dp)
+              }
+            }
+          }
           FluidListGroup(glass = true) {
             FluidListRow(
               title = SettingsSection.SubjectColors.title,
-              subtitle = SettingsSection.SubjectColors.subtitle,
+              subtitle = "",
               leading = { FluidIcon(FluidIcons.Palette, contentDescription = null) },
+              labels = if (largeText && subjectRows.isNotEmpty()) swatches else null,
+              badge = if (!largeText && subjectRows.isNotEmpty()) swatches else null,
               onClick = { pushChildSection(SettingsSection.SubjectColors) },
             )
           }
@@ -1054,11 +1161,18 @@ fun SettingsRoute(
             subjectRows.forEachIndexed { index, row ->
               key(row.key) {
               var bounds by remember { mutableStateOf<Rect?>(null) }
+              val customised = palette.isOverridden(row.key)
+              // Solo le materie cambiate dicono qualcosa: «Predefinito» su ogni riga era rumore.
+              val customBadge: @Composable () -> Unit = {
+                FluidStatusBadge(SubjectCustomisedLabel, tone = FluidTone.Primary)
+              }
               FluidListRow(
                 title = row.label,
-                subtitle = if (palette.isOverridden(row.key)) "Personalizzato" else "Predefinito",
+                subtitle = "",
                 modifier = Modifier.fluidExpandOrigin { bounds = it },
                 leading = { SubjectSwatchDot(palette.baseForKey(row.key), size = 18.dp) },
+                labels = if (customised && largeText) customBadge else null,
+                badge = if (customised && !largeText) customBadge else null,
                 onClick = {
                   editingOrigin = bounds
                   editingSubject = row
@@ -1082,117 +1196,103 @@ fun SettingsRoute(
       }
 
       if (section == SettingsSection.Notifications) {
+        val notificationsBlocked = state.settings.notificationsEnabled &&
+          (!state.runtimeState.permissionGranted || !state.runtimeState.appNotificationsEnabled)
         item {
           FluidListGroup(glass = true) {
             FluidToggleRow(
-              title = "Notifiche",
-              subtitle = "Attiva gli aggiornamenti importanti del registro.",
-              checked = state.settings.notificationsEnabled,
-              onCheckedChange = { enabled ->
-                viewModel.setNotifications(enabled)
-                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.runtimeState.permissionGranted) {
-                  allowLeaving()
-                  permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-              },
-              leading = { FluidIcon(FluidIcons.NotificationsActive, contentDescription = null) },
-            )
-            FluidListDivider()
-            FluidToggleRow(
               title = "Sincronizzazione periodica",
-              subtitle = "Aggiorna i dati in background con frequenza adattiva.",
+              subtitle = "Aggiorna i dati in background.",
               checked = state.settings.periodicSyncEnabled,
               onCheckedChange = viewModel::setPeriodicSync,
               leading = { FluidIcon(FluidIcons.Sync, contentDescription = null) },
             )
+            FluidListDivider()
+            FluidToggleRow(
+              title = "Notifiche",
+              subtitle = "Gli aggiornamenti importanti del registro.",
+              checked = state.settings.notificationsEnabled,
+              onCheckedChange = { enabled ->
+                viewModel.setNotifications(enabled)
+                if (enabled && !state.runtimeState.permissionGranted) requestNotificationPermission()
+              },
+              leading = { FluidIcon(FluidIcons.NotificationsActive, contentDescription = null) },
+            )
           }
         }
-        if (state.settings.notificationsEnabled &&
-          (!state.runtimeState.permissionGranted || !state.runtimeState.appNotificationsEnabled)
-        ) {
+        if (notificationsBlocked) {
           item {
             FluidInlineMessage(
               title = "Serve il tuo intervento",
               message = "Android sta bloccando almeno una parte delle notifiche. Tocca qui per verificare e correggere lo stato.",
               onClick = {
-                pushChildSection(if (notifyCenter != null) SettingsSection.NotifyHealth else SettingsSection.Diagnostics)
+                when {
+                  notifyCenter != null -> pushChildSection(SettingsSection.NotifyHealth)
+                  !state.runtimeState.permissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                    requestNotificationPermission()
+                  else -> openAndroidNotificationSettings()
+                }
               },
               tone = FluidTone.Warning,
             )
           }
         }
+        // Una sola porta verso il centro notifiche dell'engine: canali, riepilogo e Live Update stanno li', e da li'
+        // si aprono anche «Cosa succederà» e «Le notifiche non arrivano?». Prima erano tre righe qui che ripetevano
+        // le stesse tre voci della pagina.
         if (notifyCenter != null) {
-          item { FluidSectionHeader(title = "Centro notifiche") }
           item {
             FluidListGroup(glass = true) {
               FluidListRow(
-                title = SettingsSection.NotifyCenter.title,
-                subtitle = SettingsSection.NotifyCenter.subtitle,
+                title = "Canali, riepilogo e promemoria",
+                subtitle = "",
+                leading = { FluidIcon(FluidIcons.Tune, contentDescription = null) },
                 tone = FluidTone.Primary,
                 onClick = { pushChildSection(SettingsSection.NotifyCenter) },
-              )
-              FluidListDivider()
-              FluidListRow(
-                title = SettingsSection.UpcomingReminders.title,
-                subtitle = SettingsSection.UpcomingReminders.subtitle,
-                tone = FluidTone.Info,
-                onClick = { pushChildSection(SettingsSection.UpcomingReminders) },
-              )
-              FluidListDivider()
-              FluidListRow(
-                title = SettingsSection.NotifyHealth.title,
-                subtitle = SettingsSection.NotifyHealth.subtitle,
-                tone = FluidTone.Warning,
-                onClick = { pushChildSection(SettingsSection.NotifyHealth) },
               )
             }
           }
         }
-        item {
-          FluidListGroup(glass = true) {
-            FluidListRow(
-              title = SettingsSection.Diagnostics.title,
-              subtitle = SettingsSection.Diagnostics.subtitle,
-              tone = FluidTone.Info,
-              onClick = { pushChildSection(SettingsSection.Diagnostics) },
-            )
-          }
+        item(key = "notifications:advanced") {
+          NotificationsAdvancedGroup(
+            settings = state.settings,
+            runtimeState = state.runtimeState,
+            onCategoryChange = viewModel::setNotificationCategoryEnabled,
+            onRequestPermission = requestNotificationPermission,
+            onOpenAndroidSettings = openAndroidNotificationSettings,
+            onSendTest = viewModel::sendTestNotification,
+          )
         }
       }
 
       if (section == SettingsSection.Data) {
-        item {
-          ClassevivaHeroCard(
-            title = "I tuoi dati restano sotto il tuo controllo",
-            subtitle = "Il backup viene creato solo quando scegli esplicitamente dove salvarlo.",
-          )
-        }
         item { FluidSectionHeader(title = "Sincronizzazione cifrata") }
         item {
-          FluidListGroup(glass = true) {
-            FluidListRow(
-              title = "Dati locali tra dispositivi",
-              subtitle = "Eventi personali, obiettivi, orario personalizzato, colori materie e categorie agenda. Mai le credenziali Classeviva.",
-              leading = { FluidIcon(FluidIcons.Sync, contentDescription = null) },
-              badge = {
-                FluidSyncAction(
-                  status = userSyncState.status,
-                  onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
-                )
-              },
-            )
-            if (userSyncState.canSyncNow) {
-              FluidListDivider()
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FluidListGroup(glass = true) {
               FluidListRow(
-                title = if (userSyncState.isSyncing) "Sincronizzazione in corso…" else "Sincronizza ora",
-                subtitle = if (userSyncState.pendingCount > 0) {
-                  countLabel(userSyncState.pendingCount, "modifica in attesa", "modifiche in attesa")
-                } else {
-                  "Cifratura end-to-end con Account Pampa."
+                title = "Dati personali tra dispositivi",
+                subtitle = "Preferenze e dati personali (mai le password)",
+                meta = userSyncState.pendingCount.takeIf { it > 0 }?.let {
+                  countLabel(it, "modifica in attesa", "modifiche in attesa")
                 },
-                tone = FluidTone.Primary,
-                disclosure = false,
-                onClick = { if (!userSyncState.isSyncing) viewModel.syncUserDataNow() },
+                leading = { FluidIcon(FluidIcons.Sync, contentDescription = null) },
+                badge = {
+                  FluidSyncAction(
+                    status = userSyncState.status,
+                    onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
+                  )
+                },
+              )
+            }
+            if (userSyncState.canSyncNow) {
+              FluidButton(
+                text = if (userSyncState.isSyncing) "Sincronizzazione in corso…" else "Sincronizza ora",
+                onClick = viewModel::syncUserDataNow,
+                enabled = !userSyncState.isSyncing,
+                style = FluidButtonStyle.Tinted,
+                fillWidth = true,
+                leading = { FluidIcon(FluidIcons.Refresh, contentDescription = null) },
               )
             }
           }
@@ -1223,36 +1323,50 @@ fun SettingsRoute(
         }
         item { FluidSectionHeader(title = "Backup manuale") }
         item {
-          FluidButton(
-            text = "Esporta backup",
-            onClick = {
-              if (pendingExportEpoch == null) viewModel.backupAuthenticationEpoch()?.let { epoch ->
-                pendingExportEpoch = epoch
-                allowLeaving()
-                exportBackupLauncher.launch(viewModel.backupFileName())
-              }
-            },
-            modifier = Modifier.fluidSweepOrigin(key = "export_backup"),
-            style = FluidButtonStyle.Tinted,
-            fillWidth = true,
-            leading = { FluidIcon(FluidIcons.Download, contentDescription = null) },
-          )
-        }
-        item {
-          FluidButton(
-            text = "Importa backup",
-            onClick = {
-              if (pendingImportEpoch == null) viewModel.backupAuthenticationEpoch()?.let { epoch ->
-                pendingImportEpoch = epoch
-                allowLeaving()
-                importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
-              }
-            },
-            modifier = Modifier.fluidSweepOrigin(key = "import_backup"),
-            style = FluidButtonStyle.Filled,
-            fillWidth = true,
-            leading = { FluidIcon(FluidIcons.CloudUpload, contentDescription = null) },
-          )
+          val exportButton: @Composable (Modifier) -> Unit = { buttonModifier ->
+            FluidButton(
+              text = "Esporta",
+              onClick = {
+                if (pendingExportEpoch == null) viewModel.backupAuthenticationEpoch()?.let { epoch ->
+                  pendingExportEpoch = epoch
+                  allowLeaving()
+                  exportBackupLauncher.launch(viewModel.backupFileName())
+                }
+              },
+              modifier = buttonModifier.fluidSweepOrigin(key = "export_backup"),
+              style = FluidButtonStyle.Tinted,
+              fillWidth = true,
+              leading = { FluidIcon(FluidIcons.Download, contentDescription = null) },
+            )
+          }
+          val importButton: @Composable (Modifier) -> Unit = { buttonModifier ->
+            FluidButton(
+              text = "Importa",
+              onClick = {
+                if (pendingImportEpoch == null) viewModel.backupAuthenticationEpoch()?.let { epoch ->
+                  pendingImportEpoch = epoch
+                  allowLeaving()
+                  importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                }
+              },
+              modifier = buttonModifier.fluidSweepOrigin(key = "import_backup"),
+              style = FluidButtonStyle.Filled,
+              fillWidth = true,
+              leading = { FluidIcon(FluidIcons.CloudUpload, contentDescription = null) },
+            )
+          }
+          // Affiancati; con il testo grande uno sopra l'altro, perche' due tasti da mezza riga spezzerebbero le parole.
+          if (largeText) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              exportButton(Modifier)
+              importButton(Modifier)
+            }
+          } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              exportButton(Modifier.weight(1f))
+              importButton(Modifier.weight(1f))
+            }
+          }
         }
       }
 
@@ -1284,9 +1398,21 @@ fun SettingsRoute(
           )
         }
         if (state.capabilities.isNotEmpty()) {
-          item { FluidSectionHeader(title = "Funzionalità disponibili") }
-          // Un gruppo, come ogni altro elenco dell'app: erano righe sciolte appoggiate sul fondale.
-          fluidGlassGroups(state.capabilities, key = "settings:capabilities") { capability -> CapabilityRow(capability) }
+          // Le righe tecniche (registro, portale, gateway) servono a chi cerca un perche': chiuse di serie, con il
+          // conto in vista, la pagina Informazioni resta una pagina di informazioni.
+          item(key = "about:capabilities") {
+            FluidDisclosureGroup(
+              title = "Stato funzioni del registro",
+              state = rememberFluidDisclosureState(initiallyExpanded = false),
+              summary = capabilitySummary(state.capabilities),
+              leading = { FluidIcon(FluidIcons.Dns, contentDescription = null) },
+            ) {
+              state.capabilities.forEachIndexed { index, capability ->
+                if (index > 0) FluidListDivider()
+                CapabilityRow(capability)
+              }
+            }
+          }
         }
         // Le opere di terze parti che il Fluid Engine porta dentro l'APK. L'Apache-2.0 del vetro e
         // la OFL di Inter chiedono che l'avviso viaggi con la distribuzione: un file di licenza in
@@ -1297,66 +1423,6 @@ fun SettingsRoute(
         fluidLicensesSection(
           licences = (FluidEngineLicenses + additionalLicenses).distinctBy { it.name to it.licence },
         )
-      }
-
-      if (section == SettingsSection.Diagnostics) {
-        val localChannelStates = listOf(
-          state.settings.notificationPreferences.homework,
-          state.settings.notificationPreferences.communications,
-          state.settings.notificationPreferences.absences,
-          state.settings.notificationPreferences.grades,
-          state.settings.notificationPreferences.agenda,
-          state.settings.notificationPreferences.notes,
-          state.settings.notificationPreferences.test,
-          state.settings.notificationPreferences.liveTimetable,
-        )
-        item {
-          RuntimeStateCard(
-            runtimeState = state.runtimeState,
-            notificationsEnabled = state.settings.notificationsEnabled,
-            periodicSyncEnabled = state.settings.periodicSyncEnabled,
-            enabledLocalChannels = localChannelStates.count { it },
-            totalLocalChannels = localChannelStates.size,
-            enabledSystemChannels = state.runtimeState.channels.count { it.enabled },
-            totalSystemChannels = state.runtimeState.channels.size,
-            onRequestPermission = {
-              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                allowLeaving()
-                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-              }
-            },
-            onOpenNotificationSettings = {
-              allowLeaving()
-              context.openAppNotificationSettings()
-            },
-          )
-        }
-        items(state.runtimeState.channels, key = { it.id }) { channel ->
-          SettingToggleRow(
-            title = channel.label.ifBlank { channel.id },
-            subtitle = channelSubtitle(channel, state.settings),
-            checked = channelEnabledInSettings(channel.id, state.settings),
-            onCheckedChange = { viewModel.setNotificationCategoryEnabled(channel.id, it) },
-            badge = {
-              FluidButton(
-                text = "Android",
-                onClick = {
-                  allowLeaving()
-                  context.openChannelNotificationSettings(channel.id)
-                },
-                style = FluidButtonStyle.Plain,
-              )
-            },
-          )
-        }
-        item {
-          FluidButton(
-            text = "Invia notifica di test",
-            onClick = viewModel::sendTestNotification,
-            style = FluidButtonStyle.Tinted,
-            fillWidth = true,
-          )
-        }
       }
 
       // Su due pannelli il messaggio sta una volta sola, nella sezione che l'ha prodotto: l'indice
@@ -1519,137 +1585,183 @@ private fun SubjectColorPicker(
 /** La pagina radice della pila delle impostazioni (le altre hanno il nome della sezione). */
 private const val SettingsRootPage = "root"
 
+/**
+ * La larghezza massima di una pagina delle Impostazioni: sono righe con un interruttore o un valore a destra, e su un
+ * pannello largo a colonna sola una riga da 760 dp mette il valore lontano dal suo titolo.
+ */
+private val SettingsContentMaxWidth = 640.dp
+
+/** Quanti pallini di materia mostra la riga «Colori delle materie»: un assaggio, non l'elenco. */
+private const val SubjectSwatchPreviewCount = 5
+
+private const val SubjectCustomisedLabel = "Personalizzato"
+
+/**
+ * Una voce dell'indice: icona nella piastrella, titolo, e a destra lo stato corto ([value]) con un'anteprima facoltativa
+ * ([preview], il pallino dell'accento). Niente sottotitolo descrittivo.
+ *
+ * Con il testo grande ([SettingsAccessoryPlacement.BelowTitle]) valore e anteprima passano nelle `labels` della riga, che
+ * li tiene accanto al titolo se c'e' posto e li manda sotto se no: a destra prendevano la larghezza per primi.
+ */
 @Composable
-private fun RuntimeStateCard(
-  runtimeState: NotificationRuntimeState,
-  notificationsEnabled: Boolean,
-  periodicSyncEnabled: Boolean,
-  enabledLocalChannels: Int,
-  totalLocalChannels: Int,
-  enabledSystemChannels: Int,
-  totalSystemChannels: Int,
-  onRequestPermission: () -> Unit,
-  onOpenNotificationSettings: () -> Unit,
+private fun SettingsIndexRow(
+  title: String,
+  icon: ImageVector,
+  value: SettingsIndexValue?,
+  preview: (@Composable () -> Unit)?,
+  placement: SettingsAccessoryPlacement,
+  selected: Boolean,
+  disclosure: Boolean,
+  onClick: () -> Unit,
 ) {
-  val isError = notificationsEnabled && (!runtimeState.permissionGranted || !runtimeState.appNotificationsEnabled)
-  FluidCard(
-    highlighted = isError,
-    glass = true,
-  ) {
-    Text(
-      "Diagnostica notifiche",
-      style = MaterialTheme.typography.titleMedium,
-      color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    )
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      FluidStatusBadge(
-        label = if (notificationsEnabled) "APP ATTIVA" else "APP SPENTA",
-        tone = if (notificationsEnabled) FluidTone.Success else FluidTone.Warning,
-      )
-      FluidStatusBadge(
-        label = if (runtimeState.permissionGranted) "PERMESSO CONCESSO" else "PERMESSO NEGATO",
-        tone = if (runtimeState.permissionGranted) FluidTone.Success else FluidTone.Warning,
-      )
-      FluidStatusBadge(
-        label = if (runtimeState.appNotificationsEnabled) "SISTEMA ATTIVO" else "SISTEMA SPENTO",
-        tone = if (runtimeState.appNotificationsEnabled) FluidTone.Success else FluidTone.Warning,
-      )
-      FluidStatusBadge(
-        label = if (periodicSyncEnabled) "SYNC ATTIVA" else "SYNC SPENTA",
-        tone = if (periodicSyncEnabled) FluidTone.Success else FluidTone.Warning,
-      )
-    }
-    Text(
-      "Permesso di sistema: ${if (runtimeState.permissionGranted) "Concesso" else "Negato"}",
-      style = MaterialTheme.typography.bodyMedium
-    )
-    Text(
-      "Notifiche di sistema: ${if (runtimeState.appNotificationsEnabled) "Abilitate" else "Disabilitate"}",
-      style = MaterialTheme.typography.bodyMedium
-    )
-    Text(
-      "Categorie app attive: $enabledLocalChannels/$totalLocalChannels",
-      style = MaterialTheme.typography.bodyMedium
-    )
-    Text(
-      "Canali Android attivi: $enabledSystemChannels/$totalSystemChannels",
-      style = MaterialTheme.typography.bodyMedium
-    )
-    
-    FlowRow(
-      modifier = Modifier.padding(top = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      if (notificationsEnabled && !runtimeState.permissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        FluidButton(
-          text = "Richiedi permesso",
-          onClick = onRequestPermission,
-          style = FluidButtonStyle.Tinted,
-        )
+  val accessory: (@Composable () -> Unit)? = if (value == null && preview == null) {
+    null
+  } else {
+    {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        preview?.invoke()
+        value?.let { FluidStatusBadge(it.label, tone = it.tone) }
       }
-      FluidButton(
-        text = "Impostazioni Android",
-        onClick = onOpenNotificationSettings,
-        style = FluidButtonStyle.Tinted,
-      )
     }
-    if (notificationsEnabled && !runtimeState.appNotificationsEnabled) {
+  }
+  FluidListRow(
+    title = title,
+    subtitle = "",
+    leading = { FluidIcon(icon, contentDescription = null) },
+    labels = if (placement == SettingsAccessoryPlacement.BelowTitle) accessory else null,
+    badge = if (placement == SettingsAccessoryPlacement.Trailing) accessory else null,
+    selected = selected,
+    disclosure = disclosure,
+    onClick = onClick,
+  )
+}
+
+/** Il pallino della sessione del registro: respira finche' la sessione e' viva, si ferma e diventa rosso se scade. */
+@Composable
+private fun SessionStatusMark(health: SessionHealth, showLabel: Boolean) {
+  val color = when (health) {
+    SessionHealth.Active -> MaterialTheme.colorScheme.primary
+    SessionHealth.SignedOut -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> MaterialTheme.colorScheme.error
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    FluidLiveDot(
+      color = color,
+      pulsing = health.live,
+      contentDescription = if (showLabel) null else health.label,
+    )
+    if (showLabel) {
       Text(
-        "Vai nelle impostazioni di Android per riabilitare le notifiche dell'app.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.padding(top = 8.dp)
+        text = health.label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
       )
     }
   }
 }
 
+/** Il colore d'accento in uso, come un pallino fermo: si aggiorna da solo perche' legge il tema vivo. */
 @Composable
-private fun SettingToggleRow(
-  title: String,
-  subtitle: String,
-  checked: Boolean,
-  onCheckedChange: (Boolean) -> Unit,
-  enabled: Boolean = true,
-  icon: @Composable (() -> Unit)? = null,
-  badge: @Composable (() -> Unit)? = null,
-) {
+private fun AccentDot() {
+  FluidLiveDot(color = MaterialTheme.colorScheme.primary, size = 12.dp, pulsing = false)
+}
+
+/**
+ * L'anteprima in testa ad Aspetto: un voto, un blocco dell'orario e una pillola di vetro, disegnati con il tema vivo.
+ *
+ * Non ha stato suo: tema, accento, AMOLED e intensita' del vetro arrivano dal tema dell'app, che cambia al tocco, quindi
+ * l'anteprima cambia nello stesso fotogramma della pagina intorno.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearancePreview() {
+  val subject = SubjectKeys.familyLabel(SubjectKeys.Matematica) ?: "Matematica"
   FluidCard(
-    modifier = Modifier
-      .semantics(mergeDescendants = true) {}
-      .toggleable(
-        value = checked,
-        enabled = enabled,
-        role = Role.Switch,
-        onValueChange = onCheckedChange,
-      ),
     glass = true,
+    animatePress = false,
+    modifier = Modifier.semantics(mergeDescendants = true) {},
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
+    Text(
+      text = "Anteprima",
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FlowRow(
+      modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      icon?.invoke()
-      Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      GradePill(value = "8½", numericValue = 8.5)
+      SubjectBlock(subject = subject) {
+        Text(text = "8:00 – 9:00", style = MaterialTheme.typography.labelMedium)
+        Text(text = subject, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
       }
-      badge?.invoke()
-      // Un interruttore vero, non decorativo (engine 3.0.4): il pomello si prende e si trascina. Un
-      // tocco altrove sulla card commuta come prima.
-      FluidSwitch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
+      FluidGlassBadge(text = "Oggi")
+    }
+  }
+}
+
+/**
+ * «Avanzate e test», chiusa di serie in fondo a Notifiche: lo stato in una fila di pillole, le categorie dell'app in
+ * un elenco solo, i rimandi ad Android e la notifica di test.
+ *
+ * Sostituisce la vecchia pagina di diagnostica: una card con quattro pillole MAIUSCOLE e quattro righe che dicevano le
+ * stesse cose, poi una card per canale con «Canale Android abilitato / categoria app attiva.».
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NotificationsAdvancedGroup(
+  settings: AppSettings,
+  runtimeState: NotificationRuntimeState,
+  onCategoryChange: (String, Boolean) -> Unit,
+  onRequestPermission: () -> Unit,
+  onOpenAndroidSettings: () -> Unit,
+  onSendTest: () -> Unit,
+) {
+  val pills = notificationHealthPills(
+    notificationsEnabled = settings.notificationsEnabled,
+    permissionGranted = runtimeState.permissionGranted,
+    systemEnabled = runtimeState.appNotificationsEnabled,
+    periodicSyncEnabled = settings.periodicSyncEnabled,
+    enabledChannels = runtimeState.channels.count { it.enabled },
+    totalChannels = runtimeState.channels.size,
+  )
+  val needsAttention = pills.any { it.tone == FluidTone.Warning }
+  FluidDisclosureGroup(
+    title = "Avanzate e test",
+    state = rememberFluidDisclosureState(initiallyExpanded = false),
+    summary = if (needsAttention) "Da sistemare" else "Tutto ok",
+    leading = { FluidIcon(FluidIcons.Tune, contentDescription = null) },
+    modifier = Modifier.testTag("notifications_advanced"),
+  ) {
+    FlowRow(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      pills.forEach { FluidStatusBadge(it.label, tone = it.tone) }
+    }
+    runtimeState.channels.forEach { channel ->
+      FluidListDivider()
+      FluidToggleRow(
+        title = channel.label.ifBlank { channel.id },
+        subtitle = if (channel.enabled) "" else "Bloccato da Android",
+        checked = channelEnabledInSettings(channel.id, settings),
+        onCheckedChange = { onCategoryChange(channel.id, it) },
       )
+    }
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (settings.notificationsEnabled && !runtimeState.permissionGranted &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+      ) {
+        FluidButton(text = "Richiedi permesso", onClick = onRequestPermission, style = FluidButtonStyle.Tinted, fillWidth = true)
+      }
+      FluidButton(text = "Impostazioni Android", onClick = onOpenAndroidSettings, style = FluidButtonStyle.Plain, fillWidth = true)
+      FluidButton(text = "Invia notifica di test", onClick = onSendTest, style = FluidButtonStyle.Tinted, fillWidth = true)
     }
   }
 }
@@ -1689,31 +1801,10 @@ private fun channelEnabledInSettings(
   }
 }
 
-private fun channelSubtitle(
-  channel: NotificationChannelStatus,
-  settings: AppSettings,
-): String {
-  val system = if (channel.enabled) "abilitato" else "disabilitato"
-  val app = if (channelEnabledInSettings(channel.id, settings)) "categoria app attiva" else "categoria app disattivata"
-  return "Canale Android $system / $app."
-}
-
 private fun Context.openAppNotificationSettings() {
   val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
       .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-  } else {
-    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-      .setData(Uri.parse("package:$packageName"))
-  }
-  startSettingsActivity(intent)
-}
-
-private fun Context.openChannelNotificationSettings(channelId: String) {
-  val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-      .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-      .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
   } else {
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
       .setData(Uri.parse("package:$packageName"))

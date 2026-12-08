@@ -45,12 +45,29 @@ internal object WidgetMetrics {
 
   /** Da questa larghezza le righe stanno su due colonne: la cella di un widget largo su un tablet. */
   val TwoColumnWidth: Dp = 440.dp
+
+  /**
+   * La parte di una colonna occupata dal testo a scala 1×: di [TwoColumnWidth] meno il padding del
+   * widget e lo spazio fra le colonne restano ~204 dp per colonna, di cui ~60 non crescono col
+   * carattere (padding della riga, tessera dell'icona, spazi). Il resto cresce con il `fontScale`.
+   */
+  val ColumnTextWidth: Dp = 144.dp
+
+  /**
+   * La larghezza da cui le due colonne non si schiacciano alla scala caratteri [fontScale]: a 1×
+   * [TwoColumnWidth]; sopra, ogni colonna chiede in piu' il testo cresciuto (a 2× ~728 dp, cioe'
+   * niente doppia colonna su quasi nessun tablet in verticale: meglio una colonna leggibile).
+   */
+  fun twoColumnWidth(fontScale: Float): Dp {
+    val scale = if (fontScale.isFinite() && fontScale > 1f) fontScale else 1f
+    return TwoColumnWidth + ColumnTextWidth * ((scale - 1f) * 2f)
+  }
 }
 
 /**
  * Traduce la cella concessa dal launcher e la scala caratteri di sistema nel budget ufficiale
  * di `:engine-widget`, scegliendo due colonne quando la cella non e' compatta ed e' larga almeno
- * [WidgetMetrics.TwoColumnWidth] e ripiegando su riga singola compatta se un launcher concede una
+ * [WidgetMetrics.twoColumnWidth] alla scala caratteri attiva e ripiegando su riga singola compatta se un launcher concede una
  * cella `stacked` troppo bassa per la scala caratteri attiva.
  */
 internal fun resolveWidgetLayout(
@@ -76,7 +93,7 @@ internal fun resolveWidgetLayout(
   val compactStackedRow = engine.stacked && !fitsTwoLineStackedRow(size, engine, scale)
   return WidgetLayout(
     engine = engine,
-    columns = if (!engine.compact && size.width >= WidgetMetrics.TwoColumnWidth) 2 else 1,
+    columns = if (!engine.compact && size.width >= WidgetMetrics.twoColumnWidth(scale)) 2 else 1,
     compactStackedRow = compactStackedRow,
   )
 }

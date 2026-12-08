@@ -13,14 +13,3 @@ internal const val AnalyticsRouteName = "analytics"
 
 /** La rotta della Scheda Materia [subjectKey], con la chiave codificata come un solo segmento. */
 internal fun subjectRoute(subjectKey: String): String = "subject/${encodeAppLinkArgument(subjectKey)}"
-
-/**
- * La rotta da cui Aria legge il contesto di base quando la pagina non ne ha pubblicato uno suo.
- *
- * `AriaRouteContexts.forRoute` non conosce ancora la Scheda Materia ne' Andamento e le porterebbe
- * nel ripiego di Home («Oggi»): tutte e due parlano di voti e medie, quindi partono dal contesto Voti.
- */
-internal fun ariaContextRoute(route: String?): String? = when (normalizeRoute(route)) {
-  "subject", AnalyticsRouteName -> "grades"
-  else -> route
-}

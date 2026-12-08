@@ -103,6 +103,30 @@ internal object CieNavigationPolicy {
     }
   }
 
+  /** I nomi dei tre passi del flusso guidato, nell'ordine di [cieStepIndex]. */
+  val StepLabels: List<String> = listOf("Portale", "Ministero", "CieID")
+
+  /**
+   * Il passo del flusso CIE di una pagina, in `0..2`: `0` il portale Spaggiari (anche prima che la prima pagina
+   * arrivi, o per un indirizzo che non e' della federazione), `1` il Ministero dell'Istruzione, `2` CieID.
+   *
+   * E' il passo della pagina, non del flusso: al ritorno da CieID la federazione ripassa dal portale per la
+   * consegna, e chi mostra il progresso tiene il massimo raggiunto ([cieStepReached]).
+   */
+  fun cieStepIndex(url: String?): Int {
+    val host = url?.let(::parse)?.takeIf { it.scheme == "https" || it.scheme == "http" }?.host
+      ?.lowercase(Locale.ROOT) ?: return 0
+    return when {
+      !hostPattern.matches(host) -> 0
+      inDomain(host, "servizicie.interno.gov.it") -> 2
+      inDomain(host, "istruzione.it") -> 1
+      else -> 0
+    }
+  }
+
+  /** Il passo da mostrare: non torna mai indietro quando la consegna finale ripassa dal portale. */
+  fun cieStepReached(previous: Int, url: String?): Int = maxOf(previous.coerceIn(0, 2), cieStepIndex(url))
+
   /** Scheme, host and explicit port (never path, query or fragment), reduced to a safe alphabet. */
   fun targetOf(value: String?): String {
     val uri = value?.let(::parse) ?: return hostOf(value)

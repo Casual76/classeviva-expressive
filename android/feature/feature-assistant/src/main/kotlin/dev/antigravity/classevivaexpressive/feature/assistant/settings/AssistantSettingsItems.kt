@@ -31,9 +31,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudUpload
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
-import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
-import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
@@ -71,7 +69,7 @@ fun LazyListScope.assistantSettingsItems(
           },
           subtitle = when {
             state.status == null -> "Verifico il collegamento sul dispositivo."
-            entry.enabled -> "Le domande e gli strumenti del registro passano da PampAI. Chiavi, modelli e cronologia restano in PampAI."
+            entry.enabled -> "Collegata a PampAI sul dispositivo"
             else -> entry.note ?: "Apri PampAI per completare la configurazione."
           },
           leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
@@ -83,13 +81,6 @@ fun LazyListScope.assistantSettingsItems(
               )
             }
           },
-        )
-        FluidListDivider()
-        FluidListRow(
-          title = "Aggiorna stato",
-          subtitle = if (state.checking) "Verifica in corso…" else "Controlla se PampAI è installata e pronta.",
-          leading = { FluidIcon(FluidIcons.Refresh, contentDescription = null) },
-          onClick = if (state.checking) null else viewModel::refreshStatus,
         )
       }
 
@@ -110,9 +101,9 @@ fun LazyListScope.assistantSettingsItems(
         )
       }
 
-      FluidSectionFootnote(
-        "Aria è l'assistente delle app Pampa e vive in PampAI. ClasseViva Expressive espone i dati del registro a PampAI solo sul dispositivo, con verifica crittografica della firma.",
-      )
+      // Lo stato si aggiorna da solo al ritorno nell'app (ON_RESUME) e col trascinamento della pagina: la riga
+      // «Aggiorna stato» faceva a mano la stessa cosa.
+      FluidSectionFootnote("Chiavi, modelli e cronologia restano in PampAI.")
     }
   }
 

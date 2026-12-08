@@ -5,11 +5,14 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import java.time.LocalDate
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -226,6 +229,178 @@ class SchoolWidgetMapperTest {
 
     assertEquals(listOf("open"), model.upcoming.map { it.id })
   }
+
+  @Test
+  fun map_onlyGradesAndCircularsWithoutUpcomingStillProducesActionableSignals() {
+    val snapshot = DashboardSnapshot(
+      unseenGrades = listOf(grade(id = "g1", subject = "MATEMATICA", value = "8.5")),
+      unreadCommunications = listOf(communication(id = "c1", title = "Uscita anticipata", sender = "Dirigenza")),
+      pendingAbsenceJustificationsCount = 2,
+    )
+
+    val model = SchoolWidgetMapper.map(snapshot, SchoolWidgetPreferences(), hasSession = true, today = today, now = LocalTime.of(18, 0))
+
+    assertEquals(WidgetStatus.CONTENT, model.status)
+    assertTrue(model.upcoming.isEmpty())
+    assertEquals(
+      listOf(WidgetSignalKind.GRADE, WidgetSignalKind.COMMUNICATION, WidgetSignalKind.ABSENCE),
+      model.signals.map { it.kind },
+    )
+    assertEquals("Matematica · 8,5", model.signals[0].headline)
+    assertEquals("Matematica", model.signals[0].title)
+    assertEquals("8,5", model.signals[0].trailing)
+    assertEquals("classevivaexpressive://open/grades?gradeId=g1", model.signals[0].deepLink)
+    assertEquals("Uscita anticipata", model.signals[1].headline)
+    assertEquals("2 assenze da giustificare", model.signals[2].headline)
+    assertEquals(2, model.signals[2].count)
+    assertEquals("classevivaexpressive://open/absences", model.signals[2].deepLink)
+  }
+
+  @Test
+  fun map_pendingJustificationsAloneAreContent() {
+    val model = SchoolWidgetMapper.map(
+      DashboardSnapshot(pendingAbsenceJustificationsCount = 1),
+      SchoolWidgetPreferences(),
+      hasSession = true,
+      today = today,
+      now = LocalTime.of(18, 0),
+    )
+
+    assertEquals(WidgetStatus.CONTENT, model.status)
+    assertEquals("1 assenza da giustificare", model.signals.single().headline)
+  }
+
+  @Test
+  fun map_discreetSignalsHideSubjectValueAndTitle() {
+    val snapshot = DashboardSnapshot(
+      unseenGrades = listOf(grade(id = "g1", subject = "Matematica", value = "4")),
+      unreadCommunications = listOf(communication(id = "c1", title = "Provvedimento", sender = "Dirigenza")),
+    )
+
+    val model = SchoolWidgetMapper.map(
+      snapshot,
+      SchoolWidgetPreferences(privacyMode = WidgetPrivacyMode.DISCREET),
+      hasSession = true,
+      today = today,
+    )
+
+    assertEquals(listOf("Voto da aprire", "Comunicazione da leggere"), model.signals.map { it.headline })
+    assertFalse(model.signals.any { "4" == it.trailing || it.subtitle.contains("Dirigenza") })
+  }
+
+  @Test
+  fun map_signalTogglesAreRespected() {
+    val snapshot = DashboardSnapshot(
+      unseenGrades = listOf(grade(id = "g1", subject = "Matematica", value = "8")),
+      unreadCommunications = listOf(communication(id = "c1", title = "Circolare", sender = "Segreteria")),
+    )
+
+    val model = SchoolWidgetMapper.map(
+      snapshot,
+      SchoolWidgetPreferences(showGrades = false, showCommunications = false),
+      hasSession = true,
+      today = today,
+      now = LocalTime.of(18, 0),
+    )
+
+    assertTrue(model.signals.isEmpty())
+    assertEquals(WidgetStatus.EMPTY, model.status)
+  }
+
+  @Test
+  fun lessonLine_currentLessonShowsSubjectAndEndTime() {
+    val model = SchoolWidgetMapper.map(
+      DashboardSnapshot(todayLessons = timetable()),
+      SchoolWidgetPreferences(),
+      hasSession = true,
+      today = today,
+      now = LocalTime.of(8, 30),
+    )
+
+    val line = model.currentLessonLine!!
+    assertTrue(line.isCurrent)
+    assertEquals("Ora: Matematica · fino 09:00", line.text)
+    assertEquals("Ora: Matematica", line.label)
+    assertEquals("fino 09:00", line.timeLabel)
+    assertEquals(LocalTime.of(9, 0), line.validUntil)
+    assertEquals("classevivaexpressive://open/lessons", line.deepLink)
+    assertEquals("a lesson alone is something to show", WidgetStatus.CONTENT, model.status)
+  }
+
+  @Test
+  fun lessonLine_betweenLessonsShowsTheNextOne() {
+    val line = SchoolWidgetMapper.lessonLine(timetable(), today, LocalTime.of(9, 30))!!
+
+    assertFalse(line.isCurrent)
+    assertEquals("Prossima: Fisica · 10:05", line.text)
+    assertEquals(LocalTime.of(10, 5), line.validUntil)
+  }
+
+  @Test
+  fun lessonLine_lessonStartingNowIsCurrentAndEndsByDuration() {
+    val line = SchoolWidgetMapper.lessonLine(timetable(), today, LocalTime.of(10, 5))!!
+
+    assertTrue(line.isCurrent)
+    assertEquals("Ora: Fisica · fino 11:05", line.text)
+  }
+
+  @Test
+  fun lessonLine_beforeSchoolShowsFirstLessonAndAfterSchoolNothing() {
+    assertEquals(
+      "Prossima: Matematica · 08:00",
+      SchoolWidgetMapper.lessonLine(timetable(), today, LocalTime.of(7, 10))?.text,
+    )
+    assertNull(SchoolWidgetMapper.lessonLine(timetable(), today, LocalTime.of(11, 5)))
+  }
+
+  @Test
+  fun lessonLine_ignoresOtherDaysAndUnparseableTimes() {
+    val lessons = listOf(
+      lesson("old", "Storia", "2026-06-22", "08:00", endTime = "09:00"),
+      lesson("broken", "Arte", today.toString(), "", endTime = null),
+    )
+
+    assertNull(SchoolWidgetMapper.lessonLine(lessons, today, LocalTime.of(8, 30)))
+  }
+
+  @Test
+  fun lessonLine_discreetHidesSubjectAndTeacher() {
+    val line = SchoolWidgetMapper.lessonLine(timetable(), today, LocalTime.of(8, 30), WidgetPrivacyMode.DISCREET)!!
+
+    assertEquals("Ora: lezione in corso · fino 09:00", line.text)
+    assertEquals("", line.subtitle)
+  }
+
+  @Test
+  fun readableLabels_lowercaseShoutedSubjectsAndUseDecimalComma() {
+    assertEquals("Lingua e letteratura italiana", readableSubject("LINGUA E LETTERATURA ITALIANA"))
+    assertEquals("Fisica", readableSubject("Fisica"))
+    assertEquals("8,5", readableGradeValue("8.5"))
+    assertEquals("7½", readableGradeValue("7½"))
+    assertEquals("6+", readableGradeValue("6+"))
+  }
+
+  private fun timetable(): List<Lesson> = listOf(
+    lesson("l1", "MATEMATICA", today.toString(), "08:00", endTime = "09:00", teacher = "Rossi"),
+    lesson("l2", "Fisica", today.toString(), "10:05", endTime = null),
+  )
+
+  private fun lesson(
+    id: String,
+    subject: String,
+    date: String,
+    time: String,
+    endTime: String?,
+    teacher: String? = null,
+  ): Lesson = Lesson(
+    id = id,
+    subject = subject,
+    date = date,
+    time = time,
+    durationMinutes = 60,
+    teacher = teacher,
+    endTime = endTime,
+  )
 
   private fun agenda(
     id: String,

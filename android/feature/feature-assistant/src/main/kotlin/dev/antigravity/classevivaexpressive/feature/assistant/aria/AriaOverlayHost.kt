@@ -7,14 +7,11 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,12 +23,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -44,15 +39,17 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistConsentState
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistEntry
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileSource
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileTypes
-import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistPage
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAria
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaState
+import dev.antigravity.fluidengine.aiui.chat.FluidAssistFileDisclosure
+import dev.antigravity.fluidengine.aiui.chat.FluidComposerPagePill
+import dev.antigravity.fluidengine.aiui.chat.FluidComposerPill
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleAction
+import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSheet
@@ -64,9 +61,9 @@ import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.icons.AttachFile
-import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Description
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Info
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -78,7 +75,6 @@ import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.security.MessageDigest
-import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -232,6 +228,11 @@ fun BoxScope.AriaOverlayHost(
     navigator.open(request.page, request.itemId)
   }
 
+  val pageConsentDenied = status?.pageConsent == AiAssistConsentState.Denied
+  val hasAttachmentOrNotice = attachedFile != null || isPreparingAttachment || attachmentNotice != null
+  val effectiveIncludePage = includePage && !pageConsentDenied && !hasAttachmentOrNotice
+  val openWhatAriaSees: () -> Unit = { showWhatAriaSees = true }
+
   FluidAskAria(
     state = ariaState,
     turn = turn,
@@ -249,118 +250,61 @@ fun BoxScope.AriaOverlayHost(
     onNewChat = { viewModel.closeOrNewChat(preserveAttachmentNotice = fixedAttachmentMode) },
     suggestions = pageContext.suggestions,
     onAdd = { showWhatAriaSees = true },
+    // W5-B · Il vassoio parla: con un file, un solo chip compatto (icona del tipo, nome, pagine e peso);
+    // senza file, la pillola «Questa pagina» dell'engine, per vedere subito cosa passa ad Aria ed
+    // escluderlo con un tocco.
     tray = when {
       isPreparingAttachment -> {
         {
-          Row(
-            modifier = Modifier
-              .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(999.dp),
-              )
-              .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            FluidIcon(FluidIcons.Description, contentDescription = null)
-            Text(
-              text = "Preparazione allegato…",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            FluidCapsuleAction(
-              icon = FluidIcons.Close,
-              contentDescription = "Annulla allegato",
-              onClick = viewModel::clearAttachedFile,
-              size = 28.dp,
-            )
-          }
+          FluidComposerPill(
+            icon = FluidIcons.Description,
+            label = "Preparazione allegato…",
+            onClick = viewModel::clearAttachedFile,
+            removeDescription = "Annulla allegato",
+          )
         }
       }
       attachedFile != null -> {
         val file = attachedFile!!
         {
-          Row(
-            modifier = Modifier
-              .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(999.dp),
-              )
-              .padding(
-                start = 10.dp,
-                end = if (fixedAttachmentMode) 10.dp else 4.dp,
-                top = 4.dp,
-                bottom = 4.dp,
-              ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            FluidIcon(FluidIcons.Description, contentDescription = null)
-            Text(
-              text = file.name,
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            if (!fixedAttachmentMode) {
-              FluidCapsuleAction(
-                icon = FluidIcons.Close,
-                contentDescription = "Rimuovi allegato",
-                onClick = viewModel::clearAttachedFile,
-                size = 28.dp,
-              )
-            }
-          }
+          FluidComposerPill(
+            icon = ariaAttachmentIcon(file.mimeType),
+            label = ariaAttachmentChipLabel(file),
+            // Nel visore il file non si toglie: un tocco mostra «Cosa vede Aria».
+            onClick = if (fixedAttachmentMode) openWhatAriaSees else { { viewModel.clearAttachedFile() } },
+            accent = true,
+            removable = !fixedAttachmentMode,
+            removeDescription = "Rimuovi allegato",
+          )
         }
       }
       attachmentNotice != null -> {
         {
-          Row(
-            modifier = Modifier
-              .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(999.dp),
-              )
-              .padding(
-                start = 10.dp,
-                end = if (fixedAttachmentMode) 10.dp else 4.dp,
-                top = 4.dp,
-                bottom = 4.dp,
-              ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            FluidIcon(FluidIcons.Description, contentDescription = null)
-            Text(
-              text = if (fixedAttachmentMode) "File non disponibile per Aria" else "Allegato non caricato",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.error,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            if (!fixedAttachmentMode) {
-              FluidCapsuleAction(
-                icon = FluidIcons.Close,
-                contentDescription = "Ignora avviso allegato",
-                onClick = viewModel::clearAttachmentNotice,
-                size = 28.dp,
-              )
-            }
-          }
+          FluidComposerPill(
+            icon = FluidIcons.Info,
+            label = if (fixedAttachmentMode) "File non disponibile per Aria" else "Allegato non caricato",
+            onClick = openWhatAriaSees,
+            removable = false,
+          )
+        }
+      }
+      !fixedAttachmentMode && !pageConsentDenied -> {
+        {
+          FluidComposerPagePill(
+            title = pageContext.page.title,
+            included = effectiveIncludePage,
+            onIncludedChange = viewModel::setIncludePage,
+            onShowContents = openWhatAriaSees,
+          )
         }
       }
       else -> null
     },
     details = if (needsUpdateAction) {
       {
+        // L'errore sopra dice gia' che PampAI va aggiornata: qui basta il verbo (F9.11, W5-B).
         FluidButton(
-          text = "Aggiorna PampAI",
+          text = AriaRecoveryCopy.UpdateAfterError,
           onClick = { viewModel.triggerUnavailableAction(AiAssistEntry.ActionUpdate) },
           style = FluidButtonStyle.Tinted,
           size = FluidButtonSize.Small,
@@ -381,7 +325,7 @@ fun BoxScope.AriaOverlayHost(
     },
   )
 
-  // Host dedicato per i fogli e gli avvisi di Aria («Cosa vede Aria» e «Installa o aggiorna PampAI»):
+  // Host dedicato per i fogli e gli avvisi di Aria («Cosa vede Aria» e l'avviso di Pampa Store):
   // se passato dal chiamante (`MainApp`) viene montato sopra il contenitore oscurato per TalkBack;
   // altrimenti resta incapsulato qui.
   val localModalHostState = rememberFluidGlassModalHostState()
@@ -393,11 +337,8 @@ fun BoxScope.AriaOverlayHost(
       detents = setOf(FluidSheetDetent.Medium),
       paneTitle = "Cosa vede Aria",
     ) {
-      val pageConsentDenied = status?.pageConsent == AiAssistConsentState.Denied
       val currentFile = attachedFile
       val currentNotice = attachmentNotice
-      val hasAttachmentOrNotice = currentFile != null || isPreparingAttachment || currentNotice != null
-      val effectiveIncludePage = includePage && !pageConsentDenied && !hasAttachmentOrNotice
       Column(
         modifier = Modifier
           .then(
@@ -410,80 +351,47 @@ fun BoxScope.AriaOverlayHost(
           .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Text(
-          text = "Cosa vede Aria",
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        FluidListGroup {
-          if (!fixedAttachmentMode) {
-            val page = pageContext.page
-            val maxFormatted = String.format(Locale.ITALY, "%,d", AiAssistPage.MaxTotalChars)
-            val scopeNote = when {
-              currentNotice != null -> "Allegato non caricato: ignora l'avviso per inviare la pagina"
-              hasAttachmentOrNotice -> "Con un file allegato la pagina non viene inviata"
-              pageConsentDenied -> "Hai negato l'invio della pagina in PampAI"
-              pageContext.untrusted -> "${page.length} caratteri su $maxFormatted · solo lettura del registro"
-              else -> "${page.length} caratteri su $maxFormatted: passa solo con la domanda"
-            }
-            FluidToggleRow(
-              title = "La pagina «${page.title}»",
-              checked = effectiveIncludePage,
-              onCheckedChange = viewModel::setIncludePage,
-              subtitle = scopeNote,
-              enabled = !pageConsentDenied && !hasAttachmentOrNotice,
-            )
-            FluidListDivider()
-          }
-          when {
-            isPreparingAttachment -> {
+        // Con un file il titolo lo porta la scheda dell'engine (FluidAssistFileDisclosure).
+        if (isPreparingAttachment || currentFile == null) {
+          Text(
+            text = "Cosa vede Aria",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+        when {
+          isPreparingAttachment -> {
+            FluidListGroup {
               FluidListRow(
                 title = "Preparazione allegato…",
-                subtitle = if (fixedAttachmentMode) "Attendi un istante…" else "Attendi un istante · tocca per annullare",
+                subtitle = if (fixedAttachmentMode) "Attendi un istante" else "Tocca per annullare",
                 leading = { FluidIcon(FluidIcons.Description, contentDescription = null) },
                 onClick = if (fixedAttachmentMode) null else viewModel::clearAttachedFile,
-              )
-            }
-            currentFile != null -> {
-              FluidListRow(
-                title = currentFile.name,
-                subtitle = if (fixedAttachmentMode) {
-                  "File aperto nel visore · inviato ad Aria con la domanda"
-                } else {
-                  "Allegato pronto per la domanda · tocca per rimuovere"
-                },
-                leading = { FluidIcon(FluidIcons.Description, contentDescription = null) },
-                onClick = if (fixedAttachmentMode) null else viewModel::clearAttachedFile,
-              )
-            }
-            fixedAttachmentMode -> {
-              FluidListRow(
-                title = pageContext.page.title,
-                subtitle = "File aperto nel visore",
-                leading = { FluidIcon(FluidIcons.Description, contentDescription = null) },
-              )
-            }
-            else -> {
-              FluidListRow(
-                title = "Allega un file…",
-                subtitle = "PDF, immagini o testo inviati ad Aria in modo sicuro",
-                leading = { FluidIcon(FluidIcons.AttachFile, contentDescription = null) },
-                onClick = {
-                  allowLeaving()
-                  runCatching { documentPickerLauncher.launch(arrayOf("*/*")) }
-                },
               )
             }
           }
-        }
-        currentNotice?.let { notice ->
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+          // Con un file: la scheda dell'engine dice tutto (nome, peso, forma, pagine, costo, dove va).
+          currentFile != null -> {
+            FluidAssistFileDisclosure(facts = ariaFileFacts(currentFile, status))
+            if (!fixedAttachmentMode) {
+              FluidButton(
+                text = "Rimuovi allegato",
+                onClick = viewModel::clearAttachedFile,
+                style = FluidButtonStyle.Plain,
+                size = FluidButtonSize.Small,
+                fillWidth = true,
+              )
+            }
+          }
+
+          currentNotice != null -> {
             FluidInlineMessage(
-              message = notice.message,
+              message = currentNotice.message,
               tone = FluidTone.Warning,
             )
-            val action = notice.action
-            val actionLabel = notice.actionLabel
+            val action = currentNotice.action
+            val actionLabel = currentNotice.actionLabel
             if (action != null && actionLabel != null) {
               FluidButton(
                 text = actionLabel,
@@ -503,33 +411,57 @@ fun BoxScope.AriaOverlayHost(
               )
             }
           }
+
+          fixedAttachmentMode -> {
+            FluidListGroup {
+              FluidListRow(
+                title = pageContext.page.title,
+                subtitle = "Il file aperto nel visore, con la domanda",
+                leading = { FluidIcon(FluidIcons.Description, contentDescription = null) },
+              )
+            }
+          }
+
+          // Con la pagina: l'interruttore, l'anteprima richiudibile e una riga di trasparenza.
+          else -> {
+            FluidListGroup {
+              FluidToggleRow(
+                title = "La pagina «${pageContext.page.title}»",
+                checked = effectiveIncludePage,
+                onCheckedChange = viewModel::setIncludePage,
+                subtitle = if (pageConsentDenied) "Permesso negato in PampAI" else "",
+                enabled = !pageConsentDenied,
+              )
+              FluidListDivider()
+              FluidListRow(
+                title = "Allega un file…",
+                subtitle = "PDF, foto o testo",
+                leading = { FluidIcon(FluidIcons.AttachFile, contentDescription = null) },
+                onClick = {
+                  allowLeaving()
+                  runCatching { documentPickerLauncher.launch(arrayOf("*/*")) }
+                },
+              )
+            }
+            if (effectiveIncludePage) {
+              FluidDisclosureGroup(title = "Anteprima della pagina") {
+                Text(
+                  text = pageContext.page.preview(),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.fillMaxWidth(),
+                )
+              }
+            }
+            FluidSectionFootnote(
+              ariaPageTransparencyLine(
+                included = effectiveIncludePage,
+                consentDenied = pageConsentDenied,
+                untrusted = pageContext.untrusted,
+              ),
+            )
+          }
         }
-        val outline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-        Text(
-          text = when {
-            isPreparingAttachment -> "Preparazione dell'allegato in corso: la pagina non parte."
-            currentNotice != null && fixedAttachmentMode -> "Questo file non può essere letto da Aria con la configurazione attuale di PampAI."
-            currentNotice != null -> "L'allegato non è stato caricato: rimuovi l'avviso per inviare una domanda sulla pagina."
-            currentFile != null -> "Con un file allegato la pagina non parte: Aria riceve solo la domanda e «${currentFile.name}»."
-            fixedAttachmentMode -> "Aria riceve solo la domanda e il file aperto nel visore."
-            pageConsentDenied -> "La pagina non parte: hai negato il permesso in PampAI."
-            effectiveIncludePage -> pageContext.page.preview()
-            else -> "La pagina non parte: Aria riceve solo la domanda."
-          },
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, outline, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        )
-        FluidSectionFootnote(
-          if ((pageContext.untrusted && effectiveIncludePage) || currentFile != null) {
-            "Contiene testo o file esterni: Aria può leggere il registro, ma non esegue azioni. Le chiavi e i modelli restano in PampAI."
-          } else {
-            "Aria non vede il resto dell'app. Le chiavi e i modelli restano in PampAI."
-          },
-        )
         FluidButton(
           text = "Fatto",
           onClick = { showWhatAriaSees = false },
@@ -543,7 +475,7 @@ fun BoxScope.AriaOverlayHost(
     installHintMessage?.let { hint ->
       FluidAlert(
         onDismissRequest = { installHintMessage = null },
-        title = "Installa o aggiorna PampAI",
+        title = AriaRecoveryCopy.InstallHintTitle,
         message = hint,
         actions = listOf(
           FluidAlertAction("OK", { installHintMessage = null }),
@@ -580,6 +512,17 @@ internal fun reconcilePendingAriaState(
   if (activeRequestId != waiting.id) {
     ariaState.release(waiting.id, restoreDraft = true)
   }
+}
+
+/**
+ * W5-B · L'unica riga di trasparenza del foglio «Cosa vede Aria» quando c'e' una pagina: niente conteggi
+ * tecnici ne' lo stesso concetto ripetuto tre volte, solo che cosa riceve Aria adesso.
+ */
+internal fun ariaPageTransparencyLine(included: Boolean, consentDenied: Boolean, untrusted: Boolean): String = when {
+  consentDenied -> "Aria riceve solo la domanda: la pagina è bloccata in PampAI."
+  !included -> "Aria riceve solo la domanda."
+  untrusted -> "Aria vede questa pagina solo con la domanda e, per il testo esterno, non esegue azioni."
+  else -> "Aria vede questa pagina solo con la domanda, non il resto dell'app."
 }
 
 private const val MAX_STAGE_SNAPSHOT_BYTES: Long = 64L * 1024L * 1024L

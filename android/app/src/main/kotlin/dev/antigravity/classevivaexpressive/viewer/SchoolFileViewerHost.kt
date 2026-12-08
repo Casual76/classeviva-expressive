@@ -37,6 +37,7 @@ import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaHomeMark
 import dev.antigravity.fluidengine.aiui.aria.FluidAskAriaUnavailable
 import dev.antigravity.fluidengine.aiui.aria.rememberFluidAskAriaState
 import dev.antigravity.fluidengine.security.LocalFluidAppLock
+import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenResult
@@ -315,19 +316,25 @@ private fun SchoolFileViewerSheetContent(
     viewerAriaViewModel.attachFile(attached)
   }
 
-  val viewerPageContext = remember(activeFile) {
+  // Il tipo riconosciuto dal visore; finche' il file non e' aperto, quello che dicono MIME ed estensione.
+  val activeKind = activeDoc?.type?.kind ?: FluidFileKind.from(activeFile.mimeType, activeFile.name)
+  val fileCount = request.files.size
+  // Cambiando allegato (scorrendo fra i file) cambiano titolo, righe e spunti: la chiave e' il file attivo.
+  val viewerPageContext = remember(activeFile, activeKind, livePageCount, safeIndex, fileCount) {
     AriaPageContext(
       page = AiAssistPage(
-        title = activeFile.name,
+        title = readableViewerTitle(activeFile.name),
         kind = "viewer_file",
-        lines = emptyList(),
+        lines = viewerAriaContextLines(
+          fileName = activeFile.name,
+          kind = activeKind,
+          pageCount = livePageCount,
+          position = safeIndex,
+          total = fileCount,
+        ),
       ),
       untrusted = true,
-      suggestions = listOf(
-        "Riassumi questo documento",
-        "Quali sono i punti principali?",
-        "Ci sono date o scadenze importanti?",
-      ),
+      suggestions = viewerAriaSuggestions(activeFile.name, activeFile.identity, activeKind),
     )
   }
 
@@ -345,7 +352,8 @@ private fun SchoolFileViewerSheetContent(
 
   FluidViewerResumeProvider(guardedResume) {
     FluidViewerInfoProvider(
-      info = { index -> files.document(index)?.let(::resolveViewerDocumentInfo) },
+      // La barra mostra il nome leggibile; il pannello «Informazioni» conserva quello originale completo.
+      info = { index -> files.document(index)?.let(::resolveViewerDocumentInfo)?.let(::withReadableViewerTitle) },
     ) {
       FluidFileViewer(
         count = files.count,

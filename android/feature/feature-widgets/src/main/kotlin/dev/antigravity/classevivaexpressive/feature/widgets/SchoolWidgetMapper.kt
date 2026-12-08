@@ -5,9 +5,11 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -49,6 +51,46 @@ data class WidgetCommunicationItem(
   val deepLink: String,
 )
 
+/** Cio' che c'e' di nuovo da aprire, nell'ordine in cui il widget lo propone: voti, circolari, assenze. */
+enum class WidgetSignalKind {
+  GRADE,
+  COMMUNICATION,
+  ABSENCE,
+}
+
+/**
+ * Un segnale azionabile gia' pronto per una riga: [headline] e' la forma su una sola riga
+ * («Matematica · 8,5», il titolo della circolare, «2 assenze da giustificare») che il widget piu'
+ * piccolo usa quando non ha posto per titolo e valore separati.
+ */
+data class WidgetSignalItem(
+  val id: String,
+  val kind: WidgetSignalKind,
+  val title: String,
+  val subtitle: String,
+  val trailing: String,
+  val headline: String,
+  val deepLink: String,
+  /** Quanti elementi conta il segnale: 1 per voti e circolari, il totale per le assenze. */
+  val count: Int = 1,
+)
+
+/**
+ * La riga «Ora / Prossima lezione». [text] e' la forma intera («Ora: Matematica · fino 10:05»),
+ * [label] e [timeLabel] le sue due meta' per una riga con titolo e valore a destra. [validUntil] e'
+ * l'orario in cui la riga smette di essere vera (fine della lezione in corso o inizio della
+ * prossima): il widget si ridisegna li'.
+ */
+data class WidgetLessonLine(
+  val isCurrent: Boolean,
+  val text: String,
+  val label: String,
+  val timeLabel: String,
+  val subtitle: String,
+  val validUntil: LocalTime,
+  val deepLink: String,
+)
+
 data class SchoolWidgetModel(
   val status: WidgetStatus,
   val header: String,
@@ -62,6 +104,11 @@ data class SchoolWidgetModel(
   val unseenGradeCount: Int,
   val unreadCommunicationCount: Int,
   val emptyMessage: String,
+  /** Assenze da giustificare: compaiono fra i segnali, senza pillola propria nel piede. */
+  val pendingJustificationCount: Int = 0,
+  /** Voti nuovi, circolari non lette e assenze da giustificare in ordine di priorita'. */
+  val signals: List<WidgetSignalItem> = emptyList(),
+  val currentLessonLine: WidgetLessonLine? = null,
 )
 
 object SchoolWidgetMapper {
@@ -71,6 +118,7 @@ object SchoolWidgetMapper {
     hasSession: Boolean,
     today: LocalDate = LocalDate.now(),
     nowEpochMillis: Long = System.currentTimeMillis(),
+    now: LocalTime = LocalTime.now(),
   ): SchoolWidgetModel {
     if (!hasSession) {
       return SchoolWidgetModel(
@@ -119,7 +167,10 @@ object SchoolWidgetMapper {
       lastSync != null -> "Aggiornato ${formatSyncTime(lastSync)}"
       else -> "Dati non aggiornati"
     }
-    val hasContent = upcoming.isNotEmpty() || unseenGrades.isNotEmpty() || unreadCommunications.isNotEmpty()
+    val pendingJustifications = snapshot.pendingAbsenceJustificationsCount.coerceAtLeast(0)
+    val signals = buildSignals(snapshot, preferences, privacy, today, pendingJustifications)
+    val lessonLine = lessonLine(snapshot.todayLessons, today, now, privacy)
+    val hasContent = upcoming.isNotEmpty() || signals.isNotEmpty() || lessonLine != null
 
     return SchoolWidgetModel(
       status = if (hasContent) WidgetStatus.CONTENT else WidgetStatus.EMPTY,
@@ -134,7 +185,154 @@ object SchoolWidgetMapper {
       unseenGradeCount = snapshot.unseenGrades.size.takeIf { preferences.showGrades } ?: 0,
       unreadCommunicationCount = snapshot.unreadCommunications.size.takeIf { preferences.showCommunications } ?: 0,
       emptyMessage = "Nessun impegno o elemento da leggere nei prossimi giorni.",
+      pendingJustificationCount = pendingJustifications,
+      signals = signals,
+      currentLessonLine = lessonLine,
     )
+  }
+
+  /**
+   * I segnali azionabili nell'ordine di priorita' del widget. Quando non ci sono impegni il primo
+   * diventa la riga principale: e' il motivo per cui il widget ha qualcosa da dire.
+   */
+  private fun buildSignals(
+    snapshot: DashboardSnapshot,
+    preferences: SchoolWidgetPreferences,
+    privacy: WidgetPrivacyMode,
+    today: LocalDate,
+    pendingJustifications: Int,
+  ): List<WidgetSignalItem> = buildList {
+    if (preferences.showGrades) {
+      snapshot.unseenGrades.forEach { grade -> add(grade.toSignal(privacy, today)) }
+    }
+    if (preferences.showCommunications) {
+      snapshot.unreadCommunications.forEach { communication -> add(communication.toSignal(privacy, today)) }
+    }
+    if (pendingJustifications > 0) {
+      val title = if (pendingJustifications == 1) {
+        "1 assenza da giustificare"
+      } else {
+        "$pendingJustifications assenze da giustificare"
+      }
+      add(
+        WidgetSignalItem(
+          id = "absences-pending",
+          kind = WidgetSignalKind.ABSENCE,
+          title = title,
+          subtitle = "Assenze",
+          trailing = "",
+          headline = title,
+          deepLink = WidgetDeepLinks.absences(),
+          count = pendingJustifications,
+        ),
+      )
+    }
+  }
+
+  private fun Grade.toSignal(privacy: WidgetPrivacyMode, today: LocalDate): WidgetSignalItem {
+    val whenLabel = parseDate(date)?.let { dateLabel(today, it) } ?: date
+    return if (privacy == WidgetPrivacyMode.FULL) {
+      val subjectLabel = readableSubject(subject).ifBlank { "Voto" }
+      val value = readableGradeValue(valueLabel)
+      WidgetSignalItem(
+        id = id,
+        kind = WidgetSignalKind.GRADE,
+        title = subjectLabel,
+        subtitle = listOf("Voto nuovo", whenLabel).filter(String::isNotBlank).joinToString(" · "),
+        trailing = value,
+        headline = listOf(subjectLabel, value).filter(String::isNotBlank).joinToString(" · "),
+        deepLink = WidgetDeepLinks.grades(id),
+      )
+    } else {
+      WidgetSignalItem(
+        id = id,
+        kind = WidgetSignalKind.GRADE,
+        title = "Voto da aprire",
+        subtitle = "Voto nuovo",
+        trailing = whenLabel,
+        headline = "Voto da aprire",
+        deepLink = WidgetDeepLinks.grades(id),
+      )
+    }
+  }
+
+  private fun Communication.toSignal(privacy: WidgetPrivacyMode, today: LocalDate): WidgetSignalItem {
+    val whenLabel = parseDate(date)?.let { dateLabel(today, it) } ?: date
+    val safeTitle = if (privacy == WidgetPrivacyMode.FULL) title.trim().ifBlank { "Circolare da leggere" } else "Comunicazione da leggere"
+    return WidgetSignalItem(
+      id = id,
+      kind = WidgetSignalKind.COMMUNICATION,
+      title = safeTitle,
+      subtitle = if (privacy == WidgetPrivacyMode.FULL) sender else "Bacheca",
+      trailing = whenLabel,
+      headline = safeTitle,
+      deepLink = WidgetDeepLinks.communications(pubId = pubId, evtCode = evtCode),
+    )
+  }
+
+  /**
+   * «Ora: Matematica · fino 10:05» se una lezione di oggi e' in corso a [now], altrimenti
+   * «Prossima: Fisica · 10:05» per la prima che deve ancora cominciare; niente a giornata finita.
+   */
+  internal fun lessonLine(
+    lessons: List<Lesson>,
+    today: LocalDate,
+    now: LocalTime,
+    privacy: WidgetPrivacyMode = WidgetPrivacyMode.FULL,
+  ): WidgetLessonLine? {
+    val slots = lessons
+      .filter { lesson -> lesson.date.isBlank() || parseDate(lesson.date) == today }
+      .mapNotNull { lesson ->
+        val start = parseTime(lesson.time) ?: return@mapNotNull null
+        val end = lesson.endTime?.let(::parseTime)
+          ?: start.plusMinutes(lesson.durationMinutes.takeIf { it > 0 }?.toLong() ?: 60L)
+        if (!end.isAfter(start)) return@mapNotNull null
+        Triple(lesson, start, end)
+      }
+      .sortedBy { (_, start, _) -> start }
+    val current = slots.firstOrNull { (_, start, end) -> !now.isBefore(start) && now.isBefore(end) }
+    if (current != null) {
+      val (lesson, _, end) = current
+      val label = if (privacy == WidgetPrivacyMode.FULL) {
+        "Ora: ${readableSubject(lesson.subject).ifBlank { "Lezione" }}"
+      } else {
+        "Ora: lezione in corso"
+      }
+      val timeLabel = "fino ${end.format(TimeFormatter)}"
+      return WidgetLessonLine(
+        isCurrent = true,
+        text = "$label · $timeLabel",
+        label = label,
+        timeLabel = timeLabel,
+        subtitle = lesson.detail(privacy),
+        validUntil = end,
+        deepLink = WidgetDeepLinks.lessons(),
+      )
+    }
+    val next = slots.firstOrNull { (_, start, _) -> start.isAfter(now) } ?: return null
+    val (lesson, start, _) = next
+    val label = if (privacy == WidgetPrivacyMode.FULL) {
+      "Prossima: ${readableSubject(lesson.subject).ifBlank { "Lezione" }}"
+    } else {
+      "Prossima lezione"
+    }
+    val timeLabel = start.format(TimeFormatter)
+    return WidgetLessonLine(
+      isCurrent = false,
+      text = "$label · $timeLabel",
+      label = label,
+      timeLabel = timeLabel,
+      subtitle = lesson.detail(privacy),
+      validUntil = start,
+      deepLink = WidgetDeepLinks.lessons(),
+    )
+  }
+
+  private fun Lesson.detail(privacy: WidgetPrivacyMode): String {
+    if (privacy != WidgetPrivacyMode.FULL) return ""
+    return listOfNotNull(teacher?.trim(), room?.trim()?.let { "Aula $it" })
+      .filter(String::isNotBlank)
+      .joinToString(" · ")
   }
 
   private fun AgendaItem.toWidgetUpcomingItem(
@@ -231,6 +429,8 @@ internal object WidgetDeepLinks {
     open("agenda", "agendaId" to agendaId, "date" to date)
 
   fun homework(homeworkId: String? = null): String = open("homework", "homeworkId" to homeworkId)
+  fun lessons(): String = open("lessons")
+  fun absences(): String = open("absences")
   fun communications(pubId: String? = null, evtCode: String? = null): String =
     open("communications", "tab" to "board", "pubId" to pubId, "evtCode" to evtCode)
 
@@ -251,8 +451,35 @@ private const val HomeworkIdPrefix = "homework-"
 private const val StaleWarningMillis = 24L * 60L * 60L * 1000L
 private val ShortDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")
 
+private val TimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
 private fun parseDate(value: String): LocalDate? {
   return runCatching { LocalDate.parse(value) }.getOrNull()
+}
+
+private fun parseTime(value: String?): LocalTime? {
+  val trimmed = value?.trim().orEmpty()
+  if (trimmed.isEmpty()) return null
+  return runCatching { LocalTime.parse(trimmed) }.getOrNull()
+    ?: runCatching { LocalTime.parse(trimmed.padStart(5, '0')) }.getOrNull()
+}
+
+/**
+ * Il registro scrive spesso le materie tutte maiuscole («MATEMATICA E COMPLEMENTI»): sul widget,
+ * a 13 sp, si leggono meglio in minuscolo con l'iniziale maiuscola. Un nome gia' scritto con le
+ * minuscole resta com'e'.
+ */
+internal fun readableSubject(subject: String): String {
+  val trimmed = subject.trim().replace(Regex("\\s+"), " ")
+  if (trimmed.isEmpty() || trimmed.any(Char::isLowerCase)) return trimmed
+  val lower = trimmed.lowercase()
+  return lower.replaceFirstChar { it.titlecase() }
+}
+
+/** «8.5» diventa «8,5»: i voti si leggono con la virgola. Mezzi voti e segni («7½», «6+») restano. */
+internal fun readableGradeValue(value: String): String {
+  val trimmed = value.trim()
+  return if (Regex("^\\d+\\.\\d+$").matches(trimmed)) trimmed.replace('.', ',') else trimmed
 }
 
 private fun dateLabel(today: LocalDate, date: LocalDate): String {

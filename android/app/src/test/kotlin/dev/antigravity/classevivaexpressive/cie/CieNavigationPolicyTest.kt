@@ -92,4 +92,53 @@ class CieNavigationPolicyTest {
     assertNull(CieNavigationPolicy.providerLabel("https://evil.example/"))
     assertNull(CieNavigationPolicy.providerLabel("not a url"))
   }
+
+  @Test fun cieStepIndexMapsEachFederationProviderToItsGuidedStep() {
+    assertEquals(listOf("Portale", "Ministero", "CieID"), CieNavigationPolicy.StepLabels)
+    // Prima della prima pagina, e per il portale Spaggiari: passo 0.
+    assertEquals(0, CieNavigationPolicy.cieStepIndex(null))
+    assertEquals(0, CieNavigationPolicy.cieStepIndex(CieNavigationPolicy.StartUrl))
+    assertEquals(0, CieNavigationPolicy.cieStepIndex("https://web.spaggiari.eu/auth-p7/app/default/AuthApi4.php"))
+    // Il Ministero, anche dai suoi host fratelli e su HTTP o porta esplicita (com'e' la federazione reale).
+    assertEquals(1, CieNavigationPolicy.cieStepIndex("https://eid.istruzione.it/acs?SAMLResponse=secret"))
+    assertEquals(1, CieNavigationPolicy.cieStepIndex("http://sso.istruzione.it:8443/idgateway"))
+    assertEquals(1, CieNavigationPolicy.cieStepIndex("https://EID.Istruzione.IT/"))
+    // CieID.
+    assertEquals(2, CieNavigationPolicy.cieStepIndex("https://idserver.servizicie.interno.gov.it/idp/login/livello2"))
+    assertEquals(2, CieNavigationPolicy.cieStepIndex("https://idserver.servizicie.interno.gov.it/OpenApp?x=1"))
+  }
+
+  @Test fun cieStepIndexNeverAdvancesForLookalikesOrNonWebUrls() {
+    for (url in listOf(
+      "https://evil-istruzione.it/",
+      "https://istruzione.it.evil.example/",
+      "https://servizicie.interno.gov.it.evil.example/",
+      "https://evil.example/?eid.istruzione.it",
+      "eu.spaggiari.classevivastudente://spid-callback?spidToken=abc",
+      "intent://idserver.servizicie.interno.gov.it/#Intent;end",
+      "not a url",
+      "",
+    )) {
+      assertEquals(url, 0, CieNavigationPolicy.cieStepIndex(url))
+    }
+  }
+
+  @Test fun cieStepReachedKeepsTheFurthestStepWhenTheHandoverReturnsToThePortal() {
+    val ministry = "https://eid.istruzione.it/"
+    val cieId = "https://idserver.servizicie.interno.gov.it/idp/"
+    var step = CieNavigationPolicy.cieStepReached(0, CieNavigationPolicy.StartUrl)
+    assertEquals(0, step)
+    step = CieNavigationPolicy.cieStepReached(step, ministry)
+    assertEquals(1, step)
+    step = CieNavigationPolicy.cieStepReached(step, cieId)
+    assertEquals(2, step)
+    // Al ritorno la federazione ripassa da Ministero e portale per la consegna: il passo non torna indietro.
+    step = CieNavigationPolicy.cieStepReached(step, ministry)
+    assertEquals(2, step)
+    step = CieNavigationPolicy.cieStepReached(step, portal)
+    assertEquals(2, step)
+    // Un valore fuori scala non esce mai da 0..2.
+    assertEquals(2, CieNavigationPolicy.cieStepReached(7, null))
+    assertEquals(0, CieNavigationPolicy.cieStepReached(-3, null))
+  }
 }

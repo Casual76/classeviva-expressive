@@ -156,7 +156,7 @@ class TracedTool(private val inner: AiTool<AssistantToolContext>) : DelegatingAi
       output.copy(
         result = ToolResultDetails(
           ToolOutcome.UNCERTAIN,
-          error = ToolError("legacy_evidence_unavailable", "Usa registro_dati per copertura, pagine e freschezza verificabili"),
+          error = ToolError(LEGACY_EVIDENCE_CODE, LEGACY_EVIDENCE_MESSAGE),
         ),
       )
     }

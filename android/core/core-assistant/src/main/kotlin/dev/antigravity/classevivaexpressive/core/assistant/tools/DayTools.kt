@@ -8,6 +8,7 @@ import dev.antigravity.fluidengine.ai.tools.Args.double
 import dev.antigravity.fluidengine.ai.tools.Args.int
 import dev.antigravity.fluidengine.ai.tools.Args.str
 import dev.antigravity.fluidengine.ai.tools.Schema
+import dev.antigravity.fluidengine.ai.tools.ToolCard
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
 import dev.antigravity.fluidengine.ai.tools.ToolText
 import java.time.LocalDate
@@ -28,7 +29,39 @@ class GiornataScuolaTool : AiTool<AssistantToolContext> {
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     val date = Dates.parse(args.str("data"), ctx.today) ?: ctx.today
     return ToolText.output(maxChars = 3_500) { day(ctx, date, full = true) }
+      .withCard(dayCard(ctx, date))
   }
+}
+
+/** W5-B · La scheda del riepilogo di un giorno: impegni e compiti (`school/agenda`), o le lezioni (`school/timetable`). */
+private suspend fun dayCard(ctx: AssistantToolContext, date: LocalDate): ToolCard? {
+  val lessons = ctx.lessons.observeLessons().first()
+  val template = ctx.lessons.observeTimetableTemplate().first().withOverridesApplied()
+  val slots = ctx.timetable.getScheduleForDate(date, lessons, template)
+  return SchoolToolCards.daySummary(
+    date = date,
+    agendaItems = ctx.agenda.observeAgenda().first(),
+    homework = ctx.homework.observeHomeworks().first(),
+    slots = slots,
+  )
+}
+
+/**
+ * W5-B · La scheda della settimana: il primo giorno da [start] (entro [days]) che ha impegni o
+ * compiti in scadenza, senza ripetere i compiti gemelli di una riga d'agenda.
+ */
+private suspend fun weekCard(ctx: AssistantToolContext, start: LocalDate, days: Int): ToolCard? {
+  val end = start.plusDays((days - 1).toLong())
+  val agenda = ctx.agenda.observeAgenda().first()
+  val homework = ctx.homework.observeHomeworks().first()
+  // Come il testo della settimana: la domenica non c'e'.
+  val inRange = { raw: String? ->
+    Dates.parseAppDate(raw)?.let { !it.isBefore(start) && !it.isAfter(end) && it.dayOfWeek != java.time.DayOfWeek.SUNDAY } == true
+  }
+  val first = (agenda.filter { inRange(it.date) }.mapNotNull { Dates.parseAppDate(it.date) } +
+    homework.filter { inRange(it.dueDate) }.mapNotNull { Dates.parseAppDate(it.dueDate) }).minOrNull()
+    ?: return null
+  return SchoolToolCards.daySummary(date = first, agendaItems = agenda, homework = homework, slots = emptyList())
 }
 
 /** Le lezioni, gli impegni e i voti di un giorno, come righe. Condiviso con la settimana. */
@@ -105,7 +138,7 @@ class SettimanaScuolaTool : AiTool<AssistantToolContext> {
         blank()
         day(ctx, date, full = false)
       }
-    }
+    }.withCard(weekCard(ctx, start, days))
   }
 }
 

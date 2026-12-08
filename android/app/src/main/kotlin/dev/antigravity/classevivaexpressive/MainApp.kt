@@ -196,7 +196,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
 import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
@@ -219,8 +218,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidTabBadge
 import dev.antigravity.fluidengine.ui.fluid.FluidTabItem
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidConfirmationState
-import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
-import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
 import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Backpack
@@ -240,8 +237,8 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Leaderboard
 import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
 import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
+import dev.antigravity.fluidengine.ui.fluid.icons.Shield
 import dev.antigravity.fluidengine.ui.fluid.icons.Speed
-import dev.antigravity.fluidengine.ui.fluid.icons.Warning
 import androidx.lifecycle.viewModelScope
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdatePromptSheet
@@ -267,7 +264,6 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidNotificationHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidSweepController
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaHeroCard
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -797,10 +793,12 @@ internal fun StorageUnavailableScreen(
       verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
       item {
-        ClassevivaHeroCard(
-          title = "Archivio di accesso non disponibile",
-          subtitle = "Non è stato possibile aprire l’accesso protetto sul dispositivo. I tuoi dati salvati offline non sono stati modificati.",
-          trailing = { FluidIcon(FluidIcons.Warning, contentDescription = null) },
+        // Rassicurare prima di spiegare: i dati ci sono ancora, e di solito basta riprovare.
+        LoginEditorialHeader(
+          title = StorageUnavailableTitle,
+          emblem = FluidIcons.Shield,
+          pill = null,
+          detail = StorageUnavailableDetail,
         )
       }
       if (error != null) {
@@ -859,11 +857,7 @@ internal fun LoginScreen(
     verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
   ) {
     item {
-      ClassevivaHeroCard(
-        title = "Classeviva Expressive",
-        subtitle = "Accedi con le credenziali del registro Classeviva oppure con la CIE.",
-        trailing = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
-      )
+      LoginEditorialHeader(modifier = Modifier.padding(bottom = 8.dp))
     }
     item {
       Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -912,21 +906,21 @@ internal fun LoginScreen(
         if (error != null) {
           FluidInlineMessage(message = error, tone = FluidTone.Danger)
         }
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-          FluidDropletActionButton(
-            label = "Accedi",
-            pendingLabel = "Accesso in corso…",
-            state = if (isLoading) FluidActionState.Working() else FluidActionState.Idle,
-            onClick = ::submit,
-            enabled = username.isNotBlank() && password.isNotBlank(),
-            style = FluidGlassButtonStyle.Prominent,
-            modifier = Modifier
-              .fluidSweepOrigin(key = "login_submit")
-              .testTag("login_submit"),
-          )
-        }
+        // Prima l'azione principale, a tutta larghezza; la CIE e' l'alternativa, dopo un «oppure» discreto.
+        LoginPrimaryButton(
+          label = "Accedi",
+          pendingLabel = "Accesso in corso…",
+          busy = isLoading,
+          enabled = username.isNotBlank() && password.isNotBlank(),
+          onClick = ::submit,
+          modifier = Modifier
+            .padding(top = 4.dp)
+            .fluidSweepOrigin(key = "login_submit")
+            .testTag("login_submit"),
+        )
+        LoginOrDivider()
         FluidButton(
-          text = "Entra con la CIE",
+          text = "Entra con Carta d’Identità (CIE)",
           onClick = onCieLogin,
           modifier = Modifier.testTag("login_cie"),
           style = FluidButtonStyle.Tinted,
@@ -941,6 +935,11 @@ internal fun LoginScreen(
 
 /** Quanto e' largo il modulo di accesso su uno schermo largo: quello di un telefono comodo. */
 private val LoginMaxWidth = 480.dp
+
+/** La pagina che si vede quando l'archivio protetto dell'accesso non si apre: parole semplici, niente gergo. */
+internal const val StorageUnavailableTitle = "Non riesco ad aprire l’accesso"
+internal const val StorageUnavailableDetail =
+  "I tuoi dati salvati sono al sicuro e non sono stati toccati. Riprova: di solito basta un momento."
 
 /**
  * The app shell: screen content edge to edge, with a floating tab bar over it.
@@ -1458,8 +1457,9 @@ private fun AuthenticatedApp(
     if (!showAriaHome) ariaState.onPageInteraction()
   }
   val activeRouteTab = navBackStackEntry?.arguments?.getString("tab")
+  // W5-B: `forRoute` conosce la Scheda Materia («subject/…») e Andamento («analytics»), quindi riceve la rotta vera.
   val routeAriaContext = AriaRouteContexts.forRoute(
-    route = ariaContextRoute(currentDestination?.route),
+    route = currentDestination?.route,
     routeTab = activeRouteTab,
     studentName = studentName,
     schoolClass = schoolClass,

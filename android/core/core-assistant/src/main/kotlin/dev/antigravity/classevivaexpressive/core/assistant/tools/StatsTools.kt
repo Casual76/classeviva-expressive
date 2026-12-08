@@ -30,7 +30,16 @@ class StatisticheTool : AiTool<AssistantToolContext> {
         line("materie migliori", best.take(3).joinToString(", ") { "${it.subject} ${GradeMath.format(it.average)}" })
         line("materie piu' deboli", best.takeLast(3).reversed().joinToString(", ") { "${it.subject} ${GradeMath.format(it.average)}" })
       }
-    }
+    }.withCard(
+      // W5-B · La media generale come scheda `school/average`, quando l'app l'ha calcolata.
+      stats.overallAverage?.let { overall ->
+        SchoolToolCards.average(
+          subject = "Media generale",
+          average = overall,
+          gradesCount = stats.subjectSummaries.sumOf { it.count }.takeIf { it > 0 },
+        )
+      },
+    )
   }
 }
 

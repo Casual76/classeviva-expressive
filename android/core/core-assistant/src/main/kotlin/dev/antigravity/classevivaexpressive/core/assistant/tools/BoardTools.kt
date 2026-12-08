@@ -127,7 +127,11 @@ class ComunicazioniCercaTool : AiTool<AssistantToolContext> {
           inWindow.take(12).forEach { line(it.toolLine()) }
         }
       }
-    }
+    }.withCard(
+      // W5-B · La circolare prioritaria (non letta con azione richiesta, poi non letta, poi la piu' recente)
+      // anche quando i risultati sono due o piu'.
+      SchoolToolCards.priorityNotice(found.take(limit)),
+    )
   }
 }
 

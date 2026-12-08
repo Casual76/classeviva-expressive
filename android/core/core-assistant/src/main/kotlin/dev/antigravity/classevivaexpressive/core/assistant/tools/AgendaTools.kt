@@ -7,7 +7,11 @@ import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.int
 import dev.antigravity.fluidengine.ai.tools.Args.str
 import dev.antigravity.fluidengine.ai.tools.Schema
+import dev.antigravity.fluidengine.ai.tools.ToolCard
+import dev.antigravity.fluidengine.ai.tools.ToolError
+import dev.antigravity.fluidengine.ai.tools.ToolOutcome
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
+import dev.antigravity.fluidengine.ai.tools.ToolResultDetails
 import dev.antigravity.fluidengine.ai.tools.ToolText
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
@@ -43,6 +47,26 @@ internal fun AgendaItem.toolLine(): String = buildString {
   append(" · id ").append(id)
 }
 
+/**
+ * W5-B · Il testo dello strumento con, se c'e', la scheda visiva: anche sulle domande settimanali o
+ * imminenti la risposta porta la scheda del giorno piu' vicino invece di restare solo testo.
+ *
+ * Gli strumenti legacy non dimostrano copertura e freschezza: senza un esito proprio la scheda viaggia
+ * con lo stesso esito onesto che [TracedTool] darebbe comunque (`UNCERTAIN` + `legacy_evidence_unavailable`),
+ * mai con un `COMPLETED` che lo strumento non puo' garantire. La scheda sul filo e' indipendente dall'esito.
+ */
+internal fun ToolOutput.withCard(card: ToolCard?): ToolOutput {
+  if (card == null) return this
+  val base = result ?: ToolResultDetails(
+    ToolOutcome.UNCERTAIN,
+    error = ToolError(LEGACY_EVIDENCE_CODE, LEGACY_EVIDENCE_MESSAGE),
+  )
+  return copy(result = base.copy(card = card))
+}
+
+internal const val LEGACY_EVIDENCE_CODE = "legacy_evidence_unavailable"
+internal const val LEGACY_EVIDENCE_MESSAGE = "Usa registro_dati per copertura, pagine e freschezza verificabili"
+
 class ImpegniTool : AiTool<AssistantToolContext> {
   override val name = "impegni"
   override val group: AiToolGroup = RegistroToolGroup.AGENDA
@@ -74,7 +98,7 @@ class ImpegniTool : AiTool<AssistantToolContext> {
       if (filtered.isEmpty()) line("nessun impegno in agenda in questo intervallo")
       filtered.take(30).forEach { line(it.toolLine()) }
       if (filtered.size > 30) line("… altri ${filtered.size - 30}")
-    }
+    }.withCard(SchoolToolCards.nextAgendaDay(filtered, range.start))
   }
 }
 
@@ -96,7 +120,7 @@ class VerificheProssimeTool : AiTool<AssistantToolContext> {
       line("verifiche in arrivo", items.size)
       if (items.isEmpty()) line("nessuna verifica o interrogazione segnata in agenda in questo intervallo")
       items.take(25).forEach { line(it.toolLine()) }
-    }
+    }.withCard(SchoolToolCards.nextAgendaDay(items, range.start))
   }
 }
 
@@ -141,7 +165,7 @@ class CompitiTool : AiTool<AssistantToolContext> {
       items.take(25).forEach { hw ->
         line("${Dates.label(hw.dueDate)} · ${hw.subject} · ${Text.clip(hw.description, 120)}${if (hw.attachments.isNotEmpty()) " · ${hw.attachments.size} allegati" else ""} · id ${hw.id}")
       }
-    }
+    }.withCard(SchoolToolCards.nextAgendaDay(items.map(SchoolToolCards::homeworkAsAgendaItem), range.start))
   }
 }
 

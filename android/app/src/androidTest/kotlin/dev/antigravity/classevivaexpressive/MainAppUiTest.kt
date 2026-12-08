@@ -233,7 +233,7 @@ class MainAppUiTest {
     }
 
     composeRule.onNodeWithTag("storage_unavailable_screen").assertIsDisplayed()
-    composeRule.onNodeWithText("Archivio di accesso non disponibile").assertIsDisplayed()
+    composeRule.onNodeWithText(StorageUnavailableTitle).assertIsDisplayed()
     composeRule.onNodeWithText("Archivio bloccato").assertIsDisplayed()
     composeRule.onNodeWithTag("storage_unavailable_retry").assertIsEnabled().performClick()
     assertEquals(1, retries)

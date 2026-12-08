@@ -341,31 +341,16 @@ class AriaViewModel internal constructor(
     val sanitized = file.copy(name = cleanName)
     val currentStatus = _status.value
     if (currentStatus != null) {
-      val info = AiAssistFileInfo(
-        name = sanitized.name,
-        type = sanitized.mimeType,
-        size = sanitized.sizeBytes,
-        pageCount = sanitized.pageCount,
-      )
-      val effectiveCaps = currentStatus.files?.let { caps ->
-        if (sanitized.forceTextOnly) {
-          caps.copy(
-            original = dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileCapabilities.Original(
-              types = emptyList(),
-            ),
-          )
-        } else {
-          caps
-        }
-      }
-      val plan = effectiveCaps?.plan(info)
+      val plan = ariaFilePlan(sanitized, currentStatus)
       val entry = AiAssistFileEntry.of(currentStatus, plan, ITALIAN_TAG)
       if (!entry.enabled) {
         _attachedFile.value = null
+        // W5-B: frase concisa + verbo breve, senza ripetere «PampAI» sia nella frase sia sul tasto.
+        val message = AriaRecoveryCopy.note(entry.action, entry.note) ?: "Questo file non può essere letto da Aria."
         _attachmentNotice.value = AriaAttachmentNotice(
-          message = entry.note ?: "Questo file non può essere letto da Aria.",
+          message = message,
           action = entry.action,
-          actionLabel = entry.actionLabel,
+          actionLabel = AriaRecoveryCopy.actionLabel(entry.action, message, entry.actionLabel),
         )
         return
       }
@@ -698,11 +683,12 @@ class AriaViewModel internal constructor(
     }
     val entry = AiAssistEntry.of(currentStatus, ITALIAN_TAG)
     if (entry.enabled) return null
-    val note = entry.note ?: return null
     val action = entry.action
+    // W5-B (05_aria.png): «Per usare Aria, installa PampAI» + «Installa», mai «PampAI» due volte.
+    val note = AriaRecoveryCopy.note(action, entry.note) ?: return null
     return FluidAskAriaUnavailable(
       note = note,
-      actionLabel = entry.actionLabel,
+      actionLabel = AriaRecoveryCopy.actionLabel(action, note, entry.actionLabel),
       onAction = action?.let { { triggerUnavailableAction(it) } },
     )
   }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import dev.antigravity.fluidengine.widget.EngineWidgetSurface
 import dev.antigravity.fluidengine.widget.EngineWidgetTone
 import dev.antigravity.fluidengine.widget.engineWidgetPalette
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -100,9 +102,18 @@ class SchoolOverviewWidget : GlanceAppWidget() {
         sharedAppearanceSource?.layer(context) ?: flowOf(null)
       }
       val sharedAppearance by sharedAppearanceFlow.collectAsState(initial = null)
+      val model = presentation.model(auth)
+      val lessonBoundary = model.currentLessonLine?.validUntil
+      LaunchedEffect(lessonBoundary, presentation.today) {
+        if (lessonBoundary != null) {
+          runCatching {
+            WidgetCalendarWorker.enqueueAt(context, LocalDateTime.of(presentation.today, lessonBoundary))
+          }
+        }
+      }
       SchoolOverviewWidgetContent(
         context = context,
-        model = presentation.model(auth),
+        model = model,
         palette = engineWidgetPalette(
           context = context,
           settings = presentation.settings.shownEngineSettings(sharedAppearance),
@@ -179,32 +190,32 @@ private fun SchoolOverviewWidgetContent(
         detail = model.lastRefreshError.takeIf { it.isNotBlank() && !layout.compact },
       )
       WidgetStatus.CONTENT -> {
-        val rows = model.upcoming.take(layout.totalRows)
-        if (rows.isEmpty()) {
-          EngineWidgetMessage(
+        val columns = planWidgetRows(
+          model = model,
+          rowLimit = layout.rowLimit,
+          columns = layout.columns,
+          hasFooter = layout.showCounters,
+        )
+        when {
+          columns.isEmpty() -> EngineWidgetMessage(
             message = "Nessun impegno in arrivo",
             palette = palette,
             layout = layout.engine,
             icon = R.drawable.ic_widget_event,
             tone = palette.successTone,
           )
-        } else if (layout.columns > 1 && rows.size > layout.rowLimit) {
-          // In ordine di lettura per colonne: i primi impegni a sinistra, dall'alto.
-          Row(modifier = GlanceModifier.fillMaxWidth()) {
-            rows.chunked(layout.rowLimit).forEachIndexed { index, column ->
-              if (index > 0) Spacer(GlanceModifier.width(EngineWidgetMetrics.Gap))
-              Box(modifier = GlanceModifier.defaultWeight()) {
-                UpcomingGroup(context = context, items = column, palette = palette, layout = layout)
+          columns.size > 1 -> {
+            // In ordine di lettura per colonne: lezione e impegni a sinistra, novita' a destra.
+            Row(modifier = GlanceModifier.fillMaxWidth()) {
+              columns.forEachIndexed { index, column ->
+                if (index > 0) Spacer(GlanceModifier.width(EngineWidgetMetrics.Gap))
+                Box(modifier = GlanceModifier.defaultWeight()) {
+                  WidgetRowGroup(context = context, items = column, palette = palette, layout = layout)
+                }
               }
             }
           }
-        } else {
-          UpcomingGroup(
-            context = context,
-            items = rows,
-            palette = palette,
-            layout = layout,
-          )
+          else -> WidgetRowGroup(context = context, items = columns.single(), palette = palette, layout = layout)
         }
         if (layout.showCounters) {
           Spacer(GlanceModifier.height(EngineWidgetMetrics.Gap))
@@ -216,9 +227,9 @@ private fun SchoolOverviewWidgetContent(
 }
 
 @Composable
-private fun UpcomingGroup(
+private fun WidgetRowGroup(
   context: Context,
-  items: List<WidgetUpcomingItem>,
+  items: List<WidgetRowItem>,
   palette: EngineWidgetPalette,
   layout: WidgetLayout,
 ) {
@@ -227,19 +238,14 @@ private fun UpcomingGroup(
       if (index > 0) {
         EngineWidgetHairline(palette = palette, layout = layout.engine)
       }
-      val rowTitle = if (layout.compactStackedRow && item.dateLabel.isNotBlank()) {
-        "${item.dateLabel} · ${item.title}"
-      } else {
-        item.title
-      }
       EngineWidgetRow(
-        title = rowTitle,
+        title = if (layout.compactStackedRow) item.foldedTitle else item.title,
         palette = palette,
         layout = layout.engine,
-        icon = item.type.iconRes(),
-        tone = palette.toneFor(item.type),
-        subtitle = item.subtitle.takeIf(String::isNotBlank),
-        trailing = item.dateLabel.takeUnless { layout.compactStackedRow },
+        icon = item.kind.iconRes(),
+        tone = palette.toneFor(item.kind),
+        subtitle = item.subtitle,
+        trailing = item.trailing.takeUnless { layout.compactStackedRow },
         onClick = launchAction(context, item.deepLink),
       )
     }
@@ -277,10 +283,15 @@ private data class WidgetCounter(
   val deepLink: String,
 )
 
-private fun EngineWidgetPalette.toneFor(type: WidgetUpcomingType): EngineWidgetTone = when (type) {
-  WidgetUpcomingType.HOMEWORK -> warningTone
-  WidgetUpcomingType.ASSESSMENT -> dangerTone
-  WidgetUpcomingType.EVENT -> successTone
+private fun EngineWidgetPalette.toneFor(kind: WidgetRowKind): EngineWidgetTone = when (kind) {
+  WidgetRowKind.LESSON_NOW -> primaryTone
+  WidgetRowKind.LESSON_NEXT -> neutralTone
+  WidgetRowKind.HOMEWORK -> warningTone
+  WidgetRowKind.ASSESSMENT -> dangerTone
+  WidgetRowKind.EVENT -> successTone
+  WidgetRowKind.GRADE -> primaryTone
+  WidgetRowKind.COMMUNICATION -> secondaryTone
+  WidgetRowKind.ABSENCE -> dangerTone
 }
 
 /**
@@ -311,10 +322,16 @@ private fun SchoolWidgetModel.counters(palette: EngineWidgetPalette): List<Widge
   }
 }
 
-private fun WidgetUpcomingType.iconRes(): Int = when (this) {
-  WidgetUpcomingType.HOMEWORK -> R.drawable.ic_widget_homework
-  WidgetUpcomingType.ASSESSMENT -> R.drawable.ic_widget_assessment
-  WidgetUpcomingType.EVENT -> R.drawable.ic_widget_event
+private fun WidgetRowKind.iconRes(): Int = when (this) {
+  WidgetRowKind.LESSON_NOW,
+  WidgetRowKind.LESSON_NEXT,
+  -> R.drawable.ic_widget_lesson
+  WidgetRowKind.HOMEWORK -> R.drawable.ic_widget_homework
+  WidgetRowKind.ASSESSMENT -> R.drawable.ic_widget_assessment
+  WidgetRowKind.EVENT -> R.drawable.ic_widget_event
+  WidgetRowKind.GRADE -> R.drawable.ic_widget_grade
+  WidgetRowKind.COMMUNICATION -> R.drawable.ic_widget_message
+  WidgetRowKind.ABSENCE -> R.drawable.ic_widget_alert
 }
 
 private fun launchAction(context: Context, uri: String) = actionStartActivity(

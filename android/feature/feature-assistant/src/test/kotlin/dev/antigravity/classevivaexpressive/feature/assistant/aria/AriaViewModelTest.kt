@@ -541,7 +541,9 @@ class AriaViewModelTest {
     )
     val notice = requireNotNull(vmNoFiles.attachmentNotice.value)
     assertEquals(AiAssistEntry.ActionUpdate, notice.action)
-    assertNotNull(notice.actionLabel)
+    // W5-B: la frase nomina gia' PampAI, quindi il tasto e' solo il verbo (mai «PampAI» due volte).
+    assertEquals("Per leggere i file con Aria, PampAI va aggiornata", notice.message)
+    assertEquals("Aggiorna", notice.actionLabel)
 
     // Piano solo-testo su PDF binario senza estrattore testo -> NON invia byte grezzi del PDF!
     val textOnlyCaps = AiAssistFileCapabilities.textOnly().copy(consent = AiAssistConsentState.Allowed)
@@ -1429,8 +1431,15 @@ class AriaViewModelTest {
     advanceUntilIdle()
 
     val missing = requireNotNull(vm.unavailableFor(vm.status.value))
-    assertEquals("PampAI non c'è", missing.note)
-    assertEquals("Installa PampAI", missing.actionLabel)
+    // W5-B (05_aria.png): frase concisa + verbo breve, «PampAI» una volta sola.
+    assertEquals("Per usare Aria, installa PampAI", missing.note)
+    assertEquals("Installa", missing.actionLabel)
+
+    val outdated = requireNotNull(
+      vm.unavailableFor(AiAssistStatus(ready = false, error = AiAssistError(AiAssistError.NeedsUpdate))),
+    )
+    assertEquals("Per usare Aria, aggiorna PampAI", outdated.note)
+    assertEquals("Aggiorna", outdated.actionLabel)
 
     vm.effects.test {
       vm.triggerUnavailableAction(AiAssistEntry.ActionInstall)

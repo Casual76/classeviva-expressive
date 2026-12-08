@@ -28,28 +28,16 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -63,13 +51,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
 import dev.antigravity.classevivaexpressive.core.network.client.logCieDiag
 import dev.antigravity.fluidengine.security.FluidAppLockHost
 import dev.antigravity.fluidengine.security.FluidSecurityLabels
-import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidIcon
-import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
-import dev.antigravity.fluidengine.ui.fluid.icons.Lock
-import dev.antigravity.fluidengine.ui.theme.FluidLoading
-import dev.antigravity.fluidengine.ui.theme.FluidScreenSurface
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -120,6 +101,8 @@ class CieLoginActivity : ComponentActivity() {
   /** Il portale della pagina corrente; null finche' la prima pagina non e' arrivata. */
   private var provider by mutableStateOf<String?>(null)
   private var appMissing by mutableStateOf(false)
+  /** Il passo del flusso guidato (Portale · Ministero · CieID): il massimo raggiunto, mai indietro. */
+  private var step by mutableIntStateOf(0)
   private var pendingHandoff: String? = null // RAM only; never placed in a Bundle.
   private var ready by mutableStateOf(false)
   private var browserCleanupUncertain = false
@@ -200,6 +183,7 @@ class CieLoginActivity : ComponentActivity() {
         lastMainFrameRequest = url
         pageSequence++
         CieNavigationPolicy.providerLabel(url)?.let { provider = it }
+        step = CieNavigationPolicy.cieStepReached(step, url)
         loading = true
       }
 
@@ -245,52 +229,18 @@ class CieLoginActivity : ComponentActivity() {
       ClassevivaExpressiveTheme(settings = settings) {
         CompositionLocalProvider(LocalAllowAppLeaving provides allowLeaving) {
           val cieContent: @Composable () -> Unit = {
-            FluidScreenSurface {
-              Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                  Column(Modifier.weight(1f)) {
-                    Text("Accesso con la CIE", style = MaterialTheme.typography.titleMedium)
-                    // Sotto il titolo solo il portale che sta rispondendo, mai il titolo ripetuto: il
-                    // lucchetto dice che e' una pagina ufficiale della federazione, non dell'app.
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                      FluidIcon(
-                        FluidIcons.Lock,
-                        contentDescription = null,
-                        size = 14.dp,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                      Text(
-                        provider ?: "Connessione a Spaggiari…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("cie_provider"),
-                      )
-                    }
-                  }
-                  FluidButton("Chiudi", { finishWith(CieLoginOutcome.Cancelled) }, style = FluidButtonStyle.Plain)
-                }
-                if (appMissing) {
-                  Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Per continuare serve l’app CieID ufficiale.", style = MaterialTheme.typography.bodyLarge)
-                    FluidButton("Installa CieID", ::openCieIdStore, fillWidth = true)
-                    FluidButton("Riprova CieID", { pendingHandoff?.let(::openCieId) }, style = FluidButtonStyle.Tinted, fillWidth = true)
-                  }
-                } else {
-                  Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (ready) AndroidView(factory = { browser }, modifier = Modifier.fillMaxSize().testTag("cie_browser"))
-                    if (!ready || loading || exchanging) {
-                      Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FluidLoading()
-                        if (exchanging) Text("Sto completando l’accesso…", style = MaterialTheme.typography.bodyMedium)
-                      }
-                    }
-                  }
-                }
-              }
-            }
+            CieLoginScreen(
+              provider = provider,
+              step = step,
+              ready = ready,
+              loading = loading,
+              exchanging = exchanging,
+              appMissing = appMissing,
+              onClose = { finishWith(CieLoginOutcome.Cancelled) },
+              onInstallCieId = ::openCieIdStore,
+              onRetryCieId = { pendingHandoff?.let(::openCieId) },
+              browser = { AndroidView(factory = { browser }, modifier = Modifier.fillMaxSize().testTag("cie_browser")) },
+            )
           }
           if (appLock != null) {
             FluidAppLockHost(
@@ -398,6 +348,8 @@ class CieLoginActivity : ComponentActivity() {
     if (terminal.get() || paConsumed || !CieNavigationPolicy.isCieIdHandoff(url)) return
     pendingHandoff = url
     appMissing = false
+    // Il passaggio all'app CieID e' l'ultimo passo, anche se la pagina che l'ha chiesto era del Ministero.
+    step = CieNavigationPolicy.cieStepReached(step, url)
     try {
       (application as? ClassevivaExpressiveApp)?.appLock?.allowLeaving()
       // Official redirect contract: no components, flags or fallback URLs supplied by web content.

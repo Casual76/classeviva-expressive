@@ -21,8 +21,20 @@ data class AriaPageContext(
   val suggestions: List<String>,
 )
 
-/** Contesti predefiniti per ogni rotta reale dell'app, con indirizzi F8.12 risolvibili e flag `untrusted`. */
+/**
+ * Contesti predefiniti per ogni rotta reale dell'app, con indirizzi F8.12 risolvibili e flag `untrusted`.
+ *
+ * W5-B · I suggerimenti sono chip **brevi** (2–4 parole, al massimo [MaxSuggestionChars] caratteri): sulla
+ * striscia orizzontale di «Chiedi ad Aria» ne entrano 2–3 affiancati invece di uno solo troncato.
+ */
 object AriaRouteContexts {
+
+  /** Il tetto di caratteri di un chip di suggerimento (W5-B). */
+  const val MaxSuggestionChars: Int = 24
+
+  private val HomeSuggestions = listOf("Riassumi oggi", "Prossime verifiche", "Cosa ho domani?")
+  private val BoardSuggestions = listOf("Riassumi non lette", "Cosa va firmato?", "Ultime note")
+  private val NotesSuggestions = listOf("Ultime note", "Note non lette", "Riassumi note")
 
   fun fromPublished(
     published: AriaPublishedPage,
@@ -66,11 +78,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Qual è la mia media per materia?",
-          "Quale materia è migliorata di più?",
-          "Che voto mi serve per arrivare a 7?",
-        ),
+        suggestions = listOf("Media materie", "Quanto per il 7?", "Trend ultimi voti"),
       )
 
       "grade" -> AriaPageContext(
@@ -85,10 +93,7 @@ object AriaRouteContexts {
         ),
         // F8.123: il dettaglio puo' esporre descrizioni/note scritte dal docente.
         untrusted = true,
-        suggestions = listOf(
-          "Come influisce questo voto sulla media della materia?",
-          "Che voto mi serve alla prossima verifica per arrivare a 7?",
-        ),
+        suggestions = listOf("Effetto sulla media", "Quanto per il 7?"),
       )
 
       "agenda" -> AriaPageContext(
@@ -102,11 +107,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Che verifiche ho questa settimana?",
-          "Quali compiti scadono domani?",
-          "Com'è la mia settimana di scuola?",
-        ),
+        suggestions = listOf("Verifiche in arrivo", "Impegni settimana", "Aggiungi evento"),
       )
 
       "agenda-detail" -> AriaPageContext(
@@ -121,10 +122,7 @@ object AriaRouteContexts {
         ),
         // F8.123: gli impegni dei docenti contengono testo esterno.
         untrusted = true,
-        suggestions = listOf(
-          "Ho altri impegni o verifiche nello stesso giorno?",
-          "Quali argomenti recenti riguardano questa materia?",
-        ),
+        suggestions = listOf("Altro quel giorno?", "Ultimi argomenti"),
       )
 
       "communications" -> {
@@ -141,19 +139,7 @@ object AriaRouteContexts {
           ),
           // F8.123: circolari e note portano testo scritto da terzi -> domanda marcata non fidata.
           untrusted = true,
-          suggestions = if (isNotes) {
-            listOf(
-              "Ho note disciplinari quest'anno?",
-              "Riassumi le annotazioni più recenti",
-              "Ci sono note non ancora lette?",
-            )
-          } else {
-            listOf(
-              "Riassumi le ultime circolari non lette",
-              "Ci sono comunicazioni che richiedono presa visione?",
-              "Cerca circolari su uscite o assemblee",
-            )
-          },
+          suggestions = if (isNotes) NotesSuggestions else BoardSuggestions,
         )
       }
 
@@ -168,11 +154,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = true,
-        suggestions = listOf(
-          "Ho note disciplinari quest'anno?",
-          "Riassumi le annotazioni più recenti",
-          "Ci sono note non ancora lette?",
-        ),
+        suggestions = NotesSuggestions,
       )
 
       "lessons" -> AriaPageContext(
@@ -187,11 +169,7 @@ object AriaRouteContexts {
         ),
         // F8.123: le lezioni mostrano gli argomenti scritti dai docenti -> domanda marcata non fidata.
         untrusted = true,
-        suggestions = listOf(
-          "Che lezioni ho domani?",
-          "Mostra l'orario settimanale",
-          "Che argomenti abbiamo svolto questa settimana?",
-        ),
+        suggestions = listOf("Orario di domani", "Ultimi argomenti", "Cerca argomento"),
       )
 
       "absences" -> AriaPageContext(
@@ -205,11 +183,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Quante assenze ho fatto quest'anno?",
-          "Ho assenze da giustificare?",
-          "Quanti ritardi ho accumulato?",
-        ),
+        suggestions = listOf("Da giustificare", "Margine limite 25%", "Riepilogo anno"),
       )
 
       "homework", "homework-detail" -> AriaPageContext(
@@ -224,11 +198,7 @@ object AriaRouteContexts {
         ),
         // F8.123: testi liberi dei compiti scritti da terzi -> domanda marcata non fidata.
         untrusted = true,
-        suggestions = listOf(
-          "Quali compiti ho per domani?",
-          "Riassumi i compiti di questa settimana",
-          "Ho compiti con allegati?",
-        ),
+        suggestions = listOf("Compiti domani", "Piano di studio", "Compiti aperti"),
       )
 
       "materials", "material-detail" -> AriaPageContext(
@@ -242,10 +212,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = true,
-        suggestions = listOf(
-          "Quali materiali sono stati caricati di recente?",
-          "Cerca appunti o dispense in didattica",
-        ),
+        suggestions = listOf("Materiali recenti", "Cerca dispense", "Ultimi documenti"),
       )
 
       "documents", "document-detail" -> AriaPageContext(
@@ -259,10 +226,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = true,
-        suggestions = listOf(
-          "Quali documenti scolastici sono disponibili?",
-          "Mostra i libri di testo in elenco",
-        ),
+        suggestions = listOf("Ultimi documenti", "Libri da comprare", "Materiali recenti"),
       )
 
       "professors", "professor-detail" -> AriaPageContext(
@@ -276,10 +240,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Chi insegna le varie materie?",
-          "Quali docenti hanno messo più voti?",
-        ),
+        suggestions = listOf("Statistiche docenti", "Docenti più severi"),
       )
 
       "meetings" -> AriaPageContext(
@@ -293,10 +254,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Com'è la mia media prima dei colloqui?",
-          "In quali materie ho bisogno di recuperare?",
-        ),
+        suggestions = listOf("Prossimi colloqui", "Slot disponibili"),
       )
 
       "studentScore" -> AriaPageContext(
@@ -310,10 +268,38 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Come sta andando la mia media questo quadrimestre?",
-          "In quali materie posso migliorare di più?",
+        suggestions = listOf("Andamento anno", "Dove migliorare?"),
+      )
+
+      // W5-B · Scheda Materia (Wave 4): voti, obiettivo e argomenti di una materia. Gli argomenti delle
+      // lezioni e le note dei voti sono testo scritto dai docenti -> domanda marcata non fidata (F8.123).
+      "subject" -> AriaPageContext(
+        page = AiAssistPage(
+          title = "Scheda materia",
+          kind = "subject",
+          address = null,
+          lines = listOfNotNull(
+            "Voti, media, obiettivo e argomenti recenti di una materia",
+            profileLine,
+          ),
         ),
+        untrusted = true,
+        suggestions = listOf("Preparami alla verifica", "Quanto per il target?", "Ultimi argomenti"),
+      )
+
+      // W5-B · Andamento (Wave 4): medie e tendenze calcolate dall'app, nessun testo esterno.
+      "analytics" -> AriaPageContext(
+        page = AiAssistPage(
+          title = "Andamento",
+          kind = "analytics",
+          address = null,
+          lines = listOfNotNull(
+            "Medie e tendenze dei voti per materia nel corso dell'anno",
+            profileLine,
+          ),
+        ),
+        untrusted = false,
+        suggestions = listOf("Punti di forza", "Dove migliorare?", "Andamento anno"),
       )
 
       "more" -> AriaPageContext(
@@ -327,11 +313,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Com'è la mia giornata di scuola?",
-          "Ho verifiche o compiti in arrivo?",
-          "Qual è la mia media generale?",
-        ),
+        suggestions = HomeSuggestions,
       )
 
       else -> AriaPageContext(
@@ -345,11 +327,7 @@ object AriaRouteContexts {
           ),
         ),
         untrusted = false,
-        suggestions = listOf(
-          "Com'è la mia giornata di scuola?",
-          "Ho verifiche o compiti in arrivo?",
-          "Qual è la mia media generale?",
-        ),
+        suggestions = HomeSuggestions,
       )
     }
   }
