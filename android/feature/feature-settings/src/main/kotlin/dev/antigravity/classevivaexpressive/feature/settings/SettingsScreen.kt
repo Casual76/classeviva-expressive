@@ -212,7 +212,7 @@ import dev.antigravity.classevivaexpressive.feature.assistant.settings.assistant
 private enum class SettingsSection(val title: String, val subtitle: String) {
   Account("Account", "Profilo, anno scolastico e sessione"),
   Appearance("Aspetto", "Tema, contrasto e colore accento"),
-  Notifications("Notifiche e sync", "Preferenze, riepilogo programmato e promemoria"),
+  Notifications("Notifiche e sincronizzazione", "Preferenze, riepilogo programmato e promemoria"),
   Data("Dati e backup", "Esporta o ripristina i dati locali"),
   Assistant("Aria", "Assistente tramite PampAI e chat precedenti"),
   About("Informazioni e aggiornamenti", "Versione, aggiornamenti e funzionalità"),
@@ -921,7 +921,7 @@ fun SettingsRoute(
                 badge = {
                   if (destination == SettingsSection.Notifications) {
                     FluidStatusBadge(
-                      if (state.settings.notificationsEnabled) "ON" else "OFF",
+                      if (state.settings.notificationsEnabled) "Attive" else "Spente",
                       tone = if (state.settings.notificationsEnabled) FluidTone.Success else FluidTone.Neutral,
                     )
                   }

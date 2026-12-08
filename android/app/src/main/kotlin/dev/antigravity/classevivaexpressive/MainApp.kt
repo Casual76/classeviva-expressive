@@ -108,6 +108,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
@@ -1012,17 +1013,30 @@ internal fun TopLevelNavigationSuite(
       }
     }
 
+    val ariaActive = ariaState?.isOpen == true || ariaState?.showsWhy == true
+    val ariaBarHidden by animateFloatAsState(
+      targetValue = if (ariaActive) 1f else 0f,
+      animationSpec = FluidMotion.standard(),
+      label = "ariaBarHidden",
+    )
     val onSelect: (FluidTabItem) -> Unit = { item ->
-      onNavigateRoute(routeOf[item.route] ?: item.route)
+      if (!ariaActive) onNavigateRoute(routeOf[item.route] ?: item.route)
     }
-    val onReselect: (FluidTabItem) -> Unit = { item -> onReselectRoute(item.route) }
+    val onReselect: (FluidTabItem) -> Unit = { item ->
+      if (!ariaActive) onReselectRoute(item.route)
+    }
+    val tabBarClearancePx = with(density) { (FluidFloatingTabBarDefaults.BottomMargin + 32.dp).toPx() }
 
     Box(
       modifier = Modifier
         .align(if (maxWidth >= 600.dp) Alignment.BottomStart else Alignment.BottomCenter)
-        // La barra non viaggia con la pagina: sta ferma e, dove la pagina che arriva non la vuole,
-        // scende fuori dallo schermo al passo delle pagine (e sotto il dito di un back).
-        .graphicsLayer { translationY = barHidden() * size.height }
+        // La barra non viaggia con la pagina: sta ferma e, dove la pagina che arriva non la vuole
+        // (o mentre Aria / il callout `AskAriaWhy` occupano la fascia inferiore), scende fuori dallo schermo.
+        .graphicsLayer {
+          val hidden = maxOf(barHidden(), ariaBarHidden).coerceIn(0f, 1f)
+          translationY = hidden * (size.height + tabBarClearancePx)
+          alpha = (1f - ariaBarHidden).coerceIn(0f, 1f)
+        }
         // Su uno schermo largo la barra non si stira da bordo a bordo: cinque schede spalmate su
         // ventisette centimetri sono bersagli a mezzo schermo l'uno dall'altro. Resta larga come
         // su un telefono e sta a sinistra, dalla parte del pollice — la stessa parte dove poi si
@@ -1047,10 +1061,10 @@ internal fun TopLevelNavigationSuite(
 
     if (ariaState != null && showAriaHome) {
       val ariaHomeBottom by animateDpAsState(
-        targetValue = if (showNavigationSuite) {
-          FluidFloatingTabBarDefaults.ContentInset + 4.dp
-        } else {
-          16.dp
+        targetValue = when {
+          ariaState.showsWhy -> FluidAskAriaDefaults.FieldHeight + FluidAskAriaDefaults.KeyboardGap + 16.dp
+          showNavigationSuite -> FluidFloatingTabBarDefaults.ContentInset + 4.dp
+          else -> 16.dp
         },
         animationSpec = FluidMotion.standard(),
         label = "ariaHomeBottom",
