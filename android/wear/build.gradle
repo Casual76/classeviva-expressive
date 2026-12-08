@@ -1,0 +1,116 @@
+// L'app Companion di Wear OS di Classeviva Expressive, sopra :engine-wear e :engine-wear-sync.
+//
+// Il Data Layer di Wear OS mette in contatto SOLO due app con lo stesso applicationId e la stessa firma: per questo
+// applicationId, versione e firma qui sotto sono gli stessi di :app (e seguono -PreleaseApplicationId=... come lei).
+plugins {
+  alias(libs.plugins.android.application)
+  alias(libs.plugins.kotlin.android)
+  alias(libs.plugins.kotlin.compose)
+}
+
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+if (keystorePropertiesFile.exists()) {
+  keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+def defaultApplicationId = "dev.antigravity.classevivaexpressive"
+def configuredApplicationId = providers.gradleProperty("releaseApplicationId")
+  .orElse(defaultApplicationId)
+  .get()
+
+android {
+  namespace "dev.antigravity.classevivaexpressive.wear"
+  compileSdk 36
+
+  defaultConfig {
+    applicationId configuredApplicationId
+    minSdk 26
+    targetSdk 36
+    versionCode 2026112103
+    versionName "7.17.1"
+    vectorDrawables.useSupportLibrary = true
+  }
+
+  signingConfigs {
+    if (keystorePropertiesFile.exists()) {
+      release {
+        storeFile rootProject.file(keystoreProperties["storeFile"])
+        storePassword keystoreProperties["storePassword"]
+        keyAlias keystoreProperties["keyAlias"]
+        keyPassword keystoreProperties["keyPassword"]
+        v1SigningEnabled true
+        v2SigningEnabled true
+      }
+    }
+  }
+
+  buildTypes {
+    release {
+      if (keystorePropertiesFile.exists()) {
+        signingConfig signingConfigs.release
+      }
+      minifyEnabled true
+      shrinkResources true
+      proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+    }
+  }
+
+  buildFeatures {
+    compose true
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  kotlinOptions {
+    jvmTarget = "17"
+  }
+
+  packaging {
+    resources {
+      excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+  }
+
+  testOptions {
+    unitTests {
+      returnDefaultValues = true
+      // Le Tile e le complicazioni si provano in Robolectric (ProtoLayout, dati delle complicazioni, PendingIntent).
+      includeAndroidResources = true
+    }
+  }
+
+  lint {
+    // Stesso versionCode a data di :app, monotono per gli aggiornamenti.
+    warning "HighAppVersionCode"
+  }
+
+  sourceSets {
+    main.java.setSrcDirs(["src/main/kotlin"])
+    test.java.setSrcDirs(["src/test/kotlin"])
+  }
+}
+
+dependencies {
+  implementation project(":core:core-domain")
+  implementation project(":engine-wear")
+  implementation project(":engine-wear-sync")
+  // engine-wear-sync compila contro il Data Layer senza portarlo (compileOnly): lo porta l'app.
+  implementation libs.play.services.wearable
+
+  implementation platform(libs.compose.bom)
+  implementation libs.androidx.activity.compose
+  implementation libs.androidx.lifecycle.runtime.compose
+  implementation libs.compose.material.icons.extended
+  implementation libs.kotlinx.coroutines.android
+
+  testImplementation libs.junit4
+  testImplementation libs.kotlinx.coroutines.test
+  testImplementation libs.robolectric
+  testImplementation libs.androidx.test.core
+  testImplementation libs.wear.tiles.renderer
+  testImplementation libs.wear.tiles.testing
+}

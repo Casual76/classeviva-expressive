@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L'anteprima delle Tile nel selettore: fondo nero, anello Ametista sul bordo, disco di vetro al centro, tasto in basso. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="192dp"
+  android:height="192dp"
+  android:viewportWidth="192"
+  android:viewportHeight="192">
+  <path
+    android:fillColor="#000000"
+    android:pathData="M96,0a96,96 0,1 1,0 192a96,96 0,1 1,0 -192z" />
+  <path
+    android:strokeColor="#33C77DFF"
+    android:strokeWidth="4"
+    android:pathData="M96,4a92,92 0,1 1,0 184a92,92 0,1 1,0 -184z" />
+  <path
+    android:strokeColor="#C77DFF"
+    android:strokeWidth="4"
+    android:strokeLineCap="round"
+    android:pathData="M96,4A92,92 0,0 1,188 96" />
+  <path
+    android:fillColor="#B3FFFFFF"
+    android:pathData="M76,38h40a3,3 0,0 1,0 6h-40a3,3 0,0 1,0 -6z" />
+  <path
+    android:fillColor="#2A1838"
+    android:strokeColor="#669D4EDD"
+    android:strokeWidth="1.6"
+    android:pathData="M96,58a32,32 0,1 1,0 64a32,32 0,1 1,0 -64z" />
+  <path
+    android:fillColor="#FFFFFF"
+    android:pathData="M78,84h36a4,4 0,0 1,0 8h-36a4,4 0,0 1,0 -8z" />
+  <path
+    android:fillColor="#99FFFFFF"
+    android:pathData="M80,130h32a2.5,2.5 0,0 1,0 5h-32a2.5,2.5 0,0 1,0 -5z" />
+  <path
+    android:fillColor="#C77DFF"
+    android:pathData="M58,152h76a10,10 0,0 1,0 20h-76a10,10 0,0 1,0 -20z" />
+</vector>

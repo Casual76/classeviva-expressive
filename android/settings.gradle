@@ -17,6 +17,7 @@ dependencyResolutionManagement {
 rootProject.name = "Classeviva Expressive Native"
 
 include ":app"
+include ":wear"
 include ":core:core-domain"
 include ":core:core-designsystem"
 include ":core:core-database"
@@ -60,7 +61,9 @@ if (engineDir.exists()) {
    'engine-sync',
    'engine-revisions',
    'engine-security',
-   'engine-feedback'
+   'engine-feedback',
+   'engine-wear',
+   'engine-wear-sync'
   ].each { name ->
     include ":$name"
     project(":$name").projectDir = new File(engineDir, name)

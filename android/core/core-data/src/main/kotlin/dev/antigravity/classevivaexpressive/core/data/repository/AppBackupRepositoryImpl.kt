@@ -210,12 +210,16 @@ class DefaultAppBackupRepository @Inject constructor(
         val (summary, dataEpoch, snapshot) = sessionStore.commitAccountWork(work) {
           val imported = applyBackup(backup)
           userLocalSync.markLocalWrite()
+          val importedSettings = settingsStore.readSettings()
           val captured = UserLocalBackupSnapshot(
             customEvents = customEventDao.getAll(),
             subjectGoals = subjectGoalDao.getAll().filter { it.studentId == studentId },
             timetableTemplates = timetableTemplateStore.readAllTemplates(),
-            subjectColors = settingsStore.readSettings().subjectColors,
+            subjectColors = importedSettings.subjectColors,
             homeworkCompletions = homeworkCompletionDao.getByStudent(studentId),
+            // L'import e' una scelta esplicita: propaga anche notifiche e sync periodico agli altri dispositivi.
+            notificationPreferences = importedSettings.notificationPreferences,
+            periodicSyncEnabled = importedSettings.periodicSyncEnabled,
           )
           Triple(imported, sessionStore.dataEpoch.value, captured)
         }

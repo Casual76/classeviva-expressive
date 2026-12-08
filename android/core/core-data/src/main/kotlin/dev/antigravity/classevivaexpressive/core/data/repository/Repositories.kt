@@ -16,6 +16,7 @@ import dagger.hilt.components.SingletonComponent
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncController
+import dev.antigravity.classevivaexpressive.core.data.sync.NotificationPreferenceSyncField
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
 import dev.antigravity.classevivaexpressive.core.data.sync.observePersistedSyncStatus
 import dev.antigravity.classevivaexpressive.core.data.sync.withPersistedLastSuccess
@@ -320,7 +321,7 @@ class SchoolSettingsRepository @Inject constructor(
     it.copy(localAppearanceOverrides = overrides)
   }
   override suspend fun setNotificationsEnabled(enabled: Boolean) {
-    settingsStore.update {
+    updateNotificationSettings(setOf(NotificationPreferenceSyncField.ENABLED)) {
       it.copy(notificationPreferences = it.notificationPreferences.copy(enabled = enabled))
     }
     if (!enabled) {
@@ -329,15 +330,22 @@ class SchoolSettingsRepository @Inject constructor(
       dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationsEnabled()
     }
   }
-  override suspend fun setPeriodicSyncEnabled(enabled: Boolean) = settingsStore.update { it.copy(periodicSyncEnabled = enabled) }
+  override suspend fun setPeriodicSyncEnabled(enabled: Boolean) {
+    updateNotificationSettings(setOf(NotificationPreferenceSyncField.PERIODIC_SYNC)) {
+      it.copy(periodicSyncEnabled = enabled)
+    }
+  }
 
   override suspend fun updateNotificationPreferences(preferences: NotificationPreferences) {
-    settingsStore.update { it.copy(notificationPreferences = preferences) }
+    updateNotificationSettings(NotificationPreferenceSyncField.PREFERENCES) {
+      it.copy(notificationPreferences = preferences)
+    }
     syncDisabledNotificationsWithSettings()
   }
 
   override suspend fun setNotificationCategoryEnabled(channelId: String, enabled: Boolean) {
-    settingsStore.update { current ->
+    val changedFields = setOfNotNull(NotificationPreferenceSyncField.forChannelId(channelId))
+    updateNotificationSettings(changedFields) { current ->
       current.copy(
         notificationPreferences = when (channelId) {
           HomeworkChannelId -> current.notificationPreferences.copy(homework = enabled)
@@ -360,49 +368,45 @@ class SchoolSettingsRepository @Inject constructor(
   }
 
   /**
+   * Scrive in locale una modifica ESPLICITA a notifiche / sync periodico e la registra sull'Account Pampa
+   * (best-effort, mai bloccante) per i soli [changedFields]: anche un ritorno al default si propaga.
+   * `markLocalWrite()` PRIMA di DataStore fa ritentare una materializzazione remota già in volo, e al
+   * journal arriva il valore voluto ([transform] è puro e idempotente), non una rilettura che un merge
+   * concorrente potrebbe aver appena toccato.
+   */
+  private suspend fun updateNotificationSettings(
+    changedFields: Set<NotificationPreferenceSyncField>,
+    transform: (AppSettings) -> AppSettings,
+  ) {
+    userLocalSync.markLocalWrite()
+    settingsStore.update(transform)
+    if (changedFields.isEmpty()) return
+    val studentId = sessionStore.session.value?.studentId?.takeIf(String::isNotBlank) ?: return
+    try {
+      val intended = transform(settingsStore.settings.first())
+      userLocalSync.onNotificationPreferencesChanged(
+        studentId = studentId,
+        preferences = intended.notificationPreferences,
+        periodicSyncEnabled = intended.periodicSyncEnabled,
+        changedFields = changedFields,
+      )
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      // La mutazione locale e' gia' committata: il sync Account Pampa non la fa mai fallire.
+    }
+  }
+
+  /**
    * Serializza lo spegnimento delle notifiche contro eventuali worker o refresh in volo:
    * rilegge le preferenze correnti dentro [SchoolNotificationDeliveryMutex] cosi' un worker in
    * corso non puo' accodare nel riepilogo o riarmare promemoria dopo la pulizia, e un rapido
    * spegni->riaccendi non cancella una categoria tornata attiva.
    */
-  private suspend fun syncDisabledNotificationsWithSettings(targetChannelId: String? = null) = withContext(Dispatchers.IO) {
-    withSchoolNotificationDeliveryLock {
-      val latest = settingsStore.settings.first().notificationPreferences
-      if (!latest.enabled) {
-        cancelAllSchoolNotifications(context)
-        return@withSchoolNotificationDeliveryLock
-      }
-      dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationsEnabled()
-      if (targetChannelId != null) {
-        if (!isCategoryEnabled(latest, targetChannelId)) {
-          cancelSchoolChannelNotifications(context, targetChannelId)
-        } else {
-          dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(targetChannelId)
-        }
-        return@withSchoolNotificationDeliveryLock
-      }
-      if (!latest.grades) cancelSchoolChannelNotifications(context, GradesChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(GradesChannelId)
-      if (!latest.homework) cancelSchoolChannelNotifications(context, HomeworkChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(HomeworkChannelId)
-      if (!latest.agenda) cancelSchoolChannelNotifications(context, AgendaChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(AgendaChannelId)
-      if (!latest.communications) cancelSchoolChannelNotifications(context, CommunicationsChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(CommunicationsChannelId)
-      if (!latest.absences) cancelSchoolChannelNotifications(context, AbsencesChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(AbsencesChannelId)
-      if (!latest.notes) cancelSchoolChannelNotifications(context, NotesChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(NotesChannelId)
-      if (!latest.test) cancelSchoolChannelNotifications(context, TestChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(TestChannelId)
-      if (!latest.liveTimetable) cancelSchoolChannelNotifications(context, LiveTimetableChannelId) else dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(LiveTimetableChannelId)
+  private suspend fun syncDisabledNotificationsWithSettings(targetChannelId: String? = null) =
+    reconcileSchoolNotificationChannels(context, targetChannelId) {
+      settingsStore.settings.first().notificationPreferences
     }
-  }
-
-  private fun isCategoryEnabled(preferences: NotificationPreferences, channelId: String): Boolean = when (channelId) {
-    GradesChannelId -> preferences.grades
-    HomeworkChannelId -> preferences.homework
-    AgendaChannelId -> preferences.agenda
-    CommunicationsChannelId -> preferences.communications
-    AbsencesChannelId -> preferences.absences
-    NotesChannelId -> preferences.notes
-    TestChannelId -> preferences.test
-    LiveTimetableChannelId -> preferences.liveTimetable
-    else -> true
-  }
 
   override suspend fun refreshNotificationRuntimeState() {
     notificationRuntimeState.value = readNotificationRuntimeState(context)
@@ -466,6 +470,65 @@ class SchoolSettingsRepository @Inject constructor(
       userLocalSync.onSubjectColorsReset(studentId, clearedKeys)
     }
   }
+}
+
+/**
+ * Riallinea i canali di notifica scolastici alle preferenze correnti, rilette con [readLatest] DENTRO
+ * `withSchoolNotificationDeliveryLock`: spegne le categorie disattivate e riarma quelle attive.
+ * Condiviso da [SchoolSettingsRepository] (modifiche locali) e da `UserLocalSyncController`
+ * (preferenze arrivate da un altro dispositivo via Account Pampa).
+ */
+internal suspend fun reconcileSchoolNotificationChannels(
+  context: Context,
+  targetChannelId: String? = null,
+  readLatest: suspend () -> NotificationPreferences,
+) = withContext(Dispatchers.IO) {
+  withSchoolNotificationDeliveryLock {
+    val latest = readLatest()
+    if (!latest.enabled) {
+      cancelAllSchoolNotifications(context)
+      return@withSchoolNotificationDeliveryLock
+    }
+    dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationsEnabled()
+    if (targetChannelId != null) {
+      if (!isSchoolCategoryEnabled(latest, targetChannelId)) {
+        cancelSchoolChannelNotifications(context, targetChannelId)
+      } else {
+        dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(targetChannelId)
+      }
+      return@withSchoolNotificationDeliveryLock
+    }
+    for (channelId in SchoolCategoryChannelIds) {
+      if (!isSchoolCategoryEnabled(latest, channelId)) {
+        cancelSchoolChannelNotifications(context, channelId)
+      } else {
+        dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolChannelEnabled(channelId)
+      }
+    }
+  }
+}
+
+private val SchoolCategoryChannelIds = listOf(
+  GradesChannelId,
+  HomeworkChannelId,
+  AgendaChannelId,
+  CommunicationsChannelId,
+  AbsencesChannelId,
+  NotesChannelId,
+  TestChannelId,
+  LiveTimetableChannelId,
+)
+
+private fun isSchoolCategoryEnabled(preferences: NotificationPreferences, channelId: String): Boolean = when (channelId) {
+  GradesChannelId -> preferences.grades
+  HomeworkChannelId -> preferences.homework
+  AgendaChannelId -> preferences.agenda
+  CommunicationsChannelId -> preferences.communications
+  AbsencesChannelId -> preferences.absences
+  NotesChannelId -> preferences.notes
+  TestChannelId -> preferences.test
+  LiveTimetableChannelId -> preferences.liveTimetable
+  else -> true
 }
 
 private val DashboardRefreshSections = setOf(

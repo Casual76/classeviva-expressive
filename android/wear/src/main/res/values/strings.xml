@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Classeviva</string>
+
+  <string name="tile_lesson_label">Lezione</string>
+  <string name="tile_lesson_description">Lezione attuale o prossima con aula e orario</string>
+  <string name="tile_overview_label">Prossimo impegno</string>
+  <string name="tile_overview_description">Prossimo compito o verifica in scadenza</string>
+
+  <string name="complication_lesson_label">Lezione</string>
+  <string name="complication_average_label">Media voti</string>
+</resources>

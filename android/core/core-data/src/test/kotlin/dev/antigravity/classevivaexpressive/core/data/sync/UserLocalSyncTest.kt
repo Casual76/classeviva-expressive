@@ -14,6 +14,7 @@ import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStor
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.NotificationPreferences
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
@@ -201,6 +202,7 @@ class UserLocalSyncTest {
     liveAccountRefresher: (suspend () -> AccountState?)? = null,
     storeFactoryOverride: ((Boolean) -> SyncStore)? = null,
     onWipeExternalStore: (SyncStore) -> Unit = {},
+    onNotificationPreferencesMaterialized: suspend (NotificationPreferences, Boolean) -> Unit = { _, _ -> },
   ): UserLocalSyncController = UserLocalSyncController(
     appContext = null,
     customEventDao = device.customEventDao,
@@ -229,6 +231,7 @@ class UserLocalSyncTest {
     wall = clock,
     onWipeExternalStore = onWipeExternalStore,
     liveAccountRefresher = liveAccountRefresher,
+    onNotificationPreferencesMaterialized = onNotificationPreferencesMaterialized,
   )
 
   @Test
@@ -333,7 +336,7 @@ class UserLocalSyncTest {
 
   @Test
   fun homeworkCompletionIsTheSixthSpaceAndConvergesDoneUndoneAndRemovalWithCiphertextOnlyRelay() = runTest {
-    assertEquals(6, UserLocalSyncSpaces.All.size)
+    assertEquals(7, UserLocalSyncSpaces.All.size)
     assertTrue(UserLocalSyncSpaces.HomeworkCompletions in UserLocalSyncSpaces.All)
     assertEquals("homework_completions", UserLocalSyncSpaces.HomeworkCompletions.value)
     assertEquals("Compiti svolti", UserLocalSyncSpaces.labelOf(UserLocalSyncSpaces.HomeworkCompletions))
@@ -1343,5 +1346,226 @@ class UserLocalSyncTest {
     syncA.onClassevivaAccountCleared()
     assertEquals(0, syncA.fluidSync.overview.value.pending)
     assertEquals("Remote relay record must remain untouched after local Classeviva logout", 1, relay.rows(UserLocalSyncSpaces.CustomEvents).size)
+  }
+
+  // --- 7° spazio: notification_preferences ------------------------------------------------------------------------
+
+  private fun FakeDeviceStorage.setNotificationSettings(
+    preferences: NotificationPreferences,
+    periodicSyncEnabled: Boolean = currentSettings.periodicSyncEnabled,
+  ) {
+    currentSettings = currentSettings.copy(notificationPreferences = preferences, periodicSyncEnabled = periodicSyncEnabled)
+  }
+
+  @Test
+  fun notificationPreferencesAreTheSeventhSpaceAndSyncBothWaysIncludingPeriodicSync() = runTest {
+    assertTrue(UserLocalSyncSpaces.NotificationPreferences in UserLocalSyncSpaces.All)
+    assertEquals("notification_preferences", UserLocalSyncSpaces.NotificationPreferences.value)
+    assertEquals("Notifiche e sync", UserLocalSyncSpaces.labelOf(UserLocalSyncSpaces.NotificationPreferences))
+
+    val backingRelay = MemorySyncRelay()
+    val capturedPushes = mutableListOf<String>()
+    val auditingRelay = object : SyncRelay by backingRelay {
+      override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch) = backingRelay.push(space, batch).also {
+        batch.changes.forEach { change ->
+          capturedPushes += change.recordId
+          change.payload?.bytes?.let { capturedPushes += it.decodeToString() }
+        }
+      }
+    }
+    val devA = FakeDeviceStorage(studentId = "S12345")
+    val devB = FakeDeviceStorage(studentId = "S12345")
+    var now = 1_760_000_000_000L
+    val syncA = newController(devA, auditingRelay, node = "device_a_0000001", clock = { now += 1_000L; now })
+    val syncB = newController(devB, auditingRelay, node = "device_b_0000002", clock = { now += 1_000L; now })
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncB.syncNow().failure)
+
+    // A spegne i voti e il sync periodico -> B.
+    devA.setNotificationSettings(NotificationPreferences(grades = false), periodicSyncEnabled = false)
+    syncA.onNotificationPreferencesChanged(
+      "S12345",
+      devA.currentSettings.notificationPreferences,
+      devA.currentSettings.periodicSyncEnabled,
+      setOf(NotificationPreferenceSyncField.GRADES, NotificationPreferenceSyncField.PERIODIC_SYNC),
+    )
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncB.syncNow().failure)
+    assertEquals(NotificationPreferences(grades = false), devB.currentSettings.notificationPreferences)
+    assertFalse(devB.currentSettings.periodicSyncEnabled)
+
+    // Un solo record per studente, con id HMAC: mai studente o token in chiaro sul relay.
+    assertEquals(1, backingRelay.rows(UserLocalSyncSpaces.NotificationPreferences).size)
+    val wireDump = capturedPushes.joinToString("\n")
+    for (forbidden in listOf("S12345", "demo-tok-123", "notif_grades", "periodic_sync_enabled")) {
+      assertFalse("Relay payload leaked plaintext '$forbidden'", wireDump.contains(forbidden))
+    }
+
+    // B riaccende i voti (ritorno esplicito al default): si propaga comunque ad A, il sync periodico resta spento.
+    devB.setNotificationSettings(devB.currentSettings.notificationPreferences.copy(grades = true))
+    syncB.onNotificationPreferencesChanged(
+      "S12345",
+      devB.currentSettings.notificationPreferences,
+      devB.currentSettings.periodicSyncEnabled,
+      setOf(NotificationPreferenceSyncField.GRADES),
+    )
+    assertNull(syncB.syncNow().failure)
+    assertNull(syncA.syncNow().failure)
+    assertEquals(NotificationPreferences(), devA.currentSettings.notificationPreferences)
+    assertFalse(devA.currentSettings.periodicSyncEnabled)
+
+    // B riaccende il sync periodico e spegne del tutto le notifiche -> A.
+    devB.setNotificationSettings(devB.currentSettings.notificationPreferences.copy(enabled = false), periodicSyncEnabled = true)
+    syncB.onNotificationPreferencesChanged(
+      "S12345",
+      devB.currentSettings.notificationPreferences,
+      devB.currentSettings.periodicSyncEnabled,
+      setOf(NotificationPreferenceSyncField.ENABLED, NotificationPreferenceSyncField.PERIODIC_SYNC),
+    )
+    assertNull(syncB.syncNow().failure)
+    assertNull(syncA.syncNow().failure)
+    assertFalse(devA.currentSettings.notificationPreferences.enabled)
+    assertTrue(devA.currentSettings.periodicSyncEnabled)
+    assertTrue(devA.currentSettings.notificationPreferences.grades)
+  }
+
+  @Test
+  fun freshSecondDeviceWithDefaultsNeverOverwritesCustomChoicesAndReceivesThem() = runTest {
+    val relay = MemorySyncRelay()
+    val devA = FakeDeviceStorage(studentId = "S12345")
+    val devB = FakeDeviceStorage(studentId = "S12345")
+    var now = 1_760_000_000_000L
+    // Scelte personalizzate già presenti su A prima di collegare l'Account Pampa (nessun hook chiamato).
+    val customized = NotificationPreferences(notes = false, liveTimetable = false)
+    devA.setNotificationSettings(customized, periodicSyncEnabled = false)
+    val syncA = newController(devA, relay, node = "device_a_0000001", clock = { now += 1_000L; now })
+    assertNull(syncA.syncNow().failure)
+
+    // B arriva dopo (stamp più recenti) con i default di fabbrica: non deve seminarli.
+    val syncB = newController(devB, relay, node = "device_b_0000002", clock = { now += 1_000L; now })
+    assertNull(syncB.syncNow().failure)
+    assertEquals(customized, devB.currentSettings.notificationPreferences)
+    assertFalse(devB.currentSettings.periodicSyncEnabled)
+
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncB.syncNow().failure)
+    assertEquals(customized, devA.currentSettings.notificationPreferences)
+    assertFalse(devA.currentSettings.periodicSyncEnabled)
+    assertEquals(customized, devB.currentSettings.notificationPreferences)
+
+    // Un dispositivo vergine che si collega da solo non scrive nulla sul relay.
+    val lonelyRelay = MemorySyncRelay()
+    val lonely = FakeDeviceStorage(studentId = "S12345")
+    val lonelySync = newController(lonely, lonelyRelay, node = "device_c_0000003", clock = { now += 1_000L; now })
+    assertNull(lonelySync.syncNow().failure)
+    assertTrue(lonelyRelay.rows(UserLocalSyncSpaces.NotificationPreferences).isEmpty())
+  }
+
+  @Test
+  fun offlineEditsOfDifferentCategoriesMergePerFieldAndKeepBothChoices() = runTest {
+    val relay = MemorySyncRelay()
+    val devA = FakeDeviceStorage(studentId = "S12345")
+    val devB = FakeDeviceStorage(studentId = "S12345")
+    var now = 1_760_000_000_000L
+    val syncA = newController(devA, relay, node = "device_a_0000001", clock = { now += 1_000L; now })
+    val syncB = newController(devB, relay, node = "device_b_0000002", clock = { now += 1_000L; now })
+
+    // Offline: il telefono spegne le annotazioni, il tablet spegne le assenze.
+    devA.setNotificationSettings(NotificationPreferences(notes = false))
+    syncA.onNotificationPreferencesChanged(
+      "S12345",
+      devA.currentSettings.notificationPreferences,
+      devA.currentSettings.periodicSyncEnabled,
+      setOf(NotificationPreferenceSyncField.NOTES),
+    )
+    devB.setNotificationSettings(NotificationPreferences(absences = false))
+    syncB.onNotificationPreferencesChanged(
+      "S12345",
+      devB.currentSettings.notificationPreferences,
+      devB.currentSettings.periodicSyncEnabled,
+      setOf(NotificationPreferenceSyncField.ABSENCES),
+    )
+
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncB.syncNow().failure)
+    assertNull(syncA.syncNow().failure)
+
+    val expected = NotificationPreferences(notes = false, absences = false)
+    assertEquals(expected, devA.currentSettings.notificationPreferences)
+    assertEquals(expected, devB.currentSettings.notificationPreferences)
+    assertTrue(devA.currentSettings.periodicSyncEnabled)
+    assertTrue(devB.currentSettings.periodicSyncEnabled)
+  }
+
+  @Test
+  fun remoteNotificationPreferencesInvokeMaterializedCallbackOnlyOnReceivingDevice() = runTest {
+    val relay = MemorySyncRelay()
+    val devA = FakeDeviceStorage(studentId = "S12345")
+    val devB = FakeDeviceStorage(studentId = "S12345")
+    var now = 1_760_000_000_000L
+    val callsA = mutableListOf<Pair<NotificationPreferences, Boolean>>()
+    val callsB = mutableListOf<Pair<NotificationPreferences, Boolean>>()
+    val syncA = newController(
+      devA, relay, node = "device_a_0000001", clock = { now += 1_000L; now },
+      onNotificationPreferencesMaterialized = { prefs, periodic -> callsA += prefs to periodic },
+    )
+    val syncB = newController(
+      devB, relay, node = "device_b_0000002", clock = { now += 1_000L; now },
+      onNotificationPreferencesMaterialized = { prefs, periodic -> callsB += prefs to periodic },
+    )
+
+    devA.setNotificationSettings(NotificationPreferences(homework = false, test = false), periodicSyncEnabled = false)
+    syncA.onNotificationPreferencesChanged(
+      "S12345",
+      devA.currentSettings.notificationPreferences,
+      devA.currentSettings.periodicSyncEnabled,
+    )
+    assertNull(syncA.syncNow().failure)
+    assertNull(syncB.syncNow().failure)
+
+    assertTrue("Il dispositivo ricevente deve riallineare i canali FluidNotify", callsB.isNotEmpty())
+    assertEquals(NotificationPreferences(homework = false, test = false) to false, callsB.last())
+    assertEquals(NotificationPreferences(homework = false, test = false), devB.currentSettings.notificationPreferences)
+    assertTrue("Una modifica locale non rimaterializza se stessa", callsA.isEmpty())
+
+    // Nessun nuovo delta -> nessuna nuova chiamata.
+    val before = callsB.size
+    assertNull(syncB.syncNow().failure)
+    assertEquals(before, callsB.size)
+  }
+
+  @Test
+  fun backupImportPropagatesNotificationPreferencesAndPeriodicSync() = runTest {
+    val legacy = UserLocalBackupSnapshot(
+      customEvents = emptyList(),
+      subjectGoals = emptyList(),
+      timetableTemplates = emptyMap(),
+      subjectColors = emptyMap(),
+    )
+    assertNull(legacy.notificationPreferences)
+    assertNull(legacy.periodicSyncEnabled)
+
+    val relay = MemorySyncRelay()
+    val dev = FakeDeviceStorage(studentId = "STU_A")
+    val peer = FakeDeviceStorage(studentId = "STU_A")
+    var now = 1_760_000_000_000L
+    val controller = newController(dev, relay, node = "device_backup_np", clock = { now += 1_000L; now })
+    val peerSync = newController(peer, relay, node = "device_peer_np", clock = { now += 1_000L; now })
+    assertNull(controller.syncNow().failure)
+    assertNull(peerSync.syncNow().failure)
+
+    // Il repository ha già scritto le impostazioni importate in DataStore prima di `onBackupImported`.
+    val imported = NotificationPreferences(communications = false, agenda = false)
+    dev.setNotificationSettings(imported, periodicSyncEnabled = false)
+    controller.onBackupImported(
+      "STU_A",
+      dev.sessionStore.dataEpoch.value,
+      legacy.copy(notificationPreferences = imported, periodicSyncEnabled = false),
+    )
+    assertNull(controller.syncNow().failure)
+    assertNull(peerSync.syncNow().failure)
+
+    assertEquals(imported, peer.currentSettings.notificationPreferences)
+    assertFalse(peer.currentSettings.periodicSyncEnabled)
   }
 }

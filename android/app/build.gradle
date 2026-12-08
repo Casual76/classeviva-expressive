@@ -121,6 +121,9 @@ dependencies {
   implementation project(":engine-viewer-pdf")
   implementation project(":engine-viewer-office")
   implementation project(":engine-viewer-data")
+  // Ponte Wear OS lato telefono: stati per Tile/complicazioni + eventi del polso con ricevuta.
+  implementation project(":engine-wear-sync")
+  implementation libs.play.services.wearable
 
   implementation platform(libs.compose.bom)
   implementation libs.androidx.appcompat

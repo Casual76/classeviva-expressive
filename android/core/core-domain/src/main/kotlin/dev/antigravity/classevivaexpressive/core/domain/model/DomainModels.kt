@@ -500,9 +500,42 @@ data class TimetableTemplate(
 
   fun hasLessonsOn(dayOfWeek: DayOfWeek): Boolean = slots.any { it.weekday == dayOfWeek }
 
+  /**
+   * Applica le correzioni manuali (anche quelle arrivate via sync da un altro dispositivo):
+   * 1. sostituisce in-place gli slot inferiti il cui `slotFingerprint()` è una chiave di [manualOverrides];
+   * 2. considera già applicata una correzione se uno slot è già identico al suo valore (slot spostato:
+   *    chiave `"1:08:00"` → slot alle `"09:00"`), così la funzione resta idempotente;
+   * 3. appende le correzioni rimaste (secondo dispositivo con `slots` ancora vuoti, slot aggiunti a mano),
+   *    senza duplicati per uguaglianza o per fingerprint, e ordina per giorno e ora.
+   */
   fun withOverridesApplied(): TimetableTemplate {
     if (manualOverrides.isEmpty()) return this
-    return copy(slots = slots.map { manualOverrides[it.slotFingerprint()] ?: it })
+    val applied = HashSet<String>()
+    val replaced = slots.map { slot ->
+      val key = slot.slotFingerprint()
+      val override = manualOverrides[key]
+      if (override != null) {
+        applied += key
+        override
+      } else {
+        slot
+      }
+    }
+    val present = replaced.toHashSet()
+    for ((key, override) in manualOverrides) {
+      if (override in present) applied += key
+    }
+    val result = ArrayList(replaced)
+    val fingerprints = replaced.mapTo(HashSet()) { it.slotFingerprint() }
+    for ((key, override) in manualOverrides) {
+      if (key in applied) continue
+      val fingerprint = override.slotFingerprint()
+      if (override in present || fingerprint in fingerprints) continue
+      result += override
+      present += override
+      fingerprints += fingerprint
+    }
+    return copy(slots = result.sortedWith(compareBy<TemplateSlot>({ it.dayOfWeek }, { it.time })))
   }
 }
 

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L'icona dell'orologio: il tocco di laurea su un disco Ametista (#9D4EDD), con la luce in alto (#C77DFF). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="48"
+  android:viewportHeight="48">
+  <path
+    android:fillColor="#9D4EDD"
+    android:pathData="M24,2a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
+  <path
+    android:fillColor="#C77DFF"
+    android:fillAlpha="0.55"
+    android:pathData="M4.2,20A20,20 0,0 1,43.8 20A22,16 0,0 0,4.2 20z" />
+  <path
+    android:fillColor="#FFFFFF"
+    android:pathData="M24,12.5L39.5,20L24,27.5L8.5,20Z" />
+  <path
+    android:fillColor="#FFFFFF"
+    android:fillAlpha="0.9"
+    android:pathData="M15.5,23.6L15.5,30C15.5,33 19.6,35.5 24,35.5C28.4,35.5 32.5,33 32.5,30L32.5,23.6L24,27.8Z" />
+  <path
+    android:strokeColor="#FFFFFF"
+    android:strokeWidth="1.6"
+    android:strokeLineCap="round"
+    android:pathData="M37,21.2L37,29" />
+  <path
+    android:fillColor="#FFFFFF"
+    android:pathData="M37,28.2a1.8,1.8 0,1 1,0 3.6a1.8,1.8 0,1 1,0 -3.6z" />
+</vector>

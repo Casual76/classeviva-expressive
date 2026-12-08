@@ -77,6 +77,16 @@
       </intent-filter>
     </activity>
 
+    <!-- Ponte Wear OS (`:engine-wear-sync`): eventi del polso anche ad app chiusa. -->
+    <service
+      android:name=".wear.SchoolWearListenerService"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+        <data android:scheme="wear" android:host="*" android:pathPrefix="/fluid-wear" />
+      </intent-filter>
+    </service>
+
     <provider
       android:name="androidx.core.content.FileProvider"
       android:authorities="${applicationId}.fileprovider"

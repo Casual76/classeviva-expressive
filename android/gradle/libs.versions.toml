@@ -34,6 +34,10 @@ turbine = "1.2.0"
 benchmark = "1.4.1"
 profileInstaller = "1.4.1"
 uiautomator = "2.4.0"
+playServicesWearable = "20.0.1"
+robolectric = "4.17"
+androidxTestCore = "1.7.0"
+wearTiles = "1.6.2"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -95,6 +99,11 @@ turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileInstaller" }
 uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
+play-services-wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "playServicesWearable" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
+wear-tiles-renderer = { module = "androidx.wear.tiles:tiles-renderer", version.ref = "wearTiles" }
+wear-tiles-testing = { module = "androidx.wear.tiles:tiles-testing", version.ref = "wearTiles" }
 
 [bundles]
 compose = [

@@ -16,6 +16,7 @@ import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncControll
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.feature.widgets.WidgetAppearanceWatcher
+import dev.antigravity.classevivaexpressive.wear.SchoolWearPublisher
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.diagnostics.FluidReportSections
@@ -59,6 +60,7 @@ interface AppStartupEntryPoint {
   fun sessionStore(): SessionStore
   fun settingsStore(): SettingsStore
   fun userLocalSyncController(): UserLocalSyncController
+  fun schoolWearPublisher(): SchoolWearPublisher
 }
 
 @HiltAndroidApp
@@ -155,6 +157,9 @@ open class ClassevivaExpressiveApp : Application(), Configuration.Provider, Flui
       quarantineScope = notifyQuarantineScope,
     )
     startupEntryPoint.widgetAppearanceWatcher().start(applicationScope)
+    // Ponte Wear OS: pubblica lezione, media, scadenze e bacheca per Tile e complicazioni; ritira
+    // tutto all'uscita. Senza Play services o senza orologio non fa niente (errori assorbiti).
+    startupEntryPoint.schoolWearPublisher().start(applicationScope)
     registerFeedbackDiagnosticsSection()
     // Integrazione Pampa Account (`:engine-account` + `:engine-sync`):
     // - su uscita remota dall'Account Pampa ripulisce il registro locale di sync senza toccare Classeviva;

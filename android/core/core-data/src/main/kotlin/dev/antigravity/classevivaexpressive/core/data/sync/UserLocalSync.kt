@@ -3,6 +3,15 @@ package dev.antigravity.classevivaexpressive.core.data.sync
 import android.content.Context
 import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.antigravity.classevivaexpressive.core.data.notifications.AbsencesChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.AgendaChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.CommunicationsChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.GradesChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.HomeworkChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.LiveTimetableChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.NotesChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.TestChannelId
+import dev.antigravity.classevivaexpressive.core.data.repository.reconcileSchoolNotificationChannels
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideDao
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideEntity
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventDao
@@ -16,6 +25,7 @@ import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.NotificationPreferences
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.fluidengine.account.AccountClientConfig
 import dev.antigravity.fluidengine.account.AccountProfile
@@ -120,11 +130,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * Le **sole 6 raccolte utente locali** sincronizzate in modo cifrato via `:engine-sync` e Account Pampa.
+ * Le **sole 7 raccolte utente locali** sincronizzate in modo cifrato via `:engine-sync` e Account Pampa.
  *
  * **Invariante di sicurezza:** credenziali Classeviva, token REST, cookie del portale, CIE e dati del
  * registro ufficiale non entrano MAI in questi spazi. Per i compiti viaggia solo la spunta locale
- * `{student_id, school_year_id, homework_id, done, removed}`: mai testo, materia o docente.
+ * `{student_id, school_year_id, homework_id, done, removed}`: mai testo, materia o docente. Per le
+ * notifiche viaggiano solo gli interruttori delle categorie e del sync periodico (un record per studente).
  */
 object UserLocalSyncSpaces {
   val CustomEvents: SyncSpaceId = SyncSpaceId("custom_events")
@@ -133,6 +144,7 @@ object UserLocalSyncSpaces {
   val SubjectColors: SyncSpaceId = SyncSpaceId("subject_colors")
   val AgendaCategoryOverrides: SyncSpaceId = SyncSpaceId("agenda_category_overrides")
   val HomeworkCompletions: SyncSpaceId = SyncSpaceId("homework_completions")
+  val NotificationPreferences: SyncSpaceId = SyncSpaceId("notification_preferences")
 
   val All: List<SyncSpaceId> = listOf(
     CustomEvents,
@@ -141,6 +153,7 @@ object UserLocalSyncSpaces {
     SubjectColors,
     AgendaCategoryOverrides,
     HomeworkCompletions,
+    NotificationPreferences,
   )
 
   fun labelOf(space: SyncSpaceId): String = when (space) {
@@ -150,6 +163,7 @@ object UserLocalSyncSpaces {
     SubjectColors -> "Colori materie"
     AgendaCategoryOverrides -> "Categorie agenda"
     HomeworkCompletions -> "Compiti svolti"
+    NotificationPreferences -> "Notifiche e sync"
     else -> space.value
   }
 }
@@ -209,7 +223,89 @@ data class UserLocalBackupSnapshot(
   val subjectColors: Map<String, Int>,
   /** Dal 6° tipo user-local: default vuoto, cosi' i chiamanti e i backup precedenti restano validi. */
   val homeworkCompletions: List<HomeworkCompletionEntity> = emptyList(),
+  /** Dal 7° tipo user-local: `null` = il backup non porta preferenze notifiche da propagare. */
+  val notificationPreferences: NotificationPreferences? = null,
+  /** Dal 7° tipo user-local: `null` = il backup non porta l'interruttore del sync periodico. */
+  val periodicSyncEnabled: Boolean? = null,
 )
+
+/**
+ * I singoli interruttori sincronizzati nello spazio `notification_preferences`. Ogni voce è un campo
+ * LWW distinto del documento: due dispositivi che cambiano categorie diverse offline convergono
+ * conservando ENTRAMBE le scelte.
+ */
+enum class NotificationPreferenceSyncField {
+  ENABLED,
+  HOMEWORK,
+  COMMUNICATIONS,
+  ABSENCES,
+  GRADES,
+  AGENDA,
+  NOTES,
+  TEST,
+  LIVE_TIMETABLE,
+  PERIODIC_SYNC,
+  ;
+
+  /** Il valore di questo interruttore in [preferences] / [periodicSyncEnabled]. */
+  fun valueIn(preferences: NotificationPreferences, periodicSyncEnabled: Boolean): Boolean = when (this) {
+    ENABLED -> preferences.enabled
+    HOMEWORK -> preferences.homework
+    COMMUNICATIONS -> preferences.communications
+    ABSENCES -> preferences.absences
+    GRADES -> preferences.grades
+    AGENDA -> preferences.agenda
+    NOTES -> preferences.notes
+    TEST -> preferences.test
+    LIVE_TIMETABLE -> preferences.liveTimetable
+    PERIODIC_SYNC -> periodicSyncEnabled
+  }
+
+  /** [preferences] con questo interruttore a [value] (invariata per [PERIODIC_SYNC]). */
+  fun applyTo(preferences: NotificationPreferences, value: Boolean): NotificationPreferences = when (this) {
+    ENABLED -> preferences.copy(enabled = value)
+    HOMEWORK -> preferences.copy(homework = value)
+    COMMUNICATIONS -> preferences.copy(communications = value)
+    ABSENCES -> preferences.copy(absences = value)
+    GRADES -> preferences.copy(grades = value)
+    AGENDA -> preferences.copy(agenda = value)
+    NOTES -> preferences.copy(notes = value)
+    TEST -> preferences.copy(test = value)
+    LIVE_TIMETABLE -> preferences.copy(liveTimetable = value)
+    PERIODIC_SYNC -> preferences
+  }
+
+  companion object {
+    /** Tutti gli interruttori, incluso il sync periodico. */
+    val ALL: Set<NotificationPreferenceSyncField> = entries.toSet()
+
+    /** I soli campi di [NotificationPreferences] (senza il sync periodico). */
+    val PREFERENCES: Set<NotificationPreferenceSyncField> = ALL - PERIODIC_SYNC
+
+    /** Il campo che corrisponde a un canale di notifica dell'app, o `null` se sconosciuto. */
+    fun forChannelId(channelId: String): NotificationPreferenceSyncField? = when (channelId) {
+      HomeworkChannelId -> HOMEWORK
+      CommunicationsChannelId -> COMMUNICATIONS
+      AbsencesChannelId -> ABSENCES
+      GradesChannelId -> GRADES
+      AgendaChannelId -> AGENDA
+      NotesChannelId -> NOTES
+      TestChannelId -> TEST
+      LiveTimetableChannelId -> LIVE_TIMETABLE
+      else -> null
+    }
+
+    /** I soli campi in cui [preferences]/[periodicSyncEnabled] si discostano dai default di fabbrica. */
+    fun nonDefault(preferences: NotificationPreferences, periodicSyncEnabled: Boolean): Set<NotificationPreferenceSyncField> {
+      val defaults = NotificationPreferences()
+      return ALL.filterTo(LinkedHashSet()) { field ->
+        field.valueIn(preferences, periodicSyncEnabled) != field.valueIn(defaults, DefaultPeriodicSyncEnabled)
+      }
+    }
+
+    private const val DefaultPeriodicSyncEnabled = true
+  }
+}
 
 /**
  * Contratto di registrazione delle modifiche locali verso `:engine-sync`.
@@ -227,6 +323,19 @@ interface UserLocalSyncRecorder {
   suspend fun onAgendaCategoryOverrideSaved(studentId: String, schoolYearId: String, agendaItemId: String, category: AgendaCategory)
   suspend fun onHomeworkCompletionSaved(studentId: String, schoolYearId: String, homeworkId: String, done: Boolean)
   suspend fun onHomeworkCompletionDeleted(studentId: String, schoolYearId: String, homeworkId: String)
+
+  /**
+   * Registra una modifica ESPLICITA dell'utente alle preferenze notifiche / sync periodico: scrive
+   * con timestamp corrente i soli [changedFields] (LWW per-campo), così si propaga agli altri dispositivi
+   * anche quando riporta un interruttore al valore di default.
+   */
+  suspend fun onNotificationPreferencesChanged(
+    studentId: String,
+    preferences: NotificationPreferences,
+    periodicSyncEnabled: Boolean,
+    changedFields: Set<NotificationPreferenceSyncField> = NotificationPreferenceSyncField.ALL,
+  ) = Unit
+
   fun beginLocalBulkWrite() {}
   fun markLocalWrite() {}
   fun endLocalBulkWrite() {}
@@ -246,6 +355,12 @@ interface UserLocalSyncRecorder {
       override suspend fun onAgendaCategoryOverrideSaved(studentId: String, schoolYearId: String, agendaItemId: String, category: AgendaCategory) = Unit
       override suspend fun onHomeworkCompletionSaved(studentId: String, schoolYearId: String, homeworkId: String, done: Boolean) = Unit
       override suspend fun onHomeworkCompletionDeleted(studentId: String, schoolYearId: String, homeworkId: String) = Unit
+      override suspend fun onNotificationPreferencesChanged(
+        studentId: String,
+        preferences: NotificationPreferences,
+        periodicSyncEnabled: Boolean,
+        changedFields: Set<NotificationPreferenceSyncField>,
+      ) = Unit
       override suspend fun onBackupImported(studentId: String, expectedDataEpoch: Long, snapshot: UserLocalBackupSnapshot) = Unit
       override suspend fun onClassevivaAccountCleared() = Unit
     }
@@ -583,9 +698,9 @@ class PampaUserSyncSealer(
 }
 
 /**
- * Motore e coordinatore della sincronizzazione cifrata multi-dispositivo per i **soli 6 tipi di dati utente locali**:
+ * Motore e coordinatore della sincronizzazione cifrata multi-dispositivo per i **soli 7 tipi di dati utente locali**:
  * `custom_events`, `subject_goals`, `timetable_overrides`, `subject_colors`, `agenda_category_overrides`,
- * `homework_completions`.
+ * `homework_completions`, `notification_preferences`.
  *
  * Invarianti di concorrenza e sicurezza:
  * - `lifecycleMutex` non viene MAI tenuto durante I/O di rete (`syncAll`), `PampaAccount.token`/`appKey`
@@ -624,6 +739,12 @@ class UserLocalSyncController internal constructor(
   private val wall: () -> Long = System::currentTimeMillis,
   private val onWipeExternalStore: (SyncStore) -> Unit = {},
   private val liveAccountRefresher: (suspend () -> AccountState?)? = null,
+  /**
+   * Effetto collaterale dopo aver materializzato preferenze notifiche arrivate da un altro dispositivo
+   * (es. riallineare i canali disabilitati di `FluidNotify`). Iniettato così i test JVM restano
+   * disaccoppiati da `NotificationManager`; invocato FUORI da ogni lock del controller.
+   */
+  private val onNotificationPreferencesMaterialized: suspend (NotificationPreferences, Boolean) -> Unit = { _, _ -> },
 ) : UserLocalSyncRecorder {
 
   @Inject
@@ -685,6 +806,13 @@ class UserLocalSyncController internal constructor(
     scheduler = FluidSyncWork.scheduler(context.applicationContext),
     onWipeExternalStore = { store -> wipeAndroidSyncStore(context.applicationContext, store) },
     liveAccountRefresher = { readAuthoritativePampaAccountState(context.applicationContext) },
+    onNotificationPreferencesMaterialized = { _, _ ->
+      // Rilegge le preferenze correnti dentro `withSchoolNotificationDeliveryLock`, esattamente come
+      // `SchoolSettingsRepository`: spegne le categorie disattivate e riarma quelle tornate attive.
+      reconcileSchoolNotificationChannels(context.applicationContext) {
+        settingsStore.settings.first().notificationPreferences
+      }
+    },
   )
 
   private data class EngineBundle(
@@ -1074,7 +1202,7 @@ class UserLocalSyncController internal constructor(
   )
 
   /**
-   * Sincronizza adesso tutte le 6 raccolte utente locali:
+   * Sincronizza adesso tutte le 7 raccolte utente locali:
    * 1. fuori da `lifecycleMutex`: legge lo stato Pampa e deriva l'eventuale chiave HMAC vincolata all'account;
    * 2. sotto `lifecycleMutex` (veloce, locale): riverifica che l'account live non sia cambiato durante la
    *    sospensione (così un vecchio ID A non cancella mai il journal già attivato per B) e carica i dati locali;
@@ -1141,16 +1269,36 @@ class UserLocalSyncController internal constructor(
   suspend fun materializeFromSpaces(
     expectedGeneration: Long? = null,
     expectedAbortEpoch: Long? = null,
-  ) = materializationMutex.withLock {
+  ) {
+    val notificationUpdate = materializationMutex.withLock {
+      materializeFromSpacesLocked(expectedGeneration, expectedAbortEpoch)
+    }
+    // Effetti collaterali (canali `FluidNotify`) FUORI da `materializationMutex` e `lifecycleMutex`:
+    // il callback prende `withSchoolNotificationDeliveryLock` e non deve mai annidarsi nei lock del sync.
+    if (notificationUpdate != null) {
+      try {
+        onNotificationPreferencesMaterialized(notificationUpdate.preferences, notificationUpdate.periodicSyncEnabled)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        // Best-effort: le preferenze sono già in DataStore e il prossimo worker le rispetta comunque.
+      }
+    }
+  }
+
+  private suspend fun materializeFromSpacesLocked(
+    expectedGeneration: Long?,
+    expectedAbortEpoch: Long?,
+  ): NotificationPreferencesUpdate? {
     repeat(MaxMaterializationAttempts) {
       val prepared = try {
         lifecycleMutex.withLock {
           prepareMaterializationLocked(expectedGeneration, expectedAbortEpoch)
         }
       } catch (_: SyncRelayException) {
-        return@withLock
-      } ?: return@withLock
-      if (!prepared.hasChanges) return@withLock
+        return null
+      } ?: return null
+      if (!prepared.hasChanges) return null
       when (val result = applyMaterializationOutsideLifecycleLock(prepared)) {
         is MaterializationAttempt.Committed -> {
           try {
@@ -1160,14 +1308,15 @@ class UserLocalSyncController internal constructor(
               }
             }
           } catch (_: SyncRelayException) {
-            return@withLock
+            // DataStore è già aggiornato: l'effetto collaterale va comunque riallineato.
           }
-          return@withLock
+          return result.outcome.notificationPreferencesUpdate
         }
-        MaterializationAttempt.AbortedByWipe -> return@withLock
+        MaterializationAttempt.AbortedByWipe -> return null
         MaterializationAttempt.RetryDueToLocalWrite -> Unit
       }
     }
+    return null
   }
 
   /**
@@ -1334,7 +1483,7 @@ class UserLocalSyncController internal constructor(
     }
   }
 
-  // --- Barriera bulk write (import backup) & registrazione delle 6 modifiche locali --------------------------------
+  // --- Barriera bulk write (import backup) & registrazione delle 7 modifiche locali --------------------------------
 
   override fun beginLocalBulkWrite() {
     activeLocalBulkWrites.incrementAndGet()
@@ -1553,6 +1702,53 @@ class UserLocalSyncController internal constructor(
     }
   }
 
+  override suspend fun onNotificationPreferencesChanged(
+    studentId: String,
+    preferences: NotificationPreferences,
+    periodicSyncEnabled: Boolean,
+    changedFields: Set<NotificationPreferenceSyncField>,
+  ) {
+    if (studentId.isBlank() || changedFields.isEmpty()) return
+    runSyncWriteSafely(studentId) { bundle, idKey ->
+      writeNotificationPreferencesLocked(bundle, idKey, studentId, preferences, periodicSyncEnabled, changedFields)
+    }
+  }
+
+  /** Un solo record per studente; scrive i soli [fields] (più `student_id`/`removed`) con lo stamp corrente. */
+  private suspend fun writeNotificationPreferencesLocked(
+    bundle: EngineBundle,
+    idKey: ByteArray,
+    studentId: String,
+    preferences: NotificationPreferences,
+    periodicSyncEnabled: Boolean,
+    fields: Set<NotificationPreferenceSyncField>,
+  ) {
+    if (fields.isEmpty()) return
+    val recordId = syncRecordId(idKey, "np", studentId)
+    val space = bundle.engine.space(UserLocalSyncSpaces.NotificationPreferences)
+    space.edit(recordId) {
+      text(FieldStudentId, studentId)
+      for (field in fields) {
+        bool(field.docField(), field.valueIn(preferences, periodicSyncEnabled))
+      }
+      bool(FieldRemoved, false)
+    }
+    recordLocalAppliedStampLocked(bundle.store, space, UserLocalSyncSpaces.NotificationPreferences, studentId, recordId, recordId)
+  }
+
+  private fun NotificationPreferenceSyncField.docField(): String = when (this) {
+    NotificationPreferenceSyncField.ENABLED -> FieldNotifEnabled
+    NotificationPreferenceSyncField.HOMEWORK -> FieldNotifHomework
+    NotificationPreferenceSyncField.COMMUNICATIONS -> FieldNotifCommunications
+    NotificationPreferenceSyncField.ABSENCES -> FieldNotifAbsences
+    NotificationPreferenceSyncField.GRADES -> FieldNotifGrades
+    NotificationPreferenceSyncField.AGENDA -> FieldNotifAgenda
+    NotificationPreferenceSyncField.NOTES -> FieldNotifNotes
+    NotificationPreferenceSyncField.TEST -> FieldNotifTest
+    NotificationPreferenceSyncField.LIVE_TIMETABLE -> FieldNotifLiveTimetable
+    NotificationPreferenceSyncField.PERIODIC_SYNC -> FieldPeriodicSyncEnabled
+  }
+
   override suspend fun onBackupImported(
     studentId: String,
     expectedDataEpoch: Long,
@@ -1640,6 +1836,24 @@ class UserLocalSyncController internal constructor(
           bool(FieldRemoved, false)
         }
         recordLocalAppliedStampLocked(bundle.store, hcSpace, UserLocalSyncSpaces.HomeworkCompletions, studentId, recordId, recordId)
+      }
+
+      // Import di un backup = scelta esplicita: scrive TUTTI gli interruttori presenti nello snapshot.
+      val importedPreferences = snapshot.notificationPreferences
+      val importedPeriodic = snapshot.periodicSyncEnabled
+      if (importedPreferences != null || importedPeriodic != null) {
+        val fields = buildSet {
+          if (importedPreferences != null) addAll(NotificationPreferenceSyncField.PREFERENCES)
+          if (importedPeriodic != null) add(NotificationPreferenceSyncField.PERIODIC_SYNC)
+        }
+        writeNotificationPreferencesLocked(
+          bundle = bundle,
+          idKey = idKey,
+          studentId = studentId,
+          preferences = importedPreferences ?: NotificationPreferences(),
+          periodicSyncEnabled = importedPeriodic ?: true,
+          fields = fields,
+        )
       }
     }
   }
@@ -1907,6 +2121,30 @@ class UserLocalSyncController internal constructor(
           bool(FieldRemoved, false)
         }
         recordLocalAppliedStampLocked(bundle.store, hcSpace, UserLocalSyncSpaces.HomeworkCompletions, studentId, recordId, recordId)
+      }
+    }
+
+    // 7. Notification preferences + sync periodico.
+    // CRITICO: un dispositivo appena collegato ha i default di fabbrica (tutto attivo): seminarli con lo
+    // stamp di "adesso" vincerebbe in LWW sulle scelte personalizzate degli altri dispositivi. Si seminano
+    // quindi solo i campi che si discostano dai default (tutti, se `overwriteExisting`); le modifiche
+    // esplicite, anche verso il default, passano sempre da `onNotificationPreferencesChanged`.
+    val npFields = if (overwriteExisting) {
+      NotificationPreferenceSyncField.ALL
+    } else {
+      NotificationPreferenceSyncField.nonDefault(settings.notificationPreferences, settings.periodicSyncEnabled)
+    }
+    if (npFields.isNotEmpty()) {
+      val recordId = syncRecordId(idKey, "np", studentId)
+      if (shouldSeed(UserLocalSyncSpaces.NotificationPreferences, recordId)) {
+        writeNotificationPreferencesLocked(
+          bundle = bundle,
+          idKey = idKey,
+          studentId = studentId,
+          preferences = settings.notificationPreferences,
+          periodicSyncEnabled = settings.periodicSyncEnabled,
+          fields = npFields,
+        )
       }
     }
   }
@@ -2207,12 +2445,46 @@ class UserLocalSyncController internal constructor(
         }
       }
 
+      if (!isBundleStillCurrent(prepared.generation, prepared.abortEpoch)) {
+        return@commitAccountWork MaterializationAttempt.AbortedByWipe
+      }
+
+      // 7. Notification preferences + sync periodico (solo delta, solo lo studente attivo).
+      // Applica i soli campi presenti nel documento e conserva il valore corrente per quelli assenti.
+      var notificationUpdate: NotificationPreferencesUpdate? = null
+      val npSnap = snapshot.getValue(UserLocalSyncSpaces.NotificationPreferences)
+      for ((_, doc) in npSnap.deltaAlive) {
+        if (doc.text(FieldStudentId) != studentId) continue
+        val remoteValues = NotificationPreferenceSyncField.ALL.mapNotNull { field ->
+          doc.bool(field.docField())?.let { field to it }
+        }
+        if (remoteValues.isEmpty()) continue
+        settingsStore.update { current ->
+          var preferences = current.notificationPreferences
+          var periodic = current.periodicSyncEnabled
+          for ((field, value) in remoteValues) {
+            if (field == NotificationPreferenceSyncField.PERIODIC_SYNC) {
+              periodic = value
+            } else {
+              preferences = field.applyTo(preferences, value)
+            }
+          }
+          if (preferences == current.notificationPreferences && periodic == current.periodicSyncEnabled) {
+            current
+          } else {
+            notificationUpdate = NotificationPreferencesUpdate(preferences, periodic)
+            current.copy(notificationPreferences = preferences, periodicSyncEnabled = periodic)
+          }
+        }
+      }
+
       MaterializationAttempt.Committed(
         MaterializationOutcome(
           generation = prepared.generation,
           abortEpoch = prepared.abortEpoch,
           studentId = studentId,
           snapshot = snapshot,
+          notificationPreferencesUpdate = notificationUpdate,
         ),
       )
     }
@@ -2419,7 +2691,7 @@ class UserLocalSyncController internal constructor(
         state = SyncState.IDLE,
         pending = overview.pending,
         notice = "Pampa Store non installato",
-        message = "Installa Pampa Store per sincronizzare in modo cifrato eventi personali, obiettivi, orario e colori tra i tuoi dispositivi.",
+        message = "Installa Pampa Store per sincronizzare in modo cifrato eventi personali, obiettivi, orario, compiti, colori e notifiche tra i tuoi dispositivi.",
       )
       is AccountState.StoreTooOld -> SyncStatus(
         state = SyncState.IDLE,
@@ -2503,6 +2775,13 @@ class UserLocalSyncController internal constructor(
     val abortEpoch: Long,
     val studentId: String,
     val snapshot: Map<SyncSpaceId, SpaceDeltaSnapshot>,
+    /** Non null se la materializzazione ha cambiato preferenze notifiche o sync periodico in DataStore. */
+    val notificationPreferencesUpdate: NotificationPreferencesUpdate? = null,
+  )
+
+  private data class NotificationPreferencesUpdate(
+    val preferences: NotificationPreferences,
+    val periodicSyncEnabled: Boolean,
   )
 
   private sealed interface MaterializationAttempt {
@@ -2537,6 +2816,16 @@ class UserLocalSyncController internal constructor(
     const val FieldAgendaItemId = "agenda_item_id"
     const val FieldHomeworkId = "homework_id"
     const val FieldDone = "done"
+    const val FieldNotifEnabled = "notif_enabled"
+    const val FieldNotifHomework = "notif_homework"
+    const val FieldNotifCommunications = "notif_communications"
+    const val FieldNotifAbsences = "notif_absences"
+    const val FieldNotifGrades = "notif_grades"
+    const val FieldNotifAgenda = "notif_agenda"
+    const val FieldNotifNotes = "notif_notes"
+    const val FieldNotifTest = "notif_test"
+    const val FieldNotifLiveTimetable = "notif_live_timetable"
+    const val FieldPeriodicSyncEnabled = "periodic_sync_enabled"
     const val FieldRemoved = "removed"
   }
 }

@@ -30,6 +30,7 @@
 -keep class dev.antigravity.classevivaexpressive.feature.widgets.SchoolOverviewWidgetReceiver { *; }
 -keep class dev.antigravity.classevivaexpressive.core.assistant.pampai.RegistroToolHostProvider { *; }
 -keep class dev.antigravity.fluidengine.ai.bridge.assist.AiAssistAttachmentProvider { *; }
+-keep class dev.antigravity.classevivaexpressive.wear.SchoolWearListenerService { *; }
 -keep class * extends androidx.work.ListenableWorker {
   public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

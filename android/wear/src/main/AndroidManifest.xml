@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <uses-feature android:name="android.hardware.type.watch" />
+
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <application
+    android:allowBackup="false"
+    android:icon="@drawable/ic_wear_launcher"
+    android:roundIcon="@drawable/ic_wear_launcher"
+    android:label="@string/app_name"
+    android:supportsRtl="true"
+    android:theme="@style/Theme.ClassevivaWear">
+
+    <!-- Companion: senza l'app sul telefono non c'e' niente da mostrare. -->
+    <meta-data
+      android:name="com.google.android.wearable.standalone"
+      android:value="false" />
+
+    <activity
+      android:name=".MainActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:taskAffinity=""
+      android:theme="@style/Theme.ClassevivaWear">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <!-- I deep-link interni (SchoolWearUris): classeviva-wear://home|schedule|tasks|grades -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:scheme="classeviva-wear" />
+      </intent-filter>
+    </activity>
+
+    <!-- Il ponte col telefono: stati e ricevute arrivano anche ad app chiusa. -->
+    <service
+      android:name=".WatchWearListenerService"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+        <data
+          android:scheme="wear"
+          android:host="*"
+          android:pathPrefix="/fluid-wear" />
+      </intent-filter>
+    </service>
+
+    <!-- Tile -->
+    <service
+      android:name=".LessonTileService"
+      android:exported="true"
+      android:label="@string/tile_lesson_label"
+      android:description="@string/tile_lesson_description"
+      android:icon="@drawable/ic_wear_complication"
+      android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+      <intent-filter>
+        <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+      </intent-filter>
+      <meta-data
+        android:name="androidx.wear.tiles.PREVIEW"
+        android:resource="@drawable/ic_wear_tile_preview" />
+    </service>
+
+    <service
+      android:name=".OverviewTileService"
+      android:exported="true"
+      android:label="@string/tile_overview_label"
+      android:description="@string/tile_overview_description"
+      android:icon="@drawable/ic_wear_complication"
+      android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+      <intent-filter>
+        <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+      </intent-filter>
+      <meta-data
+        android:name="androidx.wear.tiles.PREVIEW"
+        android:resource="@drawable/ic_wear_tile_preview" />
+    </service>
+
+    <!-- Complicazioni -->
+    <service
+      android:name=".LessonComplicationService"
+      android:exported="true"
+      android:label="@string/complication_lesson_label"
+      android:icon="@drawable/ic_wear_complication"
+      android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+      <intent-filter>
+        <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+      </intent-filter>
+      <meta-data
+        android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+        android:value="SHORT_TEXT,LONG_TEXT,RANGED_VALUE" />
+      <meta-data
+        android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+        android:value="0" />
+    </service>
+
+    <service
+      android:name=".AverageComplicationService"
+      android:exported="true"
+      android:label="@string/complication_average_label"
+      android:icon="@drawable/ic_wear_complication"
+      android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+      <intent-filter>
+        <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+      </intent-filter>
+      <meta-data
+        android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+        android:value="SHORT_TEXT,LONG_TEXT,RANGED_VALUE" />
+      <meta-data
+        android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+        android:value="0" />
+    </service>
+  </application>
+</manifest>
