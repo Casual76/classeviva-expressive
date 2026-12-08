@@ -11,6 +11,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
@@ -124,6 +125,14 @@ class MoreHubSummaryTest {
     assertEquals("Diritto ed economia", readableSubject("DIRITTO ED ECONOMIA"))
     assertEquals("Fisica", readableSubject("FISICA / MATEMATICA"))
     assertNull(readableSubject("  "))
+  }
+
+  @Test
+  fun absencesTileClarifiesJustifiedTotals() {
+    assertEquals(AbsencesTileDisplay(0, "In ordine", FluidTone.Success), absencesTileDisplay(pending = 0, total = 0))
+    assertEquals(AbsencesTileDisplay(1, "Giustificata", FluidTone.Success), absencesTileDisplay(pending = 0, total = 1))
+    assertEquals(AbsencesTileDisplay(2, "Tutte giustificate", FluidTone.Success), absencesTileDisplay(pending = 0, total = 2))
+    assertEquals(AbsencesTileDisplay(2, "da giustificare", FluidTone.Danger), absencesTileDisplay(pending = 2, total = 9))
   }
 
   private fun summary(now: LocalDateTime, inputs: MoreHubInputs) = buildMoreHubSummary(inputs.copy(now = now))

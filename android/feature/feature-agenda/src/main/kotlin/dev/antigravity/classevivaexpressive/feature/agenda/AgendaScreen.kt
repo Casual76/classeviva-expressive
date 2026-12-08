@@ -514,6 +514,7 @@ fun AgendaRoute(
   val saveButtonKey = remember { Any() }
   val modalHost = LocalFluidGlassModalHostState.current
   var selectedEntry by remember { mutableStateOf<AgendaEntry?>(null) }
+  var upcomingSelectedId by rememberSaveable { mutableStateOf<String?>(null) }
   var categoryEntry by remember { mutableStateOf<AgendaEntry?>(null) }
   // L'evento personale che il modulo sta modificando; null quando il modulo ne crea uno nuovo.
   var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -619,6 +620,9 @@ fun AgendaRoute(
   val upcomingGroups = remember(entries, today, filter) {
     upcomingAgendaGroups(entries, today, { it.date }, { it.category }, { it.time }, filter)
   }
+  val activeUpcomingEntry = remember(upcomingSelectedId, upcomingGroups) {
+    resolveUpcomingDetailEntry(upcomingSelectedId, upcomingGroups) { it.id }
+  }
 
   // L'inchiostro dei compiti viene dalla piastrella dell'engine (il suo arancio non e' nel tema):
   // un colore solo per genere in ogni punto della pagina, righe, segni e settimana.
@@ -635,7 +639,7 @@ fun AgendaRoute(
 
   // Gli impegni di un giorno: sotto il calendario o nel flusso su un telefono, nel pannello accanto
   // su uno schermo largo. Scritti una volta sola, cosi' le pagine non possono divergere.
-  val dayEntries: LazyListScope.(List<AgendaEntry>, Boolean, String?) -> Unit = { dayList, inPane, groupKey ->
+  val dayEntries: LazyListScope.(List<AgendaEntry>, Boolean, String?, String?, ((AgendaEntry, Rect?) -> Unit)?) -> Unit = { dayList, inPane, groupKey, selectedRowId, onSelectRow ->
     if (dayList.isEmpty()) {
       item {
         FluidEmptyState(
@@ -646,10 +650,14 @@ fun AgendaRoute(
     } else {
       fluidGlassGroups(dayList, key = groupKey) { entry ->
         var rowBounds by remember { mutableStateOf<Rect?>(null) }
+        val handleOpen: () -> Unit = {
+          if (onSelectRow != null) onSelectRow(entry, rowBounds) else openEntry(entry, rowBounds, inPane)
+        }
         AgendaEntryRow(
           entry = entry,
           modifier = Modifier.fluidExpandOrigin { rowBounds = it },
-          onClick = { openEntry(entry, rowBounds, inPane) },
+          selected = selectedRowId != null && entry.id == selectedRowId,
+          onClick = handleOpen,
           contextActions = {
             val customEvent = customEventsById[entry.id]
             buildList {
@@ -657,7 +665,7 @@ fun AgendaRoute(
                 FluidContextAction(
                   label = "Dettagli",
                   icon = categoryIcon(entry.category),
-                  onClick = { openEntry(entry, rowBounds, inPane) },
+                  onClick = handleOpen,
                 ),
               )
               if (customEvent != null) {
@@ -706,9 +714,9 @@ fun AgendaRoute(
         }
         FluidListDetailScaffold(
           ambient = FeatureIdentity.Agenda.ambient(),
-          // Il calendario accanto al giorno scelto; la settimana e il flusso sono gia' il loro dettaglio
-          // e prendono tutta la larghezza. Lo stesso elenco, spostato e non ricomposto: niente salti.
-          sizes = if (view == AgendaView.Calendar) AgendaPaneSizes else AgendaFullWidthSizes,
+          // Su tablet (>= 840 dp) sia «Prossimi» (flusso + dettaglio/ripasso) sia «Calendario»
+          // (mese + giorno) lavorano a due pannelli; solo «Settimana» prende tutta la larghezza.
+          sizes = if (view != AgendaView.Week) AgendaPaneSizes else AgendaFullWidthSizes,
           list = { twoPane ->
             // La striscia della settimana su un telefono, il mese intero accanto al giorno su un tablet.
             val calendarState = rememberFluidCalendarState(YearMonth.from(selectedDate), collapsed = !twoPane)
@@ -767,7 +775,11 @@ fun AgendaRoute(
                       entries.firstOrNull { it.id == assessment.id }?.let { entry ->
                         selectedDateText = assessment.date.toString()
                         calendarJump++
-                        openEntry(entry, null, twoPane)
+                        if (twoPane && view == AgendaView.Upcoming) {
+                          upcomingSelectedId = entry.id
+                        } else {
+                          openEntry(entry, null, twoPane)
+                        }
                       }
                     },
                   )
@@ -802,7 +814,13 @@ fun AgendaRoute(
                     item(key = "agenda:day:${group.date}") {
                       FluidSectionHeader(agendaDayGroupTitle(group.date, today))
                     }
-                    dayEntries(group.items, twoPane, "agenda:rows:${group.date}")
+                    dayEntries(
+                      group.items,
+                      twoPane,
+                      "agenda:rows:${group.date}",
+                      if (twoPane) activeUpcomingEntry?.id else null,
+                      if (twoPane) { entry, _ -> upcomingSelectedId = entry.id } else null,
+                    )
                   }
                 }
                 AgendaView.Week -> {
@@ -846,31 +864,78 @@ fun AgendaRoute(
                     item(key = "agenda:day-header") {
                       FluidSectionHeader(agendaDayGroupTitle(selectedDate, today))
                     }
-                    dayEntries(selectedDayEntries, false, "agenda:rows:selected")
+                    dayEntries(selectedDayEntries, false, "agenda:rows:selected", null, null)
                   }
                 }
               }
             }
           },
           detail = {
-            FluidDetailContent(
-              item = selectedDate,
-              order = { it.toEpochDay().toInt() },
-            ) { date ->
-              val dayItems = entriesByDate[date].orEmpty()
-              FluidScreen(
-                title = formatPaneDayHeader(date),
-                subtitle = when (dayItems.size) {
-                  0 -> "Nessun impegno"
-                  1 -> "Un impegno"
-                  else -> "${dayItems.size} impegni"
-                },
-                ambient = FeatureIdentity.Agenda.ambient(),
-                itemSpacing = 12.dp,
-              ) {
-                // Il giorno che questa pagina ha ricevuto, non quello scelto adesso: durante il passaggio
-                // fra due giorni ciascuna pagina tiene i propri impegni.
-                dayEntries(dayItems, true, null)
+            if (view == AgendaView.Upcoming) {
+              FluidDetailContent(
+                item = activeUpcomingEntry,
+                key = { it?.id },
+              ) { entry ->
+                PublishAriaPage(
+                  remember(entry, selectedEntry) {
+                    if (selectedEntry == null) entry?.toAgendaAriaPage() else null
+                  },
+                )
+                if (entry == null) {
+                  FluidScreen(
+                    title = "Dettaglio",
+                    ambient = FeatureIdentity.Agenda.ambient(),
+                    itemSpacing = 12.dp,
+                  ) {
+                    item {
+                      FluidEmptyState(
+                        title = "Nessun impegno in arrivo",
+                        detail = agendaEmptyDetail(filter, "nei prossimi $AgendaUpcomingDays giorni"),
+                      )
+                    }
+                  }
+                } else {
+                  val customEvent = customEventsById[entry.id]
+                  val review = rememberAssessmentReview(entry, viewModel)
+                  val openAria = LocalAriaOpener.current
+                  FluidScreen(
+                    title = entry.title.ifBlank { "Dettaglio agenda" },
+                    subtitle = entry.eventDateLabel(),
+                    ambient = FeatureIdentity.Agenda.ambient(),
+                    itemSpacing = 16.dp,
+                  ) {
+                    agendaDetailItems(
+                      entry = entry,
+                      review = review,
+                      onChangeCategory = { changeCategory(entry) },
+                      onShare = { allowLeaving(); shareEntry(context, entry) },
+                      onEdit = customEvent?.let { event -> { startEditing(event) } },
+                      onDelete = customEvent?.let { event -> { askDelete(event) } },
+                      onOpenAria = openAria,
+                    )
+                  }
+                }
+              }
+            } else {
+              FluidDetailContent(
+                item = selectedDate,
+                order = { it.toEpochDay().toInt() },
+              ) { date ->
+                val dayItems = entriesByDate[date].orEmpty()
+                FluidScreen(
+                  title = formatPaneDayHeader(date),
+                  subtitle = when (dayItems.size) {
+                    0 -> "Nessun impegno"
+                    1 -> "Un impegno"
+                    else -> "${dayItems.size} impegni"
+                  },
+                  ambient = FeatureIdentity.Agenda.ambient(),
+                  itemSpacing = 12.dp,
+                ) {
+                  // Il giorno che questa pagina ha ricevuto, non quello scelto adesso: durante il passaggio
+                  // fra due giorni ciascuna pagina tiene i propri impegni.
+                  dayEntries(dayItems, true, null, null, null)
+                }
               }
             }
           },
@@ -942,22 +1007,7 @@ fun AgendaRoute(
 
     PublishAriaPage(
       remember(selectedEntry) {
-        selectedEntry?.let { entry ->
-          AriaPublishedPage(
-            title = entry.title.ifBlank { "Dettaglio agenda" },
-            kind = "agenda_detail",
-            address = null,
-            lines = listOfNotNull(
-              entry.date?.toString()?.let { "Data: $it" },
-              entry.subject?.takeIf(String::isNotBlank)?.let { "Materia: $it" },
-              entry.teacher?.takeIf(String::isNotBlank)?.let { "Docente: $it" },
-              entry.detail?.takeIf(String::isNotBlank)?.take(1200)
-                ?: entry.subtitle.takeIf(String::isNotBlank)?.take(1200),
-            ),
-            // F8.123: gli impegni scolastici scritti da docenti contengono testo esterno.
-            untrusted = entry.category != AgendaCategory.CUSTOM,
-          )
-        }
+        selectedEntry?.toAgendaAriaPage()
       },
     )
 
@@ -1462,6 +1512,7 @@ private fun AgendaEntryRow(
   entry: AgendaEntry,
   onClick: (() -> Unit)?,
   modifier: Modifier = Modifier,
+  selected: Boolean = false,
   contextActions: (() -> List<FluidContextAction>)? = null,
   titleMaxLines: Int = AgendaRowTitleMaxLines,
 ) {
@@ -1500,6 +1551,7 @@ private fun AgendaEntryRow(
       null
     },
     titleMaxLines = titleMaxLines,
+    selected = selected,
     onClick = onClick,
     contextActions = contextActions,
     modifier = (if (entry.done) modifier.alpha(AgendaDoneAlpha) else modifier).agendaAccentBar { accent.value },
@@ -1653,71 +1705,113 @@ private fun AgendaDetailContent(
   onEdit: (() -> Unit)? = null,
   onDelete: (() -> Unit)? = null,
 ) {
-  val timeline = remember(entry) { entry.changeTimeline() }
-
   Box {
     LazyColumn(
       modifier = Modifier.fillMaxWidth(),
       contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Ogni fatto una volta. Il genere sta nella pillola che lo cambia, la data in «Data evento», la
-      // materia nel sottotitolo; e senza materia il sottotitolo diceva "Agenda", cioe' dove si era gia'.
-      val headerSubtitle = entry.subject?.takeIf(String::isNotBlank)?.asReadableSubject() ?: entry.subtitle
-      item {
-        AgendaDetailHeader(entry = entry, subtitle = headerSubtitle, onChangeCategory = onChangeCategory)
-      }
-      // Cosa e' cambiato, prima di tutto il resto: e' la domanda con cui si apre un impegno che la
-      // lista mostra con le parole evidenziate.
-      if (timeline.isNotEmpty()) {
-        item {
-          ChangeTimeline(entries = timeline, detectedAtLabel = { it.toReadableDateTime() })
-        }
-      }
-      item { AgendaDetailFacts(entry, headerSubtitle) }
-      review?.takeUnless { it.isEmpty }?.let { item { AssessmentReviewCard(it) } }
-      // I dettagli solo quando ci sono: una scheda intera per dire che non c'e' niente da leggere
-      // era la cosa piu' grande del pop-up.
-      entry.detail?.takeIf { it.isNotBlank() && it != entry.title }?.let { detail ->
-        item { FluidListDivider() }
-        item { AgendaDetailText(detail) }
-      }
-      item {
-        Column(
-          modifier = Modifier.fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          // Niente bottone "Chiudi": il popover si congeda con un tocco fuori o col back.
-          if (onEdit != null) {
-            FluidButton(
-              text = "Modifica",
-              onClick = onEdit,
-              modifier = Modifier.fillMaxWidth(),
-              style = FluidButtonStyle.Tinted,
-              leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
-            )
-          }
-          FluidButton(
-            text = "Condividi",
-            onClick = onShare,
-            modifier = Modifier.fillMaxWidth(),
-            style = FluidButtonStyle.Tinted,
-          )
-          if (onDelete != null) {
-            FluidButton(
-              text = "Elimina",
-              onClick = onDelete,
-              modifier = Modifier.fillMaxWidth(),
-              style = FluidButtonStyle.Plain,
-              leading = { FluidIcon(FluidIcons.Delete, contentDescription = null) },
-            )
-          }
-        }
-      }
+      agendaDetailItems(
+        entry = entry,
+        review = review,
+        onChangeCategory = onChangeCategory,
+        onShare = onShare,
+        onEdit = onEdit,
+        onDelete = onDelete,
+      )
       item { Spacer(modifier = Modifier.height(16.dp)) }
     }
   }
 }
+
+private fun LazyListScope.agendaDetailItems(
+  entry: AgendaEntry,
+  review: AssessmentReview?,
+  onChangeCategory: () -> Unit,
+  onShare: () -> Unit,
+  onEdit: (() -> Unit)? = null,
+  onDelete: (() -> Unit)? = null,
+  onOpenAria: (() -> Unit)? = null,
+) {
+  val timeline = entry.changeTimeline()
+  // Ogni fatto una volta. Il genere sta nella pillola che lo cambia, la data in «Data evento», la
+  // materia nel sottotitolo; e senza materia il sottotitolo diceva "Agenda", cioe' dove si era gia'.
+  val headerSubtitle = entry.subject?.takeIf(String::isNotBlank)?.asReadableSubject() ?: entry.subtitle
+  item {
+    AgendaDetailHeader(entry = entry, subtitle = headerSubtitle, onChangeCategory = onChangeCategory)
+  }
+  // Cosa e' cambiato, prima di tutto il resto: e' la domanda con cui si apre un impegno che la
+  // lista mostra con le parole evidenziate.
+  if (timeline.isNotEmpty()) {
+    item {
+      ChangeTimeline(entries = timeline, detectedAtLabel = { it.toReadableDateTime() })
+    }
+  }
+  item { AgendaDetailFacts(entry, headerSubtitle) }
+  review?.takeUnless { it.isEmpty }?.let { item { AssessmentReviewCard(it) } }
+  // I dettagli solo quando ci sono: una scheda intera per dire che non c'e' niente da leggere
+  // era la cosa piu' grande del pop-up.
+  entry.detail?.takeIf { it.isNotBlank() && it != entry.title }?.let { detail ->
+    item { FluidListDivider() }
+    item { AgendaDetailText(detail) }
+  }
+  item {
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      // Niente bottone "Chiudi": il popover si congeda con un tocco fuori o col back.
+      if (onEdit != null) {
+        FluidButton(
+          text = "Modifica",
+          onClick = onEdit,
+          modifier = Modifier.fillMaxWidth(),
+          style = FluidButtonStyle.Tinted,
+          leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
+        )
+      }
+      FluidButton(
+        text = "Condividi",
+        onClick = onShare,
+        modifier = Modifier.fillMaxWidth(),
+        style = FluidButtonStyle.Tinted,
+      )
+      if (onOpenAria != null) {
+        FluidButton(
+          text = "Chiedi ad Aria",
+          onClick = onOpenAria,
+          modifier = Modifier.fillMaxWidth(),
+          style = FluidButtonStyle.Tinted,
+          leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+        )
+      }
+      if (onDelete != null) {
+        FluidButton(
+          text = "Elimina",
+          onClick = onDelete,
+          modifier = Modifier.fillMaxWidth(),
+          style = FluidButtonStyle.Plain,
+          leading = { FluidIcon(FluidIcons.Delete, contentDescription = null) },
+        )
+      }
+    }
+  }
+}
+
+private fun AgendaEntry.toAgendaAriaPage(): AriaPublishedPage = AriaPublishedPage(
+  title = title.ifBlank { "Dettaglio agenda" },
+  kind = "agenda_detail",
+  address = null,
+  lines = listOfNotNull(
+    date?.toString()?.let { "Data: $it" },
+    subject?.takeIf(String::isNotBlank)?.let { "Materia: $it" },
+    teacher?.takeIf(String::isNotBlank)?.let { "Docente: $it" },
+    detail?.takeIf(String::isNotBlank)?.take(1200)
+      ?: subtitle.takeIf(String::isNotBlank)?.take(1200),
+  ),
+  // F8.123: gli impegni scolastici scritti da docenti contengono testo esterno.
+  untrusted = category != AgendaCategory.CUSTOM,
+)
 
 /** La testata del dettaglio, uguale nel pop-up e nella pagina: il genere da cambiare, poi il titolo. */
 @Composable

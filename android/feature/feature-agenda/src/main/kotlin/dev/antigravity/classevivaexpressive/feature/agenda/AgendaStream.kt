@@ -113,6 +113,20 @@ internal fun agendaRelativeDay(date: LocalDate, today: LocalDate): String? = whe
   else -> null
 }
 
+/**
+ * Nel pannello destro della vista «Prossimi» su tablet, risolve l'impegno da mostrare:
+ * tiene quello selezionato se e' ancora presente nel flusso filtrato, altrimenti il primo in arrivo.
+ */
+internal fun <T> resolveUpcomingDetailEntry(
+  selectedId: String?,
+  groups: List<AgendaDayGroup<T>>,
+  idOf: (T) -> String,
+): T? {
+  val flat = groups.flatMap { it.items }
+  if (flat.isEmpty()) return null
+  return selectedId?.let { id -> flat.firstOrNull { idOf(it) == id } } ?: flat.first()
+}
+
 // --- Schermi larghi ------------------------------------------------------------------------------
 
 /** La colonna minima di un giorno nella settimana sulle ore: sotto, le parole si spezzano a meta'. */

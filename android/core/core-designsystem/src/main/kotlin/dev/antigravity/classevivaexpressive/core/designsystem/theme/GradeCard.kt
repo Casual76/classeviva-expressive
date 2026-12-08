@@ -109,7 +109,7 @@ fun GradeCard(
           Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
-            color = LocalContentColor.current.copy(alpha = 0.82f),
+            color = LocalContentColor.current.copy(alpha = GradeCardSubtitleAlpha),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -139,7 +139,7 @@ fun GradeCard(
       Text(
         text = meta,
         style = MaterialTheme.typography.bodySmall,
-        color = LocalContentColor.current.copy(alpha = 0.72f),
+        color = LocalContentColor.current.copy(alpha = GradeCardMetaAlpha),
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
       )
@@ -252,3 +252,10 @@ fun String.asReadableSubject(): String {
     lowered[firstLetter].uppercaseChar() +
     lowered.substring(firstLetter + 1)
 }
+
+/**
+ * Opacita' del testo secondario e dei metadati su superficie satura: scelte per tenere >= 4.5:1
+ * WCAG AA su entrambi i capi di tutte e cinque le fasce (chiaro e scuro).
+ */
+internal const val GradeCardSubtitleAlpha: Float = 0.90f
+internal const val GradeCardMetaAlpha: Float = 0.86f

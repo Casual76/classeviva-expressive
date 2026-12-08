@@ -48,6 +48,28 @@ class GradeBandTest {
   }
 
   @Test
+  fun everyBand_hasReadableSecondaryAndMetaTextOnBothGradientEnds() {
+    accentSchemes().forEach { (name, scheme) ->
+      GradeBand.entries.forEach { band ->
+        val colors = vivid(band, scheme)
+        listOf(
+          "subtitle" to GradeCardSubtitleAlpha,
+          "meta" to GradeCardMetaAlpha,
+        ).forEach { (role, alpha) ->
+          val worst = minOf(
+            contrastRatio(compositeOver(colors.content, colors.start, alpha), colors.start),
+            contrastRatio(compositeOver(colors.content, colors.end, alpha), colors.end),
+          )
+          assertTrue(
+            "$band ($role alpha=$alpha) in $name sotto WCAG AA: $worst",
+            worst >= 4.5f,
+          )
+        }
+      }
+    }
+  }
+
+  @Test
   fun everyBand_readsWithDarkContent() {
     // La lode era l'unica card della lista con il testo bianco, e per un soffio (4.53 contro 4.07):
     // una sola card che si legge al contrario non dice "sono speciale", dice "sono un errore".
@@ -212,4 +234,11 @@ class GradeBandTest {
     val low = minOf(foreground.luminance(), background.luminance())
     return (high + 0.05f) / (low + 0.05f)
   }
+
+  private fun compositeOver(foreground: Color, background: Color, alpha: Float): Color = Color(
+    red = foreground.red * alpha + background.red * (1f - alpha),
+    green = foreground.green * alpha + background.green * (1f - alpha),
+    blue = foreground.blue * alpha + background.blue * (1f - alpha),
+    alpha = 1f,
+  )
 }

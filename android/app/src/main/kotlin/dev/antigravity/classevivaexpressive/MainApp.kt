@@ -1037,8 +1037,9 @@ internal fun TopLevelNavigationSuite(
     } else {
       0.dp
     }
+    val wideTablet = maxWidth >= 840.dp
     val baseBottomInset = when {
-      showNavigationSuite && showAriaHome && ariaState != null ->
+      showNavigationSuite && showAriaHome && ariaState != null && !wideTablet ->
         FluidFloatingTabBarDefaults.ContentInset + FluidAskAriaDefaults.HomeSize + 12.dp
       showNavigationSuite -> FluidFloatingTabBarDefaults.ContentInset
       showAriaHome && ariaState != null -> FluidAskAriaDefaults.HomeSize + 24.dp
@@ -1078,7 +1079,7 @@ internal fun TopLevelNavigationSuite(
 
     Box(
       modifier = Modifier
-        .align(if (maxWidth >= 600.dp) Alignment.BottomStart else Alignment.BottomCenter)
+        .align(Alignment.BottomCenter)
         // La barra non viaggia con la pagina: sta ferma e, dove la pagina che arriva non la vuole
         // (o mentre Aria / il callout `AskAriaWhy` occupano la fascia inferiore), scende fuori dallo schermo.
         .graphicsLayer {
@@ -1086,10 +1087,8 @@ internal fun TopLevelNavigationSuite(
           translationY = hidden * (size.height + tabBarClearancePx)
           alpha = (1f - ariaBarHidden).coerceIn(0f, 1f)
         }
-        // Su uno schermo largo la barra non si stira da bordo a bordo: cinque schede spalmate su
-        // ventisette centimetri sono bersagli a mezzo schermo l'uno dall'altro. Resta larga come
-        // su un telefono e sta a sinistra, dalla parte del pollice — la stessa parte dove poi si
-        // raccoglie ripiegandosi.
+        // Su uno schermo largo la barra resta compatta e centrata (stile dock) anziche'
+        // schiacciata sulla colonna sinistra, lasciando respiro ai margini e all'orb di Aria a destra.
         .widthIn(max = 500.dp)
         .navigationBarsPadding()
         .padding(
@@ -1104,7 +1103,7 @@ internal fun TopLevelNavigationSuite(
         onReselect = onReselect,
         scrollConnection = barScroll,
         backdrop = backdrop,
-        foldAlignment = Alignment.Start,
+        foldAlignment = Alignment.CenterHorizontally,
       )
     }
 
@@ -1112,7 +1111,8 @@ internal fun TopLevelNavigationSuite(
       val ariaHomeBottom by animateDpAsState(
         targetValue = when {
           ariaState.showsWhy -> FluidAskAriaDefaults.FieldHeight + FluidAskAriaDefaults.KeyboardGap + 16.dp
-          showNavigationSuite -> FluidFloatingTabBarDefaults.ContentInset + 4.dp
+          showNavigationSuite && !wideTablet -> FluidFloatingTabBarDefaults.ContentInset + 4.dp
+          showNavigationSuite -> FluidFloatingTabBarDefaults.BottomMargin + 4.dp
           else -> 16.dp
         },
         animationSpec = FluidMotion.standard(),
@@ -2452,6 +2452,7 @@ private fun MoreHubQuietText(text: String) {
 private fun MoreHubAbsencesTile(summary: MoreHubSummary, onClick: () -> Unit, modifier: Modifier) {
   val pending = summary.pendingAbsencesCount
   val total = summary.totalAbsencesCount
+  val display = absencesTileDisplay(pending = pending, total = total)
   MoreHubTile(
     title = "Assenze",
     icon = FluidIcons.EventBusy,
@@ -2473,13 +2474,9 @@ private fun MoreHubAbsencesTile(summary: MoreHubSummary, onClick: () -> Unit, mo
     } else {
       null
     },
-    value = { MoreHubBigNumber(pending) },
+    value = { MoreHubBigNumber(display.number) },
     footer = {
-      if (pending > 0) {
-        FluidStatusBadge(label = "da giustificare", tone = FluidTone.Danger)
-      } else {
-        FluidStatusBadge(label = "In ordine", tone = FluidTone.Success)
-      }
+      FluidStatusBadge(label = display.badgeLabel, tone = display.badgeTone)
     },
   )
 }

@@ -23,6 +23,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -71,6 +72,37 @@ data class MoreHubSummary(
   val schoolYearLabel: String? = null,
   val isSyncHealthy: Boolean = true,
 )
+
+/**
+ * Numero e stato mostrati dal tile «Assenze» nell'hub «Altro»:
+ * - con assenze ancora da giustificare mette in evidenza quel conteggio urgente;
+ * - con tutte le assenze gia' giustificate mostra il totale reale e «Tutte giustificate»
+ *   (invece di «0 · In ordine», che sembrava dire zero assenze in tutto l'anno);
+ * - con zero assenze totali mostra «0 · In ordine».
+ */
+internal data class AbsencesTileDisplay(
+  val number: Int,
+  val badgeLabel: String,
+  val badgeTone: FluidTone,
+)
+
+internal fun absencesTileDisplay(pending: Int, total: Int): AbsencesTileDisplay = when {
+  pending > 0 -> AbsencesTileDisplay(
+    number = pending,
+    badgeLabel = "da giustificare",
+    badgeTone = FluidTone.Danger,
+  )
+  total > 0 -> AbsencesTileDisplay(
+    number = total,
+    badgeLabel = if (total == 1) "Giustificata" else "Tutte giustificate",
+    badgeTone = FluidTone.Success,
+  )
+  else -> AbsencesTileDisplay(
+    number = 0,
+    badgeLabel = "In ordine",
+    badgeTone = FluidTone.Success,
+  )
+}
 
 /**
  * I flussi da cui l'hub legge, uno per sezione.

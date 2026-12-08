@@ -237,4 +237,16 @@ class AgendaStreamTest {
       ),
     )
   }
+
+  @Test
+  fun resolveUpcomingDetailEntry_prefersSelectedAndFallsBackToFirst() {
+    val a = Row("a", today, AgendaCategory.ASSESSMENT)
+    val b = Row("b", today.plusDays(1), AgendaCategory.HOMEWORK)
+    val grouped = groups(listOf(a, b))
+
+    assertEquals(a, resolveUpcomingDetailEntry(null, grouped) { it.id })
+    assertEquals(b, resolveUpcomingDetailEntry("b", grouped) { it.id })
+    assertEquals(a, resolveUpcomingDetailEntry("missing", grouped) { it.id })
+    assertNull(resolveUpcomingDetailEntry("a", emptyList<AgendaDayGroup<Row>>()) { it.id })
+  }
 }
