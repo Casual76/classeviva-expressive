@@ -5,7 +5,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.slotFingerprint
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LessonsLiveSlotTest {
@@ -70,20 +72,41 @@ class LessonsLiveSlotTest {
   }
 
   @Test
-  fun toneAndBadgeAgreeAtEveryConfidence() {
-    // Il bug che questa unificazione chiude: a 0.78 il tono diceva "incerto" (soglia 0.8) e il
-    // badge diceva "STABILE" (soglia 0.75). Sono la stessa espressione, ora non possono divergere.
+  fun onlyUncertainUntouchedSlotsNeedReview() {
+    // Il tratteggio sostituisce i badge STABILE/DINAMICO: sotto la soglia si', da li' in su no.
     val timetable = TimetableTemplate()
-    listOf(0.0f, 0.5f, 0.6f, 0.74f, 0.75f, 0.78f, 0.8f, 1.0f).forEach { confidence ->
+    listOf(0.0f, 0.5f, 0.74f, 0.75f, 0.78f, 1.0f).forEach { confidence ->
       val block = SlotBlock(primary = slot("08:00", confidence = confidence))
-      val kind = slotKind(block, timetable)
-      val expectedStable = confidence >= SlotStableConfidence
       assertEquals(
         "confidenza $confidence",
-        if (expectedStable) "STABILE" else "DINAMICO",
-        kind.badgeLabel(block),
+        confidence < SlotStableConfidence,
+        block.needsReview(timetable),
+      )
+      assertEquals(
+        "confidenza $confidence",
+        if (confidence < SlotStableConfidence) SlotKind.Dynamic else SlotKind.Stable,
+        slotKind(block, timetable),
       )
     }
+  }
+
+  @Test
+  fun confirmedOrHandEditedSlotsNeverNeedReview() {
+    val confirmed = SlotBlock(primary = slot("08:00", confidence = 0.1f, confirmed = true))
+    assertFalse(confirmed.needsReview(TimetableTemplate()))
+
+    val edited = slot("09:00", confidence = 0.1f)
+    val overridden = TimetableTemplate(manualOverrides = mapOf(edited.slotFingerprint() to edited))
+    assertFalse(SlotBlock(primary = edited).needsReview(overridden))
+  }
+
+  @Test
+  fun aBlockIsAsUncertainAsItsLeastCertainHour() {
+    val block = SlotBlock(
+      primary = slot("08:00", "09:00", confidence = 0.9f),
+      extra = listOf(slot("09:00", "10:00", confidence = 0.4f)),
+    )
+    assertTrue(block.needsReview(TimetableTemplate()))
   }
 
   @Test

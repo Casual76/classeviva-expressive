@@ -1,8 +1,14 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DashboardTodayMomentTest {
@@ -52,5 +58,127 @@ class DashboardTodayMomentTest {
   @Test
   fun noLessons_isEmpty() {
     assertEquals(TodayMoment.Empty, todayMoment(emptyList(), LocalTime.NOON))
+  }
+
+  // ─── Progresso della lezione in corso ─────────────────────────────────────
+
+  @Test
+  fun liveProgress_isZeroAtTheStartAndHalfwayInTheMiddle() {
+    val atStart = todayMoment(day, LocalTime.of(8, 0)) as TodayMoment.Live
+    assertEquals(0f, liveProgress(day, atStart, LocalTime.of(8, 0)), 0.001f)
+    val middle = todayMoment(day, LocalTime.of(8, 30)) as TodayMoment.Live
+    assertEquals(0.5f, liveProgress(day, middle, LocalTime.of(8, 30)), 0.001f)
+  }
+
+  @Test
+  fun liveProgress_spansBackToBackHoursOfTheSameSubject() {
+    // Storia 9-11 in due ore: alle 9:30 e' a un quarto del blocco, non a meta' della prima ora.
+    val live = todayMoment(day, LocalTime.of(9, 30)) as TodayMoment.Live
+    assertEquals(0.25f, liveProgress(day, live, LocalTime.of(9, 30)), 0.001f)
+  }
+
+  @Test
+  fun liveProgress_staysInRange() {
+    val live = TodayMoment.Live(index = 0, minutesLeft = 0, next = null)
+    assertEquals(1f, liveProgress(day, live, LocalTime.of(9, 0)), 0.001f)
+    assertEquals(0f, liveProgress(emptyList(), live, LocalTime.of(9, 0)), 0.001f)
+  }
+
+  // ─── Domani ───────────────────────────────────────────────────────────────
+
+  // Martedi' 8 dicembre 2026.
+  private val tuesday = LocalDate.of(2026, 12, 8)
+
+  private fun slot(day: Int, time: String, subject: String) =
+    TemplateSlot(dayOfWeek = day, time = time, durationMinutes = 60, subject = subject)
+
+  private val week = TimetableTemplate(
+    slots = listOf(
+      slot(3, "09:00", "STORIA"),
+      slot(3, "08:00", "MATEMATICA"),
+      slot(3, "10:00", "FISICA"),
+      slot(5, "08:00", "ITALIANO"),
+    ),
+  )
+
+  private fun agenda(id: String, date: String, category: AgendaCategory, done: Boolean = false) =
+    AgendaItem(id = id, title = id, subtitle = "", date = date, category = category, done = done)
+
+  @Test
+  fun dayOver_pivotsToTomorrowWithTheFirstLessonAndWhatIsDue() {
+    val items = listOf(
+      agenda("v", "2026-12-09", AgendaCategory.ASSESSMENT),
+      agenda("c1", "2026-12-09", AgendaCategory.HOMEWORK),
+      agenda("c2", "2026-12-09", AgendaCategory.HOMEWORK, done = true),
+      agenda("altro", "2026-12-10", AgendaCategory.ASSESSMENT),
+    )
+    val moment = resolveTodayMoment(day, LocalTime.of(13, 0), tuesday, week, items)
+
+    assertEquals(
+      TodayMoment.Tomorrow(
+        date = LocalDate.of(2026, 12, 9),
+        daysAhead = 1,
+        firstSubject = "MATEMATICA",
+        firstStart = 8 * 60,
+        lessonCount = 3,
+        assessments = 1,
+        homework = 1,
+      ),
+      moment,
+    )
+    assertEquals("Domani", tomorrowCaption(moment as TodayMoment.Tomorrow))
+    assertEquals("1 verifica · 1 compito", tomorrowAgendaSummary(moment))
+  }
+
+  @Test
+  fun noLessonsToday_alsoPivotsToTheNextSchoolDay() {
+    // Giovedi' senza lezioni: il prossimo giorno di scuola e' venerdi'.
+    val thursday = LocalDate.of(2026, 12, 10)
+    val moment = resolveTodayMoment(emptyList(), LocalTime.of(9, 0), thursday, week, emptyList())
+    assertEquals(LocalDate.of(2026, 12, 11), (moment as TodayMoment.Tomorrow).date)
+    assertEquals("ITALIANO", moment.firstSubject)
+  }
+
+  @Test
+  fun fromFriday_theNextSchoolDayIsNamed() {
+    val friday = LocalDate.of(2026, 12, 11)
+    val moment = nextSchoolDay(friday, week, emptyList())!!
+    assertEquals(LocalDate.of(2026, 12, 16), moment.date)
+    assertEquals(5, moment.daysAhead)
+    assertEquals("Mercoledì 16 dic", tomorrowCaption(moment))
+    assertNull(tomorrowAgendaSummary(moment))
+  }
+
+  @Test
+  fun liveOrNext_isNeverReplacedByTomorrow() {
+    assertEquals(
+      TodayMoment.Next(index = 0, minutesUntil = 30),
+      resolveTodayMoment(day, LocalTime.of(7, 30), tuesday, week, emptyList()),
+    )
+  }
+
+  @Test
+  fun withoutTemplate_fallsBackToTheAgenda() {
+    val items = listOf(agenda("v", "2026-12-10", AgendaCategory.ASSESSMENT))
+    val moment = nextSchoolDay(tuesday, TimetableTemplate(), items)!!
+    assertEquals(LocalDate.of(2026, 12, 10), moment.date)
+    assertNull(moment.firstSubject)
+    assertEquals(1, moment.assessments)
+  }
+
+  @Test
+  fun nothingAhead_keepsTheDayState() {
+    assertEquals(TodayMoment.Over, resolveTodayMoment(day, LocalTime.of(13, 0), tuesday, TimetableTemplate(), emptyList()))
+    assertEquals(TodayMoment.Empty, resolveTodayMoment(emptyList(), LocalTime.NOON, tuesday, TimetableTemplate(), emptyList()))
+  }
+
+  @Test
+  fun clockParsing_toleratesRegistryFormats() {
+    assertEquals(8 * 60, parseClockMinutes("8:00"))
+    assertEquals(8 * 60 + 5, parseClockMinutes("08:05:00"))
+    assertEquals(9 * 60, parseClockMinutes("09.00"))
+    assertNull(parseClockMinutes("2026-12-09T00:00:00"))
+    assertNull(parseClockMinutes(""))
+    assertNull(parseClockMinutes(null))
   }
 }

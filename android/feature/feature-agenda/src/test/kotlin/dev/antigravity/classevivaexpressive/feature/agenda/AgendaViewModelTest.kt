@@ -8,6 +8,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaViewMode
+import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.ViewPreferencesRepository
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
@@ -38,6 +41,7 @@ class AgendaViewModelTest {
   private val dashboardRepository = mockk<DashboardRepository>(relaxed = true)
   private val viewPreferences = mockk<ViewPreferencesRepository>(relaxed = true)
   private val lessonsRepository = mockk<LessonsRepository>(relaxed = true)
+  private val gradesRepository = mockk<GradesRepository>(relaxed = true)
 
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
@@ -46,7 +50,7 @@ class AgendaViewModelTest {
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
-  private fun buildViewModel() = AgendaViewModel(agendaRepository, dashboardRepository, viewPreferences, lessonsRepository)
+  private fun buildViewModel() = AgendaViewModel(agendaRepository, dashboardRepository, viewPreferences, lessonsRepository, gradesRepository)
 
   // ─── Caricamento voci agenda ──────────────────────────────────────────────
 
@@ -285,6 +289,24 @@ class AgendaViewModelTest {
 
     buildViewModel().state.test {
       assertTrue(awaitItem().weekMode)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  // ─── «Ripassa» ────────────────────────────────────────────────────────────
+
+  @Test
+  fun reviewSources_combineLessonsAndGrades() = runTest {
+    val lesson = Lesson(id = "l1", subject = "STORIA", date = "2026-03-20", time = "09:00", durationMinutes = 60, topic = "Rivoluzione francese")
+    val grade = Grade(id = "g1", subject = "STORIA", valueLabel = "7", numericValue = 7.0, date = "2026-03-01", type = "Scritto")
+    every { lessonsRepository.observeLessons() } returns flowOf(listOf(lesson))
+    every { gradesRepository.observeGrades() } returns flowOf(listOf(grade))
+
+    buildViewModel().reviewSources.test {
+      var sources = awaitItem()
+      if (sources.lessons.isEmpty()) sources = awaitItem()
+      assertEquals(listOf(lesson), sources.lessons)
+      assertEquals(listOf(grade), sources.grades)
       cancelAndIgnoreRemainingEvents()
     }
   }

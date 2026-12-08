@@ -3,6 +3,9 @@ package dev.antigravity.classevivaexpressive.feature.dashboard
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
@@ -12,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -30,11 +34,15 @@ class DashboardViewModelTest {
 
   private val testDispatcher = UnconfinedTestDispatcher(TestCoroutineScheduler())
   private val dashboardRepository = mockk<DashboardRepository>(relaxed = true)
+  private val lessonsRepository = mockk<LessonsRepository>(relaxed = true)
 
-  @Before fun setUp() { Dispatchers.setMain(testDispatcher) }
+  @Before fun setUp() {
+    Dispatchers.setMain(testDispatcher)
+    every { lessonsRepository.observeTimetableTemplate() } returns flowOf(TimetableTemplate())
+  }
   @After fun tearDown() { Dispatchers.resetMain() }
 
-  private fun buildViewModel() = DashboardViewModel(dashboardRepository)
+  private fun buildViewModel() = DashboardViewModel(dashboardRepository, lessonsRepository)
 
   // ─── Caricamento snapshot dashboard ──────────────────────────────────────
 
@@ -109,5 +117,40 @@ class DashboardViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     assertFalse(vm.state.value.isRefreshing)
+  }
+
+  // ─── Orario tipo (per «Domani») ─────────────────────────────────────────
+
+  @Test
+  fun timetableTemplate_isExposedInState() = runTest {
+    val template = TimetableTemplate(
+      slots = listOf(TemplateSlot(dayOfWeek = 3, time = "08:00", durationMinutes = 60, subject = "MATEMATICA")),
+    )
+    every { dashboardRepository.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { lessonsRepository.observeTimetableTemplate() } returns flowOf(template)
+
+    val vm = buildViewModel()
+
+    vm.state.test {
+      var state = awaitItem()
+      while (state.timetable != template) state = awaitItem()
+      assertEquals("MATEMATICA", state.timetable.slots.single().subject)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun failingTimetable_doesNotBlockTheDashboard() = runTest {
+    every { dashboardRepository.observeDashboard() } returns flowOf(DashboardSnapshot(averageLabel = "7.0"))
+    every { lessonsRepository.observeTimetableTemplate() } returns flow { throw IllegalStateException("boom") }
+
+    val vm = buildViewModel()
+
+    vm.state.test {
+      var state = awaitItem()
+      while (state.snapshot.averageLabel != "7.0") state = awaitItem()
+      assertTrue(state.timetable.slots.isEmpty())
+      cancelAndIgnoreRemainingEvents()
+    }
   }
 }

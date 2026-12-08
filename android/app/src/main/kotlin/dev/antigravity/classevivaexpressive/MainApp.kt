@@ -1542,6 +1542,7 @@ private fun AuthenticatedApp(
             },
             onOpenHomework = { homeworkId -> openHomework(homeworkId) },
             onNavigateAbsences = { navigateRoute("absences") },
+            onNavigateNotes = { navigateTopLevelRoute(NotesRoute) },
           )
         }
         composable(

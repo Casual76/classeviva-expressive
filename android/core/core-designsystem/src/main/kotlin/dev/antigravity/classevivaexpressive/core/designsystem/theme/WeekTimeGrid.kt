@@ -1,15 +1,18 @@
 package dev.antigravity.classevivaexpressive.core.designsystem.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,19 +20,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
+import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
+import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -54,8 +64,43 @@ data class TimeGridEvent<out T>(
   val value: T,
 )
 
+/**
+ * La testata di una colonna.
+ *
+ * [label] e' il nome intero, quello che TalkBack legge. [eyebrow] e [number] sono le due righe della
+ * testata in stile calendario («LUN» piccolo sopra, «14» sotto, nel cerchio dell'accento se e' oggi);
+ * lasciati vuoti si ricavano da [label] quando finisce con il numero del giorno («Lun 14»), cosi' chi
+ * passava solo l'etichetta ottiene la testata nuova senza cambiare niente.
+ */
 @Immutable
-data class TimeGridDay(val label: String, val isToday: Boolean = false)
+data class TimeGridDay(
+  val label: String,
+  val isToday: Boolean = false,
+  val eyebrow: String? = null,
+  val number: String? = null,
+)
+
+/** Le due righe della testata: l'occhiello maiuscolo e, se c'e', il numero del giorno. */
+@Immutable
+data class TimeGridDayHeading(val eyebrow: String, val number: String?)
+
+/**
+ * Divide «Lun 14» in «LUN» e «14». Un'etichetta senza numero in coda («Lunedì») resta tutta
+ * occhiello. Quello che il chiamante passa esplicitamente vince sempre.
+ */
+fun TimeGridDay.headingParts(): TimeGridDayHeading {
+  val trimmed = label.trim()
+  val lastSpace = trimmed.lastIndexOf(' ')
+  val tail = if (lastSpace >= 0) trimmed.substring(lastSpace + 1) else ""
+  val derivedNumber = tail.takeIf { it.length in 1..2 && it.all(Char::isDigit) }
+  val derivedEyebrow = (if (derivedNumber != null) trimmed.substring(0, lastSpace) else trimmed)
+    .trim()
+    .trimEnd('.')
+  return TimeGridDayHeading(
+    eyebrow = (eyebrow ?: derivedEyebrow).uppercase(),
+    number = number ?: derivedNumber,
+  )
+}
 
 /** Quanto spazio ha una cella: chi la disegna decide cosa ci sta. */
 @Immutable
@@ -147,14 +192,30 @@ fun timeGridMinuteHeight(
     .coerceAtLeast(WeekTimeGridDefaults.MinMinuteHeight)
 }
 
-/** [timeGridMinuteHeight] per lo schermo corrente: la giornata sta in quello che resta sotto la testata. */
+/**
+ * [timeGridMinuteHeight] per lo spazio che la griglia ha davvero.
+ *
+ * Con [availableHeight] (l'altezza di un pannello misurata da chi chiama, per esempio con
+ * `BoxWithConstraints`) la giornata sta li' dentro. Senza, si parte dalla finestra, si tolgono le
+ * barre di sistema (che cambiano con l'orientamento, la navigazione a gesti o a tasti e lo schermo
+ * diviso) e quel poco di testata che resta sopra la griglia: prima era un 300 dp fisso sottratto a
+ * tutto lo schermo, barre comprese, che in orizzontale lasciava una giornata schiacciata.
+ */
 @Composable
-fun rememberTimeGridMinuteHeight(range: MinuteSpan, shortestEventMinutes: Int): Dp {
+fun rememberTimeGridMinuteHeight(
+  range: MinuteSpan,
+  shortestEventMinutes: Int,
+  availableHeight: Dp? = null,
+): Dp {
+  val density = LocalDensity.current
+  val fontScale = density.fontScale
   val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-  val fontScale = LocalDensity.current.fontScale
-  return remember(range, shortestEventMinutes, screenHeight, fontScale) {
+  val systemBars = WindowInsets.systemBars
+  val barsHeight = with(density) { (systemBars.getTop(this) + systemBars.getBottom(this)).toDp() }
+  val viewport = availableHeight ?: timeGridViewport(screenHeight, barsHeight, fontScale)
+  return remember(range, shortestEventMinutes, viewport, fontScale) {
     timeGridMinuteHeight(
-      viewport = (screenHeight - TimeGridChromeHeight).coerceAtLeast(240.dp),
+      viewport = viewport,
       range = range,
       shortestEventMinutes = shortestEventMinutes,
       fontScale = fontScale,
@@ -162,8 +223,24 @@ fun rememberTimeGridMinuteHeight(range: MinuteSpan, shortestEventMinutes: Int): 
   }
 }
 
-/** Testata della pagina, intestazione dei giorni e barra in basso: quello che la griglia non ha. */
-private val TimeGridChromeHeight = 300.dp
+/**
+ * Lo spazio per le ore quando nessuno l'ha misurato: la finestra meno le barre di sistema, la
+ * barra della pagina e la testata dei giorni (che col testo grande cresce), mai meno di [MinViewport].
+ * Pura, cosi' la regola si verifica senza uno schermo.
+ */
+fun timeGridViewport(screenHeight: Dp, systemBarsHeight: Dp, fontScale: Float): Dp {
+  val chrome = TimeGridPageChrome + TimeGridHeaderHeight * fontScale.coerceAtLeast(1f)
+  val bars = systemBarsHeight.coerceAtLeast(0.dp)
+  return (screenHeight - bars - chrome).coerceAtLeast(MinViewport)
+}
+
+/** La barra della pagina e la barra in basso, sopra e sotto la griglia. */
+private val TimeGridPageChrome = 168.dp
+
+/** La testata dei giorni: occhiello e numero nel cerchio. */
+private val TimeGridHeaderHeight = 56.dp
+
+private val MinViewport = 240.dp
 
 /**
  * La settimana sulle ore: una colonna per giorno, le ore a sinistra, ogni cosa alta quanto dura.
@@ -196,15 +273,7 @@ fun <T> WeekTimeGrid(
     Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
       Box(Modifier.width(gutter))
       days.forEach { day ->
-        Text(
-          text = day.label,
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.SemiBold,
-          color = if (day.isToday) scheme.primary else scheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-        )
+        TimeGridDayHeader(day = day, modifier = Modifier.weight(1f))
       }
     }
     if (allDay != null) {
@@ -253,7 +322,7 @@ fun <T> WeekTimeGrid(
         var hour = (range.start + 59) / 60 * 60
         while (hour < range.end) {
           Text(
-            text = "${hour / 60}:00",
+            text = "${(hour / 60).toString().padStart(2, '0')}:00",
             style = MaterialTheme.typography.labelSmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.offset(y = (hour - range.start) * minuteHeight + 2.dp),
@@ -271,6 +340,58 @@ fun <T> WeekTimeGrid(
           event = event,
         )
       }
+    }
+  }
+}
+
+/**
+ * La testata di un giorno come in un calendario moderno: l'occhiello «LUN» piccolo e il numero sotto,
+ * nel cerchio pieno dell'accento se e' oggi. Senza numero (un orario ricorrente non ha date) oggi si
+ * dice con l'occhiello nell'accento e un punto sotto. TalkBack legge l'etichetta intera, una volta.
+ */
+@Composable
+private fun TimeGridDayHeader(day: TimeGridDay, modifier: Modifier = Modifier) {
+  val scheme = MaterialTheme.colorScheme
+  val heading = remember(day) { day.headingParts() }
+  Column(
+    modifier = modifier.clearAndSetSemantics {
+      contentDescription = if (day.isToday) "${day.label}, oggi" else day.label
+    },
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Text(
+      text = heading.eyebrow,
+      style = FluidTextStyles.uppercaseCaption,
+      color = if (day.isToday) scheme.primary else scheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = TextAlign.Center,
+    )
+    val number = heading.number
+    if (number != null) {
+      Box(
+        modifier = Modifier
+          .size(30.dp)
+          .clip(FluidCapsuleShape)
+          .then(if (day.isToday) Modifier.background(scheme.primary) else Modifier),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = number,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = if (day.isToday) FontWeight.Bold else FontWeight.SemiBold,
+          color = if (day.isToday) scheme.onPrimary else scheme.onSurface,
+          maxLines = 1,
+        )
+      }
+    } else if (day.isToday) {
+      Box(
+        modifier = Modifier
+          .size(5.dp)
+          .clip(FluidCapsuleShape)
+          .background(scheme.primary),
+      )
     }
   }
 }

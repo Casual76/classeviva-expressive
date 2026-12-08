@@ -1,18 +1,28 @@
 package dev.antigravity.classevivaexpressive.core.designsystem.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +53,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidVividColors
  *
  * Un valore non numerico non ha una fascia e resta su una superficie neutra: colorare "N.C." di
  * verde o di rosso direbbe una cosa che il registro non ha detto.
+ *
+ * [progress] e [progressLabel] (opzionali, Wave 2-B) disegnano sotto il titolo una barra sottile
+ * verso un obiettivo e una riga sola che dice quanto manca («→ serve 7,8», «Obiettivo raggiunto ✓»):
+ * al posto della catena «target 7,5 / 7,0 / 8,0 / Serve almeno 7,8» che diceva l'obiettivo due volte.
  */
 @Composable
 fun GradeCard(
@@ -56,6 +70,8 @@ fun GradeCard(
   edited: Boolean = false,
   onClick: (() -> Unit)? = null,
   contextActions: (() -> List<FluidContextAction>)? = null,
+  progress: Float? = null,
+  progressLabel: String? = null,
 ) {
   val band = gradeBand(numericValue)
   val colors = if (band != null) {
@@ -103,13 +119,20 @@ fun GradeCard(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
+        // Il numero non va mai a capo e non cede larghezza: la colonna del titolo ha il peso e si
+        // stringe lei. Un «7½» spezzato su due righe non e' piu' un voto.
         Text(
           text = valueLabel,
           style = FluidTextStyles.largeNumeric,
           maxLines = 1,
+          softWrap = false,
         )
         GradeCardFlag(unseen = unseen, edited = edited)
       }
+    }
+    if (progress != null) {
+      Spacer(modifier = Modifier.height(12.dp))
+      GoalProgress(progress = progress, label = progressLabel)
     }
     if (!meta.isNullOrBlank()) {
       Spacer(modifier = Modifier.height(10.dp))
@@ -124,15 +147,90 @@ fun GradeCard(
   }
 }
 
-/** Il segnale di stato del voto: la stessa capsula on-color di ogni superficie satura. */
+/**
+ * Il segnale di stato del voto: un pallino e una parola in tondo, nella capsula on-color di ogni
+ * superficie satura. Era «NUOVO» / «MODIFICATO» in maiuscoletto spaziato: accanto al numero grande
+ * pesava quanto lui, e «MODIFICATO» rubava al titolo un terzo della riga.
+ */
 @Composable
 private fun GradeCardFlag(unseen: Boolean, edited: Boolean) {
   val label = when {
-    unseen -> "NUOVO"
-    edited -> "MODIFICATO"
+    unseen -> "Nuovo"
+    edited -> "Modificato"
     else -> return
   }
-  VividBadge(label = label)
+  val content = LocalContentColor.current
+  Row(
+    modifier = Modifier
+      .clip(CircleShape)
+      .background(content.copy(alpha = 0.18f))
+      .padding(horizontal = 8.dp, vertical = 2.dp),
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier
+        .size(6.dp)
+        .clip(CircleShape)
+        .background(if (unseen) content else content.copy(alpha = 0.55f)),
+    )
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      fontWeight = FontWeight.SemiBold,
+      color = content,
+      maxLines = 1,
+      softWrap = false,
+    )
+  }
+}
+
+/**
+ * La barra verso l'obiettivo, nel colore del contenuto della card: sulla superficie della fascia il
+ * contrasto e' quello del testo, in chiaro come in scuro. La pista e' lo stesso colore piu' tenue.
+ */
+@Composable
+private fun GoalProgress(progress: Float, label: String?) {
+  val content = LocalContentColor.current
+  val fraction = progress.coerceIn(0f, 1f)
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .semantics(mergeDescendants = true) {
+        if (label != null) contentDescription = label
+      },
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier
+        .weight(1f)
+        .height(4.dp)
+        .clip(CircleShape)
+        .background(content.copy(alpha = 0.24f)),
+    ) {
+      if (fraction > 0f) {
+        Box(
+          modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth(fraction)
+            .clip(CircleShape)
+            .background(content),
+        )
+      }
+    }
+    if (!label.isNullOrBlank()) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = content,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 200.dp),
+      )
+    }
+  }
 }
 
 /**

@@ -5,12 +5,15 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepositor
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -31,14 +34,26 @@ class GradesViewModelTest {
   private val testDispatcher = UnconfinedTestDispatcher(TestCoroutineScheduler())
   private val gradesRepository = mockk<GradesRepository>(relaxed = true)
   private val dashboardRepository = mockk<DashboardRepository>(relaxed = true)
+  private val schoolYearRepository = mockk<SchoolYearRepository>(relaxed = true)
+  private val currentYear = SchoolYearRef(2025, 2026)
+  private val previousYear = SchoolYearRef(2024, 2025)
 
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
     every { dashboardRepository.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { schoolYearRepository.observeSelectedSchoolYear() } returns flowOf(currentYear)
+    every { schoolYearRepository.observeAvailableSchoolYears() } returns flowOf(listOf(currentYear, previousYear))
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
-  private fun buildViewModel() = GradesViewModel(gradesRepository, dashboardRepository)
+  private fun buildViewModel() = GradesViewModel(gradesRepository, dashboardRepository, schoolYearRepository)
+
+  private fun stubEmptyGrades() {
+    every { gradesRepository.observeGrades() } returns flowOf(emptyList())
+    every { gradesRepository.observePeriods() } returns flowOf(emptyList())
+    every { gradesRepository.observeSeenGradeStates() } returns flowOf(emptyList())
+    every { gradesRepository.observeSubjectGoals() } returns flowOf(emptyList())
+  }
 
   @Test
   fun initialState_hasEmptyGradesList() = runTest {
@@ -119,4 +134,59 @@ class GradesViewModelTest {
     coVerify { gradesRepository.markGradeSeen("g1") }
   }
 
+  @Test
+  fun schoolYears_areExposedInState() = runTest {
+    stubEmptyGrades()
+
+    val vm = buildViewModel()
+
+    vm.state.test {
+      val state = expectMostRecentItem()
+      assertEquals(currentYear, state.selectedSchoolYear)
+      assertEquals(listOf(currentYear, previousYear), state.availableSchoolYears)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun schoolYearSourceThatNeverEmits_doesNotHoldBackGrades() = runTest {
+    val grade = Grade(id = "g1", subject = "Matematica", valueLabel = "8", numericValue = 8.0, date = "2026-03-20", type = "Scritto")
+    every { gradesRepository.observeGrades() } returns flowOf(listOf(grade))
+    every { gradesRepository.observePeriods() } returns flowOf(emptyList())
+    every { gradesRepository.observeSeenGradeStates() } returns flowOf(emptyList())
+    every { gradesRepository.observeSubjectGoals() } returns flowOf(emptyList())
+    every { schoolYearRepository.observeSelectedSchoolYear() } returns emptyFlow()
+    every { schoolYearRepository.observeAvailableSchoolYears() } returns emptyFlow()
+
+    val vm = buildViewModel()
+
+    vm.state.test {
+      val state = expectMostRecentItem()
+      assertEquals(listOf("g1"), state.grades.map { it.id })
+      assertNull(state.selectedSchoolYear)
+      assertTrue(state.availableSchoolYears.isEmpty())
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun selectSchoolYear_switchesYearResetsPeriodAndRefreshes() = runTest {
+    stubEmptyGrades()
+    coEvery { gradesRepository.refreshGrades(any()) } returns Result.success(emptyList())
+
+    val vm = buildViewModel()
+
+    vm.state.test {
+      vm.selectPeriod("P2")
+      assertEquals("P2", expectMostRecentItem().selectedPeriodCode)
+
+      vm.selectSchoolYear(previousYear)
+
+      assertNull(expectMostRecentItem().selectedPeriodCode)
+      cancelAndIgnoreRemainingEvents()
+    }
+    coVerify { schoolYearRepository.selectSchoolYear(previousYear) }
+    // Una volta all'avvio e una dopo il cambio d'anno.
+    coVerify(exactly = 2) { gradesRepository.refreshGrades(force = false) }
+  }
 }

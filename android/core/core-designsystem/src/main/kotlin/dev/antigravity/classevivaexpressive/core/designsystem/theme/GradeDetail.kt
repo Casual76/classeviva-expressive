@@ -1,10 +1,12 @@
 package dev.antigravity.classevivaexpressive.core.designsystem.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -12,8 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antigravity.classevivaexpressive.core.domain.change.changeTimeline
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
@@ -43,6 +47,12 @@ fun GradeDetailContent(
   historyDateLabel: (Long) -> String = ::gradeDateTimeLabel,
   /** Vero nel pop-up, che e' tinto del colore del voto; falso su una pagina normale. */
   onTint: Boolean = true,
+  /** Il peso come lo dice il registro («Peso 100%», «Non fa media»); null se non c'e'. */
+  weightLabel: String? = null,
+  /** Il periodo del voto («Secondo periodo»); null se non c'e'. */
+  periodLabel: String? = null,
+  /** Di quanto il voto ha spostato la media della materia («Ha alzato la media di +0,12»); null se non si sa. */
+  impactLabel: String? = null,
 ) {
   Column(
     modifier = modifier
@@ -63,6 +73,8 @@ fun GradeDetailContent(
           text = grade.subject.asReadableSubject(),
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
         Text(
           text = listOfNotNull(grade.type.ifBlank { null }, dateLabel).joinToString(" · "),
@@ -70,8 +82,9 @@ fun GradeDetailContent(
           color = LocalContentColor.current.copy(alpha = 0.82f),
         )
       }
-      Text(text = grade.valueLabel, style = FluidTextStyles.largeNumeric, maxLines = 1)
+      Text(text = grade.valueLabel, style = FluidTextStyles.largeNumeric, maxLines = 1, softWrap = false)
     }
+    GradeFacts(weightLabel = weightLabel, periodLabel = periodLabel, impactLabel = impactLabel)
     val judgement = listOfNotNull(grade.description, grade.notes, grade.teacher)
       .filter { it.isNotBlank() }
       .joinToString(" · ")
@@ -89,11 +102,45 @@ fun GradeDetailContent(
     val timeline = remember(grade) { grade.changeTimeline() }
     ChangeTimeline(entries = timeline, onTint = onTint, detectedAtLabel = historyDateLabel)
 
-    if (grade.history.isEmpty() && grade.description.isNullOrBlank() && grade.notes.isNullOrBlank()) {
+    // Niente frase di ripiego quando il registro non ha un giudizio: «Il registro non ha aggiunto un
+    // giudizio a questa valutazione» era una riga intera per dire che non c'era niente da dire.
+  }
+}
+
+/**
+ * I fatti di contorno di un voto, in capsule: peso e periodo, e sotto, piu' in evidenza, di quanto ha
+ * spostato la media. Sono la risposta alla domanda «quanto conta questo voto?», che il numero da solo
+ * non da'.
+ */
+@Composable
+private fun GradeFacts(weightLabel: String?, periodLabel: String?, impactLabel: String?) {
+  val chips = listOfNotNull(weightLabel, periodLabel).filter { it.isNotBlank() }
+  if (chips.isEmpty() && impactLabel.isNullOrBlank()) return
+  val content = LocalContentColor.current
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (chips.isNotEmpty()) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        chips.forEach { chip ->
+          Text(
+            text = chip,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = content,
+            maxLines = 1,
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(content.copy(alpha = 0.14f))
+              .padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+    }
+    if (!impactLabel.isNullOrBlank()) {
       Text(
-        text = "Il registro non ha aggiunto un giudizio a questa valutazione.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        text = impactLabel,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = content,
       )
     }
   }

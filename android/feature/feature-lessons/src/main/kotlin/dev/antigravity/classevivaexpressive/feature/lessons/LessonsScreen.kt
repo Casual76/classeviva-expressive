@@ -1,45 +1,32 @@
 package dev.antigravity.classevivaexpressive.feature.lessons
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
-import androidx.compose.foundation.background
-import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
-import dev.antigravity.fluidengine.ui.fluid.fluidRowPressable
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,9 +35,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -58,85 +58,96 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinuteTicker
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.MinuteSpan
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectBlock
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectRowIcon
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.TimeGridCell
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.TimeGridDay
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.TimeGridEvent
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.WeekTimeGrid
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinuteTicker
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberTimeGridMinuteHeight
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.slotFingerprint
+import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
+import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
+import dev.antigravity.fluidengine.ui.fluid.FluidProgressBar
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
+import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
+import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSelect
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
+import dev.antigravity.fluidengine.ui.fluid.FluidSwipeAction
+import dev.antigravity.fluidengine.ui.fluid.FluidSwipeActionsContainer
+import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
+import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
+import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
+import dev.antigravity.fluidengine.ui.fluid.currentCanvasBackdrop
+import dev.antigravity.fluidengine.ui.fluid.fluidAccessibilityActions
+import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
+import dev.antigravity.fluidengine.ui.fluid.fluidSwipeActions
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
+import dev.antigravity.fluidengine.ui.fluid.icons.Check
+import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
+import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
+import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
+import dev.antigravity.fluidengine.ui.fluid.icons.Save
+import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
+import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidSwipeState
+import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
+import dev.antigravity.fluidengine.ui.theme.FluidListDivider
+import dev.antigravity.fluidengine.ui.theme.FluidListGroup
+import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CancellationException
-import kotlin.math.abs
-import dev.antigravity.fluidengine.ui.fluid.FluidAlert
-import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
-import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
-import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
-import dev.antigravity.fluidengine.ui.fluid.FluidMotion
-import dev.antigravity.fluidengine.ui.fluid.FluidScreen
-import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
-import dev.antigravity.fluidengine.ui.fluid.FluidSelect
-import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
-import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
-import dev.antigravity.fluidengine.ui.fluid.icons.Save
-import dev.antigravity.fluidengine.ui.fluid.icons.Check
-import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
-import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
-import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
-import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
-import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
-import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
-import dev.antigravity.fluidengine.ui.fluid.icons.Edit
-import dev.antigravity.fluidengine.ui.fluid.icons.History
-import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
-import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
-import dev.antigravity.fluidengine.ui.fluid.icons.School
-import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
-import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidTextField
-import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
-import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
-import dev.antigravity.fluidengine.ui.fluid.currentCanvasBackdrop
-import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
-import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
-import dev.antigravity.fluidengine.ui.theme.FluidListDivider
-import dev.antigravity.fluidengine.ui.theme.FluidListGroup
-import dev.antigravity.fluidengine.ui.theme.FluidListRow
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
-import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
-import dev.antigravity.fluidengine.ui.theme.FluidTone
 
 private const val TAB_TIMETABLE = "Orario"
 private const val TAB_HISTORY = "Lezioni svolte"
@@ -151,25 +162,25 @@ private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:m
 private enum class LessonsContentType {
   Message,
   ModeSelector,
-  Hero,
+  LiveCard,
   DaySelector,
-  Instruction,
   WeekNavigator,
   SectionHeader,
   EmptyDay,
+  Timeline,
+  Hint,
   TimetableRow,
-  HistoryRow,
 }
 
 data class LessonsUiState(
   val lessons: List<Lesson> = emptyList(),
   val timetableTemplate: TimetableTemplate = TimetableTemplate(),
-  val totalTeachersCount: Int = 0,
   val lastMessage: String? = null,
   val isRefreshing: Boolean = false,
+  /** Lo slot aperto nel foglio unico: dettagli, aula, conferma. */
+  val inspectingSlot: TemplateSlot? = null,
+  /** Lo slot aperto nella modifica di orario e materia. */
   val editingSlot: TemplateSlot? = null,
-  val confirmingSlot: TemplateSlot? = null,
-  val settingRoomSlot: TemplateSlot? = null,
   val slotSaveState: FluidActionState = FluidActionState.Idle,
 )
 
@@ -179,9 +190,8 @@ private data class DayOption(
 )
 
 private sealed interface SlotAction {
+  data class Inspecting(val slot: TemplateSlot) : SlotAction
   data class Editing(val slot: TemplateSlot) : SlotAction
-  data class Confirming(val slot: TemplateSlot) : SlotAction
-  data class SettingRoom(val slot: TemplateSlot) : SlotAction
 }
 
 @HiltViewModel
@@ -205,17 +215,13 @@ class LessonsViewModel @Inject constructor(
     slotAction,
     slotSaveState,
   ) { (lessons, timetableTemplate), message, refreshing, action, saveState ->
-    val teachers = lessons.mapNotNull { it.teacher?.takeIf(String::isNotBlank) }.distinct().size
-
     LessonsUiState(
       lessons = lessons.sortedBy { "${it.date}-${it.time}" },
       timetableTemplate = timetableTemplate,
-      totalTeachersCount = teachers,
       lastMessage = message,
       isRefreshing = refreshing,
+      inspectingSlot = (action as? SlotAction.Inspecting)?.slot,
       editingSlot = (action as? SlotAction.Editing)?.slot,
-      confirmingSlot = (action as? SlotAction.Confirming)?.slot,
-      settingRoomSlot = (action as? SlotAction.SettingRoom)?.slot,
       slotSaveState = saveState,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LessonsUiState())
@@ -232,6 +238,17 @@ class LessonsViewModel @Inject constructor(
     lastMessage.value = null
   }
 
+  /** Il tocco su uno slot: un foglio solo, con tutto quello che serve per confermarlo. */
+  fun openSlot(slot: TemplateSlot) {
+    if (slotSaveState.value is FluidActionState.Working) return
+    slotSaveState.value = FluidActionState.Idle
+    slotAction.value = SlotAction.Inspecting(slot)
+  }
+
+  fun dismissSlot() {
+    slotAction.value = null
+  }
+
   fun startEditing(slot: TemplateSlot) {
     if (slotSaveState.value is FluidActionState.Working) return
     slotSaveState.value = FluidActionState.Idle
@@ -242,16 +259,6 @@ class LessonsViewModel @Inject constructor(
     slotAction.value = null
   }
 
-  fun startConfirming(slot: TemplateSlot) {
-    if (slotSaveState.value is FluidActionState.Working) return
-    slotSaveState.value = FluidActionState.Idle
-    slotAction.value = SlotAction.Confirming(slot)
-  }
-
-  fun dismissConfirming() {
-    slotAction.value = null
-  }
-
   fun saveSlotOverride(original: TemplateSlot, edited: TemplateSlot) {
     saveSlotChange(isReset = false) {
       lessonsRepository.saveSlotOverride(state.value.timetableTemplate.overrideFingerprint(original), edited)
@@ -259,22 +266,49 @@ class LessonsViewModel @Inject constructor(
   }
 
   fun confirmSlot(slot: TemplateSlot) {
-    saveSlotOverride(slot, slot.copy(confirmed = true))
+    confirmSlots(listOf(slot))
   }
 
-  fun startSettingRoom(slot: TemplateSlot) {
-    if (slotSaveState.value is FluidActionState.Working || isResettingSlot.value) return
-    slotSaveState.value = FluidActionState.Idle
-    slotAction.value = SlotAction.SettingRoom(slot)
+  /**
+   * Conferma tutti gli slot di un blocco in un gesto: lo scorrimento a destra sulla riga, senza
+   * passare dal foglio. Un blocco di due ore e' due slot, e confermarne uno solo lasciava l'altra
+   * ora ancora «da confermare» subito sotto.
+   */
+  fun confirmSlots(slots: List<TemplateSlot>) {
+    updateSlots(slots) { it.copy(confirmed = true) }
   }
 
-  fun confirmSlotWithRoom(slot: TemplateSlot, room: String?) {
-    saveSlotOverride(slot, slot.copy(confirmed = true, room = room ?: slot.room))
+  /** La conferma dal foglio: con l'aula scritta li' (vuota la toglie). */
+  fun confirmSlotsWithRoom(slots: List<TemplateSlot>, room: String?) {
+    val cleaned = room?.trim()?.takeIf(String::isNotBlank)
+    updateSlots(slots) { it.copy(confirmed = true, room = cleaned) }
   }
 
   fun deleteSlotOverride(slot: TemplateSlot) {
+    resetSlots(listOf(slot))
+  }
+
+  /** Toglie le modifiche a mano (conferma compresa) da tutti gli slot del blocco. */
+  fun resetSlots(slots: List<TemplateSlot>) {
+    val template = state.value.timetableTemplate
+    val keys = slots.map { template.overrideFingerprint(it) }.distinct()
     saveSlotChange(isReset = true) {
-      lessonsRepository.deleteSlotOverride(state.value.timetableTemplate.overrideFingerprint(slot))
+      keys.forEach { lessonsRepository.deleteSlotOverride(it) }
+    }
+  }
+
+  private fun updateSlots(slots: List<TemplateSlot>, transform: (TemplateSlot) -> TemplateSlot) {
+    val template = state.value.timetableTemplate
+    val changes = slots.distinct().mapNotNull { original ->
+      val edited = transform(original)
+      if (edited == original) null else template.overrideFingerprint(original) to edited
+    }
+    if (changes.isEmpty()) {
+      if (slotAction.value is SlotAction.Inspecting) slotAction.value = null
+      return
+    }
+    saveSlotChange(isReset = false) {
+      changes.forEach { (key, edited) -> lessonsRepository.saveSlotOverride(key, edited) }
     }
   }
 
@@ -341,7 +375,7 @@ fun LessonsRoute(
   var weekOffset by rememberSaveable { mutableIntStateOf(0) }
   var historyQuery by rememberSaveable { mutableStateOf("") }
 
-  // Lo slot toccato: modifica e conferma nascono dalla sua riga, non dal centro dello schermo.
+  // Lo slot toccato: foglio e modifica nascono dal suo blocco, non dal centro dello schermo.
   var slotOrigin by remember { mutableStateOf<Rect?>(null) }
   val templateListState = rememberLazyListState()
   val historyListState = rememberLazyListState()
@@ -349,10 +383,8 @@ fun LessonsRoute(
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
 
-  // Un giorno alla volta. La lista mostrava la settimana intera in sei sezioni, e i tasti giorno
-  // scrollavano fino alla sezione — con la barra laterale a fare da terza mano. Ora i tasti
-  // *scelgono* la giornata visibile, il cambio scivola di lato come ogni altra transizione
-  // dell'app, e scroll sincronizzato, ancore e barra laterale non hanno piu' niente da fare.
+  // Un giorno alla volta: i tasti *scelgono* la giornata visibile e il cambio scivola di lato come
+  // ogni altra transizione dell'app.
   val dayMotion = remember { Animatable(0f) }
   fun slideDay(direction: Float) {
     scope.launch {
@@ -367,8 +399,9 @@ fun LessonsRoute(
 
   val templateByDay = remember(state.timetableTemplate) { state.timetableTemplate.slotsByDay() }
   // Lo `State` si passa giu' come lambda e non si legge qui: leggerlo nel corpo della schermata
-  // ricomporrebbe tutta la lista una volta al minuto per una card sola.
+  // ricomporrebbe tutta la lista una volta al minuto per una card e una riga sole.
   val nowState = rememberMinuteTicker()
+  val now: () -> LocalTime = remember(nowState) { { nowState.value.toLocalTime() } }
   val visibleDays = remember { stableSchoolDays() }
   val templateDayOptions = remember(visibleDays) {
     visibleDays.map { day -> DayOption(key = day.name, label = day.shortLabel()) }
@@ -394,10 +427,8 @@ fun LessonsRoute(
   val historySections = remember(state.lessons, historyDays) {
     buildHistoryDaySections(historyDays, state.lessons)
   }
-  val weekLessonCount = remember(historySections) { historySections.sumOf { it.lessons.size } }
   // La ricerca guarda tutto l'anno, non la settimana sullo schermo: un argomento si cerca proprio
-  // quando non si ricorda quando lo si e' fatto. Prima filtrava giusto e poi mostrava solo i sei
-  // giorni visibili, e rispondeva «Nessuna lezione corrispondente» a quasi tutto.
+  // quando non si ricorda quando lo si e' fatto.
   val searching = selectedTab == TAB_HISTORY && historyQuery.isNotBlank()
   val searchSections = remember(state.lessons, historyQuery) {
     if (historyQuery.isBlank()) emptyList() else searchLessonsByDay(state.lessons, historyQuery)
@@ -519,38 +550,15 @@ fun LessonsRoute(
         )
       }
 
-      item(key = "lessons:hero", contentType = LessonsContentType.Hero) {
-        val showingTemplate = selectedTab == TAB_TIMETABLE
-        val visibleCount = when {
-          showingTemplate -> state.timetableTemplate.slots.size
-          searching -> searchResultCount
-          else -> weekLessonCount
+      // Fuori dal `when` sulle schede di proposito: "in cosa sono adesso" e "cosa viene dopo" non
+      // dipendono da quale scheda stai leggendo. Fuori dalla giornata di scuola non occupa spazio.
+      if (!searching) {
+        item(key = "lessons:live", contentType = LessonsContentType.LiveCard) {
+          LiveLessonCard(
+            blocksForToday = templateByDay[today.dayOfWeek].orEmpty(),
+            now = now,
+          )
         }
-        FeatureHero(
-          identity = FeatureIdentity.Lessons,
-          eyebrow = when {
-            showingTemplate -> "Settimana ricorrente"
-            searching -> "Ricerca nell'anno"
-            else -> "Storico selezionato"
-          },
-          value = visibleCount.toString(),
-          label = when {
-            showingTemplate -> "slot nell'orario"
-            searching -> if (visibleCount == 1) "lezione trovata" else "lezioni trovate"
-            visibleCount == 1 -> "lezione in settimana"
-            else -> "lezioni in settimana"
-          },
-          icon = FluidIcons.MenuBook,
-        )
-      }
-
-      // Fuori dal `when` sulle schede di proposito: "in cosa sono adesso" non dipende da quale
-      // scheda stai leggendo, ed e' il fatto che la pagina ti deve nell'istante in cui la apri.
-      item(key = "lessons:live", contentType = LessonsContentType.Hero) {
-        LiveLessonCard(
-          blocksForToday = templateByDay[today.dayOfWeek].orEmpty(),
-          now = { nowState.value.toLocalTime() },
-        )
       }
 
       val weekAtOnce = metrics.columns() >= FluidColumnsDefaults.MaxColumns
@@ -561,8 +569,8 @@ fun LessonsRoute(
               sections = templateSections,
               timetable = state.timetableTemplate,
               today = today.dayOfWeek,
-              now = { nowState.value.toLocalTime() },
-              onConfirm = { block, bounds -> slotOrigin = bounds; viewModel.startConfirming(block.primary) },
+              now = now,
+              onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary) },
               onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary) },
             )
           }
@@ -581,40 +589,47 @@ fun LessonsRoute(
             )
           }
           templateSection?.let { section ->
-            item(
-              key = "lessons:template:${section.day}:header",
-              contentType = LessonsContentType.SectionHeader,
-            ) {
-              FluidSectionHeader(
-                title = section.day.longLabel(),
-                detail = "Orario ricorrente",
-                modifier = dayMotionModifier,
-              )
-            }
             if (section.blocks.isEmpty()) {
               item(
                 key = "lessons:template:${section.day}:empty",
                 contentType = LessonsContentType.EmptyDay,
               ) {
                 TimelineEmptyDay(
-                  message = "Nessuno slot stabile per questa giornata.",
+                  message = "Nessuna lezione ricorrente in questa giornata.",
                   modifier = dayMotionModifier,
                 )
               }
             } else {
-              items(
-                items = section.blocks,
-                key = { block -> "lessons:template:${section.day}:${block.primary.time}:${block.primary.subject}" },
-                contentType = { LessonsContentType.TimetableRow },
-              ) { block ->
-                var blockBounds by remember { mutableStateOf<Rect?>(null) }
-                TimetableBlockRow(
-                  block = block,
+              // Un elemento solo per la giornata: la rail delle ore, i blocchi alti quanto durano e la
+              // riga di adesso hanno bisogno della stessa scala verticale, e una lista di righe
+              // separate non ce l'ha.
+              item(
+                key = "lessons:template:${section.day}:timeline",
+                contentType = LessonsContentType.Timeline,
+              ) {
+                DayTimeline(
+                  blocks = section.blocks,
                   timetable = state.timetableTemplate,
-                  onConfirm = { slotOrigin = blockBounds; viewModel.startConfirming(block.primary) },
-                  onEdit = { slotOrigin = blockBounds; viewModel.startEditing(block.primary) },
-                  modifier = dayMotionModifier.fluidExpandOrigin { blockBounds = it },
+                  isToday = section.day == today.dayOfWeek,
+                  now = now,
+                  onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary) },
+                  onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary) },
+                  onConfirm = { block -> viewModel.confirmSlots(block.allSlots) },
+                  modifier = dayMotionModifier,
                 )
+              }
+              if (section.blocks.any { it.needsReview(state.timetableTemplate) }) {
+                item(
+                  key = "lessons:template:${section.day}:hint",
+                  contentType = LessonsContentType.Hint,
+                ) {
+                  Text(
+                    text = "Le ore tratteggiate sono da confermare: scorri verso destra o toccale.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = dayMotionModifier.padding(horizontal = 4.dp),
+                  )
+                }
               }
             }
           }
@@ -623,7 +638,7 @@ fun LessonsRoute(
         searching -> {
           item(key = "lessons:search:header", contentType = LessonsContentType.SectionHeader) {
             FluidSectionHeader(
-              title = "Risultati",
+              title = "Risultati nell'anno",
               detail = when (searchResultCount) {
                 0 -> "Nessuna lezione"
                 1 -> "1 lezione"
@@ -643,7 +658,7 @@ fun LessonsRoute(
               ) {
                 FluidSectionHeader(
                   title = section.date.format(searchDayFormatter).replaceFirstChar(Char::uppercase),
-                  detail = if (section.lessons.size == 1) "1 lezione" else "${section.lessons.size} lezioni",
+                  detail = countLabel(section.lessons.size, "lezione", "lezioni"),
                 )
               }
               fluidGlassGroups(
@@ -700,7 +715,8 @@ fun LessonsRoute(
               FluidSectionHeader(
                 title = section.date.format(weekdayLongFormatter)
                   .replaceFirstChar(Char::uppercase),
-                detail = "Lezioni svolte",
+                detail = section.lessons.takeIf { it.isNotEmpty() }
+                  ?.let { countLabel(it.size, "lezione", "lezioni") },
                 modifier = dayMotionModifier,
               )
             }
@@ -726,7 +742,6 @@ fun LessonsRoute(
         }
       }
     }
-
   }
 
   val knownSubjects = remember(state.lessons, state.timetableTemplate.slots) {
@@ -738,8 +753,30 @@ fun LessonsRoute(
       .mapNotNull { runCatching { LocalTime.parse(it) }.getOrNull() }
       .distinct().sorted().map { it.format(timeFormatter) }
   }
+  // Il blocco intero dello slot toccato, letto dall'orario attuale: il foglio mostra e conferma
+  // tutte le ore del blocco, e dopo un aggiornamento mostra i dati nuovi invece di quelli del tocco.
+  val inspectedBlock = remember(state.inspectingSlot, templateSections) {
+    state.inspectingSlot?.let { slot -> findBlockOf(slot, templateSections) }
+  }
   // Portali, non sheet: dichiarati sempre, visibili quando c'e' uno slot selezionato. Un portale
   // dentro un `?.let` si smonterebbe alla chiusura e porterebbe via l'animazione di uscita.
+  FluidGlassModalPortal(
+    item = inspectedBlock,
+    onDismissRequest = viewModel::dismissSlot,
+    origin = { slotOrigin },
+    paneTitle = "Slot orario",
+  ) { block ->
+    SlotSheetContent(
+      block = block,
+      timetable = state.timetableTemplate,
+      saveState = state.slotSaveState,
+      saveError = state.lastMessage.takeIf { state.slotSaveState == FluidActionState.Failed },
+      onConfirm = { room -> viewModel.confirmSlotsWithRoom(block.allSlots, room) },
+      onEdit = { viewModel.startEditing(block.primary) },
+      onRemoveConfirm = { viewModel.resetSlots(block.allSlots) },
+    )
+  }
+
   FluidGlassModalPortal(
     item = state.editingSlot,
     onDismissRequest = viewModel::dismissEditing,
@@ -756,25 +793,6 @@ fun LessonsRoute(
       onDismiss = viewModel::dismissEditing,
       onSave = { edited -> viewModel.saveSlotOverride(slot, edited) },
       onReset = { viewModel.deleteSlotOverride(slot) },
-    )
-  }
-
-  FluidGlassModalPortal(
-    item = state.confirmingSlot ?: state.settingRoomSlot,
-    onDismissRequest = viewModel::dismissConfirming,
-    origin = { slotOrigin },
-    paneTitle = "Conferma slot",
-  ) { slot ->
-    SlotConfirmationContent(
-      slot = slot,
-      enteringRoom = state.settingRoomSlot != null,
-      saveState = state.slotSaveState,
-      saveError = state.lastMessage.takeIf { state.slotSaveState == FluidActionState.Failed },
-      onDismiss = viewModel::dismissConfirming,
-      onContinue = { viewModel.startSettingRoom(slot) },
-      onBack = { viewModel.startConfirming(slot) },
-      onSave = { room -> viewModel.confirmSlotWithRoom(slot, room) },
-      onRemoveConfirm = { viewModel.deleteSlotOverride(slot) },
     )
   }
 }
@@ -818,6 +836,15 @@ internal fun buildTimetableDaySections(
     day = day,
     blocks = slotsByDay[day].orEmpty().mergeIntoBlocks(),
   )
+}
+
+/** Il blocco che contiene [slot] (per giorno e ora), o lo slot da solo se l'orario non lo ha piu'. */
+internal fun findBlockOf(slot: TemplateSlot, sections: List<TimetableDaySection>): SlotBlock {
+  val fingerprint = slot.slotFingerprint()
+  return sections.asSequence()
+    .flatMap { it.blocks.asSequence() }
+    .firstOrNull { block -> block.allSlots.any { it.slotFingerprint() == fingerprint } }
+    ?: SlotBlock(slot)
 }
 
 /**
@@ -871,79 +898,338 @@ private fun TimelineEmptyDay(
   FluidListRow(
     title = "Giornata libera",
     subtitle = message,
-    eyebrow = "Nessuna attività",
     tone = FluidTone.Neutral,
     modifier = modifier,
   )
 }
 
+/* ---------------------------------------------------------------------------------------------- */
+/* Timeline proporzionale della giornata                                                          */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** Dove sta un blocco rispetto ad adesso, oggi. */
+internal enum class BlockPhase { Past, Live, Upcoming }
+
+/** Un blocco sulla timeline: [top] e [height] in «minuti di disegno», non in minuti dell'orologio. */
+internal data class DayTimelineEntry(
+  val block: SlotBlock,
+  val span: MinuteSpan?,
+  val top: Int,
+  val height: Int,
+) {
+  val bottom: Int get() = top + height
+
+  fun phaseAt(time: LocalTime): BlockPhase {
+    val span = span ?: return BlockPhase.Upcoming
+    val minute = time.hour * 60 + time.minute
+    return when {
+      minute >= span.end -> BlockPhase.Past
+      minute >= span.start -> BlockPhase.Live
+      else -> BlockPhase.Upcoming
+    }
+  }
+}
+
+/**
+ * La giornata disegnata: ogni blocco alto quanto dura (con un minimo leggibile), le pause vere fra
+ * un'ora e l'altra, quelle lunghe accorciate. [offsetOf] porta un minuto dell'orologio sulla stessa
+ * scala, per la riga di adesso.
+ */
+internal class DayTimelineLayout(
+  val entries: List<DayTimelineEntry>,
+  val totalHeight: Int,
+) {
+  private val timed = entries.filter { it.span != null }
+
+  /** L'ultima ora con un orario: la sua fine chiude la rail. */
+  val lastTimed: DayTimelineEntry? get() = timed.lastOrNull()
+
+  /** Il minuto [minute] in minuti di disegno; null prima della prima ora e dopo l'ultima. */
+  fun offsetOf(minute: Int): Float? {
+    timed.forEachIndexed { index, entry ->
+      val span = entry.span ?: return@forEachIndexed
+      if (minute < span.start) {
+        if (index == 0) return null
+        val previous = timed[index - 1]
+        val previousEnd = previous.span?.end ?: return entry.top.toFloat()
+        val gap = span.start - previousEnd
+        if (gap <= 0) return entry.top.toFloat()
+        val fraction = (minute - previousEnd).toFloat() / gap
+        return previous.bottom + fraction * (entry.top - previous.bottom)
+      }
+      if (minute < span.end) {
+        return entry.top + (minute - span.start).toFloat() / span.minutes * entry.height
+      }
+    }
+    return null
+  }
+}
+
+/** Sotto questa altezza un blocco non tiene materia e docente: un'ora corta si allunga fin qui. */
+internal const val TimelineMinBlockMinutes = 40
+
+/** Una pausa piu' lunga (il pranzo prima del rientro) si disegna lunga cosi' e non di piu'. */
+internal const val TimelineMaxGapMinutes = 30
+
+private const val TimelineUntimedGap = 8
+
+internal fun dayTimelineLayout(
+  blocks: List<SlotBlock>,
+  minBlockMinutes: Int = TimelineMinBlockMinutes,
+  maxGapMinutes: Int = TimelineMaxGapMinutes,
+): DayTimelineLayout {
+  val timed = blocks.mapNotNull { block -> block.span()?.let { block to it } }.sortedBy { it.second.start }
+  val untimed = blocks.filter { it.span() == null }
+  val entries = mutableListOf<DayTimelineEntry>()
+  var cursor = 0
+  var previousEnd: Int? = null
+  timed.forEach { (block, span) ->
+    previousEnd?.let { end -> cursor += (span.start - end).coerceIn(0, maxGapMinutes) }
+    val height = max(span.minutes, minBlockMinutes)
+    entries += DayTimelineEntry(block, span, cursor, height)
+    cursor += height
+    previousEnd = max(previousEnd ?: span.end, span.end)
+  }
+  untimed.forEach { block ->
+    if (entries.isNotEmpty()) cursor += TimelineUntimedGap
+    entries += DayTimelineEntry(block, null, cursor, minBlockMinutes)
+    cursor += minBlockMinutes
+  }
+  return DayTimelineLayout(entries, cursor)
+}
+
+private val TimelineMinuteHeight = 1.4.dp
+private val TimelineRailWidth = 50.dp
+private val TimelineBlockGap = 4.dp
+private const val PastBlockAlpha = 0.62f
+private val railNumeric = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+
+/**
+ * La giornata dell'orario come un'agenda: le ore a sinistra, ogni lezione alta quanto dura e con la
+ * striscia del colore della sua materia, le ore gia' finite oggi attenuate, quella in corso con
+ * l'anello e la riga di adesso che attraversa la giornata.
+ *
+ * Lo stato di uno slot si dice con due segni e nessuna parola: il bordo tratteggiato ambra per le ore
+ * che l'app ha dedotto e vanno confermate, la spunta per quelle confermate. Scorrere a destra conferma
+ * subito, toccare apre il foglio unico, tenere premuto apre la modifica.
+ */
 @Composable
-private fun TimetableBlockRow(
-  block: SlotBlock,
+private fun DayTimeline(
+  blocks: List<SlotBlock>,
   timetable: TimetableTemplate,
-  onConfirm: () -> Unit,
-  onEdit: () -> Unit,
+  isToday: Boolean,
+  now: () -> LocalTime,
+  onOpen: (SlotBlock, Rect?) -> Unit,
+  onEdit: (SlotBlock, Rect?) -> Unit,
+  onConfirm: (SlotBlock) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val primary = block.primary
-  val isOverridden = block.allSlots.any {
-    timetable.manualOverrides.containsKey(timetable.overrideFingerprint(it))
+  val layout = remember(blocks) { dayTimelineLayout(blocks) }
+  val fontScale = LocalDensity.current.fontScale
+  val minute = TimelineMinuteHeight * fontScale.coerceIn(1f, 1.6f)
+  val railWidth = TimelineRailWidth * fontScale.coerceIn(1f, 1.4f)
+  val scheme = MaterialTheme.colorScheme
+  val nowColor = scheme.primary
+  val railStyle = MaterialTheme.typography.labelMedium.merge(railNumeric)
+
+  FluidSwipeActionsContainer(modifier = modifier.fillMaxWidth()) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(minute * layout.totalHeight)
+        // La riga di adesso si legge al disegno: il minuto che passa ridisegna una linea, non ricompone
+        // la giornata.
+        .drawWithContent {
+          drawContent()
+          if (!isToday) return@drawWithContent
+          val time = now()
+          val y = layout.offsetOf(time.hour * 60 + time.minute) ?: return@drawWithContent
+          val yPx = y * minute.toPx()
+          val x = railWidth.toPx() - 6.dp.toPx()
+          drawLine(nowColor, Offset(x, yPx), Offset(size.width, yPx), strokeWidth = 2.dp.toPx())
+          drawCircle(nowColor, radius = 4.dp.toPx(), center = Offset(x, yPx))
+        },
+    ) {
+      layout.entries.forEach { entry ->
+        key(entry.block.primary.slotFingerprint()) {
+          val phase by remember(entry, isToday) {
+            derivedStateOf { if (isToday) entry.phaseAt(now()) else BlockPhase.Upcoming }
+          }
+          val faded = phase == BlockPhase.Past
+          entry.span?.let { span ->
+            Text(
+              text = span.start.asClockLabel(),
+              style = railStyle,
+              fontWeight = if (phase == BlockPhase.Live) FontWeight.Bold else FontWeight.Medium,
+              color = if (phase == BlockPhase.Live) scheme.primary else scheme.onSurfaceVariant,
+              maxLines = 1,
+              modifier = Modifier
+                .offset(y = minute * entry.top)
+                .width(railWidth - 10.dp)
+                .graphicsLayer { alpha = if (faded) PastBlockAlpha else 1f },
+            )
+          }
+          TimelineBlock(
+            block = entry.block,
+            timetable = timetable,
+            phase = phase,
+            onOpen = { bounds -> onOpen(entry.block, bounds) },
+            onEdit = { bounds -> onEdit(entry.block, bounds) },
+            onConfirm = { onConfirm(entry.block) },
+            modifier = Modifier
+              .padding(start = railWidth)
+              .offset(y = minute * entry.top)
+              .fillMaxWidth()
+              .height(minute * entry.height - TimelineBlockGap),
+          )
+        }
+      }
+      layout.lastTimed?.let { last ->
+        val span = last.span ?: return@let
+        Text(
+          text = span.end.asClockLabel(),
+          style = railStyle,
+          color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+          maxLines = 1,
+          modifier = Modifier
+            .offset(y = minute * last.bottom - TimelineBlockGap - 16.dp)
+            .width(railWidth - 10.dp),
+        )
+      }
+    }
   }
-  val isConfirmed = block.allSlots.all(TemplateSlot::confirmed)
-  val displayRoom = block.allSlots
-    .mapNotNull { it.room?.trim()?.takeIf(String::isNotBlank) }
-    .firstOrNull()
-  val kind = slotKind(block, timetable)
-  FluidListRow(
-    title = block.displaySubject.asReadableSubject(),
-    subtitle = primary.teacher ?: "Docente non specificato",
-    eyebrow = block.timeRangeLabel(),
-    meta = listOfNotNull(
-      displayRoom,
-      when {
-        isConfirmed -> "Confermato manualmente"
-        isOverridden -> "Modificato manualmente"
-        block.isMulti -> "Blocco ${block.allSlots.size}h · ${(primary.confidence * 100).toInt()}%"
-        else -> "Ricorrenza ${(primary.confidence * 100).toInt()}% · ${countLabel(primary.sampleCount, "settimana", "settimane")}"
-      },
-    ).joinToString(" / "),
-    // La piastrella porta il colore della materia, sul segno; lo stato dello slot lo dice il badge.
-    tone = FluidTone.Neutral,
-    leading = { SubjectRowIcon(primary.subject) },
-    onClick = onConfirm,
-    // Era un onLongClick che apriva la modifica senza dirlo. Il menu dice entrambe le cose che
-    // questa riga sa fare, e il tap resta la piu' frequente.
-    contextActions = {
-      listOf(
-        FluidContextAction(
-          label = "Conferma",
-          icon = FluidIcons.School,
-          onClick = onConfirm,
-        ),
-        FluidContextAction(
-          label = "Modifica",
-          icon = FluidIcons.Edit,
-          onClick = onEdit,
-        ),
+}
+
+@Composable
+private fun TimelineBlock(
+  block: SlotBlock,
+  timetable: TimetableTemplate,
+  phase: BlockPhase,
+  onOpen: (Rect?) -> Unit,
+  onEdit: (Rect?) -> Unit,
+  onConfirm: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var bounds by remember { mutableStateOf<Rect?>(null) }
+  val confirmed = block.isConfirmed
+  val review = block.needsReview(timetable)
+  val live = phase == BlockPhase.Live
+  val swipeState = rememberFluidSwipeState()
+  val confirmAction = if (confirmed) {
+    null
+  } else {
+    FluidSwipeAction(
+      label = "Conferma",
+      icon = FluidIcons.CheckCircle,
+      color = SwipeConfirmColor,
+      onAction = onConfirm,
+    )
+  }
+  val shape = ContinuousCornerShape(FluidRadius.Control)
+  val reviewColor = reviewMarkColor()
+  val confirmedColor = confirmedMarkColor()
+  val subtitle = listOfNotNull(
+    block.primary.teacher?.trim()?.takeIf(String::isNotBlank),
+    block.displayRoom(),
+  ).joinToString(" · ")
+
+  SubjectBlock(
+    subject = block.primary.subject,
+    faint = true,
+    live = live,
+    onClick = { onOpen(bounds) },
+    onLongClick = { onEdit(bounds) },
+    contentPadding = PaddingValues(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+    modifier = modifier
+      .graphicsLayer { alpha = if (phase == BlockPhase.Past) PastBlockAlpha else 1f }
+      .fluidExpandOrigin { bounds = it }
+      .fluidSwipeActions(state = swipeState, startAction = confirmAction, shape = shape)
+      // La pressione lunga apre la modifica: per TalkBack e' un'azione con il suo nome.
+      .fluidAccessibilityActions(
+        listOf(CustomAccessibilityAction("Modifica slot") { onEdit(bounds); true }),
       )
-    },
-    // Etichetta e colore del badge escono dalla stessa espressione: prima erano due `when` paralleli
-    // con soglie diverse (0.8 e 0.6 per il colore, 0.75 per l'etichetta), e a confidenza 0.78 la
-    // riga si contraddiceva da sola dicendo "STABILE" in verde su un tono blu.
-    labels = { FluidStatusBadge(kind.badgeLabel(block), tone = kind.tone()) },
-    animatePress = true,
-    modifier = modifier,
+      .then(if (review) Modifier.dashedOutline(reviewColor, FluidRadius.Control) else Modifier)
+      .semantics {
+        when {
+          live -> stateDescription = "In corso"
+          confirmed -> stateDescription = "Confermato"
+          review -> stateDescription = "Da confermare"
+        }
+      },
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.Top,
+    ) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+          text = block.displaySubject.asReadableSubject(),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = if (block.isMulti) 2 else 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (subtitle.isNotEmpty()) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+      when {
+        live -> FluidLiveDot(modifier = Modifier.padding(top = 6.dp))
+        confirmed -> FluidIcon(
+          imageVector = FluidIcons.CheckCircle,
+          contentDescription = null,
+          tint = confirmedColor,
+          size = 16.dp,
+          modifier = Modifier.padding(top = 2.dp),
+        )
+      }
+    }
+  }
+}
+
+/** Un bordo tratteggiato sottile, disegnato sopra il contenuto: il segno di «da confermare». */
+private fun Modifier.dashedOutline(color: Color, radius: Dp): Modifier = drawWithContent {
+  drawContent()
+  val stroke = 1.25.dp.toPx()
+  val inset = stroke / 2f
+  drawRoundRect(
+    color = color,
+    topLeft = Offset(inset, inset),
+    size = Size(size.width - stroke, size.height - stroke),
+    cornerRadius = CornerRadius(radius.toPx() - inset),
+    style = Stroke(
+      width = stroke,
+      pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+    ),
   )
 }
+
+/** Il verde della capsula di conferma: l'engine sceglie da solo un inchiostro leggibile sopra. */
+private val SwipeConfirmColor = Color(0xFF2E7D32)
+
+/** Gli stessi toni Warning/Success dell'engine, per un segno e non per un contenitore. */
+@Composable
+private fun reviewMarkColor(): Color =
+  if (GlassDefaults.isDarkSurface()) Color(0xFFFFB74D) else Color(0xFFB64000)
+
+@Composable
+private fun confirmedMarkColor(): Color =
+  if (GlassDefaults.isDarkSurface()) Color(0xFF81C784) else Color(0xFF2E7D32)
 
 /**
  * La settimana intera sulle ore: un giorno per colonna, ogni lezione alta quanto dura e piena del
  * colore della sua materia, come l'orario di carta attaccato al diario. Le ore sono a sinistra, la
  * lezione in corso ha un anello e la riga di adesso attraversa la colonna di oggi.
  *
- * I gesti sono gli stessi della riga lunga: tocco per confermare, pressione per modificare, e il
- * blocco toccato e' l'ancora da cui si apre il pannello. Badge e spiegazioni restano nella vista per
- * giorno, dove la riga e' larga quanto la pagina.
+ * I gesti sono quelli della giornata: tocco per il foglio, pressione per modificare, e il blocco
+ * toccato e' l'ancora da cui si apre il pannello.
  */
 @Composable
 private fun WeekTimetableGrid(
@@ -951,7 +1237,7 @@ private fun WeekTimetableGrid(
   timetable: TimetableTemplate,
   today: DayOfWeek,
   now: () -> LocalTime,
-  onConfirm: (SlotBlock, Rect?) -> Unit,
+  onOpen: (SlotBlock, Rect?) -> Unit,
   onEdit: (SlotBlock, Rect?) -> Unit,
 ) {
   val events = remember(sections) { timetableGridEvents(sections) }
@@ -959,7 +1245,9 @@ private fun WeekTimetableGrid(
   val shortest = remember(events) { events.minOfOrNull { it.span.minutes } ?: 60 }
   val minuteHeight = rememberTimeGridMinuteHeight(range, shortest)
   WeekTimeGrid(
-    days = sections.map { TimeGridDay(label = it.day.longLabel(), isToday = it.day == today) },
+    days = sections.map {
+      TimeGridDay(label = it.day.longLabel(), isToday = it.day == today, eyebrow = it.day.shortLabel())
+    },
     events = events,
     range = range,
     minuteHeight = minuteHeight,
@@ -972,7 +1260,7 @@ private fun WeekTimetableGrid(
       timetable = timetable,
       isToday = sections[event.day].day == today,
       now = now,
-      onConfirm = onConfirm,
+      onOpen = onOpen,
       onEdit = onEdit,
     )
   }
@@ -995,32 +1283,55 @@ private fun WeekTimetableCell(
   timetable: TimetableTemplate,
   isToday: Boolean,
   now: () -> LocalTime,
-  onConfirm: (SlotBlock, Rect?) -> Unit,
+  onOpen: (SlotBlock, Rect?) -> Unit,
   onEdit: (SlotBlock, Rect?) -> Unit,
 ) {
   var bounds by remember { mutableStateOf<Rect?>(null) }
   // Letto dentro il derivato: il minuto che passa ricompone la cella solo quando cambia la risposta.
   val live by remember(block, isToday) { derivedStateOf { isToday && block.contains(now()) } }
-  val room = block.allSlots.mapNotNull { it.room?.trim()?.takeIf(String::isNotBlank) }.firstOrNull()
-  val kind = slotKind(block, timetable)
+  val past by remember(block, isToday) {
+    derivedStateOf { isToday && block.span()?.let { now().let { t -> t.hour * 60 + t.minute } >= it.end } == true }
+  }
+  val review = block.needsReview(timetable)
+  // Sul pieno della materia il tratteggio prende l'inchiostro della cella: l'ambra li' non si leggerebbe.
+  val reviewColor = subjectPalette().vivid(block.primary.subject).content.copy(alpha = 0.75f)
   SubjectBlock(
     // Il colore e' della prima materia del blocco, come il titolo: mai del nome unito.
     subject = block.primary.subject,
     modifier = Modifier
       .fillMaxSize()
+      .graphicsLayer { alpha = if (past) PastBlockAlpha else 1f }
       .fluidExpandOrigin { bounds = it }
-      .semantics(mergeDescendants = true) {},
+      .then(if (review) Modifier.dashedOutline(reviewColor, FluidRadius.Control) else Modifier)
+      .semantics(mergeDescendants = true) {
+        when {
+          live -> stateDescription = "In corso"
+          block.isConfirmed -> stateDescription = "Confermato"
+          review -> stateDescription = "Da confermare"
+        }
+      },
     live = live,
-    onClick = { onConfirm(block, bounds) },
+    onClick = { onOpen(block, bounds) },
     onLongClick = { onEdit(block, bounds) },
   ) {
     val secondary = LocalContentColor.current.copy(alpha = 0.78f)
-    Text(
-      text = block.timeRangeLabel(),
-      style = MaterialTheme.typography.labelSmall,
-      color = secondary,
-      maxLines = 1,
-    )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+        text = block.timeRangeLabel(),
+        style = MaterialTheme.typography.labelSmall,
+        color = secondary,
+        maxLines = 1,
+        modifier = Modifier.weight(1f, fill = false),
+      )
+      if (block.isConfirmed) {
+        FluidIcon(
+          imageVector = FluidIcons.CheckCircle,
+          contentDescription = null,
+          tint = secondary,
+          size = 12.dp,
+        )
+      }
+    }
     Text(
       text = block.displaySubject.asReadableSubject(),
       style = MaterialTheme.typography.titleSmall,
@@ -1028,10 +1339,10 @@ private fun WeekTimetableCell(
       maxLines = if (cell.compact) 1 else 3,
       overflow = TextOverflow.Ellipsis,
     )
-    if (!cell.compact) {
+    val room = block.displayRoom()
+    if (!cell.compact && room != null) {
       Text(
-        text = listOfNotNull(room, kind.badgeLabel(block).lowercase().replaceFirstChar(Char::uppercase))
-          .joinToString(" · "),
+        text = room,
         style = MaterialTheme.typography.labelSmall,
         color = secondary,
         maxLines = 1,
@@ -1045,14 +1356,15 @@ private val weekGridDayFormatter: DateTimeFormatter = DateTimeFormatter.ofPatter
 
 /**
  * Le lezioni svolte della settimana, un giorno per colonna: la stessa forma dell'orario, cosi' le
- * due schede si leggono allo stesso modo. Ogni cella dice ora, materia e argomento; una lezione
- * senza firma e senza argomento resta velata, perche' e' un buco del registro e non una lezione.
+ * due schede si leggono allo stesso modo. Ogni cella dice ora, materia e — se c'e' — argomento; una
+ * lezione firmata ha la sua spunta, una senza firma e senza argomento resta velata.
  */
 @Composable
 private fun WeekHistoryGrid(
   sections: List<HistoryDaySection>,
   today: LocalDate,
 ) {
+  val signedColor = confirmedMarkColor()
   Row(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1084,35 +1396,50 @@ private fun WeekHistoryGrid(
           FluidListGroup(glass = true) {
             section.lessons.forEachIndexed { index, lesson ->
               if (index > 0) FluidListDivider()
-              val recorded = lesson.isSigned || !lesson.topic.isNullOrBlank()
+              val topic = lesson.topicOrNull()
+              val recorded = lesson.isSigned || topic != null
               Column(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .semantics(mergeDescendants = true) {}
+                  .semantics(mergeDescendants = true) {
+                    if (lesson.isSigned) stateDescription = "Firmata"
+                  }
                   .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
               ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Text(
+                    text = lesson.timeRangeLabel(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false),
+                  )
+                  if (lesson.isSigned) {
+                    FluidIcon(
+                      imageVector = FluidIcons.CheckCircle,
+                      contentDescription = null,
+                      tint = signedColor,
+                      size = 12.dp,
+                    )
+                  }
+                }
                 Text(
-                  text = lesson.timeRangeLabel(),
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                  text = lesson.subject,
+                  text = lesson.subject.asReadableSubject(),
                   style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.SemiBold,
                   color = if (recorded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                  text = lesson.topic?.takeIf(String::isNotBlank)
-                    ?: if (lesson.isSigned) "Argomento non inserito" else "Non firmata",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 3,
-                  overflow = TextOverflow.Ellipsis,
-                )
+                if (topic != null) {
+                  Text(
+                    text = topic,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
             }
           }
@@ -1122,35 +1449,45 @@ private fun WeekHistoryGrid(
   }
 }
 
+/**
+ * Una lezione svolta: l'icona e il colore della materia, il nome leggibile, l'argomento se c'e'.
+ *
+ * Niente frasi di riempimento («Argomento non inserito», «Lezione non firmata») e niente badge in
+ * maiuscolo: la firma e' una spunta discreta, e la sua assenza non ha bisogno di essere scritta.
+ */
 @Composable
 private fun HistoryLessonRow(
   lesson: Lesson,
   modifier: Modifier = Modifier,
 ) {
+  val signedColor = confirmedMarkColor()
   FluidListRow(
     title = lesson.subject.asReadableSubject(),
-    subtitle = lesson.topic?.takeIf(String::isNotBlank)
-      ?: if (lesson.isSigned) "Argomento non inserito" else "Lezione non firmata",
+    subtitle = lesson.topicOrNull().orEmpty(),
     eyebrow = lesson.timeRangeLabel(),
     meta = listOfNotNull(
       lesson.teacher?.takeIf(String::isNotBlank),
       lesson.room?.takeIf(String::isNotBlank),
-    ).joinToString(" / ").ifBlank { null },
-    tone = if (lesson.isSigned || !lesson.topic.isNullOrBlank()) {
-      FluidTone.Success
+    ).joinToString(" · ").ifBlank { null },
+    tone = FluidTone.Neutral,
+    leading = { SubjectRowIcon(lesson.subject) },
+    labels = if (lesson.isSigned) {
+      {
+        FluidIcon(
+          imageVector = FluidIcons.CheckCircle,
+          contentDescription = "Firmata",
+          tint = signedColor,
+          size = 16.dp,
+        )
+      }
     } else {
-      FluidTone.Neutral
-    },
-    leading = { FluidIcon(FluidIcons.History, contentDescription = null) },
-    labels = {
-      FluidStatusBadge(
-        label = if (lesson.isSigned) "FIRMATA" else "NON FIRMATA",
-        tone = if (lesson.isSigned) FluidTone.Success else FluidTone.Neutral,
-      )
+      null
     },
     modifier = modifier,
   )
 }
+
+internal fun Lesson.topicOrNull(): String? = topic?.trim()?.takeIf(String::isNotBlank)
 
 @Composable
 private fun WeekNavigator(
@@ -1226,22 +1563,19 @@ private fun DayOfWeek.longLabel(): String {
   }
 }
 
+/** Minuti dalla mezzanotte come «08:00». */
+internal fun Int.asClockLabel(): String =
+  "${(this / 60 % 24).toString().padStart(2, '0')}:${(this % 60).toString().padStart(2, '0')}"
+
+private fun LocalTime.asClockLabel(): String = format(timeFormatter)
+
 private fun Lesson.timeRangeLabel(): String {
   val start = runCatching { LocalTime.parse(time) }.getOrNull() ?: return time
   val end = endTime
     ?.takeIf(String::isNotBlank)
     ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
     ?: start.plusMinutes(durationMinutes.toLong())
-  return "${start.format(timeFormatter)} - ${end.format(timeFormatter)}"
-}
-
-private fun TemplateSlot.timeRangeLabel(): String {
-  val start = runCatching { LocalTime.parse(time) }.getOrNull() ?: return time
-  val end = endTime
-    ?.takeIf(String::isNotBlank)
-    ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-    ?: start.plusMinutes(durationMinutes.toLong())
-  return "${start.format(timeFormatter)} - ${end.format(timeFormatter)}"
+  return "${start.format(timeFormatter)} – ${end.format(timeFormatter)}"
 }
 
 private fun String.toLocalDateOrNull(): LocalDate? {
@@ -1255,48 +1589,108 @@ internal data class SlotBlock(
   val allSlots: List<TemplateSlot> = listOf(primary) + extra
   val isMulti: Boolean get() = extra.isNotEmpty()
   val displaySubject: String = allSlots.map { it.subject }.distinct().joinToString(" / ")
+  val isConfirmed: Boolean get() = allSlots.all(TemplateSlot::confirmed)
 
-  private fun start(): LocalTime? = runCatching { LocalTime.parse(primary.time) }.getOrNull()
+  /** L'aula del blocco: la prima scritta fra i suoi slot. */
+  fun displayRoom(): String? = allSlots.firstNotNullOfOrNull { it.room?.trim()?.takeIf(String::isNotBlank) }
 
-  /** La fine dell'ultimo slot, o l'inizio piu' la somma delle durate: una regola sola per tutti. */
-  private fun end(start: LocalTime): LocalTime {
+  /**
+   * Inizio e fine del blocco: la fine dell'ultimo slot, o l'inizio piu' la somma delle durate. Una
+   * regola sola per l'etichetta, la griglia, la timeline e la lezione in corso.
+   */
+  fun bounds(): Pair<LocalTime, LocalTime>? {
+    val start = runCatching { LocalTime.parse(primary.time) }.getOrNull() ?: return null
     val lastSlot = extra.lastOrNull() ?: primary
-    return lastSlot.endTime
+    val end = lastSlot.endTime
       ?.takeIf(String::isNotBlank)
       ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
       ?: start.plusMinutes(allSlots.sumOf { it.durationMinutes }.toLong())
+    return start to end
   }
 
   /** Se [time] cade dentro il blocco: e' la lezione in corso. */
   fun contains(time: LocalTime): Boolean {
-    val start = start() ?: return false
-    return !time.isBefore(start) && time.isBefore(end(start))
+    val (start, end) = bounds() ?: return false
+    return !time.isBefore(start) && time.isBefore(end)
   }
 
   fun timeRangeLabel(): String {
-    val start = start() ?: return primary.time
-    return "${start.format(timeFormatter)} - ${end(start).format(timeFormatter)}"
+    val (start, end) = bounds() ?: return primary.time
+    return "${start.format(timeFormatter)} – ${end.format(timeFormatter)}"
   }
 
   /** Il blocco in minuti dalla mezzanotte, per la settimana sulle ore; null senza un'ora leggibile. */
   fun span(): MinuteSpan? {
-    val start = start() ?: return null
+    val (start, end) = bounds() ?: return null
     val from = start.toSecondOfDay() / 60
-    val to = end(start).toSecondOfDay() / 60
+    val to = end.toSecondOfDay() / 60
     // Un orario sbagliato che finisce prima di cominciare occupa comunque un'ora, invece di sparire.
     return MinuteSpan(from, if (to > from) to else from + 60)
   }
 }
 
+/* ---------------------------------------------------------------------------------------------- */
+/* Adesso e prossima                                                                              */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** Cosa dire in cima alla pagina, oggi: la lezione in corso o quella che sta per cominciare. */
+internal sealed interface DayFocus {
+  /** Una lezione in corso, e quella che viene dopo (se oggi ce n'e' un'altra). */
+  data class Now(val live: LiveSlot, val next: SlotBlock?, val nextStart: LocalTime?) : DayFocus
+
+  /** Nessuna lezione in corso — ricreazione, buco, prima della prima ora — ma una sta per arrivare. */
+  data class Next(val block: SlotBlock, val start: LocalTime, val end: LocalTime, val minutesUntil: Long) : DayFocus
+}
+
 /**
- * La lezione in corso adesso, se ce n'e' una.
+ * La lezione in corso con la successiva, oppure la prossima della giornata; null quando oggi non
+ * resta niente. Prima la card spariva in ogni ricreazione e prima della prima ora, proprio quando ci
+ * si chiede dove andare.
+ */
+internal fun dayFocus(blocks: List<SlotBlock>, now: LocalTime): DayFocus? {
+  val timed = blocks
+    .mapNotNull { block -> block.bounds()?.let { (start, end) -> Triple(block, start, end) } }
+    .sortedBy { it.second }
+  val live = liveSlot(blocks, now)
+  if (live != null) {
+    val next = timed.firstOrNull { (block, start, _) -> block != live.block && !start.isBefore(live.end) }
+    return DayFocus.Now(live = live, next = next?.first, nextStart = next?.second)
+  }
+  val upcoming = timed.firstOrNull { (_, start, _) -> start.isAfter(now) } ?: return null
+  return DayFocus.Next(
+    block = upcoming.first,
+    start = upcoming.second,
+    end = upcoming.third,
+    minutesUntil = ChronoUnit.MINUTES.between(now, upcoming.second),
+  )
+}
+
+/** Quanto della lezione e' gia' passato, fra 0 e 1. */
+internal fun lessonProgress(start: LocalTime, end: LocalTime, now: LocalTime): Float {
+  val total = ChronoUnit.SECONDS.between(start, end).toFloat()
+  if (total <= 0f) return 1f
+  return (ChronoUnit.SECONDS.between(start, now) / total).coerceIn(0f, 1f)
+}
+
+/** «tra 12 min» finche' e' vicina, «alle 14:10» quando manca piu' di un'ora e mezza. */
+internal fun startsInLabel(minutesUntil: Long, start: LocalTime): String = when {
+  minutesUntil <= 0L -> "sta iniziando"
+  minutesUntil <= 90L -> "tra $minutesUntil min"
+  else -> "alle ${start.format(timeFormatter)}"
+}
+
+/** «ancora 23 min» mentre scorre, «sta finendo» nell'ultimo minuto. */
+internal fun remainingLabel(minutesRemaining: Long): String =
+  if (minutesRemaining <= 0L) "sta finendo" else "ancora $minutesRemaining min"
+
+/**
+ * In cima alla pagina, oggi: ADESSO con la lezione in corso, o PROSSIMA quando si e' fra due ore.
  *
- * Il colore e' quello della materia: la card sta da sola in cima alla pagina, e il colore che dice
- * "sei qui" e' lo stesso del blocco che nella settimana dice "storia".
+ * Il colore e' quello della materia: il colore che dice "sei qui" e' lo stesso della striscia che
+ * nella giornata dice "storia".
  *
- * [now] e' una lambda e non un valore: il `derivedStateOf` la legge dentro il blocco derivato, e
- * cosi' la card si ricompone solo quando cambia il *risultato*, non a ogni battito del minuto.
- * Passando un valore invece di una lambda il ticker smetterebbe di funzionare in silenzio.
+ * [now] e' una lambda e non un valore: il `derivedStateOf` la legge dentro il blocco derivato, e la
+ * barra la legge al disegno — cosi' la card si ricompone solo quando cambia il *risultato*.
  */
 @Composable
 private fun LiveLessonCard(
@@ -1305,54 +1699,135 @@ private fun LiveLessonCard(
   modifier: Modifier = Modifier,
 ) {
   val blocks = remember(blocksForToday) { blocksForToday.mergeIntoBlocks() }
-  val live by remember(blocks) { derivedStateOf { liveSlot(blocks, now()) } }
-  val current = live ?: return
+  val focus by remember(blocks) { derivedStateOf { dayFocus(blocks, now()) } }
+  when (val current = focus) {
+    null -> Unit
+    is DayFocus.Now -> NowLessonCard(current, now, modifier)
+    is DayFocus.Next -> NextLessonCard(current, modifier)
+  }
+}
 
-  FluidVividCard(colors = subjectPalette().vivid(current.block.primary.subject), modifier = modifier) {
-    Text(
-      text = "ADESSO",
-      style = FluidTextStyles.uppercaseCaption,
-      color = LocalContentColor.current.copy(alpha = 0.75f),
+@Composable
+private fun NowLessonCard(
+  focus: DayFocus.Now,
+  now: () -> LocalTime,
+  modifier: Modifier = Modifier,
+) {
+  val live = focus.live
+  val block = live.block
+  FluidVividCard(colors = subjectPalette().vivid(block.primary.subject), modifier = modifier) {
+    val content = LocalContentColor.current
+    FocusHeader(
+      caption = "ADESSO",
+      trailing = remainingLabel(live.minutesRemaining),
+      liveDot = true,
     )
-    Spacer(modifier = Modifier.height(4.dp))
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = current.block.displaySubject,
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 2,
-        )
-        Text(
-          text = listOfNotNull(
-            current.block.timeRangeLabel(),
-            current.block.primary.room?.takeIf(String::isNotBlank),
-            current.block.primary.teacher?.takeIf(String::isNotBlank),
-          ).joinToString(" - "),
-          style = MaterialTheme.typography.bodySmall,
-          color = LocalContentColor.current.copy(alpha = 0.78f),
-          maxLines = 1,
-        )
-      }
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+      text = block.displaySubject.asReadableSubject(),
+      style = MaterialTheme.typography.titleLarge,
+      fontWeight = FontWeight.SemiBold,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = listOfNotNull(
+        block.timeRangeLabel(),
+        block.displayRoom(),
+        block.primary.teacher?.takeIf(String::isNotBlank),
+      ).joinToString(" · "),
+      style = MaterialTheme.typography.bodySmall,
+      color = content.copy(alpha = 0.8f),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    FluidProgressBar(
+      progress = { lessonProgress(live.start, live.end, now()) },
+      color = content,
+    )
+    val next = focus.next
+    val nextStart = focus.nextStart
+    if (next != null && nextStart != null) {
+      Spacer(modifier = Modifier.height(10.dp))
       Text(
-        text = if (current.minutesRemaining <= 0L) "sta finendo" else "${current.minutesRemaining}'",
-        style = FluidTextStyles.numeric,
-        fontWeight = FontWeight.Bold,
-        color = LocalContentColor.current,
+        text = "Poi: ${next.displaySubject.asReadableSubject()} · ${nextStart.format(timeFormatter)}",
+        style = MaterialTheme.typography.labelLarge,
+        color = content.copy(alpha = 0.85f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
   }
 }
 
+@Composable
+private fun NextLessonCard(
+  focus: DayFocus.Next,
+  modifier: Modifier = Modifier,
+) {
+  val block = focus.block
+  FluidVividCard(colors = subjectPalette().vivid(block.primary.subject), modifier = modifier) {
+    val content = LocalContentColor.current
+    FocusHeader(
+      caption = "PROSSIMA",
+      trailing = startsInLabel(focus.minutesUntil, focus.start),
+      liveDot = false,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+      text = block.displaySubject.asReadableSubject(),
+      style = MaterialTheme.typography.titleLarge,
+      fontWeight = FontWeight.SemiBold,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = listOfNotNull(
+        block.timeRangeLabel(),
+        block.displayRoom(),
+        block.primary.teacher?.takeIf(String::isNotBlank),
+      ).joinToString(" · "),
+      style = MaterialTheme.typography.bodySmall,
+      color = content.copy(alpha = 0.8f),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
+private fun FocusHeader(caption: String, trailing: String, liveDot: Boolean) {
+  val content = LocalContentColor.current
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (liveDot) FluidLiveDot(color = content)
+    Text(
+      text = caption,
+      style = FluidTextStyles.uppercaseCaption,
+      color = content.copy(alpha = 0.8f),
+      modifier = Modifier.weight(1f),
+    )
+    Text(
+      text = trailing,
+      style = MaterialTheme.typography.labelLarge.merge(railNumeric),
+      fontWeight = FontWeight.SemiBold,
+      color = content,
+      maxLines = 1,
+    )
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Stato di uno slot                                                                              */
+/* ---------------------------------------------------------------------------------------------- */
+
 /**
- * Che tipo di riga e' uno slot dell'orario.
- *
- * Da qui vengono sia il tono sia il badge, cosi' non possono dissentire — ed e' l'unico modo di
- * avere una soglia sola invece di due che scivolano una rispetto all'altra.
+ * Che tipo di riga e' uno slot dell'orario. Non si stampa piu' come badge: decide i due soli segni
+ * della giornata (il tratteggio e la spunta) e la nota discreta nel foglio.
  */
 internal enum class SlotKind { Confirmed, Overridden, Block, Stable, Dynamic }
 
@@ -1362,37 +1837,38 @@ internal const val SlotStableConfidence = 0.75f
 internal fun TimetableTemplate.overrideFingerprint(slot: TemplateSlot): String =
   manualOverrides.entries.firstOrNull { it.value == slot }?.key ?: slot.slotFingerprint()
 
-internal fun slotKind(block: SlotBlock, timetable: TimetableTemplate): SlotKind {
-  val isOverridden = block.allSlots.any { timetable.manualOverrides.containsKey(timetable.overrideFingerprint(it)) }
-  return when {
-    block.allSlots.all(TemplateSlot::confirmed) -> SlotKind.Confirmed
-    isOverridden -> SlotKind.Overridden
-    block.isMulti -> SlotKind.Block
-    block.primary.confidence >= SlotStableConfidence -> SlotKind.Stable
-    else -> SlotKind.Dynamic
-  }
+internal fun TimetableTemplate.isOverridden(block: SlotBlock): Boolean =
+  block.allSlots.any { manualOverrides.containsKey(overrideFingerprint(it)) }
+
+internal fun slotKind(block: SlotBlock, timetable: TimetableTemplate): SlotKind = when {
+  block.isConfirmed -> SlotKind.Confirmed
+  timetable.isOverridden(block) -> SlotKind.Overridden
+  block.isMulti -> SlotKind.Block
+  block.primary.confidence >= SlotStableConfidence -> SlotKind.Stable
+  else -> SlotKind.Dynamic
 }
 
 /**
- * Il tono dice **cos'e'** la riga, non quanto e' sicuro l'algoritmo.
- *
- * Erano sei gradini di fiducia colorati, che dentro una lista raggruppata trasformano un gruppo
- * ordinato in una mappa di calore. La confidenza numerica resta dove e' gia' una parola: nel meta
- * ("Ricorrenza 62% - 8 settimane") e nel badge.
+ * Se lo slot va guardato e confermato: dedotto dall'algoritmo, mai toccato a mano e con una
+ * ricorrenza sotto la soglia di stabilita'. Per un blocco conta l'ora meno sicura: un blocco di due
+ * ore e' incerto quanto la sua ora piu' incerta.
  */
-internal fun SlotKind.tone(): FluidTone = when (this) {
-  SlotKind.Confirmed -> FluidTone.Success
-  SlotKind.Overridden -> FluidTone.Info
-  SlotKind.Block, SlotKind.Stable -> FluidTone.Neutral
-  SlotKind.Dynamic -> FluidTone.Warning
-}
+internal fun SlotBlock.needsReview(timetable: TimetableTemplate): Boolean =
+  !isConfirmed &&
+    !timetable.isOverridden(this) &&
+    allSlots.minOf { it.confidence } < SlotStableConfidence
 
-internal fun SlotKind.badgeLabel(block: SlotBlock): String = when (this) {
-  SlotKind.Confirmed -> "CONFERMATO"
-  SlotKind.Overridden -> "MODIFICATO"
-  SlotKind.Block -> "BLOCCO ${block.allSlots.size}H"
-  SlotKind.Stable -> "STABILE"
-  SlotKind.Dynamic -> "DINAMICO"
+/**
+ * La ricorrenza, detta una volta e solo nel foglio: «Vista in 12 settimane · 83%». Niente per uno
+ * slot gia' confermato (lo dice la spunta) o senza storico.
+ */
+internal fun slotRecurrenceNote(block: SlotBlock, timetable: TimetableTemplate): String? {
+  if (block.isConfirmed) return null
+  if (timetable.isOverridden(block)) return "Modificato da te"
+  val samples = block.allSlots.minOf { it.sampleCount }
+  if (samples <= 0) return null
+  val confidence = (block.allSlots.minOf { it.confidence } * 100).roundToInt().coerceIn(0, 100)
+  return "Vista in ${countLabel(samples, "settimana", "settimane")} · ricorrenza $confidence%"
 }
 
 /** La lezione che sta scorrendo adesso, con quanto le manca. */
@@ -1407,25 +1883,18 @@ internal data class LiveSlot(
  * Il blocco in corso a quest'ora, o niente.
  *
  * L'intervallo e' chiuso a sinistra e aperto a destra: all'istante d'inizio la lezione e' gia'
- * cominciata, all'istante di fine e' gia' finita. Il calcolo della fine e' lo stesso di
- * [SlotBlock.timeRangeLabel] — l'ora dell'ultimo slot, o l'inizio piu' la somma delle durate.
+ * cominciata, all'istante di fine e' gia' finita. Il calcolo della fine e' [SlotBlock.bounds].
  */
 internal fun liveSlot(blocks: List<SlotBlock>, now: LocalTime): LiveSlot? = blocks
   .asSequence()
   .mapNotNull { block ->
-    val start = runCatching { LocalTime.parse(block.primary.time) }.getOrNull()
-      ?: return@mapNotNull null
-    val lastSlot = block.extra.lastOrNull() ?: block.primary
-    val end = lastSlot.endTime
-      ?.takeIf(String::isNotBlank)
-      ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-      ?: start.plusMinutes(block.allSlots.sumOf { it.durationMinutes }.toLong())
+    val (start, end) = block.bounds() ?: return@mapNotNull null
     if (now < start || now >= end) return@mapNotNull null
     LiveSlot(
       block = block,
       start = start,
       end = end,
-      minutesRemaining = java.time.temporal.ChronoUnit.MINUTES.between(now, end),
+      minutesRemaining = ChronoUnit.MINUTES.between(now, end),
     )
   }
   .firstOrNull()
@@ -1459,163 +1928,118 @@ private fun List<TemplateSlot>.mergeIntoBlocks(): List<SlotBlock> {
   return blocks
 }
 
-private enum class SlotConfirmationStep {
-  Review,
-  Room,
-}
+/* ---------------------------------------------------------------------------------------------- */
+/* Foglio unico dello slot                                                                        */
+/* ---------------------------------------------------------------------------------------------- */
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Il foglio che si apre toccando uno slot: tutto in una pagina sola, al posto del vecchio percorso
+ * in due passi con due paragrafi di spiegazione.
+ *
+ * Materia e orario in testa, la ricorrenza come nota discreta (e solo qui), l'aula facoltativa, e
+ * un'azione primaria: **Conferma** se lo slot non lo e' ancora (o **Salva aula** se lo e' e l'aula
+ * e' cambiata). «Modifica slot» porta alla modifica di orario e materia.
+ */
 @Composable
-private fun SlotConfirmationContent(
-  slot: TemplateSlot,
-  enteringRoom: Boolean,
+private fun SlotSheetContent(
+  block: SlotBlock,
+  timetable: TimetableTemplate,
   saveState: FluidActionState,
   saveError: String?,
-  onDismiss: () -> Unit,
-  onContinue: () -> Unit,
-  onBack: () -> Unit,
-  onSave: (String?) -> Unit,
+  onConfirm: (String?) -> Unit,
+  onEdit: () -> Unit,
   onRemoveConfirm: () -> Unit,
 ) {
-  var room by rememberSaveable(slot.slotFingerprint()) { mutableStateOf(slot.room.orEmpty()) }
-  val step = if (enteringRoom) SlotConfirmationStep.Room else SlotConfirmationStep.Review
+  val primary = block.primary
+  val confirmed = block.isConfirmed
+  val savedRoom = block.displayRoom()
+  var room by rememberSaveable(primary.slotFingerprint()) { mutableStateOf(savedRoom.orEmpty()) }
+  val roomValue = room.trim().takeIf(String::isNotBlank)
+  val roomChanged = roomValue != savedRoom
+  val busy = saveState is FluidActionState.Working
+  val note = remember(block, timetable) { slotRecurrenceNote(block, timetable) }
 
-  Box {
-    AnimatedContent(
-      targetState = step,
-      transitionSpec = {
-        val entering = if (targetState == SlotConfirmationStep.Room) {
-          slideInHorizontally(
-            initialOffsetX = { width -> width / 3 },
-            animationSpec = FluidMotion.standard(),
-          ) + fadeIn(FluidMotion.fadeIn(140))
-        } else {
-          slideInHorizontally(
-            initialOffsetX = { width -> -width / 3 },
-            animationSpec = FluidMotion.standard(),
-          ) + fadeIn(FluidMotion.fadeIn(140))
-        }
-        val leaving = if (targetState == SlotConfirmationStep.Room) {
-          slideOutHorizontally(
-            targetOffsetX = { width -> -width / 4 },
-            animationSpec = FluidMotion.standard(),
-          ) + fadeOut(FluidMotion.fadeOut(110))
-        } else {
-          slideOutHorizontally(
-            targetOffsetX = { width -> width / 4 },
-            animationSpec = FluidMotion.standard(),
-          ) + fadeOut(FluidMotion.fadeOut(110))
-        }
-        entering togetherWith leaving using SizeTransform(clip = true)
-      },
-      label = "slot confirmation step",
-    ) { currentStep ->
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 24.dp, vertical = 12.dp)
-          .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-      ) {
-        when (currentStep) {
-          SlotConfirmationStep.Review -> {
-            Text(
-              text = if (slot.confirmed) "Slot confermato" else "Conferma questo slot",
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.SemiBold,
-            )
-            FluidListRow(
-              title = slot.subject,
-              subtitle = slot.teacher ?: "Docente non specificato",
-              eyebrow = slot.timeRangeLabel(),
-              meta = slot.room?.takeIf(String::isNotBlank),
-              tone = if (slot.confirmed) FluidTone.Success else FluidTone.Info,
-              leading = { FluidIcon(FluidIcons.School, contentDescription = null) },
-              labels = {
-                FluidStatusBadge(
-                  label = if (slot.confirmed) "CONFERMATO" else "DA VERIFICARE",
-                  tone = if (slot.confirmed) FluidTone.Success else FluidTone.Info,
-                )
-              },
-            )
-            Text(
-              text = if (slot.confirmed) {
-                "Puoi rimuovere la conferma e lasciare che l'orario venga rivalutato."
-              } else {
-                "Conferma materia, docente e fascia oraria; nel passaggio successivo puoi aggiungere l'aula."
-              },
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (slot.confirmed) {
-              FluidInputErrorPill(message = saveError)
-              FluidButton(
-                text = "Rimuovi conferma",
-                onClick = onRemoveConfirm,
-                style = FluidButtonStyle.Tinted,
-                fillWidth = true,
-              )
-            } else {
-              FluidButton(
-                text = "Continua",
-                onClick = onContinue,
-                style = FluidButtonStyle.Filled,
-                fillWidth = true,
-              )
-            }
-            FluidButton(
-              text = "Annulla",
-              onClick = onDismiss,
-              style = FluidButtonStyle.Plain,
-              fillWidth = true,
-            )
-          }
-
-          SlotConfirmationStep.Room -> {
-            Text(
-              text = "Aula dello slot",
-              style = MaterialTheme.typography.headlineSmall,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text = "L'aula è facoltativa: la conferma dell'orario resta valida anche senza inserirla.",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FluidTextField(
-              value = room,
-              onValueChange = { room = it },
-              modifier = Modifier.fillMaxWidth(),
-              label = "Aula (opzionale)",
-              placeholder = "es. P1 Aula 21",
-              clearDroplet = true,
-              glass = false,
-            )
-            FluidInputErrorPill(message = saveError)
-            FluidDropletActionButton(
-              label = "Conferma${room.trim().takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}",
-              state = saveState,
-              onClick = { onSave(room.trim().ifBlank { null }) },
-              modifier = Modifier.fillMaxWidth(),
-              icon = FluidIcons.Check,
-              style = FluidGlassButtonStyle.Filled(MaterialTheme.colorScheme.primary),
-            )
-            FluidButton(
-              text = "Conferma senza aula",
-              onClick = { onSave(null) },
-              enabled = saveState !is FluidActionState.Working,
-              style = FluidButtonStyle.Tinted,
-              fillWidth = true,
-            )
-            FluidButton(
-              text = "Indietro",
-              onClick = onBack,
-              style = FluidButtonStyle.Plain,
-              fillWidth = true,
-            )
-          }
-        }
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = 24.dp, vertical = 12.dp)
+      .padding(bottom = 20.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      // La piastrella di SubjectRowIcon e' di 32 dp disegnata attorno a un'icona da 19.
+      Box(modifier = Modifier.padding(7.dp)) { SubjectRowIcon(primary.subject) }
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = block.displaySubject.asReadableSubject(),
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = "${primary.weekday.longLabel()} · ${block.timeRangeLabel()}",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
+      if (confirmed) {
+        FluidIcon(
+          imageVector = FluidIcons.CheckCircle,
+          contentDescription = "Confermato",
+          tint = confirmedMarkColor(),
+          size = 22.dp,
+        )
+      }
+    }
+    val details = listOfNotNull(primary.teacher?.takeIf(String::isNotBlank), note)
+    if (details.isNotEmpty()) {
+      Text(
+        text = details.joinToString(" · "),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    FluidTextField(
+      value = room,
+      onValueChange = { room = it },
+      modifier = Modifier.fillMaxWidth(),
+      label = "Aula (opzionale)",
+      placeholder = "es. P1 Aula 21",
+      clearDroplet = true,
+      glass = false,
+      enabled = !busy,
+    )
+    FluidInputErrorPill(message = saveError)
+    if (!confirmed || roomChanged) {
+      FluidDropletActionButton(
+        label = if (confirmed) "Salva aula" else "Conferma",
+        state = saveState,
+        onClick = { onConfirm(roomValue) },
+        modifier = Modifier.fillMaxWidth(),
+        icon = FluidIcons.Check,
+        style = FluidGlassButtonStyle.Filled(MaterialTheme.colorScheme.primary),
+      )
+    }
+    FluidButton(
+      text = "Modifica slot",
+      onClick = onEdit,
+      enabled = !busy,
+      style = FluidButtonStyle.Tinted,
+      fillWidth = true,
+    )
+    if (confirmed) {
+      FluidButton(
+        text = "Rimuovi conferma",
+        onClick = onRemoveConfirm,
+        enabled = !busy,
+        style = FluidButtonStyle.Plain,
+        fillWidth = true,
+      )
     }
   }
 }

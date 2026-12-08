@@ -2,11 +2,10 @@ package dev.antigravity.classevivaexpressive.feature.grades
 
 import android.net.Uri
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,11 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,104 +26,94 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureHero
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeCard
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeDetailContent
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeCard
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeDetailContent
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradePill
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeBand
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradePaneTint
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeTone
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeVividColors
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
+import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage
-import dev.antigravity.classevivaexpressive.core.domain.util.parseDecimal
-import dev.antigravity.fluidengine.ui.fluid.FluidBarChart
-import dev.antigravity.fluidengine.ui.fluid.FluidBarGroup
+import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidChartSeries
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
-import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
-import dev.antigravity.fluidengine.ui.fluid.FluidLineChart
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchBehavior
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
-import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSelect
-import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
-import dev.antigravity.fluidengine.ui.fluid.FluidTextField
-import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
-import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
-import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.fluidengine.ui.fluid.fluidGridItems
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
+import dev.antigravity.fluidengine.ui.fluid.icons.Calculate
+import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
+import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Insights
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
-import dev.antigravity.fluidengine.ui.fluid.icons.Save
-import dev.antigravity.fluidengine.ui.fluid.icons.Settings
+import dev.antigravity.fluidengine.ui.fluid.icons.School
 import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.icons.Star
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.theme.FluidEditorialCard
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
-import dev.antigravity.fluidengine.ui.theme.FluidMetricTile
 import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
-import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-private const val TAB_RECENT = "Ultimi"
-private const val TAB_SUBJECTS = "Per materia"
-private val italianLocale: Locale = Locale.forLanguageTag("it-IT")
-private val gradeChartDateFormatter = DateTimeFormatter.ofPattern("d MMM", italianLocale)
+internal const val TAB_RECENT = "Ultimi"
+internal const val TAB_SUBJECTS = "Per materia"
+internal const val TAB_TREND = "Andamento"
+internal val GRADES_TABS = listOf(TAB_RECENT, TAB_SUBJECTS, TAB_TREND)
+
+/** Da questa larghezza di contenuto «Per materia» si apre in due pannelli: lista a sinistra, dettaglio a destra. */
+private val TwoPaneMinWidth = 840.dp
+
 private val historyDateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", italianLocale)
 
 data class GradesUiState(
@@ -140,9 +125,12 @@ data class GradesUiState(
   val selectedGradeId: String? = null,
   val isRefreshing: Boolean = false,
   val syncStatus: SyncStatus = SyncStatus(),
+  /** L'anno scolastico che il registro sta mostrando; null finche' non e' noto. */
+  val selectedSchoolYear: SchoolYearRef? = null,
+  /** Gli anni fra cui scegliere: lo switch compare solo quando sono piu' di uno. */
+  val availableSchoolYears: List<SchoolYearRef> = emptyList(),
 )
 
-/** Facts the docked bar cycles through on the grades screen. Empty values are simply not offered. */
 /**
  * What the docked bar says about this screen once the title has left it.
  *
@@ -160,35 +148,59 @@ internal fun buildGradesFacets(grades: List<Grade>, seenGradeIds: Set<String>): 
   }
 }
 
+/** Lo switch dell'anno scolastico si mostra solo se c'e' davvero un altro anno da scegliere. */
+internal fun showsSchoolYearSwitch(available: List<SchoolYearRef>): Boolean = available.distinct().size > 1
+
 private data class GradesContentState(
   val grades: List<Grade>,
   val periods: List<Period>,
   val seenGradeIds: Set<String>,
   val subjectGoals: List<SubjectGoal>,
+  val selectedSchoolYear: SchoolYearRef? = null,
+  val availableSchoolYears: List<SchoolYearRef> = emptyList(),
+)
+
+private data class SchoolYearState(
+  val selected: SchoolYearRef? = null,
+  val available: List<SchoolYearRef> = emptyList(),
 )
 
 @HiltViewModel
 class GradesViewModel @Inject constructor(
   private val gradesRepository: GradesRepository,
   private val dashboardRepository: DashboardRepository,
+  private val schoolYearRepository: SchoolYearRepository,
 ) : ViewModel() {
   private val selectedPeriodCode = MutableStateFlow<String?>(null)
   private val selectedGradeId = MutableStateFlow<String?>(null)
   private val isRefreshing = MutableStateFlow(false)
+  private val isChangingSchoolYear = MutableStateFlow(false)
   private val goalSave = MutableStateFlow<FluidActionState>(FluidActionState.Idle)
   internal val goalSaveState = goalSave.asStateFlow()
+
+  // L'anno non deve mai trattenere i voti: parte vuoto e, se la sua sorgente si rompe, resta vuoto.
+  private val schoolYears = combine(
+    schoolYearRepository.observeSelectedSchoolYear(),
+    schoolYearRepository.observeAvailableSchoolYears(),
+  ) { selected, available -> SchoolYearState(selected, available) }
+    .onStart { emit(SchoolYearState()) }
+    .catch { emit(SchoolYearState()) }
+    .distinctUntilChanged()
 
   private val contentState = combine(
     gradesRepository.observeGrades(),
     gradesRepository.observePeriods(),
     gradesRepository.observeSeenGradeStates(),
     gradesRepository.observeSubjectGoals(),
-  ) { grades, periods, seenStates, subjectGoals ->
+    schoolYears,
+  ) { grades, periods, seenStates, subjectGoals, years ->
     GradesContentState(
       grades = grades,
       periods = periods,
       seenGradeIds = seenStates.map { it.gradeId }.toSet(),
       subjectGoals = subjectGoals,
+      selectedSchoolYear = years.selected,
+      availableSchoolYears = years.available,
     )
   }
 
@@ -208,6 +220,8 @@ class GradesViewModel @Inject constructor(
       selectedGradeId = gradeId,
       isRefreshing = refreshing,
       syncStatus = dashboard.syncStatus,
+      selectedSchoolYear = content.selectedSchoolYear,
+      availableSchoolYears = content.availableSchoolYears,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GradesUiState())
 
@@ -221,6 +235,30 @@ class GradesViewModel @Inject constructor(
 
   fun selectPeriod(periodCode: String?) {
     selectedPeriodCode.value = periodCode
+  }
+
+  /**
+   * Cambia l'anno scolastico da Voti. I periodi di un anno non valgono nell'altro: la scelta del
+   * periodo torna automatica, e i voti del nuovo anno si chiedono subito al registro.
+   */
+  fun selectSchoolYear(year: SchoolYearRef) {
+    if (!isChangingSchoolYear.compareAndSet(false, true)) return
+    viewModelScope.launch {
+      try {
+        schoolYearRepository.selectSchoolYear(year)
+        selectedPeriodCode.value = null
+        selectedGradeId.value = null
+        isRefreshing.value = true
+        gradesRepository.refreshGrades(force = false)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        // Il registro dira' il suo nella fascia di sincronizzazione; qui resta l'anno di prima.
+      } finally {
+        isRefreshing.value = false
+        isChangingSchoolYear.value = false
+      }
+    }
   }
 
   fun openGrade(gradeId: String) {
@@ -275,7 +313,6 @@ class GradesViewModel @Inject constructor(
     viewModelScope.launch { gradesRepository.removeSubjectGoal(subject, periodCode) }
   }
 
-
   private fun requestRefresh(force: Boolean, showIndicator: Boolean) {
     viewModelScope.launch {
       if (showIndicator) {
@@ -285,6 +322,27 @@ class GradesViewModel @Inject constructor(
       isRefreshing.value = false
     }
   }
+}
+
+/** I fatti di contorno di un voto per il suo dettaglio: peso, periodo, impatto sulla media. */
+private data class GradeDetailFacts(val weight: String?, val period: String?, val impact: String?)
+
+private fun gradeDetailFacts(
+  grade: Grade,
+  allGrades: List<Grade>,
+  periods: List<Period>,
+  fallbackPeriodCode: String?,
+): GradeDetailFacts {
+  val periodCode = grade.periodCode?.takeIf { code -> periods.any { it.code == code } } ?: fallbackPeriodCode
+  val subjectGrades = filterGradesByPeriod(allGrades.filter { it.subject == grade.subject }, periods, periodCode)
+    .let { if (it.any { g -> g.id == grade.id }) it else it + grade }
+  val periodLabel = periods.firstOrNull { it.code == grade.periodCode }?.let { it.label.ifBlank { it.description } }
+    ?: grade.period?.takeIf(String::isNotBlank)
+  return GradeDetailFacts(
+    weight = gradeWeightLabel(grade),
+    period = periodLabel,
+    impact = gradeImpactLabel(GradeMath.gradeImpact(subjectGrades, grade)),
+  )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -304,6 +362,12 @@ fun GradesRoute(
   var goalDialogSubject by rememberSaveable { mutableStateOf<String?>(null) }
   val goalSaveState by viewModel.goalSaveState.collectAsStateWithLifecycle()
   var detailSubject by rememberSaveable { mutableStateOf<String?>(null) }
+  // Aperto da «Simula voto» nel menu della materia: il simulatore arriva gia' aperto.
+  var detailSimulate by rememberSaveable { mutableStateOf(false) }
+  // La pillola «a rischio»: «Per materia» mostra solo le materie sotto il 6 finche' non la si toglie.
+  var riskOnly by rememberSaveable { mutableStateOf(false) }
+  // Il pannello destro del tablet: la materia scelta a sinistra.
+  var paneSubject by rememberSaveable { mutableStateOf<String?>(null) }
 
   // Da dove nasce la finestra. Fluid-physics fa viaggiare la silhouette dal rettangolo della riga
   // toccata al pannello: senza questo l'origine e' nulla e il pop-up si apre dal centro, cioe'
@@ -317,26 +381,24 @@ fun GradesRoute(
       latestGrade?.periodCode ?: selectCurrentPeriodCode(state.periods, null)
     }
   }
-  
+
   val filteredGrades = remember(state.grades, state.periods, effectivePeriodCode) {
     filterGradesByPeriod(state.grades, state.periods, effectivePeriodCode)
   }
-  
+
   val overallAverage = remember(state.grades) {
     calculateOverallAverage(state.grades)
   }
-  
+
   val periodAverage = remember(filteredGrades) {
     calculateOverallAverage(filteredGrades)
   }
-  
+
   val subjectRows = remember(filteredGrades, state.subjectGoals, effectivePeriodCode) {
     buildSubjectRows(filteredGrades, state.subjectGoals, effectivePeriodCode)
   }
-  
-  val riskSubjectsCount = remember(subjectRows) {
-    subjectRows.count { it.average != null && it.average < 6.0 }
-  }
+
+  val riskSubjectsCount = remember(subjectRows) { subjectRows.count { it.atRisk } }
 
   val selectedGrade = remember(state.grades, state.selectedGradeId) {
     state.grades.firstOrNull { it.id == state.selectedGradeId }
@@ -350,14 +412,28 @@ fun GradesRoute(
       ).any { it.contains(query, ignoreCase = true) }
     }.sortedByDescending { it.date }
   }
-  val visibleSubjects = remember(subjectRows, query) {
-    subjectRows.filter { it.subject.contains(query, ignoreCase = true) }
+  val visibleSubjects = remember(subjectRows, query, riskOnly) {
+    subjectRows.filter { row ->
+      (query.isEmpty() || row.subject.contains(query, ignoreCase = true) ||
+        row.subject.asReadableSubject().contains(query, ignoreCase = true)) &&
+        (!riskOnly || row.atRisk)
+    }
   }
   val periodUnseen = remember(filteredGrades, state.seenGradeIds) {
     filteredGrades.filterNot { state.seenGradeIds.contains(it.id) }
   }
   val openGrade: (String) -> Unit = { gradeId ->
     if (onOpenGrade != null) onOpenGrade(gradeId) else viewModel.openGrade(gradeId)
+  }
+  val openGoal: (String) -> Unit = { subject ->
+    viewModel.clearGoalSaveFailure()
+    goalDialogSubject = subject
+  }
+
+  // Le materie a rischio sono finite (cambio periodo, voto nuovo): il filtro non ha piu' niente da
+  // mostrare e si toglie da solo, invece di lasciare una scheda vuota.
+  LaunchedEffect(riskSubjectsCount) {
+    if (riskSubjectsCount == 0) riskOnly = false
   }
 
   LaunchedEffect(goalSaveState) {
@@ -382,6 +458,13 @@ fun GradesRoute(
     buildGradesFacets(filteredGrades, state.seenGradeIds)
   }
 
+  val periodLabel = effectivePeriodLabel(state.periods, effectivePeriodCode)
+  val showYearSwitch = showsSchoolYearSwitch(state.availableSchoolYears)
+  val summaryHeading = "Media · " + listOfNotNull(
+    periodLabel,
+    state.selectedSchoolYear?.label?.takeIf { showYearSwitch },
+  ).joinToString(" ")
+
   val metrics = rememberFluidScreenMetrics()
 
   FluidScreen(
@@ -395,6 +478,33 @@ fun GradesRoute(
     subtitle = state.syncStatus.lastSyncLabel(),
     titleFacets = titleFacets,
     toolbar = {
+      // «Segna tutto come già visto» era una pastiglia in mezzo alla lista, fra le schede e il primo
+      // voto: un'azione sulla pagina, che sta nella barra della pagina e solo quando serve.
+      if (periodUnseen.isNotEmpty()) {
+        button(
+          "mark-seen",
+          FluidIcons.CheckCircle,
+          "Segna tutto come già visto",
+          onClick = { viewModel.markGradesSeen(periodUnseen.map(Grade::id)) },
+          badge = periodUnseen.size,
+        )
+      }
+      if (showYearSwitch) {
+        action(
+          id = "school-year",
+          icon = FluidIcons.School,
+          label = "Anno scolastico ${state.selectedSchoolYear?.label.orEmpty()}".trim(),
+          menu = {
+            state.availableSchoolYears.distinct().sortedByDescending { it.startYear }.map { year ->
+              FluidContextAction(
+                label = "Anno ${year.label}",
+                selected = year == state.selectedSchoolYear,
+                onClick = { if (year != state.selectedSchoolYear) viewModel.selectSchoolYear(year) },
+              )
+            }
+          },
+        )
+      }
       sync(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
       button("refresh", FluidIcons.Refresh, "Aggiorna", onClick = viewModel::refresh)
     },
@@ -411,7 +521,7 @@ fun GradesRoute(
     },
     isRefreshing = state.isRefreshing,
     onRefresh = viewModel::refresh,
-    itemSpacing = 18.dp,
+    itemSpacing = 14.dp,
   ) {
     // Whatever the sync could not deliver, said where the missing data would have been. Reserved
     // only when there is something to say, so an ordinary page keeps its first item at the top.
@@ -420,52 +530,26 @@ fun GradesRoute(
         FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
       }
     }
-    if (query.isEmpty()) {
-      item {
-        FeatureHero(
-          identity = FeatureIdentity.Grades,
-          eyebrow = effectivePeriodLabel(state.periods, effectivePeriodCode),
-          value = periodAverage?.format2() ?: "--",
-          label = "media del periodo",
-          icon = FluidIcons.Insights,
+    // Una card sola in cima: media del periodo e contesto. Il grafico e le distribuzioni stanno
+    // nella scheda «Andamento», cosi' su «Ultimi» e «Per materia» le card dei voti sono nella prima
+    // schermata.
+    if (query.isEmpty() && state.grades.isNotEmpty()) {
+      item(key = "grades:summary") {
+        GradesSummaryStrip(
+          periodAverage = periodAverage,
+          heading = summaryHeading,
+          summaryLine = gradesSummaryLine(overallAverage, filteredGrades.size),
+          riskCount = riskSubjectsCount,
+          riskActive = riskOnly && selectedTab == TAB_SUBJECTS,
+          onRiskClick = {
+            if (riskOnly && selectedTab == TAB_SUBJECTS) {
+              riskOnly = false
+            } else {
+              riskOnly = true
+              selectedTab = TAB_SUBJECTS
+            }
+          },
         )
-      }
-      // I fatti secondari del vecchio pannello, come superfici della pagina. Il tono della media
-      // annuale dice gia' da solo se l'anno regge; le materie a rischio si accendono solo quando
-      // esistono.
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          FluidMetricTile(
-            label = "Media annuale",
-            value = overallAverage?.format2() ?: "--",
-            detail = "tutto l'anno",
-            modifier = Modifier.weight(1f),
-            tone = gradeTone(overallAverage),
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "Valutazioni",
-            value = filteredGrades.size.toString(),
-            detail = "nel periodo",
-            modifier = Modifier.weight(1f),
-            glass = true,
-          )
-          FluidMetricTile(
-            label = "A rischio",
-            value = riskSubjectsCount.toString(),
-            detail = if (riskSubjectsCount == 1) "materia" else "materie",
-            modifier = Modifier.weight(1f),
-            tone = if (riskSubjectsCount > 0) FluidTone.Warning else FluidTone.Neutral,
-            glass = true,
-          )
-        }
-      }
-
-      if (selectedTab == TAB_RECENT && filteredGrades.isNotEmpty()) {
-        item(key = "grades:trend") { GradeTrendChart(filteredGrades) }
       }
     }
 
@@ -473,10 +557,8 @@ fun GradesRoute(
     // ripeteva il nome scritto nella fascia sopra. Compare quando c'e' davvero un'alternativa.
     val choosablePeriods = state.periods.size > 1
     if (metrics.columns() > 1) {
-      // Largo, i due selettori stanno su una riga: stirati da bordo a bordo erano due barre lunghe
-      // come la pagina per due o tre parole ciascuna. Con un periodo solo le schede restano a
-      // meta' riga, allineate alla colonna di sinistra.
-      item {
+      // Largo, i due selettori stanno su una riga.
+      item(key = "grades:selectors") {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -493,7 +575,7 @@ fun GradesRoute(
           }
           Box(modifier = Modifier.weight(1f)) {
             FluidGlassTabs(
-              options = listOf(TAB_RECENT, TAB_SUBJECTS),
+              options = GRADES_TABS,
               selected = selectedTab,
               onSelect = { selectedTab = it },
               label = { it },
@@ -504,7 +586,7 @@ fun GradesRoute(
       }
     } else {
       if (choosablePeriods) {
-        item {
+        item(key = "grades:periods") {
           PeriodSelector(
             periods = state.periods,
             selectedCode = effectivePeriodCode,
@@ -512,23 +594,12 @@ fun GradesRoute(
           )
         }
       }
-
-      item {
+      item(key = "grades:tabs") {
         FluidGlassTabs(
-          options = listOf(TAB_RECENT, TAB_SUBJECTS),
+          options = GRADES_TABS,
           selected = selectedTab,
           onSelect = { selectedTab = it },
           label = { it },
-        )
-      }
-    }
-
-    if (query.isEmpty() && periodUnseen.isNotEmpty()) {
-      item {
-        FluidChip(
-          label = "Segna tutto come già visto",
-          selected = false,
-          onClick = { viewModel.markGradesSeen(periodUnseen.map(Grade::id)) },
         )
       }
     }
@@ -550,8 +621,7 @@ fun GradesRoute(
           }
         } else {
           // Card separate, non righe in un gruppo: il colore della fascia E' l'informazione, e la
-          // superficie intera lo porta. Superfici piccole e opache — il tetto texture che impone
-          // fluidGlassGroups alle liste su vetro qui non e' in gioco.
+          // superficie intera lo porta.
           fluidGridItems(
             items = recentGrades,
             columns = metrics.columns(minColumn = FluidColumnsDefaults.MinCard),
@@ -562,9 +632,9 @@ fun GradesRoute(
             val readableDate = remember(grade.date) { grade.date.toReadableDate() }
             val meta = remember(grade.description, grade.notes, grade.teacher) {
               listOfNotNull(
-                grade.description ?: grade.notes,
-                grade.teacher,
-              ).joinToString(" / ").ifBlank { null }
+                (grade.description ?: grade.notes)?.takeIf(String::isNotBlank),
+                grade.teacher?.takeIf(String::isNotBlank),
+              ).joinToString(" · ").ifBlank { null }
             }
 
             GradeCard(
@@ -599,6 +669,16 @@ fun GradesRoute(
       }
 
       TAB_SUBJECTS -> {
+        if (riskOnly) {
+          item(key = "grades:risk-filter") {
+            FluidChip(
+              label = "Solo materie a rischio",
+              selected = true,
+              onClick = { riskOnly = false },
+              leading = { FluidIcon(FluidIcons.Close, contentDescription = "Togli il filtro", size = 14.dp) },
+            )
+          }
+        }
         if (visibleSubjects.isEmpty() && query.isNotEmpty()) {
           item { FluidEmptyState(title = "Nessuna materia trovata", detail = "Prova con un'altra ricerca.") }
         } else if (subjectRows.isEmpty()) {
@@ -616,41 +696,93 @@ fun GradesRoute(
               )
             }
           }
+        } else if (metrics.contentWidth.isSpecified && metrics.contentWidth >= TwoPaneMinWidth) {
+          // Tablet: lista a sinistra, dettaglio col simulatore a destra. La materia scelta resta
+          // scelta finche' resta in lista; altrimenti il pannello passa alla prima.
+          item(key = "grades:subjects-two-pane") {
+            val paneRow = visibleSubjects.firstOrNull { it.subject == paneSubject } ?: visibleSubjects.firstOrNull()
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(FluidColumnsDefaults.Spacing),
+              verticalAlignment = Alignment.Top,
+            ) {
+              Column(
+                modifier = Modifier.weight(0.42f),
+                verticalArrangement = Arrangement.spacedBy(FluidColumnsDefaults.GridSpacing),
+              ) {
+                visibleSubjects.forEach { row ->
+                  SubjectCard(
+                    row = row,
+                    selected = row.subject == paneRow?.subject,
+                    onOpen = { paneSubject = row.subject },
+                    onSetGoal = { openGoal(row.subject) },
+                    onSimulate = { paneSubject = row.subject },
+                  )
+                }
+              }
+              Box(modifier = Modifier.weight(0.58f)) {
+                if (paneRow == null) {
+                  FluidEmptyState(
+                    title = "Scegli una materia",
+                    detail = "Toccane una a sinistra per vedere voti, obiettivo e simulatore.",
+                  )
+                } else {
+                  FluidEditorialCard {
+                    SubjectDetailBody(
+                      subject = paneRow.subject,
+                      grades = filteredGrades.filter { it.subject == paneRow.subject },
+                      goal = paneRow.goal,
+                      onOpenGrade = openGrade,
+                      onSetGoal = { openGoal(paneRow.subject) },
+                      simulatorInitiallyOpen = true,
+                      gradeDateLabel = { it.toReadableDate() },
+                    )
+                  }
+                }
+              }
+            }
+          }
         } else {
           // La media di una materia e' un voto come gli altri: stessa card, stesso colore, stessa
-          // scala. Erano righe grigie con una pill, cioe' il vecchio vocabolario sopravvissuto in
-          // una scheda sola.
-          if (query.isEmpty()) {
-            item(key = "grades:subject-averages") { SubjectAveragesChart(visibleSubjects) }
-          }
+          // scala.
           fluidGridItems(
             items = visibleSubjects,
             columns = metrics.columns(minColumn = FluidColumnsDefaults.MinCard),
             key = SubjectRow::subject,
           ) { row ->
             var rowBounds by remember { mutableStateOf<Rect?>(null) }
-            GradeCard(
-              valueLabel = row.average?.format2() ?: "--",
-              numericValue = row.average,
-              title = row.subject,
+            SubjectCard(
+              row = row,
               modifier = Modifier.fluidExpandOrigin { rowBounds = it },
-              subtitle = row.detail,
-              meta = listOfNotNull(
-                row.meta.ifBlank { null },
-                row.target?.let { "Obiettivo ${it.format1()}" },
-              ).joinToString(" · ").ifBlank { null },
-              onClick = { subjectOrigin = rowBounds; detailSubject = row.subject },
-              contextActions = {
-                listOf(
-                  FluidContextAction(
-                    label = "Dettaglio materia",
-                    icon = FluidIcons.Insights,
-                    onClick = { subjectOrigin = rowBounds; detailSubject = row.subject },
-                  ),
-                )
-              },
+              onOpen = { subjectOrigin = rowBounds; detailSimulate = false; detailSubject = row.subject },
+              onSetGoal = { openGoal(row.subject) },
+              onSimulate = { subjectOrigin = rowBounds; detailSimulate = true; detailSubject = row.subject },
             )
           }
+        }
+      }
+
+      TAB_TREND -> {
+        if (filteredGrades.isEmpty()) {
+          item {
+            FluidEmptyState(
+              title = "Nessun voto in questo periodo",
+              detail = "L'andamento compare con i primi voti.",
+            )
+          }
+        } else {
+          item(key = "grades:trend") { GradeTrendChart(filteredGrades, title = "Andamento del periodo") }
+          item(key = "grades:distribution") { GradeDistributionCard(filteredGrades) }
+          item(key = "grades:subject-averages") {
+            SubjectAveragesChart(subjectRows) { subject ->
+              subjectOrigin = null
+              detailSimulate = false
+              detailSubject = subject
+            }
+          }
+          // L'aria in fondo: la Perla sta nell'angolo in basso a destra, e l'ultima card non deve
+          // finirle sotto con la sua scala.
+          item(key = "grades:trend-tail") { Spacer(Modifier.height(72.dp)) }
         }
       }
     }
@@ -664,15 +796,23 @@ fun GradesRoute(
     origin = { subjectOrigin },
     paneTitle = "Dettaglio materia",
   ) { subject ->
-    SubjectDetailContent(
-      subject = subject,
-      grades = filteredGrades.filter { it.subject == subject },
-      onOpenGrade = openGrade,
-      onSetGoal = {
-        viewModel.clearGoalSaveFailure()
-        goalDialogSubject = subject
-      },
-    )
+    LazyColumn(
+      modifier = Modifier.fillMaxWidth(),
+      contentPadding = PaddingValues(24.dp),
+    ) {
+      item(key = "subject-detail:$subject") {
+        SubjectDetailBody(
+          subject = subject,
+          grades = filteredGrades.filter { it.subject == subject },
+          goal = subjectRows.firstOrNull { it.subject == subject }?.goal,
+          onOpenGrade = openGrade,
+          onSetGoal = { openGoal(subject) },
+          simulatorInitiallyOpen = detailSimulate,
+          gradeDateLabel = { it.toReadableDate() },
+        )
+      }
+      item { Spacer(Modifier.height(32.dp)) }
+    }
   }
 
   FluidGlassModalPortal(
@@ -682,13 +822,14 @@ fun GradesRoute(
     },
     paneTitle = "Obiettivo materia",
   ) { subject ->
-    val selectedGoal = state.subjectGoals.firstOrNull { it.subject == subject && it.periodCode == effectivePeriodCode }
-      ?: state.subjectGoals.firstOrNull { it.subject == subject && it.periodCode == null }
+    val selectedGoal = goalFor(state.subjectGoals, subject, effectivePeriodCode)
 
     GoalContent(
       subject = subject,
+      grades = filteredGrades.filter { it.subject == subject },
       initialValue = selectedGoal?.targetAverage ?: 6.0,
-      periodLabel = effectivePeriodLabel(state.periods, effectivePeriodCode),
+      hasGoal = selectedGoal != null,
+      periodLabel = periodLabel,
       actionState = goalSaveState,
       onEdit = viewModel::clearGoalSaveFailure,
       onDismiss = { goalDialogSubject = null },
@@ -720,6 +861,10 @@ fun GradesRoute(
     },
   )
 
+  val selectedGradeFacts = remember(selectedGrade, state.grades, state.periods, effectivePeriodCode) {
+    selectedGrade?.let { gradeDetailFacts(it, state.grades, state.periods, effectivePeriodCode) }
+  }
+
   FluidGlassModalPortal(
     item = selectedGrade,
     onDismissRequest = viewModel::dismissGrade,
@@ -740,12 +885,59 @@ fun GradesRoute(
       }
     },
   ) { grade ->
+    val facts = selectedGradeFacts?.takeIf { selectedGrade?.id == grade.id }
+      ?: gradeDetailFacts(grade, state.grades, state.periods, effectivePeriodCode)
     GradeDetailContent(
       grade = grade,
       dateLabel = grade.date.toReadableDate(),
       historyDateLabel = { it.toReadableDateTime() },
+      weightLabel = facts.weight,
+      periodLabel = facts.period,
+      impactLabel = facts.impact,
     )
   }
+}
+
+/**
+ * Una materia come card colorata della sua fascia: la media, «4 voti · ultimo 7,5», e — se c'e' un
+ * obiettivo — la barra sottile verso di lui con una riga sola che dice quanto manca. Il menu della
+ * pressione lunga porta le tre cose che si fanno con una materia.
+ */
+@Composable
+private fun SubjectCard(
+  row: SubjectRow,
+  onOpen: () -> Unit,
+  onSetGoal: () -> Unit,
+  onSimulate: () -> Unit,
+  modifier: Modifier = Modifier,
+  selected: Boolean = false,
+) {
+  val selectionModifier = if (selected) {
+    Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, ContinuousCornerShape(FluidRadius.Group))
+  } else {
+    Modifier
+  }
+  GradeCard(
+    valueLabel = row.average?.format2() ?: "--",
+    numericValue = row.average,
+    title = row.subject,
+    modifier = modifier.then(selectionModifier),
+    subtitle = row.detail,
+    progress = row.goal?.progress,
+    progressLabel = row.goal?.label,
+    onClick = onOpen,
+    contextActions = {
+      listOf(
+        FluidContextAction(label = "Dettaglio materia", icon = FluidIcons.Insights, onClick = onOpen),
+        FluidContextAction(
+          label = if (row.goal != null) "Modifica obiettivo" else "Imposta obiettivo",
+          icon = FluidIcons.Star,
+          onClick = onSetGoal,
+        ),
+        FluidContextAction(label = "Simula voto", icon = FluidIcons.Calculate, onClick = onSimulate),
+      )
+    },
+  )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -795,13 +987,17 @@ fun GradeDetailRoute(
     },
   )
 
+  val facts = remember(grade, state.grades, state.periods) {
+    gradeDetailFacts(grade, state.grades, state.periods, selectCurrentPeriodCode(state.periods, null))
+  }
+
   FluidContainerScaffold(
     ambient = FeatureIdentity.Grades.ambient(),
     title = "Dettaglio voto",
     modifier = modifier,
     onBack = onBack,
     hero = {
-      Text(text = grade.subject, style = MaterialTheme.typography.headlineSmall)
+      Text(text = grade.subject.asReadableSubject(), style = MaterialTheme.typography.headlineSmall)
       // La cronologia sta dentro il dettaglio, una volta sola: qui c'era un secondo tasto che
       // apriva una seconda copia della stessa storia sotto la prima.
       GradeDetailContent(
@@ -809,274 +1005,13 @@ fun GradeDetailRoute(
         dateLabel = grade.date.toReadableDate(),
         historyDateLabel = { it.toReadableDateTime() },
         onTint = false,
+        weightLabel = facts.weight,
+        periodLabel = facts.period,
+        impactLabel = facts.impact,
       )
     },
   )
 }
-
-@Composable
-private fun SubjectDetailContent(
-  subject: String,
-  grades: List<Grade>,
-  onOpenGrade: (String) -> Unit,
-  onSetGoal: () -> Unit
-) {
-  val writtenAvg = calculateSubjectAverage(grades.filter { it.type.contains("scritto", true) || it.type.contains("grafico", true) })
-  val oralAvg = calculateSubjectAverage(grades.filter { it.type.contains("orale", true) })
-  val practicalAvg = calculateSubjectAverage(grades.filter { it.type.contains("pratico", true) })
-
-  Box {
-    LazyColumn(
-      modifier = Modifier.fillMaxWidth(),
-      contentPadding = PaddingValues(24.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-      item {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          // Senza peso il titolo si prende tutta la riga: con "SCIENZE NATURALI (BIOLOGIA, CHIMICA
-          // E SCIENZE DELLA TERRA)" al tasto dell'obiettivo non restava larghezza e spariva.
-          Text(
-            text = subject,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.weight(1f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-          IconButton(onClick = onSetGoal) {
-              FluidIcon(FluidIcons.Settings, contentDescription = "Obiettivo")
-          }
-        }
-      }
-      // La media della materia sul colore della sua fascia: e' il verdetto della pagina, e sta
-      // sopra le medie parziali che lo spiegano.
-      val subjectAverage = calculateSubjectAverage(grades)
-      val averageBand = gradeBand(subjectAverage)
-      if (subjectAverage != null && averageBand != null) {
-        item {
-          FluidVividCard(colors = gradeVividColors(averageBand)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = "MEDIA DELLA MATERIA",
-                style = FluidTextStyles.uppercaseCaption,
-                color = LocalContentColor.current.copy(alpha = 0.75f),
-              )
-              Text(
-                text = subjectAverage.format2(),
-                style = FluidTextStyles.largeNumeric,
-              )
-            }
-          }
-        }
-      }
-      item {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FluidMetricTile(label = "Scritto", value = writtenAvg?.format1() ?: "--", detail = "Media", modifier = Modifier.weight(1f), tone = gradeTone(writtenAvg), glass = true)
-          FluidMetricTile(label = "Orale", value = oralAvg?.format1() ?: "--", detail = "Media", modifier = Modifier.weight(1f), tone = gradeTone(oralAvg), glass = true)
-          FluidMetricTile(label = "Pratico", value = practicalAvg?.format1() ?: "--", detail = "Media", modifier = Modifier.weight(1f), tone = gradeTone(practicalAvg), glass = true)
-        }
-      }
-      item { GradeTrendChart(grades) }
-      item { FluidSectionHeader("Tutti i voti") }
-      items(grades.sortedByDescending { it.date }, key = Grade::id) { grade ->
-        GradeCard(
-          valueLabel = grade.valueLabel,
-          numericValue = grade.numericValue,
-          title = grade.subject,
-          subtitle = listOf(
-            grade.type.ifBlank { "Valutazione" },
-            grade.date.toReadableDate(),
-          ).joinToString(" · "),
-          meta = grade.description ?: grade.notes,
-          onClick = { onOpenGrade(grade.id) },
-        )
-      }
-      item { Spacer(Modifier.height(32.dp)) }
-    }
-  }
-}
-
-@Composable
-private fun GradeTrendChart(grades: List<Grade>) {
-  val trend = remember(grades) {
-    grades.mapNotNull { grade ->
-      val value = grade.numericValue?.takeIf { it in 0.0..10.0 } ?: return@mapNotNull null
-      val date = grade.date.toLocalDateOrNull() ?: return@mapNotNull null
-      date to value
-    }.sortedBy { it.first }.takeLast(15)
-  }
-  val latest = trend.lastOrNull()?.second ?: return
-  FluidEditorialCard {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text("ANDAMENTO", style = FluidTextStyles.uppercaseCaption, color = MaterialTheme.colorScheme.primary)
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text("Ultimo:", style = MaterialTheme.typography.labelSmall)
-        GradePill(value = latest.format1(), numericValue = latest, glass = false)
-      }
-    }
-    FluidLineChart(
-      series = listOf(FluidChartSeries("Voto", MaterialTheme.colorScheme.primary)),
-      points = listOf(trend.map { it.second.toFloat() }),
-      xLabels = trend.map { it.first.format(gradeChartDateFormatter) },
-      startAtZero = false,
-      height = 156.dp,
-      valueText = { it.toDouble().format1() },
-      contentDescription = "Andamento dei voti",
-      scrubbing = true,
-    )
-  }
-}
-
-@Composable
-private fun SubjectAveragesChart(subjects: List<SubjectRow>) {
-  val groups = remember(subjects) {
-    subjects.mapNotNull { row ->
-      row.average?.takeIf { it in 0.0..10.0 }?.let { FluidBarGroup(row.subject, listOf(it.toFloat())) }
-    }
-  }
-  if (groups.isEmpty() || groups.all { it.values.single() == 0f }) return
-  FluidEditorialCard {
-    Text("Medie per materia", style = MaterialTheme.typography.titleMedium)
-    FluidBarChart(
-      groups = groups,
-      series = listOf(FluidChartSeries("Media", MaterialTheme.colorScheme.primary)),
-      horizontal = true,
-      maxValue = 10f,
-      valueText = { it.toDouble().format1() },
-      contentDescription = "Medie per materia",
-    )
-  }
-}
-
-@Composable
-private fun PeriodSelector(
-  periods: List<Period>,
-  selectedCode: String?,
-  onSelect: (String?) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val ordered = remember(periods) { periods.sortedBy { it.order } }
-  if (ordered.isEmpty()) return
-  val selected = ordered.firstOrNull { it.code == selectedCode }
-  if (ordered.size <= 3) {
-    FluidGlassTabs(
-      options = ordered,
-      selected = selected ?: ordered.first(),
-      onSelect = { onSelect(it.code) },
-      modifier = modifier,
-      label = { it.label.ifBlank { it.description } },
-    )
-  } else {
-    FluidSelect(
-      options = ordered.map { FluidSelectOption(it.code, it.label.ifBlank { it.description }) },
-      selected = selected?.code,
-      onSelect = onSelect,
-      label = "Periodo",
-      placeholder = "Scegli periodo",
-      modifier = modifier.fillMaxWidth(),
-    )
-  }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun GoalContent(
-  subject: String,
-  initialValue: Double,
-  periodLabel: String,
-  actionState: FluidActionState,
-  onEdit: () -> Unit,
-  onDismiss: () -> Unit,
-  onClear: () -> Unit,
-  onSave: (Double) -> Unit,
-) {
-  var valueText by rememberSaveable(subject, initialValue) {
-    mutableStateOf(initialValue.format1())
-  }
-  var validationAttempts by rememberSaveable(subject) { mutableStateOf(0) }
-  val numeric = valueText.parseDecimal()?.takeIf { it in 1.0..10.0 }
-  val working = actionState is FluidActionState.Working || actionState == FluidActionState.Succeeded
-  val error = when {
-    validationAttempts > 0 && numeric == null -> "Inserisci una media da 1 a 10."
-    actionState == FluidActionState.Failed -> "Impossibile salvare l'obiettivo."
-    else -> null
-  }
-
-  Box {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(24.dp).padding(bottom = 32.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      Text(text = "Imposta Obiettivo / $subject", style = MaterialTheme.typography.titleLarge)
-      Text(text = "Periodo: $periodLabel", style = MaterialTheme.typography.bodyMedium)
-      FluidTextField(
-        value = valueText,
-        onValueChange = {
-          valueText = it
-          onEdit()
-        },
-        modifier = Modifier.fillMaxWidth(),
-        label = "Media desiderata",
-        enabled = !working,
-        isError = error != null,
-        errorTrigger = validationAttempts,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        clearDroplet = true,
-      )
-      FluidInputErrorPill(message = error, trigger = validationAttempts)
-      FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-      ) {
-        FluidButton(
-          text = "Rimuovi",
-          onClick = onClear,
-          style = FluidButtonStyle.Plain,
-          enabled = !working,
-        )
-        FluidButton(
-          text = "Annulla",
-          onClick = onDismiss,
-          style = FluidButtonStyle.Plain,
-          enabled = !working,
-        )
-        FluidDropletActionButton(
-          label = "Salva",
-          pendingLabel = "Salvataggio…",
-          errorLabel = "Riprova",
-          icon = FluidIcons.Save,
-          state = actionState,
-          style = FluidGlassButtonStyle.Prominent,
-          enabled = actionState != FluidActionState.Succeeded,
-          onClick = {
-            if (numeric == null) validationAttempts++ else onSave(numeric)
-          },
-        )
-      }
-    }
-  }
-}
-
-
-private data class SubjectRow(
-  val subject: String,
-  val average: Double?,
-  val detail: String,
-  val meta: String,
-  val target: Double?,
-)
 
 internal fun initialGradeRequestToOpen(
   requestedGradeId: String?,
@@ -1160,33 +1095,6 @@ internal fun calculateRequiredGradeMessage(
   }
 }
 
-private fun buildSubjectRows(
-  grades: List<Grade>,
-  subjectGoals: List<SubjectGoal>,
-  periodCode: String?,
-): List<SubjectRow> {
-  return grades.groupBy { it.subject }.map { (subject, items) ->
-    val numeric = items.filter { it.numericValue != null }
-    val average = calculateSubjectAverage(numeric)
-    val goal = subjectGoals.firstOrNull { it.subject == subject && it.periodCode == periodCode }
-      ?: subjectGoals.firstOrNull { it.subject == subject && it.periodCode == null }
-    val goalMessage = goal?.let { calculateRequiredGradeMessage(numeric, it.targetAverage) }
-    SubjectRow(
-      subject = subject,
-      average = average,
-      detail = buildString {
-        append(countLabel(items.size, "voto", "voti"))
-        goal?.let { append(" / target ${it.targetAverage.format1()}") }
-      },
-      meta = listOfNotNull(
-        numeric.takeLast(2).mapNotNull { it.numericValue?.format1() }.joinToString(" / ").ifBlank { null },
-        goalMessage,
-      ).joinToString(" / ").ifBlank { "Nessun andamento" },
-      target = goal?.targetAverage,
-    )
-  }.sortedBy { it.subject }
-}
-
 internal fun calculateSubjectAverage(grades: List<Grade>): Double? {
   return subjectGradeAverage(grades)
 }
@@ -1216,10 +1124,6 @@ private fun Long.toReadableDateTime(): String {
 private fun String.toLocalDateOrNull(): LocalDate? {
   return runCatching { LocalDate.parse(this) }.getOrNull()
 }
-
-private fun Double.format1(): String = String.format(italianLocale, "%.1f", this)
-
-private fun Double.format2(): String = String.format(italianLocale, "%.2f", this)
 
 private fun shareGrade(context: android.content.Context, grade: Grade) {
   val text = buildString {
