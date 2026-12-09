@@ -134,3 +134,71 @@ object SchoolWearCodec {
   fun decodeGrades(raw: String?): WearGradesPayload? =
     raw?.takeIf(String::isNotBlank)?.let { runCatching { json.decodeFromString<WearGradesPayload>(it) }.getOrNull() }
 }
+
+/**
+ * La consegna dell'app orologio (prima installazione e aggiornamenti), lato Classeviva: i nomi che il modulo generico
+ * `:wear-delivery` riceve dall'app. Il formato dei messaggi e' del modulo; qui ci sono solo gli indirizzi e le chiavi.
+ */
+object SchoolWearDelivery {
+  /** Il prefisso dei messaggi e del canale dell'APK sul Data Layer (`hello`, `hello-request`, `offer`, `status`, `apk`). */
+  const val PathPrefix: String = "/classeviva/watch-delivery"
+
+  /** La capability che l'app orologio dichiara (`res/values/wear.xml`): dice al telefono se l'app e' sull'orologio. */
+  const val Capability: String = "classeviva_expressive_wear_app"
+
+  /** Il manifest delle build per l'orologio, accanto a `manifest.json` nel ramo pubblicato. */
+  const val ManifestUrl: String = "https://raw.githubusercontent.com/Casual76/classeviva-expressive/main/manifest-wear.json"
+
+  /**
+   * Il segno (meta-data booleano nel manifest Android dell'orologio) che distingue l'APK dell'orologio da quello del
+   * telefono: hanno lo stesso applicationId e la stessa firma, e senza il segno il telefono potrebbe mandare se stesso.
+   */
+  const val WatchApkMarker: String = "dev.antigravity.classevivaexpressive.WEAR_APK"
+
+  /** L'attivita' che la prima installazione apre sull'orologio alla fine. */
+  const val WatchActivity: String = "dev.antigravity.classevivaexpressive.wear.MainActivity"
+}
+
+/**
+ * Lo schema dei versionCode: `AAAAMMGGNN`, la data della build e un progressivo. Il telefono usa NN da 01 a 49,
+ * l'orologio la stessa data con NN + 50 (51-99): i due APK dello stesso pacchetto non hanno mai lo stesso codice e
+ * restano monotoni ciascuno. «Piu' nuovo» e' sempre «versionCode piu' alto».
+ */
+object SchoolWearVersions {
+  private const val WatchOffset: Long = 50L
+
+  /** Vero per un versionCode dell'orologio: dieci cifre, una data vera e NN fra 51 e 99. */
+  fun isWatchVersionCode(code: Long): Boolean = isDated(code) && code % 100 in 51L..99L
+
+  /** Vero per un versionCode del telefono: dieci cifre, una data vera e NN fra 01 e 49. */
+  fun isPhoneVersionCode(code: Long): Boolean = isDated(code) && code % 100 in 1L..49L
+
+  /** Il versionCode dell'orologio uscito con la build del telefono [phoneCode], o null se [phoneCode] non lo e'. */
+  fun watchCodeFor(phoneCode: Long): Long? = if (isPhoneVersionCode(phoneCode)) phoneCode + WatchOffset else null
+
+  /** Il versionCode del telefono uscito con la build dell'orologio [watchCode], o null se [watchCode] non lo e'. */
+  fun phoneCodeFor(watchCode: Long): Long? = if (isWatchVersionCode(watchCode)) watchCode - WatchOffset else null
+
+  /** La data `AAAA-MM-GG` della build [code], o null se il codice non segue lo schema. */
+  fun buildDate(code: Long): String? {
+    if (!isDated(code)) return null
+    val day = code / 100
+    return "%04d-%02d-%02d".format(day / 10_000, day / 100 % 100, day % 100)
+  }
+
+  private fun isDated(code: Long): Boolean {
+    if (code !in 1_000_000_000L..9_999_999_999L) return false
+    val day = code / 100
+    val year = (day / 10_000).toInt()
+    val month = (day / 100 % 100).toInt()
+    val dayOfMonth = (day % 100).toInt()
+    if (year < 2000 || month !in 1..12 || dayOfMonth < 1) return false
+    val leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+    val days = when (month) {
+      2 -> if (leap) 29 else 28
+      4, 6, 9, 11 -> 30
+      else -> 31
+    }
+    return dayOfMonth <= days
+  }
+}

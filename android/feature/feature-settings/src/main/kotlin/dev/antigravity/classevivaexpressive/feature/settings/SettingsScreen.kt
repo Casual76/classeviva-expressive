@@ -189,6 +189,7 @@ import dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudUpload
 import dev.antigravity.fluidengine.ui.fluid.icons.Download
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
 import dev.antigravity.fluidengine.ui.fluid.icons.NotificationsActive
 import dev.antigravity.fluidengine.ui.fluid.icons.Palette
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
@@ -747,6 +748,8 @@ fun SettingsRoute(
   onLogout: (() -> Unit)? = null,
   additionalLicenses: List<FluidLicense> = emptyList(),
   notifyCenter: FluidNotifyCenter? = null,
+  /** Apre la pagina «Orologio» (l'app su Wear OS), che vive fuori da questo modulo; null la nasconde. */
+  onOpenWatch: (() -> Unit)? = null,
   viewModel: SettingsViewModel = hiltViewModel(),
   assistantViewModel: AssistantSettingsViewModel = hiltViewModel(),
 ) {
@@ -1017,6 +1020,19 @@ fun SettingsRoute(
           Column {
             FluidSectionHeader(title = "App")
             FluidListGroup(glass = true) {
+              if (onOpenWatch != null) {
+                SettingsIndexRow(
+                  title = "Orologio",
+                  icon = FluidIcons.Schedule,
+                  value = null,
+                  preview = null,
+                  placement = accessoryPlacement,
+                  selected = false,
+                  disclosure = true,
+                  onClick = onOpenWatch,
+                )
+                FluidListDivider()
+              }
               indexRow(
                 SettingsSection.About,
                 FluidIcons.Info,

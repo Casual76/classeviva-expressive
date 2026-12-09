@@ -38,6 +38,14 @@ playServicesWearable = "20.0.1"
 robolectric = "4.17"
 androidxTestCore = "1.7.0"
 wearTiles = "1.6.2"
+# Prima installazione dell'app orologio dal telefono (debug wireless di Wear OS), vedi :wear-delivery-phone.
+libadbAndroid = "3.0.0"
+spake2Android = "2.2.1"
+# 2.9.0 e non la 2.5.3 di Fluidify: dalla 2.6 Conscrypt e' costruito su BoringSSL dopo il passaggio ad Apache-2.0
+# (febbraio 2025); la 2.5.3 portava BoringSSL con la licenza OpenSSL/SSLeay, incompatibile con la GPL-3.0 dell'app.
+conscryptAndroid = "2.9.0"
+# La stessa dell'engine (engine-account): una copia sola di Bouncy Castle nell'APK.
+bouncycastle = "1.85.2"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -104,6 +112,10 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 wear-tiles-renderer = { module = "androidx.wear.tiles:tiles-renderer", version.ref = "wearTiles" }
 wear-tiles-testing = { module = "androidx.wear.tiles:tiles-testing", version.ref = "wearTiles" }
+libadb-android = { module = "com.github.MuntashirAkon:libadb-android", version.ref = "libadbAndroid" }
+spake2-android = { module = "com.github.MuntashirAkon.spake2-java:spake2-android", version.ref = "spake2Android" }
+conscrypt-android = { module = "org.conscrypt:conscrypt-android", version.ref = "conscryptAndroid" }
+bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 
 [bundles]
 compose = [

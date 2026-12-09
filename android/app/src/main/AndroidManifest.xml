@@ -77,7 +77,10 @@
       </intent-filter>
     </activity>
 
-    <!-- Ponte Wear OS (`:engine-wear-sync`): eventi del polso anche ad app chiusa. -->
+    <!--
+      Ponte Wear OS (`:engine-wear-sync`): eventi del polso anche ad app chiusa. Sotto /classeviva/watch-delivery
+      (SchoolWearDelivery.PathPrefix) il saluto e gli stati dell'app orologio per i suoi aggiornamenti (:wear-delivery-phone).
+    -->
     <service
       android:name=".wear.SchoolWearListenerService"
       android:exported="true">
@@ -85,7 +88,21 @@
         <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
         <data android:scheme="wear" android:host="*" android:pathPrefix="/fluid-wear" />
       </intent-filter>
+      <intent-filter>
+        <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+        <data android:scheme="wear" android:host="*" android:pathPrefix="/classeviva/watch-delivery" />
+      </intent-filter>
     </service>
+
+    <!--
+      Il servizio in primo piano di WorkManager: lo usano la coda dei download di :engine-transfer (che lo dichiara gia'
+      nel suo manifest) e l'invio dell'APK all'orologio (WatchApkSendWorker), tutti e due di tipo dataSync. Ripetuto
+      qui perche' il lint lo cerca nel manifest dell'app.
+    -->
+    <service
+      android:name="androidx.work.impl.foreground.SystemForegroundService"
+      android:foregroundServiceType="dataSync"
+      tools:node="merge" />
 
     <provider
       android:name="androidx.core.content.FileProvider"

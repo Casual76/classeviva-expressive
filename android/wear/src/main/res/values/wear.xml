@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  La capability dell'app orologio: il telefono la cerca (CapabilityClient) per sapere se l'app e' sull'orologio e se
+  conosce la consegna degli aggiornamenti (SchoolWearDelivery.Capability). Un'app orologio senza questa voce (le
+  versioni fino alla 8.0.0-beta.1) si aggiorna con la prima installazione dal telefono.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities">
+  <string-array name="android_wear_capabilities" translatable="false">
+    <item>classeviva_expressive_wear_app</item>
+  </string-array>
+</resources>

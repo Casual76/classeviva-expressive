@@ -58,6 +58,8 @@ android {
 
   buildFeatures {
     compose true
+    // BuildConfig.VERSION_CODE per la prova che lega il versionCode allo schema NN+50 (SchoolWearVersions).
+    buildConfig true
   }
 
   compileOptions {
@@ -100,6 +102,8 @@ dependencies {
   implementation project(":core:core-domain")
   implementation project(":engine-wear")
   implementation project(":engine-wear-sync")
+  // La consegna dell'app: riceve gli aggiornamenti dal telefono, li verifica e li installa (vedi android/STATO.md).
+  implementation project(":wear-delivery")
   // engine-wear-sync compila contro il Data Layer senza portarlo (compileOnly): lo porta l'app.
   implementation libs.play.services.wearable
 
@@ -108,6 +112,7 @@ dependencies {
   implementation libs.androidx.lifecycle.runtime.compose
   implementation libs.compose.material.icons.extended
   implementation libs.kotlinx.coroutines.android
+  implementation libs.androidx.core.ktx
 
   testImplementation libs.junit4
   testImplementation libs.kotlinx.coroutines.test

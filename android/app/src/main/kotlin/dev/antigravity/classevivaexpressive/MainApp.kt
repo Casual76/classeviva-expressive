@@ -209,6 +209,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidNotificationDelivery
 import dev.antigravity.fluidengine.viewer.FluidViewerResumeStore
 import dev.antigravity.fluidengine.viewer.office.FluidOfficeLicensesItalian
 import dev.antigravity.fluidengine.viewer.pdf.FluidPdfLicensesItalian
+import dev.antigravity.classevivaexpressive.wear.watchapp.WatchAppDestination
+import dev.antigravity.classevivaexpressive.wear.watchapp.WatchAppRoute
+import dev.antigravity.classevivaexpressive.core.data.update.ClassevivaUpdateChannel
+import dev.antigravity.classevivaexpressive.wear.watchapp.WatchDeliveryLicensesItalian
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHost
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScrollToTopBus
@@ -341,6 +345,8 @@ fun MainApp(
     scope = viewModel.viewModelScope,
     currentVersion = BuildConfig.VERSION_NAME.substringBefore("-"),
     ignoredVersion = uiState.settings.ignoredStableUpdateVersion,
+    // La stessa linea che segue l'app orologio (WatchAppModule).
+    channel = ClassevivaUpdateChannel.current,
     checkOnStart = true,
   )
   // "Piu' tardi": il foglio si chiude per questa sessione, e torna con un controllo nuovo (a mano,
@@ -2104,13 +2110,21 @@ private fun AuthenticatedApp(
             onReauthenticate = onReauthenticate,
             onCieLogin = onCieLogin,
             onLogout = onLogout,
-            additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian,
+            additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian + WatchDeliveryLicensesItalian,
             notifyCenter = notifyCenter,
+            onOpenWatch = { navController.navigate(WatchAppDestination.Name) },
             onBack = navController::navigateUp,
             update = update,
             currentVersion = BuildConfig.VERSION_NAME,
             onSkipUpdate = onSkipUpdate,
           )
+        }
+        composable(
+          route = WatchAppDestination.Name,
+          transition = FluidPageTransition.Expand,
+          deepLinks = listOf(navDeepLink { uriPattern = WatchAppDestination.DeepLink }),
+        ) {
+          WatchAppRoute(onBack = navController::navigateUp)
         }
         composable(
           route = AssistantHistoryRouteName,

@@ -13,7 +13,16 @@
 - **Fase 5:** **COMPLETATA e APPROVATA** (`952/952` unit test distinti verdi su 17 moduli — `1010` esecuzioni XML incl. `core-domain` release — di cui `19/19` in `UserLocalSyncTest`, `6/6` in `VaultSessionPersistenceTest`, `5/5` in `SharedAppearanceMappingTest`; `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug` 84M, `:app:assembleRelease` R8 `minifyEnabled true` + `shrinkResources true` 38M, `:app:lintDebug` verdi in `cv-f5-eco-r8-24`; ELF 16 KB `ok` 8/8 `.so` su debug e release; `:engine-vault` + `:engine-security` con `FluidAppLockHost` anche su `CieLoginActivity`, `:engine-account` + `:engine-account-ui` + F8.78 aspetto comune, `:engine-sync` + `:engine-revisions` sui soli 5 tipi utente locali con `GuardedSyncStore`/verifica autorevole live/HMAC-SHA256/soft-delete LWW, `:engine-feedback` lean mode; review Claude Opus 5.5 Pass 5 `APPROVATA` + sign-off finale GPT-6.2 Sol Pass 9 `APPROVATA`, `OUTSIDE_ANDROID=0`, `ENGINE_DIRTY=0`, `SECRET_HITS=0`) ✅
 - **Fase 6:** **COMPLETATA e VERIFICATA SU GALAXY TAB S9 (`R52X50DKRBW`)** (`:app:lintRelease` 0 errori in `cv-f6-lint-release-1`, `engine-doctor.ps1` «Tutto a posto» su `PC_fisso`, APK release firmato `CN=Pampa` 39.448.134 B, 8/8 `.so` 16 KB `ok`, aggiornamento in-place su Tab S9 con **0 `FATAL EXCEPTION` / 0 ANR / 0 errori R8** su 274.615 righe logcat, cold start **`589 ms`**, jank moderno Voti **`~2,7%`**, pipeline `FluidGlassFrame` attiva, processo isolato `:fluid_pdf` verificato, widget `SchoolOverviewWidgetReceiver` e canali `orario_live_v2`/`fluid.*` verificati, walkthrough video `18,0 s` passthrough ~120 Hz + ispezione visiva offline di tutti i 17 PNG su Codex `gpt-6.2-sol` `xhigh` con **0 P0 / 0 P1**; risolti lato app il P2 di sovrapposizione `AskAriaWhy`/`FluidFloatingTabBar` in `MainApp.kt` e i P3 «ON»/«sync» in `SettingsScreen.kt`; `CV-01`/`CV-02`/`CV-03` e `FT-02a` font 200% già presi in carico in R36 su `[Fluid engine v4]`, post-check indipendente Tab S9 pulito) ✅
 - **Wave 1–5, sync notifiche Account Pampa, app Wear OS `:wear`, R36 e 4 fix visivi Tab S9:** completati (`1.386/1.386` unit test su 18 moduli, commit `9b24940`) ✅
-- **Stato corrente:** versione **`8.0.0-beta.1`** — telefono `versionCode 2026120801`, orologio `2026120851` (NN+50). Pronta per la beta sul Pampa Store; restano da vedere su dispositivo reale R36 + fix visivi, l'app orologio e Aria dopo l'aggiornamento di PampAI, e va allineato `apps.json` di Pampa-account (`CV-01`).
+- **Stato corrente:** versione **`8.0.0-beta.1`** — telefono `versionCode 2026120801`, orologio `2026120851` (NN+50). Non rilasciata, per decisione di Alessio (2026-12-09). R36 e i 4 fix visivi sono stati visti sul Tab S9; restano da vedere su dispositivo reale le rifiniture del 2026-12-09, l'app orologio con la sua consegna dal telefono e Aria dopo l'aggiornamento di PampAI, e va allineato `apps.json` di Pampa-account (`CV-01`).
+
+- **Consegna dell'app orologio dal telefono** (2026-12-09): implementata, non rilasciata — moduli `:wear-delivery` e `:wear-delivery-phone`, pagina Impostazioni › App › Orologio; review indipendente Sonnet 5.5 e ricontrollo delle correzioni, entrambi «approvato con correzioni», correzioni fatte. Vedi la sezione «Wear OS» in fondo.
+- **Collaudo Tab S9 della `8.0.0-beta.1`** (2026-12-09, 14:15–14:22): i 4 fix visivi di R36 confermati, 0 crash; dei 6 difetti minori trovati Alessio ha scelto di correggerne 4, fatti e rivisti (Sonnet 5.5, «approvato con correzioni», correzioni fatte):
+  - Home in orizzontale a tre colonne: la barra delle schede si stringe alla colonna di mezzo (`FloatingTabBarWidth.kt`), la colonna corta si ferma sotto la barra in alto (`DashboardStickyColumn.kt`), TalkBack legge una colonna per volta;
+  - Bacheca, Compiti, Didattica, Documenti, Docenti nel pannello: la ricerca vuota a riposo è la lente (`ListPaneSearch.kt`), niente vuoto di ~100 dp nella barra;
+  - nome, iniziali e colore dello studente da una funzione sola (`StudentIdentity.kt`) in Impostazioni, «Altro», Aria, saluto della Home e conferma d'accesso.
+  
+  Restano com'erano, per scelta: il numero del gauge che tocca l'anello col carattere al 200% e il contrasto di alcuni colori dell'Orario. RTL non verificabile sul Tab S9 (Android 17 non lo forza). Da riguardare sul tablet: larghezza della barra, colonna che si ferma, lente, avatar.
+- **Verifica dell'insieme** (2026-12-09, `cv-wear-ui-final-verify` + `cv-wear-recheck-verify`): **1.535/1.535** unit test su 20 moduli, `assembleDebug`/`assembleRelease` di `:app` e `:wear`, `lintDebug` 0 errori, `lintVitalRelease` «No issues found», 16 KB ok.
 
 ---
 
@@ -38,3 +47,167 @@
 | **Fase 4** | Widget (`SchoolOverviewWidget` su `engine-widget`) & Notifiche (`engine-notify` + Orario Live) | ✅ Completato | 980/980 unit test verdi (`cv-f4-widget-notify-14`), ELF 16 KB `ok`, Opus 5.5 + GPT-6.2 Sol Pass 12 `APPROVATA` |
 | **Fase 5** | Account Pampa, Sync locale, Vault/Security, Feedback nativo, R8 `minifyEnabled true` | ✅ Completato | 952/952 unit test distinti (`cv-f5-eco-r8-24`), R8 38M, ELF 16 KB `ok` debug+release, Opus 5.5 + GPT-6.2 Sol `APPROVATA` |
 | **Fase 6** | QA finale, Tab S9 (`R52X50DKRBW`) su PC locale, ispezione visiva Codex `gpt-6.2-sol`, fix polish | ✅ Completato | `:app:lintRelease` 0 err, Tab S9 0 crash/ANR/R8 (`589 ms`, `:fluid_pdf` ok, `FluidGlass` ok), audit visivo 0 P0/P1 + fix P2 tab bar/Aria & P3 IT |
+
+---
+
+## Wear OS — consegna dell'app orologio (2026-12-09, non rilasciata)
+
+L'app orologio (`:wear`) si installa e si aggiorna **dal telefono**, come in Fluidify. Niente Play Store, niente PC (lo
+script `android/tools/install-wear.ps1` resta come ripiego). Nessuna release è stata fatta: `manifest-wear.json` non
+esiste ancora, e l'app lo dice («Nessuna versione per l'orologio pubblicata»).
+
+### I moduli e l'interfaccia stretta
+
+Il codice generico sta in due moduli che non conoscono Classeviva, pronti a diventare un modulo dell'engine dopo la R37
+(insieme a Fluidify). Dipendono solo da `:engine-update` (download con `AndroidAppUpdateInstaller`, permesso
+`REQUEST_INSTALL_PACKAGES`), `:engine-transfer` (la coda dei download del telefono), Play services Wearable, AndroidX
+(core, WorkManager) e, sul solo telefono, le librerie ADB.
+
+| Parte | Dove | API pubblica |
+|---|---|---|
+| 1. **Manifest** | `:wear-delivery` · `WatchManifest.kt`, `WatchRelease.kt` | `WatchManifestSource(fetcher, url, expectedPackage, isWatchBuild).latest(channel): WatchManifestResult` (`Found` / `NotPublished` / `Malformed` / `Unreachable`); `WatchManifestParser.parse`; `EngineHttpManifestFetcher(EngineHttp)`; `WatchVersions.verdict` |
+| 2. **Verifica dell'APK** | `:wear-delivery` · `WatchApkVerification.kt`, `AndroidApkInspector.kt` | `WatchApkVerifier(inspect, digest).verify(file, WatchApkExpectation): WatchApkRejection?` (l'impronta si calcola sempre dal file); `WatchApkIdentity` (`inspect`, `ownSigners`, `ownVersionCode`, `ownVersionName`), implementata da `AndroidApkInspector(context, markerKey)`; `WatchDeliveryLimits.MaxApkBytes` |
+| 3. **Invio all'orologio** | `:wear-delivery-phone` · `phone/`, `adb/` | `WatchDeliveryPhone(context, WatchDeliveryPhoneConfig, WatchDeliveryNotifier, scope)`: `start()`, `refresh()`, `dispatch(node, path, bytes)`, `checkNow()`, `updateNow()`, `retry()`, `cancel()`, `setAutoUpdate()`, `state: StateFlow<WatchDeliveryState>`, `firstInstallApk()`; `WatchAdbInstaller(context, WatchAdbConfig, apk)`: `startDiscovery()`, `stopDiscovery()`, `install(address, code, connectPort)`, `reset()`, `step`, `found` |
+| 4. **Installazione sull'orologio** | `:wear-delivery` · `watch/` | `WatchSelfInstaller(context, WatchInstallerConfig, WatchInstallNotifier, scope)`: `launch {}`, `handles(path)`, `onMessage`, `onChannelOpened`, `onInputClosed`, `announce()`, `confirmOrRetry()`, `resumeConfirmation()`, `selfUpdate()`, `status`; componenti `WatchInstallResultReceiver`, `WatchPackageReplacedReceiver`, `WatchUpdateActionReceiver`, `WatchInstallConfirmationActivity`, `WatchSelfUpdateWorker` |
+
+I due moduli compilano in `explicitApi()`: quello che e' pubblico e' dichiarato tale. Le macchine a stati hanno un
+costruttore interno con le porte (Data Layer, coda dei download, lavoro d'invio, identita' dell'APK, orologi, dispatcher)
+per le prove Robolectric; l'app usa quello pubblico.
+
+Cosa deve dare l'app: un prefisso del Data Layer (`WatchDeliveryPaths.under(prefix)`, anche nei filtri
+`MESSAGE_RECEIVED`/`CHANNEL_EVENT` dei due manifest), la capability dichiarata dall'orologio, l'URL del manifest, il
+canale, il meta-data che segna l'APK dell'orologio, l'attività da aprire dopo la prima installazione, l'`Application`
+che implementa `WatchDeliveryPhoneHost` (telefono) e `WatchInstallerHost` (orologio), i componenti dell'orologio nel
+suo manifest, le notifiche (`WatchDeliveryNotifier`, `WatchInstallNotifier`), le parole e la pagina.
+
+In Classeviva: `SchoolWearDelivery` e `SchoolWearVersions` (`core-domain`), `wear/watchapp/` in `:app` (Hilt, pagina
+«Orologio» nelle Impostazioni › App, notifiche, licenze), `ClassevivaWearApp`, `WatchUpdateNotifications` e
+`WatchUpdateTexts` in `:wear`, e lo smistamento dei messaggi nei due servizi del Data Layer esistenti.
+
+### Il protocollo
+
+Sotto `/classeviva/watch-delivery` (MessageClient, JSON con valori di default: un campo nuovo non rompe chi non lo
+conosce; fasi e motivi come parole):
+
+| Indirizzo | Verso | Contenuto |
+|---|---|---|
+| `…/hello-request` | telefono → orologio | vuoto: «dimmi chi sei» |
+| `…/hello` | orologio → telefono | `WatchHello` (versionName, versionCode, permesso d'installare, aggiornamenti automatici, SDK) |
+| `…/offer` | telefono → orologio | `WatchApkOffer` (versione, versionCode, dimensione, SHA-256, chiesto a mano, note accorciate, canale) |
+| `…/status` | orologio → telefono | `WatchInstallStatus` (`accept`, `decline`, `receiving`, `installing`, `awaiting-confirmation`, `installed`, `failed` + motivo) |
+| `…/apk` | telefono → orologio | ChannelClient: i byte dell'APK |
+
+La capability dell'orologio è `classeviva_expressive_wear_app` (`wear/src/main/res/values/wear.xml`); il segno
+dell'APK è il meta-data `dev.antigravity.classevivaexpressive.WEAR_APK = true`.
+
+### Il manifest `manifest-wear.json`
+
+Accanto a `manifest.json` nella radice del ramo `main`, letto da
+`https://raw.githubusercontent.com/Casual76/classeviva-expressive/main/manifest-wear.json`. Lo schema della sezione
+`app` di `manifest.json`, con tre campi in più, obbligatori: `versionCode`, `sizeBytes`, `sha256`.
+
+```json
+{
+  "app": {
+    "packageName": "dev.antigravity.classevivaexpressive",
+    "repository": { "repoOwner": "Casual76", "repoName": "classeviva-expressive" },
+    "stable": {
+      "version": "8.0.1",
+      "versionCode": 2026121051,
+      "sizeBytes": 9512345,
+      "sha256": "<64 cifre esadecimali dell'APK firmato>",
+      "releaseTag": "stable-v8.0.1",
+      "apkAsset": "classeviva-expressive-wear-8.0.1.apk",
+      "changelog": "…",
+      "releaseDate": "2026-12-10"
+    },
+    "beta": { "…": "stessi campi" }
+  }
+}
+```
+
+- Il download è `https://github.com/{repoOwner}/{repoName}/releases/download/{releaseTag}/{apkAsset}`; una voce può
+  dare invece `downloadUrl` (solo `https://`).
+- `packageName` e' obbligatorio e deve essere quello dell'app; `sizeBytes` va da 1 byte a 100 MB
+  (`WatchDeliveryLimits.MaxApkBytes`, lo stesso tetto che l'orologio applica alle offerte).
+- `versionCode` deve essere di una build dell'orologio: `AAAAMMGGNN` con NN fra 51 e 99 (quella del telefono + 50).
+  Un manifest che punta all'APK del telefono si ferma alla lettura.
+- «Più nuovo» è sempre `versionCode` più alto. Il canale stabile legge solo `stable`; la beta prende la più nuova fra
+  `beta` e `stable`. Il canale è quello del telefono (`ClassevivaUpdateChannel`, oggi sempre stabile).
+- 404, documento senza `app` o senza voci: «Nessuna versione per l'orologio pubblicata» (non è un errore). JSON
+  rotto, un altro pacchetto, una voce senza SHA-256/dimensione/versionCode: «L'elenco delle versioni non è valido».
+- Per pubblicare: firmare l'APK dell'orologio con la stessa chiave del telefono, caricarlo sulla release, calcolare
+  `sha256sum` e la dimensione in byte, aggiungere la voce. Uno script come `tools/publish-wear.py` di Fluidify non è
+  stato portato (sarebbe fuori da `android/`).
+
+### Il flusso
+
+1. **Prima installazione** (Impostazioni › App › Orologio, sezione «Prima installazione»): sull'orologio si accende il
+   debug wireless e si apre «Accoppia nuovo dispositivo». Il telefono **prima** scarica l'ultima build
+   (`engine-update`) e la **verifica**: senza una build pubblicata non si spreca il codice e l'orologio non resta
+   autorizzato. Poi si abbina col codice a 6 cifre (SPAKE2 + TLS 1.3 di Conscrypt) all'indirizzo scritto o a quello
+   trovato con mDNS (libadb + NsdManager, col lucchetto multicast del Wi-Fi), che la pagina **propone** e la persona
+   conferma; la porta di connessione si prende solo dallo stesso host. Manda l'APK a `pm install -r -g -i <pacchetto>`
+   (l'app diventa la propria installatrice di riferimento; se l'orologio non accetta `-i`, installa senza e poi
+   reinstalla con `-i`, come lo script), concede `appops REQUEST_INSTALL_PACKAGES allow`, apre l'app e suggerisce
+   «Revoca autorizzazioni debug». L'installazione vive nell'app (singleton Hilt), non nella pagina: si puo' uscire.
+   Serve anche per un orologio con la 8.0.0-beta.1, che non conosce la consegna.
+2. **Aggiornamenti**: a ogni saluto dell'orologio (apertura dell'app, aggiornamento appena installato, richiesta del
+   telefono) il telefono confronta il versionCode col manifest, al più ogni 6 ore. Una build più nuova si scarica con
+   la coda di `engine-transfer` (quella automatica solo su una rete che non costa; «Aggiorna» su qualunque rete), si
+   verifica (pacchetto, segno dell'orologio, versionCode più alto di quello installato, SHA-256, dimensione, firma
+   uguale a quella del telefono) e si **offre**. Un'offerta senza risposta scade dopo 2 minuti («L'orologio non ha
+   ricevuto la proposta», con «Riprova»), anche se nel frattempo il processo e' morto; download, offerta e invio si
+   possono annullare. «Scarica ora» toglie l'attesa del Wi-Fi a un download automatico. Se l'orologio accetta, l'APK va sul canale in un lavoro di WorkManager
+   col servizio in primo piano `dataSync`. L'orologio lo **riverifica** con la propria firma e lo installa con
+   `PackageInstaller`. L'APK verificato resta sul telefono (`ready.apk`, una settimana) e sull'orologio finché
+   l'installazione non riesce: «Riprova» non rimanda decine di MB.
+3. **Conferma di Android**: se serve, è un `PendingIntent` per sessione, nella notifica dell'orologio e riaperto
+   all'apertura dell'app (anche dopo la morte del processo).
+4. **Orologio da solo**: se il telefono non si fa sentire da una settimana, ogni 3 giorni in carica e sul Wi-Fi
+   l'orologio legge il manifest, scarica, verifica e installa da sé.
+
+### Verifica (2026-12-09, via `gradle-slots`)
+
+- Unit test tutti verdi dopo le correzioni della review: `:core:core-domain` 82, `:core:core-data` 300,
+  `:feature:feature-settings` 56, `:wear-delivery` 57, `:wear-delivery-phone` 34, `:wear` 42, `:app` 143
+  (`cv-wear-fix-verify`; i 25 test nuovi visti rossi prima in `cv-wear-fix-red`). Comprese le prove Robolectric delle
+  due macchine a stati vere (scadenza dell'offerta anche dopo un riavvio, «Annulla», «Scarica ora», ricezione ferma,
+  prima installazione nell'ordine giusto e col ripiego su `-i`).
+- `:app:assembleDebug`, `:wear:assembleDebug`, `:app:assembleRelease`, `:wear:assembleRelease` verdi; `:app:lintDebug`,
+  `:wear:lintDebug` 0 errori; `:app:lintVitalRelease`, `:wear:lintVitalRelease` «No issues found».
+- 16 KB sulle release: `zipalign -c -P 16 -v 4` ok; segmenti LOAD a 16 KB su tutte le `.so` a 64 bit (telefono 12/12
+  con Conscrypt e SPAKE2, orologio 2/2). Restano a 4 KB, come prima, le `libpdfium*.so` a 32 bit dell'engine.
+- Peso delle release: telefono da 39,8 a 50,9 MB (le `.so` di Conscrypt e SPAKE2 su quattro ABI), orologio da 4,2 a
+  4,4 MB.
+- Ricontrollo indipendente delle correzioni (Sonnet 5.5): corretti anche i difetti nuovi che ha trovato, con test visti
+  rossi prima (`cv-wear-recheck-red`) e verdi dopo (`cv-wear-recheck-verify`, `:wear-delivery-phone` 37):
+  - un «accetto» dell'orologio dopo la scadenza dell'offerta (o ripetuto a ogni saluto) non fa più partire l'invio:
+    vale solo per un'offerta aperta o un invio già partito; «Riprova» rifà l'offerta;
+  - «Annulla» durante l'invio non lascia la pagina su «Invio» (l'avanzamento conta solo con un orologio di destinazione);
+  - un download finito subito dopo «Annulla» non viene verificato né offerto (tutto sotto il lock);
+  - la ricerca sulla rete riparte da zero a ogni apertura della pagina (niente porte vecchie), non riparte a ogni
+    aggiornamento di stato, e se la pagina si chiude durante un'installazione si ferma a installazione finita;
+  - sull'orologio un trasferimento fermo resta «transfer-timeout» (non diventa «receive») e un `incoming.apk` lasciato
+    da un processo morto si cancella all'avvio.
+  
+  Non corretto: «Annulla» sul telefono non avvisa l'orologio, che resta su «Ricevo l'aggiornamento» finché l'offerta
+  non scade (30 minuti).
+
+### Cosa resta da provare su un orologio vero
+
+- [ ] Prima installazione su un orologio pulito: scoperta automatica, abbinamento, installazione, `appops`, apertura.
+- [ ] Prima installazione sopra la 8.0.0-beta.1 (senza capability): diventa «aggiornata», i dati restano.
+- [ ] Codice sbagliato, orologio su un'altra rete, porta di connessione non annunciata: i motivi giusti.
+- [ ] Firma diversa sull'orologio (es. una build di debug): `pm install` dice `INSTALL_FAILED_UPDATE_INCOMPATIBLE` →
+      «disinstallala e riprova»; via Data Layer l'orologio rifiuta già alla verifica (firma diversa dalla sua).
+- [ ] Aggiornamento automatico col telefono sul Wi-Fi; «Aggiorna» sui dati mobili; download ripreso dopo una caduta.
+- [ ] Invio con lo schermo spento e l'app del telefono chiusa; orologio che si allontana a metà (stallo 30 s →
+      «Trasferimento interrotto», «Riprova» senza riscaricare).
+- [ ] Installazione senza conferma (installatrice di riferimento) e con conferma: notifica, tocco ore dopo, conferma
+      annullata e ripresa.
+- [ ] `MY_PACKAGE_REPLACED`: dopo l'aggiornamento il telefono passa a «Orologio aggiornato» anche se il processo che
+      installava è morto.
+- [ ] Aggiornamenti automatici spenti dalla Home dell'orologio: il telefono non spinge più, «Aggiorna» sì.
+- [ ] Telefono spento una settimana: l'orologio si aggiorna da solo in carica sul Wi-Fi.
+- [ ] 16 KB: le `.so` di Conscrypt e SPAKE2 in un'installazione su un dispositivo con pagine da 16 KB.

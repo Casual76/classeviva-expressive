@@ -1,0 +1,64 @@
+// La consegna dell'app orologio, la parte che serve a tutti e due i lati: il manifest delle build per l'orologio
+// (`manifest-wear.json`), la verifica dell'APK (pacchetto, versionCode, SHA-256, dimensione, firma), le parole che
+// telefono e orologio si scambiano, e l'installazione sull'orologio con PackageInstaller.
+//
+// Non conosce Classeviva: indirizzi del Data Layer, URL del manifest, canale, testi e icone glieli passa l'app. Dipende
+// solo da engine-update (download e permesso di installare) e da Android/AndroidX/Play services Wearable, cosi' dopo la
+// R37 puo' diventare un modulo dell'engine senza riscriverlo (vedi android/STATO.md, «Wear OS»).
+plugins {
+  alias(libs.plugins.android.library)
+  alias(libs.plugins.kotlin.android)
+  alias(libs.plugins.kotlin.serialization)
+}
+
+android {
+  namespace "dev.antigravity.classevivaexpressive.wear.delivery"
+  compileSdk 36
+
+  defaultConfig {
+    minSdk 26
+    consumerProguardFiles "consumer-rules.pro"
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  kotlinOptions {
+    jvmTarget = "17"
+  }
+
+  testOptions {
+    unitTests {
+      returnDefaultValues = true
+      // Le macchine a stati vere (preferenze, file, PackageManager) si provano in Robolectric.
+      includeAndroidResources = true
+    }
+  }
+
+  sourceSets {
+    main.java.setSrcDirs(["src/main/kotlin"])
+    test.java.setSrcDirs(["src/test/kotlin"])
+  }
+}
+
+// Un'API pubblica dichiarata, non per caso: i moduli della consegna diventeranno un modulo dell'engine (vedi android/STATO.md).
+kotlin {
+  explicitApi()
+}
+
+dependencies {
+  // Il download dell'APK (AndroidAppUpdateInstaller.download, EngineHttp) e il permesso REQUEST_INSTALL_PACKAGES.
+  api project(":engine-update")
+  implementation libs.play.services.wearable
+  implementation libs.serialization.json
+  implementation libs.work.runtime
+  implementation libs.androidx.core.ktx
+  implementation libs.kotlinx.coroutines.android
+
+  testImplementation libs.junit4
+  testImplementation libs.kotlinx.coroutines.test
+  testImplementation libs.robolectric
+  testImplementation libs.androidx.test.core
+}

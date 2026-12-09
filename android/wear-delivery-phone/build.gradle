@@ -1,0 +1,81 @@
+// Il lato telefono della consegna dell'app orologio: scaricare la build dell'orologio (engine-transfer), verificarla
+// e mandarla all'orologio sul Data Layer; e la prima installazione, dal telefono, col debug wireless di Wear OS
+// (libadb-android, SPAKE2, Conscrypt, Bouncy Castle).
+//
+// Non conosce Classeviva: l'app passa indirizzi, URL del manifest, canale, notifiche e testi. Le librerie ADB stanno
+// qui e non in :wear-delivery perche' l'orologio non le deve portare (Conscrypt da solo pesa ~5 MB di librerie native).
+plugins {
+  alias(libs.plugins.android.library)
+  alias(libs.plugins.kotlin.android)
+}
+
+android {
+  namespace "dev.antigravity.classevivaexpressive.wear.delivery.phone"
+  compileSdk 36
+
+  defaultConfig {
+    minSdk 26
+    consumerProguardFiles "consumer-rules.pro"
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  kotlinOptions {
+    jvmTarget = "17"
+  }
+
+  testOptions {
+    unitTests {
+      returnDefaultValues = true
+      // Le macchine a stati vere (preferenze, file, PackageManager) si provano in Robolectric.
+      includeAndroidResources = true
+    }
+  }
+
+  sourceSets {
+    main.java.setSrcDirs(["src/main/kotlin"])
+    test.java.setSrcDirs(["src/test/kotlin"])
+  }
+}
+
+// Un'API pubblica dichiarata, non per caso: i moduli della consegna diventeranno un modulo dell'engine (vedi android/STATO.md).
+kotlin {
+  explicitApi()
+}
+
+dependencies {
+  api project(":wear-delivery")
+  // La coda dei download (ripresa con Range, solo Wi-Fi per gli aggiornamenti automatici, servizio dataSync).
+  api project(":engine-transfer")
+  implementation libs.play.services.wearable
+  implementation libs.work.runtime
+  implementation libs.androidx.core.ktx
+  implementation libs.kotlinx.coroutines.android
+
+  // La prima installazione via debug wireless (vedi adb/WatchAdbInstaller).
+  implementation(libs.libadb.android) {
+    // libadb 3.0.0 si porta dietro il vecchio SPAKE2 con le librerie native allineate a 4 KB: al suo posto la 2.2.1,
+    // stessa API, con i segmenti LOAD arm64/x86_64 a 16 KB.
+    exclude group: "com.github.MuntashirAkon.spake2-java", module: "android"
+    // Bouncy Castle e' gia' nell'app (engine-account, bcprov-jdk18on): una copia sola.
+    exclude group: "org.bouncycastle", module: "bcprov-jdk15to18"
+  }
+  implementation libs.spake2.android
+  // TLS 1.3 con l'esportazione delle chiavi che l'abbinamento di Wear OS chiede.
+  implementation libs.conscrypt.android
+  // La chiave e il certificato del telefono come host ADB.
+  implementation libs.bouncycastle.prov
+
+  testImplementation libs.junit4
+  testImplementation libs.kotlinx.coroutines.test
+  testImplementation libs.robolectric
+  testImplementation libs.androidx.test.core
+}
+
+// Robolectric e le prove JVM non caricano le librerie native Android di Conscrypt: fuori dal classpath dei test.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+  exclude group: "org.conscrypt", module: "conscrypt-android"
+}

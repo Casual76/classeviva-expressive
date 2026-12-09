@@ -17,6 +17,8 @@ import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.feature.widgets.WidgetAppearanceWatcher
 import dev.antigravity.classevivaexpressive.wear.SchoolWearPublisher
+import dev.antigravity.classevivaexpressive.wear.delivery.phone.WatchDeliveryPhone
+import dev.antigravity.classevivaexpressive.wear.delivery.phone.WatchDeliveryPhoneHost
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.diagnostics.FluidReportSections
@@ -61,10 +63,11 @@ interface AppStartupEntryPoint {
   fun settingsStore(): SettingsStore
   fun userLocalSyncController(): UserLocalSyncController
   fun schoolWearPublisher(): SchoolWearPublisher
+  fun watchDeliveryPhone(): WatchDeliveryPhone
 }
 
 @HiltAndroidApp
-open class ClassevivaExpressiveApp : Application(), Configuration.Provider, FluidSyncHost {
+open class ClassevivaExpressiveApp : Application(), Configuration.Provider, FluidSyncHost, WatchDeliveryPhoneHost {
 
   /** Creato solo nel processo principale (mai nel processo isolato PDFium). */
   private val applicationScope by lazy {
@@ -90,6 +93,10 @@ open class ClassevivaExpressiveApp : Application(), Configuration.Provider, Flui
 
   override val fluidSync: FluidSync
     get() = startupEntryPoint.userLocalSyncController().fluidSync
+
+  /** La consegna dell'app orologio: il lavoro d'invio e il «Riprova» della notifica la chiedono qui. */
+  override val watchDeliveryPhone: WatchDeliveryPhone
+    get() = startupEntryPoint.watchDeliveryPhone()
 
   /**
    * Attivo solo sul thread corrente durante l'installazione in quarantena di `FluidNotify` quando
@@ -160,6 +167,8 @@ open class ClassevivaExpressiveApp : Application(), Configuration.Provider, Flui
     // Ponte Wear OS: pubblica lezione, media, scadenze e bacheca per Tile e complicazioni; ritira
     // tutto all'uscita. Senza Play services o senza orologio non fa niente (errori assorbiti).
     startupEntryPoint.schoolWearPublisher().start(applicationScope)
+    // Segue un download dell'orologio finito ad app chiusa e chiede all'orologio la sua versione.
+    startupEntryPoint.watchDeliveryPhone().start()
     registerFeedbackDiagnosticsSection()
     // Integrazione Pampa Account (`:engine-account` + `:engine-sync`):
     // - su uscita remota dall'Account Pampa ripulisce il registro locale di sync senza toccare Classeviva;

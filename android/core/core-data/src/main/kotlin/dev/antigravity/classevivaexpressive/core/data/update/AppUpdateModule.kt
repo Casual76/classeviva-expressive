@@ -7,6 +7,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.antigravity.fluidengine.foundation.AppUpdater
+import dev.antigravity.fluidengine.foundation.UpdateChannel
 import dev.antigravity.fluidengine.net.EngineHttp
 import dev.antigravity.fluidengine.update.AndroidAppUpdateInstaller
 import dev.antigravity.fluidengine.update.EngineAppUpdater
@@ -16,6 +17,15 @@ import javax.inject.Singleton
 /** Il manifest delle release: lo stesso file che pubblica lo store, nel repository dell'app. */
 internal const val ClassevivaManifestUrl =
   "https://raw.githubusercontent.com/Casual76/classeviva-expressive/main/manifest.json"
+
+/**
+ * La linea di rilascio che l'app segue per i propri aggiornamenti, e che segue anche l'app orologio (la consegna dal
+ * telefono legge la stessa). Oggi nessuna impostazione la cambia: e' la stabile, come il controllore dell'interfaccia
+ * aveva gia' di serie. Quando arrivera' un selettore, cambiera' qui per tutti e due.
+ */
+object ClassevivaUpdateChannel {
+  val current: UpdateChannel get() = UpdateChannel.STABLE
+}
 
 /**
  * L'aggiornamento dall'app: controllo del manifest, download e installazione sono dell'engine

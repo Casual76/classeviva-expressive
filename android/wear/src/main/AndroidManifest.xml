@@ -4,8 +4,17 @@
   <uses-feature android:name="android.hardware.type.watch" />
 
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- La notifica dell'aggiornamento dell'app (ricezione, conferma di Android, «Riprova»). -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!--
+    Gli aggiornamenti dell'app arrivano dal telefono e si installano con PackageInstaller: REQUEST_INSTALL_PACKAGES e
+    INTERNET (per l'aggiornamento da solo, col telefono assente) li porta :engine-update attraverso :wear-delivery.
+    Wear OS non ha la schermata «Installa app sconosciute»: il permesso lo concede la prima installazione dal telefono
+    (`appops set … REQUEST_INSTALL_PACKAGES allow`).
+  -->
 
   <application
+    android:name=".ClassevivaWearApp"
     android:allowBackup="false"
     android:icon="@drawable/ic_wear_launcher"
     android:roundIcon="@drawable/ic_wear_launcher"
@@ -17,6 +26,15 @@
     <meta-data
       android:name="com.google.android.wearable.standalone"
       android:value="false" />
+
+    <!--
+      Il segno dell'APK dell'orologio (SchoolWearDelivery.WatchApkMarker): telefono e orologio hanno lo stesso
+      applicationId e la stessa firma, e la verifica dell'APK (:wear-delivery) rifiuta un file senza questo segno, cosi'
+      il telefono non puo' mandare se stesso all'orologio.
+    -->
+    <meta-data
+      android:name="dev.antigravity.classevivaexpressive.WEAR_APK"
+      android:value="true" />
 
     <activity
       android:name=".MainActivity"
@@ -36,7 +54,10 @@
       </intent-filter>
     </activity>
 
-    <!-- Il ponte col telefono: stati e ricevute arrivano anche ad app chiusa. -->
+    <!--
+      Il ponte col telefono: stati e ricevute arrivano anche ad app chiusa. Sotto /classeviva/watch-delivery
+      (SchoolWearDelivery.PathPrefix) i messaggi e il canale dell'APK degli aggiornamenti dell'app.
+    -->
     <service
       android:name=".WatchWearListenerService"
       android:exported="true">
@@ -47,7 +68,38 @@
           android:host="*"
           android:pathPrefix="/fluid-wear" />
       </intent-filter>
+      <intent-filter>
+        <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+        <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+        <data
+          android:scheme="wear"
+          android:host="*"
+          android:pathPrefix="/classeviva/watch-delivery" />
+      </intent-filter>
     </service>
+
+    <!-- L'installazione degli aggiornamenti (:wear-delivery, pacchetto watch): solo dal sistema e dall'app. -->
+    <receiver
+      android:name="dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchInstallResultReceiver"
+      android:exported="false" />
+    <receiver
+      android:name="dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchUpdateActionReceiver"
+      android:exported="false" />
+    <receiver
+      android:name="dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchPackageReplacedReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+    <!-- La conferma di Android, riaperta dalla notifica o dall'app: si apre, passa la conferma e si chiude. -->
+    <activity
+      android:name="dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchInstallConfirmationActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
     <!-- Tile -->
     <service

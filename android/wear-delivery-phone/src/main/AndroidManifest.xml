@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!--
+    La prima installazione dell'app orologio dal telefono (adb/WatchAdbInstaller): trovare l'orologio sulla rete con
+    mDNS (molti telefoni scartano i pacchetti multicast senza il lucchetto del Wi-Fi) e parlargli via TCP.
+  -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+  <application>
+    <!-- Il tasto «Riprova» della notifica dell'aggiornamento dell'orologio: solo dal PendingIntent dell'app. -->
+    <receiver
+      android:name=".WatchDeliveryRetryReceiver"
+      android:exported="false" />
+  </application>
+</manifest>

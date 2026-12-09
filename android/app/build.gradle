@@ -123,6 +123,8 @@ dependencies {
   implementation project(":engine-viewer-data")
   // Ponte Wear OS lato telefono: stati per Tile/complicazioni + eventi del polso con ricevuta.
   implementation project(":engine-wear-sync")
+  // La consegna dell'app orologio dal telefono: aggiornamenti via Data Layer e prima installazione via debug wireless.
+  implementation project(":wear-delivery-phone")
   implementation libs.play.services.wearable
 
   implementation platform(libs.compose.bom)

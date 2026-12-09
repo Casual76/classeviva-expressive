@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +49,9 @@ import androidx.wear.compose.material3.Text
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradeEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
+import dev.antigravity.classevivaexpressive.wear.delivery.WatchInstallStatus
+import dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchSelfInstaller
+import kotlinx.coroutines.flow.MutableStateFlow
 import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
 import dev.antigravity.fluidengine.wear.ambient.FluidAmbientState
 import dev.antigravity.fluidengine.wear.ambient.LocalFluidWearAmbient
@@ -79,8 +83,12 @@ private const val ClockTickMillis = 15_000L
  * l'avviso. In ambient mostra solo l'essenziale ([AmbientScreen]).
  */
 @Composable
-fun WearApp(bridge: WatchBridge, route: WearRoute, onNavigate: (WearRoute) -> Unit) {
+fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRoute, onNavigate: (WearRoute) -> Unit) {
   val statuses by bridge.sync.statuses.statuses.collectAsStateWithLifecycle()
+  val noUpdates = remember { MutableStateFlow<WatchInstallStatus?>(null) }
+  val updateStatus by (installer?.status ?: noUpdates).collectAsStateWithLifecycle()
+  val updateLine = WatchUpdateTexts.line(updateStatus, canRetry = installer?.canRetry == true)
+  var autoUpdate by remember { mutableStateOf(installer?.autoUpdate ?: true) }
   val deliveries by bridge.sync.outbox.deliveries.collectAsStateWithLifecycle()
   val snapshot = remember(statuses) { WearStateMapper.snapshot(statuses) }
   val ambient = LocalFluidWearAmbient.current
@@ -160,6 +168,17 @@ fun WearApp(bridge: WatchBridge, route: WearRoute, onNavigate: (WearRoute) -> Un
             refreshing = refreshing,
             onNavigate = onNavigate,
             onRefresh = onRefresh,
+            update = updateLine,
+            onUpdate = { installer?.confirmOrRetry() },
+            autoUpdate = if (installer != null) autoUpdate else null,
+            onAutoUpdate = {
+              installer?.let { updates ->
+                autoUpdate = !autoUpdate
+                updates.autoUpdate = autoUpdate
+                // Il telefono lo legge dal saluto: glielo si dice subito.
+                scope.launch { updates.announce() }
+              }
+            },
           )
           WearRoute.Schedule -> ScheduleScreen(snapshot = snapshot, onBack = { onNavigate(WearRoute.Home) })
           WearRoute.Tasks -> TasksScreen(
@@ -263,11 +282,17 @@ private fun HomeScreen(
   refreshing: Boolean,
   onNavigate: (WearRoute) -> Unit,
   onRefresh: () -> Unit,
+  update: WatchUpdateLine?,
+  onUpdate: () -> Unit,
+  autoUpdate: Boolean?,
+  onAutoUpdate: () -> Unit,
 ) {
   if (snapshot.isEmpty) {
     FluidWearList(title = "Classeviva") {
       noticeItem("Apri l’app sul telefono per sincronizzare orario, compiti e voti.")
+      updateItem(update, onUpdate)
       refreshItem(refreshing, onRefresh)
+      autoUpdateItem(autoUpdate, onAutoUpdate)
     }
     return
   }
@@ -275,6 +300,7 @@ private fun HomeScreen(
   Box(Modifier.fillMaxSize()) {
     FluidWearList(title = null) {
       item { HomeHeader(snapshot, nowMillis) }
+      updateItem(update, onUpdate)
       item {
         FluidWearListRow(
           title = "Orario",
@@ -309,6 +335,7 @@ private fun HomeScreen(
         }
       }
       refreshItem(refreshing, onRefresh)
+      autoUpdateItem(autoUpdate, onAutoUpdate)
     }
     if (ring != null) {
       FluidEdgeGlowRing(
@@ -318,6 +345,35 @@ private fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
       )
     }
+  }
+}
+
+/**
+ * La riga dell'aggiornamento dell'app ([WatchUpdateTexts]): c'e' solo mentre un aggiornamento arriva, aspetta la
+ * conferma o non e' riuscito. Il tocco riapre la conferma di Android o riprova con il file gia' verificato.
+ */
+private fun FluidWearListScope.updateItem(update: WatchUpdateLine?, onUpdate: () -> Unit) {
+  update ?: return
+  item {
+    FluidWearListRow(
+      title = update.title,
+      subtitle = update.subtitle,
+      onClick = if (update.actionable) onUpdate else null,
+      leading = { IconTile(Icons.Rounded.SystemUpdate) },
+    )
+  }
+}
+
+/** Gli aggiornamenti dell'app mandati dal telefono da soli: acceso di serie. Spento, l'orologio accetta solo quelli chiesti. */
+private fun FluidWearListScope.autoUpdateItem(enabled: Boolean?, onToggle: () -> Unit) {
+  enabled ?: return
+  item {
+    FluidWearListRow(
+      title = "Aggiornamenti automatici",
+      subtitle = if (enabled) "Attivi: arrivano dal telefono" else "Spenti: solo quelli chiesti dal telefono",
+      onClick = onToggle,
+      leading = { IconTile(Icons.Rounded.SystemUpdate, highlighted = enabled) },
+    )
   }
 }
 

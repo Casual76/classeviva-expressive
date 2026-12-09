@@ -11,6 +11,16 @@ dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
+    // libadb-android e il suo SPAKE2, pubblicati solo su JitPack (la prima installazione dell'app orologio dal
+    // telefono, `:wear-delivery-phone`). Esclusivo nei due sensi: quei due si cercano solo qui, e da JitPack non
+    // arriva nient'altro.
+    exclusiveContent {
+      forRepository { maven { url "https://jitpack.io" } }
+      filter {
+        includeModule("com.github.MuntashirAkon", "libadb-android")
+        includeGroup("com.github.MuntashirAkon.spake2-java")
+      }
+    }
   }
 }
 
@@ -18,6 +28,11 @@ rootProject.name = "Classeviva Expressive Native"
 
 include ":app"
 include ":wear"
+// La consegna dell'app orologio (manifest, verifica dell'APK, installazione sull'orologio) e il suo lato telefono
+// (invio via Data Layer, prima installazione via debug wireless): moduli che non conoscono Classeviva, pronti a
+// diventare un modulo dell'engine.
+include ":wear-delivery"
+include ":wear-delivery-phone"
 include ":core:core-domain"
 include ":core:core-designsystem"
 include ":core:core-database"
@@ -46,6 +61,7 @@ if (engineDir.exists()) {
    'engine-net',
    'engine-config',
    'engine-update',
+   'engine-transfer',
    'engine-widget',
    'engine-vault',
    'engine-ai',
