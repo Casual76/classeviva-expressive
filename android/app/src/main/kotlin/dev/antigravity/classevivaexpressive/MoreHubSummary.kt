@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.StudentIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdentity
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
@@ -67,7 +69,8 @@ data class MoreHubSummary(
   val professorsCount: Int = 0,
   /** «84/100» dall'ultimo punteggio, se c'e'. */
   val studentScoreLabel: String? = null,
-  val studentName: String = "",
+  /** Chi e' lo studente: lo stesso nome, le stesse iniziali e lo stesso colore delle Impostazioni. */
+  val student: StudentIdentity = studentIdentity(""),
   val schoolClass: String = "",
   val schoolYearLabel: String? = null,
   val isSyncHealthy: Boolean = true,
@@ -168,7 +171,7 @@ private fun minuteClock(): Flow<LocalDateTime> = flow {
 /** Tutti gli ingressi del riepilogo in un posto: l'aritmetica sotto non sa niente di flussi. */
 internal data class MoreHubInputs(
   val now: LocalDateTime = LocalDateTime.now(),
-  val studentName: String = "",
+  val student: StudentIdentity = studentIdentity(""),
   val schoolClass: String = "",
   val schoolYearLabel: String? = null,
   val syncStatus: SyncStatus = SyncStatus(),
@@ -206,7 +209,7 @@ internal fun buildMoreHubSummary(inputs: MoreHubInputs): MoreHubSummary {
     meetingsBadge = meetingsBadge(inputs.now, inputs.meetingBookings, inputs.meetingSlots),
     professorsCount = professorsCount(inputs.timetable, inputs.meetingTeachers),
     studentScoreLabel = inputs.studentScore?.let { "${it.score.roundToInt().coerceIn(0, 100)}/100" },
-    studentName = inputs.studentName,
+    student = inputs.student,
     schoolClass = inputs.schoolClass,
     schoolYearLabel = inputs.schoolYearLabel,
     isSyncHealthy = inputs.syncStatus.isHealthy(),

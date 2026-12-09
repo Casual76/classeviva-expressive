@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdentity
 import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
@@ -12,6 +14,7 @@ import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
 import dev.antigravity.fluidengine.storage.EngineSharedAppearance
 import dev.antigravity.classevivaexpressive.core.data.sync.AccountSyncScheduler
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncController
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
@@ -284,7 +287,7 @@ class MainViewModel private constructor(
       val profile = session?.profile
       MoreHubInputs(
         now = now,
-        studentName = profile?.let { "${it.name} ${it.surname}".trim() }.orEmpty(),
+        student = profile?.identity() ?: studentIdentity(""),
         schoolClass = profile?.schoolClass?.trim().orEmpty(),
         schoolYearLabel = year?.label,
         syncStatus = dashboard.syncStatus,
@@ -529,7 +532,7 @@ class MainViewModel private constructor(
         authRepository.login(username.trim(), password)
           .onSuccess { session ->
             authenticationSuccessVersion.value += 1
-            _pendingAuthConfirmation.value = session.profile.name
+            _pendingAuthConfirmation.value = session.profile.confirmationName()
           }
           .onFailure {
             authError.value = when (it.message) {
@@ -604,9 +607,12 @@ class MainViewModel private constructor(
     authError.value = outcome.message
     if (outcome == CieLoginOutcome.Success) {
       authenticationSuccessVersion.value += 1
-      _pendingAuthConfirmation.value = authRepository.session.value?.profile?.name.orEmpty()
+      _pendingAuthConfirmation.value = authRepository.session.value?.profile?.confirmationName().orEmpty()
     }
   }
+
+  /** Il nome nella conferma d'accesso: lo stesso delle Impostazioni e dell'hub «Altro»; vuoto se il profilo non ne ha. */
+  private fun StudentProfile.confirmationName(): String = identity().takeIf { it.hasName }?.displayName.orEmpty()
 
   fun consumeAuthConfirmation() {
     _pendingAuthConfirmation.value = null

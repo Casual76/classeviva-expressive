@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -449,6 +450,8 @@ fun HomeworkRoute(
       query = query,
       onQueryChange = { query = it },
       placement = FluidSearchPlacement.TopBar,
+      // Nel pannello stretto la lente: il campo aperto lasciava un vuoto per il titolo agganciato.
+      behavior = listPaneSearchBehavior(inPane, query),
       prompt = "Cerca compiti",
     ),
     isRefreshing = state.isRefreshing,

@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.lessons
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -593,6 +594,7 @@ fun ProfessorsRoute(
       query = query,
       onQueryChange = { query = it },
       placement = FluidSearchPlacement.TopBar,
+      behavior = listPaneSearchBehavior(inPane, query),
       prompt = "Cerca docenti o materie",
     ),
     isRefreshing = state.isRefreshing,

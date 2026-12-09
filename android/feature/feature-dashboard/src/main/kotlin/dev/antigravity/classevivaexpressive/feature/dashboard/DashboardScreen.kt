@@ -1,5 +1,13 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
+import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.IntState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,10 +40,14 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.material3.Text
@@ -522,7 +534,7 @@ fun DashboardRoute(
   }
   val kpis = remember(snapshot, today) { buildDashboardKpis(snapshot, today) }
 
-  val firstName = snapshot.profile.name.takeIf { it.isNotBlank() }?.split(" ")?.firstOrNull()?.lowercase()?.replaceFirstChar { it.titlecase() } ?: "Studente"
+  val firstName = snapshot.profile.identity().firstName
   val titleText = snapshot.headline.ifBlank { "Ciao, $firstName" }
   val titleFacets = remember(snapshot, today) { buildDashboardFacets(snapshot, today) }
   val subtitle = dashboardHeaderSubtitle(
@@ -537,6 +549,10 @@ fun DashboardRoute(
   var openedGrade by remember { mutableStateOf<Grade?>(null) }
   var gradeOrigin by remember { mutableStateOf<Rect?>(null) }
   val metrics = rememberFluidScreenMetrics()
+  // La lista della pagina: sul tablet la colonna piu' corta la legge per fermarsi sotto la barra in alto.
+  val listState = rememberLazyListState()
+  // Dove finisce la barra in alto col suo velo, nelle coordinate della lista (che cominciano sotto la barra).
+  val stickyTop = (FluidScreenDefaults.topOverlayInset() - FluidScreenDefaults.topBarHeight()).coerceAtLeast(0.dp)
   val openGrade: (Grade, Rect?) -> Unit = { grade, bounds ->
     gradeOrigin = bounds
     openedGrade = grade
@@ -582,6 +598,7 @@ fun DashboardRoute(
     isRefreshing = state.isRefreshing,
     onRefresh = viewModel::refresh,
     itemSpacing = 14.dp,
+    listState = listState,
   ) {
     if (snapshot.syncStatus.noticeMessage() != null) {
       item {
@@ -590,11 +607,13 @@ fun DashboardRoute(
     }
     val columns = metrics.columns()
     if (columns > 1) {
-      item(key = "dashboard:tablet") {
+      item(key = DashboardTabletKey) {
         DashboardTabletPanes(
           sections = sections,
           columns = columns,
           contentWidth = metrics.contentWidth,
+          listState = listState,
+          stickyTop = stickyTop,
           onOpenGrade = openGrade,
           onOpen = open,
         )
@@ -1277,19 +1296,31 @@ private fun DashboardTabletPanes(
   sections: DashboardSections,
   columns: Int,
   contentWidth: Dp,
+  listState: LazyListState,
+  stickyTop: Dp,
   onOpenGrade: (Grade, Rect?) -> Unit,
   onOpen: (DashboardTarget) -> Unit,
 ) {
   val fontScale = LocalDensity.current.fontScale
   val spacing = FluidColumnsDefaults.Spacing
   val rightWidth = if (contentWidth.isSpecified) (contentWidth - spacing) * (columns - 1) / columns else 0.dp
+  // Le altezze delle due colonne: la piu' corta resta in vista mentre la lunga scorre (vedi [stickyColumnShift]).
+  val leftHeight = remember { mutableIntStateOf(0) }
+  val rightHeight = remember { mutableIntStateOf(0) }
+  val stickyTopPx = with(LocalDensity.current) { stickyTop.toPx() }
 
   Row(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(spacing),
   ) {
+    // TalkBack legge una colonna intera e poi l'altra: senza gruppi l'ordine seguirebbe la posizione sullo schermo, e
+    // la colonna corta, spostata mentre la lunga scorre, si mescolerebbe all'altra.
     Column(
-      modifier = Modifier.weight(1f),
+      modifier = Modifier
+        .weight(1f)
+        .semantics { isTraversalGroup = true; traversalIndex = 0f }
+        .onSizeChanged { leftHeight.intValue = it.height }
+        .dashboardStickyColumn(listState, leftHeight, rightHeight, stickyTopPx),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       TodayHeroHost(sections = sections, onOpen = { onOpen(DashboardTarget.Lessons) })
@@ -1311,7 +1342,11 @@ private fun DashboardTabletPanes(
     }
 
     Column(
-      modifier = Modifier.weight((columns - 1).toFloat()),
+      modifier = Modifier
+        .weight((columns - 1).toFloat())
+        .semantics { isTraversalGroup = true; traversalIndex = 1f }
+        .onSizeChanged { rightHeight.intValue = it.height }
+        .dashboardStickyColumn(listState, rightHeight, leftHeight, stickyTopPx),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       DashboardSection(
@@ -1383,6 +1418,42 @@ private fun DashboardTabletPanes(
         upcoming(Modifier)
         board(Modifier)
       }
+    }
+  }
+}
+
+/** La chiave dell'elemento che tiene le due colonne del tablet: la colonna corta ci cerca la sua posizione. */
+private const val DashboardTabletKey = "dashboard:tablet"
+
+/**
+ * Sposta in giu' questa colonna, se e' la piu' corta delle due, quanto serve perche' a fine scorrimento non finisca
+ * sotto la barra in alto ([stickyColumnShift]). Letto in disegno dalla posizione della lista: niente ricomposizioni
+ * mentre si scorre, e lo spostamento e' quello dello stesso fotogramma. Lo spostamento di un `graphicsLayer` vale
+ * anche per il tocco e per TalkBack.
+ */
+private fun Modifier.dashboardStickyColumn(
+  listState: LazyListState,
+  ownHeight: IntState,
+  otherHeight: IntState,
+  stickyTopPx: Float,
+): Modifier = graphicsLayer {
+  val own = ownHeight.intValue
+  val other = otherHeight.intValue
+  translationY = if (own <= 0 || own >= other) {
+    0f
+  } else {
+    val info = listState.layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.key == DashboardTabletKey }
+    if (item == null) {
+      0f
+    } else {
+      stickyColumnShift(
+        columnTop = item.offset.toFloat(),
+        columnHeight = own.toFloat(),
+        rowHeight = other.toFloat(),
+        bandTop = stickyTopPx,
+        bandBottom = (info.viewportEndOffset - info.afterContentPadding).toFloat(),
+      )
     }
   }
 }

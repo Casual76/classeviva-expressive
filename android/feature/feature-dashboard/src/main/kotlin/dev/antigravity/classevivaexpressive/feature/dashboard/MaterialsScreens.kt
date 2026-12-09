@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -401,6 +402,7 @@ fun MaterialsRoute(
       query = query,
       onQueryChange = { query = it },
       placement = FluidSearchPlacement.TopBar,
+      behavior = listPaneSearchBehavior(inPane, query),
       prompt = "Cerca materiali",
     ),
     isRefreshing = state.refreshing,

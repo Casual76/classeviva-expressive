@@ -1,10 +1,12 @@
 package dev.antigravity.classevivaexpressive
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.StudentAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbientSurface
 import dev.antigravity.fluidengine.ui.fluid.fluidReadingWidth
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
-import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidGauge
 import dev.antigravity.fluidengine.ui.fluid.FluidGaugeStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
@@ -600,9 +602,8 @@ fun MainApp(
                       studentId = uiState.session?.studentId.orEmpty(),
                       schoolYearId = selectedSchoolYear?.id,
                       schoolYearLabel = selectedSchoolYear?.label,
-                      studentName = uiState.session?.profile
-                        ?.let { profile -> "${profile.name} ${profile.surname}".trim() }
-                        ?.takeIf(String::isNotBlank),
+                      // Lo stesso nome delle Impostazioni e dell'hub «Altro» (vedi `studentIdentity`).
+                      studentName = uiState.session?.profile?.identity()?.takeIf { it.hasName }?.displayName,
                       schoolClass = uiState.session?.profile?.schoolClass?.takeIf(String::isNotBlank),
                       tabBadges = tabBadges,
                       moreHubSummary = viewModel.moreHubSummary,
@@ -1089,7 +1090,9 @@ internal fun TopLevelNavigationSuite(
         }
         // Su uno schermo largo la barra resta compatta e centrata (stile dock) anziche'
         // schiacciata sulla colonna sinistra, lasciando respiro ai margini e all'orb di Aria a destra.
-        .widthIn(max = 500.dp)
+        // Sopra una pagina a tre colonne sta dentro quella di mezzo: piu' larga, sporgeva nel bordo
+        // delle colonne ai lati (la card «Prossima scadenza» della Home, Tab S9).
+        .widthIn(max = floatingTabBarMaxWidth(maxWidth, density.fontScale))
         .navigationBarsPadding()
         .padding(
           horizontal = FluidFloatingTabBarDefaults.HorizontalMargin,
@@ -1195,7 +1198,7 @@ private fun TopLevelNavigationSuitePreview() {
             meetingsBadge = "Gio 15:30",
             professorsCount = 11,
             studentScoreLabel = "84/100",
-            studentName = "Studente Esempio",
+            student = studentIdentity("Studente", "Esempio"),
             schoolClass = "4F",
             schoolYearLabel = "2026/27",
           ),
@@ -2679,7 +2682,9 @@ private fun MoreHubProfileSection(
   onOpenBugReport: () -> Unit,
   onOpenAssistant: (() -> Unit)?,
 ) {
-  val name = summary.studentName.ifBlank { "Studente" }
+  // Nome, iniziali e colore da `studentIdentity`, come nelle Impostazioni: prima qui c'era «ALESSIO PAMPALONI» con
+  // «AP» verde e la' «ALESSIO» con «A» verde acqua.
+  val student = summary.student
   val details = listOfNotNull(
     summary.schoolClass.takeIf(String::isNotBlank)?.let { "Classe $it" },
     summary.schoolYearLabel?.takeIf(String::isNotBlank),
@@ -2691,13 +2696,13 @@ private fun MoreHubProfileSection(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        FluidAvatar(name = name)
+        StudentAvatar(student)
         Column(
           modifier = Modifier.weight(1f),
           verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
           Text(
-            text = name,
+            text = student.displayName,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,

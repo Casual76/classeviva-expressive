@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -455,6 +456,9 @@ fun CommunicationsRoute(
             query = if (selectedTab == TAB_BOARD) boardQuery else noteQuery,
             onQueryChange = { if (selectedTab == TAB_BOARD) boardQuery = it else noteQuery = it },
             placement = FluidSearchPlacement.TopBar,
+            // Nel pannello stretto accanto alla circolare la lente: il campo aperto lasciava un vuoto per il titolo
+            // agganciato prima del pallino della sincronizzazione.
+            behavior = listPaneSearchBehavior(isTwoPane, if (selectedTab == TAB_BOARD) boardQuery else noteQuery),
             prompt = if (selectedTab == TAB_BOARD) "Cerca circolari" else "Cerca note",
           ),
           isRefreshing = state.isRefreshing,

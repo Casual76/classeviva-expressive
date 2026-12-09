@@ -1,5 +1,8 @@
 package dev.antigravity.classevivaexpressive.feature.settings
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.StudentAvatar
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import android.Manifest
@@ -195,7 +198,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradePill
-import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassBadge
 import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
@@ -931,7 +933,8 @@ fun SettingsRoute(
     ) {
       if (section == null) {
         item(key = "settings:profile") {
-          val profileName = state.session?.profile?.name?.takeIf(String::isNotBlank) ?: "Studente"
+          // Nome intero, iniziali e colore da `studentIdentity`, come nell'hub «Altro»: qui c'era solo il nome.
+          val student = state.session?.profile?.identity() ?: studentIdentity("")
           // Il pallino da solo quando va tutto bene (TalkBack lo legge); la parola quando c'e' qualcosa da sapere o
           // quando il testo grande lo manda comunque sotto il nome.
           val sessionDot: @Composable () -> Unit = {
@@ -939,9 +942,9 @@ fun SettingsRoute(
           }
           FluidListGroup(glass = true) {
             FluidListRow(
-              title = profileName,
+              title = student.displayName,
               subtitle = profileSubtitle(state.session?.profile?.schoolClass, state.selectedSchoolYear.label),
-              leading = { FluidAvatar(name = profileName, size = 44.dp) },
+              leading = { StudentAvatar(student, size = 44.dp) },
               leadingTile = false,
               labels = if (largeText) sessionDot else null,
               badge = if (largeText) null else sessionDot,

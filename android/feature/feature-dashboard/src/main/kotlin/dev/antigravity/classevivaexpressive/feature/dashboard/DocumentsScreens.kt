@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -426,6 +427,7 @@ fun DocumentsRoute(
       query = query,
       onQueryChange = { query = it },
       placement = FluidSearchPlacement.TopBar,
+      behavior = listPaneSearchBehavior(inPane, query),
       prompt = "Cerca documenti e libri",
     ),
     isRefreshing = state.refreshing,

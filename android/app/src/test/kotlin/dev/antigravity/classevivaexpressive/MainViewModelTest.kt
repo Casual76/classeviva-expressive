@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdentity
 import android.os.SystemClock
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.data.sync.AccountSyncScheduler
@@ -669,6 +670,23 @@ class MainViewModelTest {
     }
   }
 
+  @Test fun authConfirmationShowsTheSameNameAsTheRestOfTheApp() = runTest {
+    // Il registro da' il nome in maiuscolo: la conferma d'accesso usa lo stesso nome intero delle Impostazioni e
+    // dell'hub «Altro» («Mario Rossi»), non «MARIO».
+    val auth = FakeAuthRepository()
+    auth.loginGate = CompletableDeferred(
+      Result.success(session().copy(profile = StudentProfile(name = "MARIO", surname = "ROSSI"))),
+    )
+    val model = mainViewModel(auth)
+
+    model.pendingAuthConfirmation.test {
+      assertEquals(null, awaitItem())
+      model.login("studente", "synthetic-pass")
+      assertEquals("Mario Rossi", awaitItem())
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
   private fun mainViewModel(
     auth: FakeAuthRepository,
     settings: FakeSettingsRepository = FakeSettingsRepository(AppSettings()),
@@ -800,7 +818,7 @@ class MainViewModelTest {
         meetingsBadge = "Gio 15:30",
         professorsCount = 2,
         studentScoreLabel = "84/100",
-        studentName = "Mario Rossi",
+        student = studentIdentity("Mario", "Rossi"),
         schoolClass = "4F",
         schoolYearLabel = "2026/27",
         isSyncHealthy = true,
@@ -836,7 +854,7 @@ class MainViewModelTest {
     assertEquals(null, summary.nextHomeworkSubject)
     assertEquals(0, summary.materialsCount)
     assertEquals(1, summary.unreadNotesCount)
-    assertEquals("Studente", summary.studentName)
+    assertEquals("Studente", summary.student.displayName)
     assertEquals(true, summary.isSyncHealthy)
 
     dashboard.publish(SyncStatus(state = SyncState.ERROR, message = "offline"))
