@@ -5,8 +5,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import io.mockk.every
 import io.mockk.mockk
@@ -34,7 +32,6 @@ class ProfessorsViewModelTest {
   private val lessonsRepository = mockk<LessonsRepository>(relaxed = true)
   private val gradesRepository = mockk<GradesRepository>(relaxed = true)
   private val materialsRepository = mockk<MaterialsRepository>(relaxed = true)
-  private val meetingsRepository = mockk<MeetingsRepository>(relaxed = true)
 
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
@@ -60,12 +57,11 @@ class ProfessorsViewModelTest {
   @After fun tearDown() { Dispatchers.resetMain() }
 
   private fun buildViewModel() =
-    ProfessorsViewModel(lessonsRepository, gradesRepository, materialsRepository, meetingsRepository)
+    ProfessorsViewModel(lessonsRepository, gradesRepository, materialsRepository)
 
   @Test
   fun failingAccessorySources_doNotBlockProfessors() = runTest {
     every { materialsRepository.observeMaterials() } returns flow { throw IOException("offline") }
-    every { meetingsRepository.observeMeetingTeachers() } returns flow { throw IOException("gateway") }
 
     buildViewModel().state.test {
       var state = awaitItem()
@@ -73,23 +69,7 @@ class ProfessorsViewModelTest {
       assertEquals(listOf("ROSSI MARIO"), state.professors.map { it.teacherName })
       val links = state.linksFor("ROSSI MARIO")
       assertTrue(links.materials.isEmpty())
-      assertNull(links.meetingTeacher)
       assertEquals(ProfessorRecentLessonsLimit, links.recentLessons.size)
-      cancelAndIgnoreRemainingEvents()
-    }
-  }
-
-  @Test
-  fun meetingTeacher_isLinkedToProfessor() = runTest {
-    every { materialsRepository.observeMaterials() } returns flowOf(emptyList())
-    every { meetingsRepository.observeMeetingTeachers() } returns flowOf(
-      listOf(MeetingTeacher(id = "t9", name = "Rossi Mario", subject = "Matematica")),
-    )
-
-    buildViewModel().state.test {
-      var state = awaitItem()
-      while (state.linksFor("ROSSI MARIO").meetingTeacher == null) state = awaitItem()
-      assertEquals("t9", state.linksFor("ROSSI MARIO").meetingTeacher?.id)
       cancelAndIgnoreRemainingEvents()
     }
   }

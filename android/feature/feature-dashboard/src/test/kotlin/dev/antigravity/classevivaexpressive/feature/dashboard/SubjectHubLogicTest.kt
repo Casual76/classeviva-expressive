@@ -7,7 +7,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import java.time.LocalDate
@@ -61,7 +60,6 @@ class SubjectHubLogicTest {
         material("m2", teacherName = "Altro", folder = "Matematica - esercizi", sharedAt = "2026-03-03"),
         material("m3", teacherName = "Altro", folder = "Inglese", sharedAt = "2026-03-04"),
       ),
-      meetingTeachers = listOf(MeetingTeacher("t1", "Rossi Mario", "Matematica")),
       subjects = listOf(Subject(id = "s", description = "MATEMATICA", order = 1, teachers = listOf("ROSSI MARIO"))),
       goals = listOf(SubjectGoal(studentId = "me", subject = "MATEMATICA", targetAverage = 7.5)),
       today = today,
@@ -76,7 +74,6 @@ class SubjectHubLogicTest {
     assertEquals(listOf("l1", "l3"), hub.recentTopics.map { it.id })
     assertEquals(listOf("m2", "m1"), hub.materials.map { it.id })
     assertEquals(listOf("ROSSI MARIO"), hub.teacherNames)
-    assertEquals("t1", hub.meetingTeacher?.id)
     assertEquals(2, hub.trend.size)
     assertEquals(6.0, hub.trend.first().average, 0.001)
     assertEquals(7.0, hub.trend.last().average, 0.001)
@@ -87,12 +84,11 @@ class SubjectHubLogicTest {
     val hub = buildSubjectHub(
       subjectKey = "x:astronomia",
       grades = emptyList(), lessons = emptyList(), homeworks = emptyList(), agenda = emptyList(),
-      materials = emptyList(), meetingTeachers = emptyList(), subjects = emptyList(), goals = emptyList(), today = today,
+      materials = emptyList(), subjects = emptyList(), goals = emptyList(), today = today,
     )
     assertTrue(hub.isEmpty)
     assertNull(hub.average)
     assertEquals("Astronomia", hub.title)
-    assertNull(hub.meetingTeacher)
   }
 
   @Test

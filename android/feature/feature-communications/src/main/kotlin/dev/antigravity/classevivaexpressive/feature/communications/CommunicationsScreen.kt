@@ -33,6 +33,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -60,6 +67,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetai
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
+import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
@@ -114,6 +123,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Campaign
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
+import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
 import dev.antigravity.fluidengine.ui.fluid.icons.Event
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -750,7 +760,7 @@ private fun rowTitle(text: String, unread: Boolean): AnnotatedString =
  * Una circolare nell'elenco, letta come una mail: data (e mittente, se distingue), titolo, due righe
  * di anteprima. Il pallino primario dice «non letta»; il badge ambra solo cosa la circolare chiede di
  * fare; la pillola graffetta apre subito il primo allegato. Scorrendo a destra si segna letta (o si
- * conferma la lettura, se il registro la chiede), a sinistra si condivide.
+ * firma, se la circolare chiede una firma ancora aperta), a sinistra si condivide.
  */
 @Composable
 private fun CommunicationRow(
@@ -777,8 +787,10 @@ private fun CommunicationRow(
   val scheme = MaterialTheme.colorScheme
   val startAction = when {
     selecting -> null
-    unread && communication.needsAck -> FluidSwipeAction(
-      label = "Conferma lettura",
+    // Firmare e' una risposta alla scuola, non una conferma di lettura: lo scorrimento la offre
+    // finche' la firma e' aperta, anche a circolare letta (stessa regola del badge).
+    communication.signPending() -> FluidSwipeAction(
+      label = "Firma",
       icon = FluidIcons.Edit,
       color = scheme.tertiary,
       onAction = onAcknowledge,
@@ -974,14 +986,15 @@ private fun CommunicationDetailContent(
   // La bozza vive nel ViewModel, per circolare: il passaggio fra pop-up e pannello non la perde piu'.
   val replyDraft = detail.replyText ?: state.replyDrafts[communication.id].orEmpty()
   var replyError by remember(communication.id) { mutableStateOf<String?>(null) }
-  var pendingAction by remember(communication.id) { mutableStateOf<NoticeboardActionType?>(null) }
+  // Quale tasto sta lavorando: la richiesta e la risposta («join:false»), per dare l'attesa al tasto giusto.
+  var pendingAnswer by remember(communication.id) { mutableStateOf<String?>(null) }
   LaunchedEffect(isSubmittingAction) {
-    if (!isSubmittingAction) pendingAction = null
+    if (!isSubmittingAction) pendingAnswer = null
   }
   val allowLeaving = LocalAllowAppLeaving.current
   val attachments = remember(communication) { communication.allAttachments() }
   val canReply = shouldShowReplyComposer(detail)
-  val showAck = shouldShowAcknowledgeAction(detail)
+  val showSign = shouldShowAcknowledgeAction(detail)
   val showJoin = shouldShowJoinAction(detail)
   val showUpload = shouldShowUploadAction(detail)
   val awaitingReply = canReply && detail.replyText == null
@@ -1004,20 +1017,25 @@ private fun CommunicationDetailContent(
       CommunicationActionBanner(
         label = bannerLabel,
         detail = detail,
-        showAck = showAck,
+        showSign = showSign,
         showJoin = showJoin,
         showUpload = showUpload,
         awaitingReply = awaitingReply,
-        isSubmitting = isSubmittingAction,
-        pendingAction = pendingAction,
+        // Finche' la lettura vera non arriva la risposta salvata su ClasseViva non si sa: si aspetta.
+        isSubmitting = isSubmittingAction || state.isLoadingDetail,
+        pendingAnswer = pendingAnswer,
         inPane = inPane,
-        onAcknowledge = {
-          pendingAction = NoticeboardActionType.ACKNOWLEDGE
-          viewModel.acknowledge(detail, onSent)
+        onSign = { accept ->
+          if (!isSubmittingAction && !state.isLoadingDetail) {
+            pendingAnswer = answerKey(NoticeboardActionType.ACKNOWLEDGE, accept)
+            viewModel.acknowledge(detail, accept, onSent)
+          }
         },
-        onJoin = {
-          pendingAction = NoticeboardActionType.JOIN
-          viewModel.join(detail, onSent)
+        onJoin = { accept ->
+          if (!isSubmittingAction && !state.isLoadingDetail) {
+            pendingAnswer = answerKey(NoticeboardActionType.JOIN, accept)
+            viewModel.join(detail, accept, onSent)
+          }
         },
         onUpload = { onUpload(detail) },
       )
@@ -1069,7 +1087,7 @@ private fun CommunicationDetailContent(
       FluidDropletActionButton(
         label = if (detail.replyText != null) "Risposta già inviata" else "Invia risposta",
         pendingLabel = "Invio…",
-        state = if (isSubmittingAction && pendingAction == NoticeboardActionType.REPLY) {
+        state = if (isSubmittingAction && pendingAnswer == ReplyPendingKey) {
           FluidActionState.Working()
         } else {
           FluidActionState.Idle
@@ -1078,13 +1096,13 @@ private fun CommunicationDetailContent(
           if (replyDraft.isBlank()) {
             replyError = "Scrivi una risposta prima di inviarla."
           } else {
-            pendingAction = NoticeboardActionType.REPLY
+            pendingAnswer = ReplyPendingKey
             viewModel.reply(detail, replyDraft, onSent)
           }
         },
         icon = FluidIcons.Send,
         enabled = detail.replyText == null &&
-          (!isSubmittingAction || pendingAction == NoticeboardActionType.REPLY),
+          (!isSubmittingAction || pendingAnswer == ReplyPendingKey),
         modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
         style = FluidGlassButtonStyle.Filled(
           MaterialTheme.colorScheme.secondaryContainer,
@@ -1124,68 +1142,79 @@ private fun CommunicationDetailHeader(communication: Communication, inPane: Bool
   }
 }
 
-/** Cosa chiede la circolare, con i tasti per farlo, prima del testo. */
+private fun answerKey(type: NoticeboardActionType, accept: Boolean) = "${type.name}:$accept"
+
+/** Il tasto «Invia risposta» che sta lavorando. */
+private const val ReplyPendingKey = "REPLY"
+
+/**
+ * Cosa chiede la circolare, con i tasti per farlo, prima del testo.
+ *
+ * Firma e adesione si accettano o si rifiutano, come su ClasseViva: finche' non c'e' una risposta ci
+ * sono i due tasti; data la risposta, la scheda la dice e lascia cambiarla con un tasto solo.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CommunicationActionBanner(
   label: String,
   detail: CommunicationDetail,
-  showAck: Boolean,
+  showSign: Boolean,
   showJoin: Boolean,
   showUpload: Boolean,
   awaitingReply: Boolean,
   isSubmitting: Boolean,
-  pendingAction: NoticeboardActionType?,
+  pendingAnswer: String?,
   inPane: Boolean,
-  onAcknowledge: () -> Unit,
-  onJoin: () -> Unit,
+  onSign: (Boolean) -> Unit,
+  onJoin: (Boolean) -> Unit,
   onUpload: () -> Unit,
 ) {
-  val actionStyle = FluidGlassButtonStyle.Filled(
-    MaterialTheme.colorScheme.secondaryContainer,
-    MaterialTheme.colorScheme.onSecondaryContainer,
-  )
-  fun actionState(action: NoticeboardActionType): FluidActionState =
-    if (isSubmitting && pendingAction == action) FluidActionState.Working() else FluidActionState.Idle
-
+  val communication = detail.communication
   FluidCard(highlighted = true, glass = inPane, animatePress = false) {
     Column(
       modifier = Modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
+      // A capo invece che schiacciata: col testo al 200% il badge e la frase non stanno su una riga.
+      FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        FluidStatusBadge(label = label, tone = FluidTone.Warning)
+        FluidStatusBadge(
+          label = label,
+          tone = if (label == AnsweredLabel) FluidTone.Success else FluidTone.Warning,
+        )
         Text(
           text = "Richiesta della scuola",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.weight(1f),
         )
       }
-      if (showAck) {
-        FluidDropletActionButton(
-          label = "Conferma lettura",
-          pendingLabel = "Invio…",
-          state = actionState(NoticeboardActionType.ACKNOWLEDGE),
-          onClick = onAcknowledge,
-          icon = FluidIcons.Edit,
-          enabled = !isSubmitting || pendingAction == NoticeboardActionType.ACKNOWLEDGE,
-          modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
-          style = actionStyle,
+      if (showSign) {
+        NoticeboardAnswerRequest(
+          request = signRequestText(communication.signReply),
+          reply = communication.signReply,
+          acceptLabel = "Firma",
+          declineLabel = "Rifiuta la firma",
+          acceptIcon = FluidIcons.Edit,
+          type = NoticeboardActionType.ACKNOWLEDGE,
+          isSubmitting = isSubmitting,
+          pendingAnswer = pendingAnswer,
+          onAnswer = onSign,
         )
       }
+      if (showSign && showJoin) FluidListDivider()
       if (showJoin) {
-        FluidDropletActionButton(
-          label = "Aderisci",
-          pendingLabel = "Invio…",
-          state = actionState(NoticeboardActionType.JOIN),
-          onClick = onJoin,
-          icon = FluidIcons.Check,
-          enabled = !isSubmitting || pendingAction == NoticeboardActionType.JOIN,
-          modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
-          style = actionStyle,
+        NoticeboardAnswerRequest(
+          request = joinRequestText(communication.joinReply),
+          reply = communication.joinReply,
+          acceptLabel = "Aderisci",
+          declineLabel = "Non aderire",
+          acceptIcon = FluidIcons.Check,
+          type = NoticeboardActionType.JOIN,
+          isSubmitting = isSubmitting,
+          pendingAnswer = pendingAnswer,
+          onAnswer = onJoin,
         )
       }
       if (showUpload) {
@@ -1207,6 +1236,97 @@ private fun CommunicationActionBanner(
       }
     }
   }
+}
+
+/**
+ * Una richiesta che si accetta o si rifiuta. Senza risposta: il «si'» a goccia e il «no» accanto
+ * (uno sotto l'altro, cosi' reggono il testo al 200% e le lingue lunghe). Con la risposta: la frase
+ * che la dice e un tasto per cambiarla.
+ */
+@Composable
+private fun NoticeboardAnswerRequest(
+  request: String,
+  reply: NoticeboardReply?,
+  acceptLabel: String,
+  declineLabel: String,
+  acceptIcon: ImageVector,
+  type: NoticeboardActionType,
+  isSubmitting: Boolean,
+  pendingAnswer: String?,
+  onAnswer: (Boolean) -> Unit,
+) {
+  val acceptKey = answerKey(type, accept = true)
+  val declineKey = answerKey(type, accept = false)
+  fun working(key: String) = isSubmitting && pendingAnswer == key
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = request,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    when (reply) {
+      NoticeboardReply.YES, NoticeboardReply.NO -> {
+        val accept = reply == NoticeboardReply.NO
+        val key = if (accept) acceptKey else declineKey
+        FluidButton(
+          text = if (working(key)) "Invio…" else if (accept) acceptLabel else declineLabel,
+          onClick = { onAnswer(accept) },
+          // Il tasto che lavora non si spegne: lo spinner basta a fermare i tocchi.
+          enabled = !isSubmitting || working(key),
+          loading = working(key),
+          style = FluidButtonStyle.Tinted,
+          fillWidth = true,
+          modifier = Modifier.sendingSemantics(working(key)),
+        )
+      }
+      NoticeboardReply.PENDING, null -> {
+        FluidDropletActionButton(
+          label = acceptLabel,
+          pendingLabel = "Invio…",
+          state = if (working(acceptKey)) FluidActionState.Working() else FluidActionState.Idle,
+          onClick = { onAnswer(true) },
+          icon = acceptIcon,
+          enabled = !isSubmitting || pendingAnswer == acceptKey,
+          modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
+          style = FluidGlassButtonStyle.Filled(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+          ),
+        )
+        FluidButton(
+          text = if (working(declineKey)) "Invio…" else declineLabel,
+          onClick = { onAnswer(false) },
+          enabled = !isSubmitting || working(declineKey),
+          loading = working(declineKey),
+          style = FluidButtonStyle.Tinted,
+          fillWidth = true,
+          leading = { FluidIcon(FluidIcons.Close, contentDescription = null) },
+          modifier = Modifier.sendingSemantics(working(declineKey)),
+        )
+      }
+    }
+  }
+}
+
+/** Mentre la risposta parte, TalkBack lo dice da solo (il tasto a goccia lo fa gia'). */
+private fun Modifier.sendingSemantics(sending: Boolean): Modifier =
+  if (!sending) this else semantics {
+    liveRegion = LiveRegionMode.Polite
+    stateDescription = "Invio in corso"
+  }
+
+/** La frase della firma, secondo la risposta. */
+internal fun signRequestText(reply: NoticeboardReply?): String = when (reply) {
+  NoticeboardReply.YES -> "Hai firmato la circolare."
+  NoticeboardReply.NO -> "Hai rifiutato la firma."
+  NoticeboardReply.PENDING, null -> "La scuola chiede la tua firma."
+}
+
+/** La frase dell'adesione, secondo la risposta. */
+internal fun joinRequestText(reply: NoticeboardReply?): String = when (reply) {
+  NoticeboardReply.YES -> "Hai aderito."
+  NoticeboardReply.NO -> "Hai indicato che non aderisci."
+  NoticeboardReply.PENDING, null -> "La scuola chiede se aderisci."
 }
 
 /**
@@ -1429,21 +1549,29 @@ private fun NoteDetailHeader(note: Note) {
  * Il nome della richiesta per il banner del dettaglio, deciso con le stesse euristiche dei tasti:
  * se nessun tasto comparirebbe, niente banner.
  */
+/** L'etichetta della scheda quando le richieste che si accettano o si rifiutano hanno gia' una risposta. */
+internal const val AnsweredLabel = "Risposta data"
+
+private fun NoticeboardReply?.isAnswered() = this == NoticeboardReply.YES || this == NoticeboardReply.NO
+
 internal fun detailActionLabel(detail: CommunicationDetail): String? = when {
-  shouldShowAcknowledgeAction(detail) -> "Da firmare"
+  shouldShowAcknowledgeAction(detail) && !detail.communication.signReply.isAnswered() -> "Da firmare"
   shouldShowReplyComposer(detail) && detail.replyText == null -> "Rispondi"
-  shouldShowJoinAction(detail) -> "Aderisci"
+  shouldShowJoinAction(detail) && !detail.communication.joinReply.isAnswered() -> "Adesione"
   shouldShowUploadAction(detail) -> "Carica file"
+  shouldShowAcknowledgeAction(detail) || shouldShowJoinAction(detail) -> AnsweredLabel
   else -> null
 }
 
-internal fun shouldShowAcknowledgeAction(detail: CommunicationDetail): Boolean {
-  if (detail.communication.read) return false
-  val parsedTypes = detail.actions.map { it.type }.toSet()
-  return NoticeboardActionType.ACKNOWLEDGE in parsedTypes ||
-    detail.communication.needsAck ||
+/**
+ * La circolare chiede la firma (`needSign`). La scheda resta anche a circolare letta e a firma data:
+ * dice la risposta e lascia cambiarla. Prima spariva appena la circolare era letta, e aprirla la
+ * segnava letta: la richiesta non si vedeva mai.
+ */
+internal fun shouldShowAcknowledgeAction(detail: CommunicationDetail): Boolean =
+  detail.communication.needsAck ||
+    detail.actions.any { it.type == NoticeboardActionType.ACKNOWLEDGE } ||
     !detail.acknowledgeUrl.isNullOrBlank()
-}
 
 internal fun shouldShowReplyComposer(detail: CommunicationDetail): Boolean {
   if (detail.replyText != null) return true

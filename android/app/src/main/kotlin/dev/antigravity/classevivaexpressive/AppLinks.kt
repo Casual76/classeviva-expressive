@@ -49,7 +49,6 @@ internal fun resolveAppLink(rawUri: String): AppLink? = runCatching {
     "/notes" -> route(NotesRoute, "noteId", "categoryCode")
     "/absences" -> route("absences", "absenceId")
     "/lessons" -> "lessons"
-    "/meetings" -> "meetings"
     "/settings" -> "settings"
     "/assistant" -> value("conversationId")?.let { "assistant/${encodeAppLinkArgument(it)}" } ?: "assistant"
     "/analytics" -> AnalyticsRouteName

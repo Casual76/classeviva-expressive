@@ -101,13 +101,9 @@ class CapabilityResolverTest {
   }
 
   @Test
-  fun meetingsFeature_isPortalMode() = runTest {
-    val resolver = buildResolver()
-
-    val capability = resolver.observeCapability(RegistroFeature.MEETINGS).first()
-
-    assertEquals(FeatureCapabilityMode.DIRECT_PORTAL, capability.mode)
-    assertTrue(capability.enabled)
+  fun meetingsFeature_isGone() = runTest {
+    // Tolti dall'app (14/12): nessuna funzione «colloqui» nella matrice.
+    assertTrue(RegistroFeature.entries.none { it.name.contains("MEETING") })
   }
 
   @Test

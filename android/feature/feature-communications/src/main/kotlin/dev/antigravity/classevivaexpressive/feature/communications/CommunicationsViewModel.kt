@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
@@ -93,6 +94,11 @@ data class CommunicationsUiState(
   /** Per id di circolare. */
   val agendaShortcuts: Map<String, AgendaShortcutState> = emptyMap(),
   val syncStatus: SyncStatus = SyncStatus(),
+  /**
+   * Il dettaglio aperto e' ancora la copia dell'elenco e la lettura vera non e' arrivata: le risposte
+   * a firma e adesione aspettano, perche' quella salvata su ClasseViva si sa solo dalla lettura.
+   */
+  val isLoadingDetail: Boolean = false,
 )
 
 /**
@@ -110,8 +116,9 @@ internal fun buildCommunicationsFacets(
   val unread = communications.count { !it.read }
   if (unread > 0) add(if (unread == 1) "1 da leggere" else "$unread da leggere")
   // A notice asking to be signed, answered or joined is outstanding whether or not it has been
-  // opened, so it is counted separately from the unread ones rather than folded into them.
-  val pending = communications.count { it.needsAck || it.needsReply || it.needsJoin || it.needsFile }
+  // opened, so it is counted separately from the unread ones rather than folded into them. A sign or
+  // join request stops counting once it has an answer, the same rule as the row badge.
+  val pending = communications.count { it.asksSomething() }
   if (pending > 0) add(if (pending == 1) "1 da confermare" else "$pending da confermare")
   val unreadNotes = notes.count { !it.read }
   if (unreadNotes > 0) add(if (unreadNotes == 1) "1 nota nuova" else "$unreadNotes note nuove")
@@ -128,6 +135,7 @@ private data class CommunicationsRuntimeState(
   val pendingOpenAttachment: PendingOpenAttachment?,
   val interaction: CommunicationsInteractionState,
   val syncStatus: SyncStatus,
+  val isLoadingDetail: Boolean,
 )
 
 @HiltViewModel
@@ -140,6 +148,7 @@ class CommunicationsViewModel @Inject constructor(
   private val selectedNote = MutableStateFlow<NoteDetail?>(null)
   private val lastMessage = MutableStateFlow<CommunicationsMessage?>(null)
   private val isSubmittingAction = MutableStateFlow(false)
+  private val isLoadingDetail = MutableStateFlow(false)
   private val isRefreshing = MutableStateFlow(false)
   private val pendingOpenAttachment = MutableStateFlow<PendingOpenAttachment?>(null)
   private val attachmentTransfers = MutableStateFlow<Map<String, AttachmentTransfer>>(emptyMap())
@@ -155,14 +164,19 @@ class CommunicationsViewModel @Inject constructor(
   ) { communications, notes, communication ->
     // Il dettaglio e' una copia presa quando si apre, e aprirlo la segna letta: l'elenco lo
     // sapeva subito, il dettaglio no, e continuava a offrire "Segna come letta" accanto a una
-    // circolare gia' letta. Lo stato di lettura si prende dall'elenco.
+    // circolare gia' letta. Lo stato di lettura si prende dall'elenco, e cosi' una risposta a firma
+    // o adesione data altrove (lo scorrimento sulla riga, Aria) mentre il dettaglio e' aperto.
     val reconciled = communication?.let { detail ->
-      val listed = communications.firstOrNull { it.id == detail.communication.id }
-      if (listed != null && listed.read && !detail.communication.read) {
-        detail.copy(communication = detail.communication.copy(read = true))
-      } else {
-        detail
-      }
+      val listed = communications.firstOrNull { it.id == detail.communication.id } ?: return@let detail
+      val current = detail.communication
+      val answeredJoin = listed.joinReply?.takeIf { it != NoticeboardReply.PENDING }
+      val answeredSign = listed.signReply?.takeIf { it != NoticeboardReply.PENDING }
+      val merged = current.copy(
+        read = current.read || listed.read,
+        joinReply = answeredJoin ?: current.joinReply,
+        signReply = answeredSign ?: current.signReply,
+      )
+      if (merged == current) detail else detail.copy(communication = merged)
     }
     Triple(communications, notes, reconciled)
   }
@@ -185,8 +199,9 @@ class CommunicationsViewModel @Inject constructor(
       pendingOpenAttachment,
       interactionState,
       dashboardRepository.observeDashboard(),
-    ) { refreshing, openAttachment, interaction, dashboard ->
-      CommunicationsRuntimeState(refreshing, openAttachment, interaction, dashboard.syncStatus)
+      isLoadingDetail,
+    ) { refreshing, openAttachment, interaction, dashboard, loadingDetail ->
+      CommunicationsRuntimeState(refreshing, openAttachment, interaction, dashboard.syncStatus, loadingDetail)
     },
   ) { content, note, message, submitting, runtime ->
     val (communications, notes, communication) = content
@@ -203,6 +218,7 @@ class CommunicationsViewModel @Inject constructor(
       replyDrafts = runtime.interaction.replyDrafts,
       agendaShortcuts = runtime.interaction.agendaShortcuts,
       syncStatus = runtime.syncStatus,
+      isLoadingDetail = runtime.isLoadingDetail,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CommunicationsUiState())
 
@@ -218,36 +234,45 @@ class CommunicationsViewModel @Inject constructor(
     val requestVersion = beginDetailRequest()
     selectedNote.value = null
     selectedCommunication.value = null
+    isLoadingDetail.value = true
     detailRequest = viewModelScope.launch {
-      val cached = state.value.communications.firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
-      if (cached != null) {
-        selectedNote.value = null
-        selectedCommunication.value = CommunicationDetail(
-          communication = cached,
-          content = cached.contentPreview.ifBlank { "Caricamento contenuto..." },
-          actions = cached.actions,
-        )
+      try {
+        loadCommunication(pubId, evtCode, requestVersion)
+      } finally {
+        if (requestVersion == detailRequestVersion) isLoadingDetail.value = false
       }
-      val result = communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
-      currentCoroutineContext().ensureActive()
-      if (requestVersion != detailRequestVersion) return@launch
-      result
-        .onSuccess {
-          selectedNote.value = null
-          selectedCommunication.value = it
-        }
-        .onFailure { error ->
-          if (cached != null && cached.contentPreview.isBlank()) {
-            selectedCommunication.value = selectedCommunication.value?.copy(
-              content = "Contenuto completo non disponibile. Riprova ad aprire la comunicazione.",
-            )
-          }
-          lastMessage.value = CommunicationsMessage(
-            text = error.message ?: "Impossibile caricare il contenuto completo della comunicazione.",
-            kind = CommunicationsMessageKind.Error,
+    }
+  }
+
+  private suspend fun loadCommunication(pubId: String, evtCode: String, requestVersion: Long) {
+    val cached = state.value.communications.firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
+    if (cached != null) {
+      selectedNote.value = null
+      selectedCommunication.value = CommunicationDetail(
+        communication = cached,
+        content = cached.contentPreview.ifBlank { "Caricamento contenuto..." },
+        actions = cached.actions,
+      )
+    }
+    val result = communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
+    currentCoroutineContext().ensureActive()
+    if (requestVersion != detailRequestVersion) return
+    result
+      .onSuccess {
+        selectedNote.value = null
+        selectedCommunication.value = it
+      }
+      .onFailure { error ->
+        if (cached != null && cached.contentPreview.isBlank()) {
+          selectedCommunication.value = selectedCommunication.value?.copy(
+            content = "Contenuto completo non disponibile. Riprova ad aprire la comunicazione.",
           )
         }
-    }
+        lastMessage.value = CommunicationsMessage(
+          text = error.message ?: "Impossibile caricare il contenuto completo della comunicazione.",
+          kind = CommunicationsMessageKind.Error,
+        )
+      }
   }
 
   fun openNote(id: String, categoryCode: String) {
@@ -416,15 +441,16 @@ class CommunicationsViewModel @Inject constructor(
 
   // ─── Azioni sulla circolare ───────────────────────────────────────────────
 
-  fun acknowledge(detail: CommunicationDetail) = acknowledge(detail, onSent = {})
+  /** Firma la circolare ([accept] vero) o rifiuta la firma. */
+  fun acknowledge(detail: CommunicationDetail, accept: Boolean = true) = acknowledge(detail, accept, onSent = {})
 
-  internal fun acknowledge(detail: CommunicationDetail, onSent: (String) -> Unit) {
+  internal fun acknowledge(detail: CommunicationDetail, accept: Boolean, onSent: (String) -> Unit) {
     runCommunicationAction(
       onSent = onSent,
-      successMessage = "Conferma inviata.",
-      errorMessage = "Non sono riuscito a confermare la comunicazione.",
+      successMessage = if (accept) "Firma inviata." else "Rifiuto della firma inviato.",
+      errorMessage = if (accept) "Non sono riuscito a firmare la circolare." else "Non sono riuscito a rifiutare la firma.",
     ) {
-      communicationsRepository.acknowledgeCommunication(detail)
+      communicationsRepository.acknowledgeCommunication(detail, accept)
     }
   }
 
@@ -445,15 +471,16 @@ class CommunicationsViewModel @Inject constructor(
     }
   }
 
-  fun join(detail: CommunicationDetail) = join(detail, onSent = {})
+  /** Aderisce alla circolare ([accept] vero) o dice di non aderire. */
+  fun join(detail: CommunicationDetail, accept: Boolean = true) = join(detail, accept, onSent = {})
 
-  internal fun join(detail: CommunicationDetail, onSent: (String) -> Unit) {
+  internal fun join(detail: CommunicationDetail, accept: Boolean, onSent: (String) -> Unit) {
     runCommunicationAction(
       onSent = onSent,
-      successMessage = "Adesione registrata.",
-      errorMessage = "Non sono riuscito a completare l'adesione.",
+      successMessage = if (accept) "Adesione inviata." else "Hai indicato che non aderisci.",
+      errorMessage = if (accept) "Non sono riuscito a inviare l'adesione." else "Non sono riuscito a inviare la risposta.",
     ) {
-      communicationsRepository.joinCommunication(detail)
+      communicationsRepository.joinCommunication(detail, accept)
     }
   }
 
@@ -477,6 +504,7 @@ class CommunicationsViewModel @Inject constructor(
     detailRequestVersion += 1L
     detailRequest?.cancel()
     detailRequest = null
+    isLoadingDetail.value = false
     return detailRequestVersion
   }
 
@@ -499,22 +527,22 @@ class CommunicationsViewModel @Inject constructor(
           .onSuccess { detail ->
             communicationsRepository.acknowledgeCommunication(detail).rethrowCancellation()
               .onSuccess {
-                onSent("Conferma inviata.")
+                onSent("Firma inviata.")
                 lastMessage.value = CommunicationsMessage(
-                  text = "Conferma inviata.",
+                  text = "Firma inviata.",
                   kind = CommunicationsMessageKind.Success,
                 )
               }
               .onFailure {
                 lastMessage.value = CommunicationsMessage(
-                  text = it.message ?: "Non sono riuscito a confermare la comunicazione.",
+                  text = it.message ?: "Non sono riuscito a firmare la circolare.",
                   kind = CommunicationsMessageKind.Error,
                 )
               }
           }
           .onFailure {
             lastMessage.value = CommunicationsMessage(
-              text = it.message ?: "Non sono riuscito a confermare la comunicazione.",
+              text = it.message ?: "Non sono riuscito a firmare la circolare.",
               kind = CommunicationsMessageKind.Error,
             )
           }

@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
@@ -123,7 +124,7 @@ class DashboardHomeTest {
         "3 compiti per domani",
         "1 file da caricare",
         "1 circolare a cui rispondere",
-        "1 adesione da confermare",
+        "1 adesione a cui rispondere",
         "2 circolari da firmare",
         "1 giustificazione da inviare",
       ),
@@ -131,6 +132,21 @@ class DashboardHomeTest {
     )
     assertEquals(DashboardTarget.Agenda, todos[0].target)
     assertEquals(DashboardTarget.Communications, todos[4].target)
+  }
+
+  @Test
+  fun todos_keepReadNoticesWhoseSignatureOrJoinIsStillOpen() {
+    // Aprire una circolare non risponde alla scuola: resta nel «Da fare» finche' non c'e' una risposta.
+    val signOpen = communication("s", ack = true).copy(read = true, signReply = NoticeboardReply.PENDING)
+    val joinOpen = communication("j", join = true).copy(read = true, joinReply = NoticeboardReply.PENDING)
+    val joinAnswered = communication("k", join = true).copy(read = true, joinReply = NoticeboardReply.YES)
+    val snapshot = DashboardSnapshot(openRequestCommunications = listOf(signOpen, joinOpen, joinAnswered))
+
+    val todos = buildDashboardTodos(snapshot, today)
+
+    assertEquals(listOf("1 adesione a cui rispondere", "1 circolare da firmare"), todos.map { it.label })
+    assertEquals(DashboardTarget.CommunicationEntry(joinOpen), todos[0].target)
+    assertEquals(DashboardTarget.CommunicationEntry(signOpen), todos[1].target)
   }
 
   @Test

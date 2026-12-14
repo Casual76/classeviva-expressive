@@ -22,6 +22,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAction
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
+import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerSign
+import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerJoin
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
@@ -454,6 +457,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
       base.contentPreview,
     ),
     attachments = mergedAttachments,
+    joinReply = mergeJoinReply(reply, base.joinReply),
+    signReply = mergeSignReply(reply, base.signReply),
     needsAck = needsAck,
     needsReply = needsReply,
     needsJoin = needsJoin,
@@ -477,6 +482,38 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
     fileUploadUrl = fileUploadUrl,
     actions = communication.actions,
   )
+}
+
+/**
+ * L'adesione salvata su ClasseViva, dal blocco `reply` della lettura dell'avviso.
+ *
+ * `replJoin` arriva sempre come booleano, anche sugli avvisi che non chiedono l'adesione (`false`):
+ * `false` vuol dire «non ha aderito», che sia una risposta o nessuna risposta. Per questo solo `true`
+ * e' una risposta certa; un «Non aderire» dato dall'app ([local] [NoticeboardReply.NO]) resta finche'
+ * ClasseViva non dice `true`. Senza il blocco `reply` (lettura dal portale, cache) resta [local].
+ */
+internal fun mergeJoinReply(reply: JsonObject, local: NoticeboardReply?): NoticeboardReply? =
+  if (reply.isEmpty()) local else local.mergeServerJoin(reply.bool("replJoin"))
+
+/**
+ * La firma salvata su ClasseViva: `replSign` e' `true` (firmato), `false` (rifiutato) o `null` (nessuna
+ * risposta). Con `null` resta un rifiuto dato dall'app ([local]), come per l'adesione.
+ */
+internal fun mergeSignReply(reply: JsonObject, local: NoticeboardReply?): NoticeboardReply? =
+  if (reply.isEmpty()) local else local.mergeServerSign(reply.bool("replSign"))
+
+/**
+ * Se il blocco `reply` di ClasseViva porta la risposta appena mandata, scritta: `true` per il «si'»,
+ * `false` per il «no» (come verifica il client web). Per l'adesione il `false` e' anche il valore di
+ * serie di ClasseViva, quindi un «no» ignorato non si distingue da uno registrato: e' il limite del
+ * protocollo, non dell'app. Per la firma `null` e' «nessuna risposta».
+ */
+internal fun noticeboardReplyRegistered(reply: JsonObject?, join: Boolean?, sign: Boolean?): Boolean {
+  if (reply == null) return false
+  // Il «no» all'adesione vuole il `false` scritto: un blocco vuoto o senza `replJoin` non prova niente.
+  if (join != null) return reply.bool("replJoin") == join
+  if (sign != null) return reply.bool("replSign") == sign
+  return false
 }
 
 private fun firstNoticeboardDetailObject(root: JsonObject): JsonObject {
@@ -1109,96 +1146,6 @@ private fun communicationCapability(
 
 private fun requiresGatewayUrl(value: String?): Boolean {
   return !value.isNullOrBlank() && !isOfficialRestUrl(value)
-}
-
-data class MeetingsSnapshot(
-  val teachers: List<dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher>,
-  val slots: List<dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot>,
-  val bookings: List<dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking>,
-)
-
-fun parseMeetingsSnapshot(html: String, baseUrl: String): MeetingsSnapshot {
-  val doc = org.jsoup.Jsoup.parse(html, baseUrl)
-  val teachers = mutableListOf<dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher>()
-  val slots = mutableListOf<dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot>()
-  val bookings = mutableListOf<dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking>()
-
-  doc.select("h3, h4, strong, th, .teacher, .docente").forEach { el ->
-    val text = sanitizeRegisterText(el.text()) ?: return@forEach
-    if (text.length > 3 && !text.contains("colloqui", ignoreCase = true) &&
-      !text.contains("orario", ignoreCase = true)
-    ) {
-      teachers.add(
-        dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher(
-          id = text.hashCode().toString(),
-          name = text,
-        )
-      )
-    }
-  }
-
-  doc.select("tr").forEach { row ->
-    val cells = row.select("td")
-    if (cells.size < 2) return@forEach
-    val rowText = row.text()
-    val date = extractMeetingDateFromText(rowText) ?: return@forEach
-    val time = extractMeetingTimeFromText(rowText) ?: return@forEach
-    val syntheticId = "${date}_${time}".hashCode().toString()
-
-    val cancelButton = row.select("a[href*=annul], a[href*=cancel], a[href*=disdici]").firstOrNull()
-    val bookButton = row.select("a[href*=prenot], a[href*=book], button").firstOrNull()
-
-    when {
-      cancelButton != null -> {
-        val cancelHref = cancelButton.absUrl("href").ifBlank { syntheticId }
-        bookings.add(
-          dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking(
-            id = cancelHref,
-            teacher = teachers.firstOrNull()
-              ?: dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher("", "Docente"),
-            slot = dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot(
-              id = syntheticId,
-              teacherId = teachers.firstOrNull()?.id ?: "",
-              date = date,
-              startTime = time,
-            ),
-            status = "BOOKED",
-          )
-        )
-      }
-      bookButton != null -> {
-        val slotHref = bookButton.absUrl("href").ifBlank { syntheticId }
-        slots.add(
-          dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot(
-            id = slotHref,
-            teacherId = teachers.firstOrNull()?.id ?: "",
-            date = date,
-            startTime = time,
-            available = true,
-          )
-        )
-      }
-    }
-  }
-
-  return MeetingsSnapshot(
-    teachers = teachers.distinctBy { it.name },
-    slots = slots,
-    bookings = bookings,
-  )
-}
-
-private fun extractMeetingDateFromText(text: String): String? {
-  val match = Regex("""(\d{1,2})[/\-](\d{1,2})[/\-](\d{2,4})""").find(text) ?: return null
-  val (d, m, y) = match.destructured
-  val year = if (y.length == 2) "20$y" else y
-  return runCatching {
-    java.time.LocalDate.of(year.toInt(), m.toInt(), d.toInt()).toString()
-  }.getOrNull()
-}
-
-private fun extractMeetingTimeFromText(text: String): String? {
-  return Regex("""(\d{1,2}):(\d{2})""").find(text)?.value
 }
 
 private fun findActionUrl(root: JsonElement?, vararg keywords: String): String? {

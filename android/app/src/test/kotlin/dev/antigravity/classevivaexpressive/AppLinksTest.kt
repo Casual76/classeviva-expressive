@@ -21,9 +21,11 @@ class AppLinksTest {
   }
 
   @Test fun summariesOpenTheirOwnSectionIncludingNotesWithoutAnId() {
-    listOf("home", "grades", "agenda", "homework", "absences", "lessons", "meetings", "settings", "assistant")
+    listOf("home", "grades", "agenda", "homework", "absences", "lessons", "settings", "assistant")
       .forEach { assertEquals(it, resolveAppLink("classevivaexpressive://open/$it")?.route) }
     assertEquals("communications?tab=notes", resolveAppLink("classevivaexpressive://open/notes")?.route)
+    // I colloqui sono stati tolti (14/12): un vecchio link non apre una pagina che non c'e'.
+    assertNull(resolveAppLink("classevivaexpressive://open/meetings"))
     assertEquals("communications?tab=board", resolveAppLink("classevivaexpressive://open/communications?tab=board")?.route)
   }
 

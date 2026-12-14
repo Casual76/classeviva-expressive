@@ -3,9 +3,6 @@ package dev.antigravity.classevivaexpressive
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
@@ -68,24 +65,6 @@ class MoreHubSummaryTest {
   @Test
   fun withoutAnyTimetableThereIsNoLabel() {
     assertNull(nextLessonLabel(thursday.atTime(9, 0), emptyList(), TimetableTemplate()))
-  }
-
-  @Test
-  fun meetingsPreferTheNextBookingAndFallBackToFreeSlots() {
-    val now = thursday.atTime(12, 0)
-    val slot = MeetingSlot(id = "s", teacherId = "t", date = "2026-12-10", startTime = "15:30")
-    val booking = MeetingBooking(id = "b", teacher = MeetingTeacher(id = "t", name = "Rossi"), slot = slot, status = "BOOKED")
-    assertEquals("Oggi 15:30", summary(now, MoreHubInputs(meetingBookings = listOf(booking))).meetingsBadge)
-
-    val past = booking.copy(slot = slot.copy(date = "2026-12-01"))
-    val free = listOf(
-      slot.copy(id = "a", date = "2026-12-15"),
-      slot.copy(id = "b", date = "2026-12-16"),
-      slot.copy(id = "c", date = "2026-12-16", available = false),
-      slot.copy(id = "d", date = "2026-11-30"),
-    )
-    assertEquals("2 liberi", summary(now, MoreHubInputs(meetingBookings = listOf(past), meetingSlots = free)).meetingsBadge)
-    assertNull(summary(now, MoreHubInputs(meetingBookings = listOf(past))).meetingsBadge)
   }
 
   @Test

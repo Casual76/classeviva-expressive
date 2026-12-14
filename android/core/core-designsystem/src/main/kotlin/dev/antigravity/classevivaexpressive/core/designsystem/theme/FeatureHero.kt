@@ -36,9 +36,6 @@ enum class FeatureIdentity(
   People(FluidHeroTone.TertiaryToPrimary, FluidHeroMotif.Figures),
   Attendance(FluidHeroTone.Alert, FluidHeroMotif.Ticks),
 
-  /** Figlia di [People]: i colloqui sono persone. */
-  Meetings(FluidHeroTone.TertiaryToPrimary, FluidHeroMotif.Ripples),
-
   /** Figlia di [Lessons]: la didattica arriva dalle lezioni. */
   Materials(FluidHeroTone.PrimaryToSecondary, FluidHeroMotif.Dots),
 

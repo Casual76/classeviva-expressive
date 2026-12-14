@@ -7,7 +7,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
@@ -100,7 +99,6 @@ internal data class SubjectHubSnapshot(
   val recentTopics: List<Lesson>,
   val materials: List<MaterialItem>,
   val teacherNames: List<String>,
-  val meetingTeacher: MeetingTeacher?,
 ) {
   val isEmpty: Boolean
     get() = grades.isEmpty() && openHomework.isEmpty() && recentTopics.isEmpty() && nextAssessment == null
@@ -116,7 +114,6 @@ internal fun buildSubjectHub(
   homeworks: List<Homework>,
   agenda: List<AgendaItem>,
   materials: List<MaterialItem>,
-  meetingTeachers: List<MeetingTeacher>,
   subjects: List<Subject>,
   goals: List<SubjectGoal>,
   today: LocalDate,
@@ -184,7 +181,6 @@ internal fun buildSubjectHub(
     recentTopics = recentTopics,
     materials = subjectMaterials,
     teacherNames = teacherNames,
-    meetingTeacher = findMeetingTeacher(meetingTeachers, key, teacherNames),
   )
 }
 
@@ -209,3 +205,9 @@ internal fun daysUntilLabel(raw: String?, today: LocalDate): String? {
     else -> "fra $days giorni"
   }
 }
+
+/** Un nome di persona senza maiuscole, accenti, titoli e punteggiatura. */
+internal fun normalizePersonName(raw: String): String =
+  SubjectKeys.normalize(raw).split(' ').filter { it.isNotBlank() && it !in PersonTitles }.joinToString(" ")
+
+private val PersonTitles = setOf("prof", "prof.", "profssa", "professore", "professoressa", "dott", "dr", "ssa")

@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.core.assistant.tools
 
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionOutcome
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AppPage
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantAction
@@ -140,20 +141,21 @@ class BachecaSegnaLetteTool : AiTool<AssistantToolContext> {
 class BachecaPresaVisioneTool : AiTool<AssistantToolContext> {
   override val name = "bacheca_presa_visione"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Conferma la presa visione di una comunicazione che la richiede (un atto verso la scuola: l'app chiede conferma con un tasto)"
+  override val description = "Firma una comunicazione che chiede la firma (per la scuola e' anche la presa visione; un atto verso la scuola: l'app chiede conferma con un tasto)"
   override val parameters = Schema.obj(mapOf("id" to Schema.str("l'id della comunicazione")), required = listOf("id"))
   override val needsConfirmation = true
   override val isAction = true
 
   override suspend fun describe(args: JsonObject, ctx: AssistantToolContext) =
-    ctx.findCommunication(args.str("id"))?.let { dev.antigravity.fluidengine.ai.tools.ConfirmationText("Confermare la presa visione?", it.title) }
+    ctx.findCommunication(args.str("id"))?.let { dev.antigravity.fluidengine.ai.tools.ConfirmationText("Firmare la circolare?", it.title) }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
     val communication = ctx.findCommunication(args.str("id")) ?: return ToolOutput.error("comunicazione non trovata")
-    if (!communication.needsAck) return ToolOutput("\"${communication.title}\" non richiede una presa visione (o e' gia' stata data)")
+    if (!communication.needsAck) return ToolOutput("\"${communication.title}\" non richiede la firma")
+    if (communication.signReply == NoticeboardReply.YES) return ToolOutput("\"${communication.title}\": la firma e' gia' stata data")
     val result = ctx.actions.perform(AssistantAction.Acknowledge(communication.pubId, communication.evtCode, communication.title))
-    return ToolOutput(result.toolText("fatto: presa visione confermata per \"${communication.title}\""))
+    return ToolOutput(result.toolText("fatto: firma inviata per \"${communication.title}\""))
   }
 }
 

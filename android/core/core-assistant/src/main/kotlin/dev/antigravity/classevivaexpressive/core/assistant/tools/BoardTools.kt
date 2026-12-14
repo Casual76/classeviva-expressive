@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.core.assistant.tools
 
 import dev.antigravity.classevivaexpressive.core.assistant.attachments.AttachmentContent
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
@@ -28,6 +29,21 @@ internal suspend fun AssistantToolContext.findCommunication(ref: String?): Commu
 internal fun Communication.allAttachments(): List<RemoteAttachment> =
   (attachments + noticeboardAttachments.map { RemoteAttachment(it.id, it.name, it.url, it.mimeType, it.portalOnly) }).distinctBy { it.id + it.name }
 
+/** La firma per il modello: chiesta, data o rifiutata (la risposta si legge aprendo la circolare). */
+internal fun Communication.signToolState(): String = when (signReply) {
+  NoticeboardReply.YES -> "firma data"
+  NoticeboardReply.NO -> "firma rifiutata"
+  NoticeboardReply.PENDING -> "richiede la firma"
+  null -> if (read) "chiedeva la firma (risposta non letta)" else "richiede la firma"
+}
+
+/** L'adesione per il modello: chiesta, data o negata. */
+internal fun Communication.joinToolState(): String = when (joinReply) {
+  NoticeboardReply.YES -> "adesione data"
+  NoticeboardReply.NO -> "adesione negata"
+  NoticeboardReply.PENDING, null -> "richiede adesione"
+}
+
 internal fun Communication.toolLine(): String = buildString {
   append(Dates.label(date))
   append(" · ").append(Text.clip(title, 100))
@@ -35,9 +51,9 @@ internal fun Communication.toolLine(): String = buildString {
   append(" · ").append(if (read) "letta" else "NON letta")
   val n = allAttachments().size
   if (n > 0) append(" · ").append(n).append(if (n == 1) " allegato" else " allegati")
-  if (needsAck) append(" · richiede presa visione")
+  if (needsAck) append(" · ").append(signToolState())
   if (needsReply) append(" · richiede risposta")
-  if (needsJoin) append(" · richiede adesione")
+  if (needsJoin) append(" · ").append(joinToolState())
   append(" · id ").append(id)
 }
 
@@ -159,9 +175,9 @@ class ComunicazioneTool : AiTool<AssistantToolContext> {
       line("categoria", communication.category)
       line("stato", if (communication.read) "letta" else "non letta")
       val required = buildList {
-        if (communication.needsAck) add("presa visione")
+        if (communication.needsAck) add(communication.signToolState())
         if (communication.needsReply) add("risposta")
-        if (communication.needsJoin) add("adesione")
+        if (communication.needsJoin) add(communication.joinToolState())
         if (communication.needsFile) add("caricamento di un file")
       }
       if (required.isNotEmpty()) line("richiede", required.joinToString(", "))

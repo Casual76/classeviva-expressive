@@ -10,10 +10,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSubmission
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSubmissionReceipt
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingJoinLink
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -55,20 +51,6 @@ data class GatewayNoticeboardReplyPayload(
   val detail: CommunicationDetail,
   val text: String? = null,
   val attachment: AttachmentPayload? = null,
-)
-
-data class GatewayMeetingBookPayload(
-  val slotId: String,
-)
-
-data class GatewayMeetingCancelPayload(
-  val bookingId: String,
-)
-
-data class GatewayMeetingsSnapshotDto(
-  val teachers: List<MeetingTeacher> = emptyList(),
-  val slots: List<MeetingSlot> = emptyList(),
-  val bookings: List<MeetingBooking> = emptyList(),
 )
 
 interface ClassevivaGatewayService {
@@ -140,24 +122,6 @@ interface ClassevivaGatewayService {
 
   @POST("gateway/documents")
   suspend fun getDocuments(@Body body: GatewayEnvelope<Unit>): List<DocumentItem>
-
-  @POST("gateway/meetings")
-  suspend fun getMeetings(@Body body: GatewayEnvelope<Unit>): GatewayMeetingsSnapshotDto
-
-  @POST("gateway/meetings/book")
-  suspend fun bookMeeting(@Body body: GatewayEnvelope<GatewayMeetingBookPayload>): MeetingBooking
-
-  @POST("gateway/meetings/{id}/cancel")
-  suspend fun cancelMeeting(
-    @Path("id") bookingId: String,
-    @Body body: GatewayEnvelope<GatewayMeetingCancelPayload>,
-  ): List<MeetingBooking>
-
-  @POST("gateway/meetings/{id}/join")
-  suspend fun joinMeeting(
-    @Path("id") bookingId: String,
-    @Body body: GatewayEnvelope<Unit>,
-  ): MeetingJoinLink
 }
 
 @Singleton
@@ -298,37 +262,6 @@ class ClassevivaGatewayClient @Inject constructor(
   suspend fun getDocuments(schoolYear: SchoolYearRef): List<DocumentItem> = withContext(Dispatchers.IO) {
     requireConfigured()
     apiCall { gatewayService.getDocuments(envelope(schoolYear)) }
-  }
-
-  suspend fun getMeetings(schoolYear: SchoolYearRef): GatewayMeetingsSnapshotDto = withContext(Dispatchers.IO) {
-    requireConfigured()
-    apiCall {
-      gatewayService.getMeetings(envelope(schoolYear))
-    }
-  }
-
-  suspend fun bookMeeting(slot: MeetingSlot, schoolYear: SchoolYearRef): MeetingBooking = withContext(Dispatchers.IO) {
-    requireConfigured()
-    apiCall {
-      gatewayService.bookMeeting(envelope(schoolYear, GatewayMeetingBookPayload(slotId = slot.id)))
-    }
-  }
-
-  suspend fun cancelMeeting(bookingId: String, schoolYear: SchoolYearRef): List<MeetingBooking> = withContext(Dispatchers.IO) {
-    requireConfigured()
-    apiCall {
-      gatewayService.cancelMeeting(
-        bookingId = bookingId,
-        body = envelope(schoolYear, GatewayMeetingCancelPayload(bookingId = bookingId)),
-      )
-    }
-  }
-
-  suspend fun joinMeeting(bookingId: String, schoolYear: SchoolYearRef): MeetingJoinLink = withContext(Dispatchers.IO) {
-    requireConfigured()
-    apiCall {
-      gatewayService.joinMeeting(bookingId = bookingId, body = envelope(schoolYear))
-    }
   }
 
   private suspend fun requireConfigured() {

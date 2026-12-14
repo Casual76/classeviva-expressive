@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
@@ -155,6 +156,57 @@ class CommunicationsViewModelTest {
 
 
   @Test
+  fun openCommunication_detailFollowsAnAnswerGivenElsewhere_andWaitsForTheRealRead() = runTest {
+    // Una firma data dallo scorrimento sulla riga (o da Aria) mentre il dettaglio e' aperto.
+    val open = buildCommunication().copy(needsAck = true, read = true, signReply = NoticeboardReply.PENDING)
+    val listed = MutableStateFlow(listOf(open))
+    every { communicationsRepository.observeCommunications() } returns listed
+    every { communicationsRepository.observeNotes() } returns flowOf(emptyList())
+    val reading = CompletableDeferred<Result<CommunicationDetail>>()
+    coEvery { communicationsRepository.getCommunicationDetail("c1", "CIR") } coAnswers { reading.await() }
+
+    val vm = buildViewModel()
+
+    vm.state.test {
+      awaitItem()
+      vm.openCommunication("c1", "CIR")
+      // Finche' la lettura vera non arriva, le risposte aspettano.
+      assertEquals(true, expectMostRecentItem().isLoadingDetail)
+      reading.complete(Result.success(buildDetail(open)))
+      var state = awaitItem()
+      while (state.isLoadingDetail) state = awaitItem()
+      assertEquals(NoticeboardReply.PENDING, state.selectedCommunication?.communication?.signReply)
+
+      listed.value = listOf(open.copy(signReply = NoticeboardReply.YES))
+      state = awaitItem()
+      while (state.selectedCommunication?.communication?.signReply != NoticeboardReply.YES) state = awaitItem()
+      assertEquals(NoticeboardReply.YES, state.selectedCommunication?.communication?.signReply)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun join_declineCallsTheRepositoryWithAcceptFalse() = runTest {
+    stubBase()
+    val detail = buildDetail(buildCommunication().copy(needsJoin = true))
+    coEvery { communicationsRepository.joinCommunication(detail, false) } returns
+      Result.success(detail.copy(communication = detail.communication.copy(joinReply = NoticeboardReply.NO)))
+
+    val vm = buildViewModel()
+
+    vm.state.test {
+      awaitItem()
+      vm.join(detail, accept = false)
+      var updated = awaitItem()
+      while (updated.isSubmittingAction || updated.lastMessage == null) updated = awaitItem()
+      assertEquals("Hai indicato che non aderisci.", updated.lastMessage?.text)
+      cancelAndIgnoreRemainingEvents()
+    }
+    coVerify(exactly = 1) { communicationsRepository.joinCommunication(detail, false) }
+    coVerify(exactly = 0) { communicationsRepository.joinCommunication(detail, true) }
+  }
+
+  @Test
   fun openCommunication_setsSelectedCommunicationInState() = runTest {
     stubBase()
     val comm = buildCommunication()
@@ -166,7 +218,9 @@ class CommunicationsViewModelTest {
     vm.state.test {
       awaitItem()
       vm.openCommunication("c1", "CIR")
-      val updated = awaitItem()
+      // Prima arriva lo stato «sto leggendo il dettaglio», poi il dettaglio.
+      var updated = awaitItem()
+      while (updated.isLoadingDetail || updated.selectedCommunication == null) updated = awaitItem()
       assertNotNull(updated.selectedCommunication)
       assertEquals("Contenuto della comunicazione", updated.selectedCommunication?.content)
       cancelAndIgnoreRemainingEvents()
@@ -183,7 +237,8 @@ class CommunicationsViewModelTest {
     vm.state.test {
       awaitItem()
       vm.openCommunication("c1", "CIR")
-      val updated = awaitItem()
+      var updated = awaitItem()
+      while (updated.lastMessage == null) updated = awaitItem()
       assertEquals("Sessione scaduta", updated.lastMessage?.text)
       assertEquals(CommunicationsMessageKind.Error, updated.lastMessage?.kind)
       cancelAndIgnoreRemainingEvents()
@@ -206,7 +261,7 @@ class CommunicationsViewModelTest {
       vm.acknowledge(detail)
       var updated = awaitItem()
       while (updated.isSubmittingAction || updated.lastMessage == null) updated = awaitItem()
-      assertEquals("Conferma inviata.", updated.lastMessage?.text)
+      assertEquals("Firma inviata.", updated.lastMessage?.text)
       assertEquals(CommunicationsMessageKind.Success, updated.lastMessage?.kind)
       cancelAndIgnoreRemainingEvents()
     }
@@ -358,7 +413,7 @@ class CommunicationsViewModelTest {
       actions = listOf(NoticeboardAction(NoticeboardActionType.JOIN, "Aderisci")),
     )
 
-    assertEquals("Aderisci", communicationBadgeLabel(communication))
+    assertEquals("Adesione", communicationBadgeLabel(communication))
     assertEquals(FluidTone.Warning, communicationTone(communication))
   }
 

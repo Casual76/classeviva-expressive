@@ -56,6 +56,24 @@ enum class AbsenceType {
   EXIT,
 }
 
+/**
+ * La risposta data a una richiesta di bacheca che si accetta o si rifiuta: l'adesione (`needJoin`) e
+ * la firma (`needSign`).
+ *
+ * Il valore non dice da solo se la richiesta e' ancora aperta: `null` sul modello vuol dire che
+ * l'app non ha mai letto la risposta salvata su ClasseViva (l'elenco non la porta, la porta solo la
+ * lettura dell'avviso).
+ */
+@Serializable
+enum class NoticeboardReply {
+  /** Letta da ClasseViva e ancora senza risposta. */
+  PENDING,
+  /** Aderito, o firmato. */
+  YES,
+  /** Non aderito, o firma rifiutata. */
+  NO,
+}
+
 @Serializable
 enum class NoticeboardActionType {
   ACKNOWLEDGE,
@@ -94,7 +112,6 @@ enum class RegistroFeature {
   MATERIALS,
   DOCUMENTS,
   SCHOOLBOOKS,
-  MEETINGS,
   NOTIFICATIONS,
   PREVIOUS_SCHOOL_YEAR,
   SPORTELLO,
@@ -608,7 +625,59 @@ data class Communication(
   val actions: List<NoticeboardAction> = emptyList(),
   val noticeboardAttachments: List<NoticeboardAttachment> = emptyList(),
   val capabilityState: CapabilityState = CapabilityState(),
+  /** La risposta all'adesione, se l'app l'ha letta o data; `null` se non si sa ancora. */
+  val joinReply: NoticeboardReply? = null,
+  /** La risposta alla firma (`needSign`, qui [needsAck]); `null` se non si sa ancora. */
+  val signReply: NoticeboardReply? = null,
 )
+
+/**
+ * La firma che la circolare chiede ancora (`needSign`, qui [Communication.needsAck]).
+ *
+ * Con la risposta letta da ClasseViva decide la risposta: firmata o rifiutata non chiede piu' niente.
+ * Senza risposta nota una circolare gia' letta non chiede: sono le vecchie circolari firmate altrove,
+ * che altrimenti si riaccenderebbero tutte; aprirla basta per leggere la risposta vera.
+ */
+fun Communication.signPending(): Boolean {
+  val asks = needsAck || actions.any { it.type == NoticeboardActionType.ACKNOWLEDGE }
+  if (!asks) return false
+  return when (signReply) {
+    NoticeboardReply.YES, NoticeboardReply.NO -> false
+    NoticeboardReply.PENDING -> true
+    null -> !read
+  }
+}
+
+/**
+ * L'adesione che la circolare chiede ancora (`needJoin`): finche' non c'e' una risposta, «aderisco» o
+ * «non aderisco». `needJoin` resta vero anche dopo la risposta, percio' conta la risposta salvata.
+ */
+fun Communication.joinPending(): Boolean {
+  val asks = needsJoin || actions.any { it.type == NoticeboardActionType.JOIN }
+  return asks && joinReply != NoticeboardReply.YES && joinReply != NoticeboardReply.NO
+}
+
+/**
+ * L'adesione salvata su ClasseViva ([serverJoined], `replJoin`) unita a quella nota all'app.
+ *
+ * `replJoin` arriva sempre come booleano, anche senza risposta (`false`): solo `true` e' una risposta
+ * certa. Un «Non aderire» dato dall'app ([NoticeboardReply.NO]) resta finche' ClasseViva non dice `true`.
+ */
+fun NoticeboardReply?.mergeServerJoin(serverJoined: Boolean?): NoticeboardReply = when {
+  serverJoined == true -> NoticeboardReply.YES
+  this == NoticeboardReply.NO -> NoticeboardReply.NO
+  else -> NoticeboardReply.PENDING
+}
+
+/**
+ * La firma salvata su ClasseViva ([serverSigned], `replSign`: `true` firmato, `false` rifiutato, `null`
+ * nessuna risposta) unita a quella nota all'app: con `null` resta un rifiuto dato dall'app.
+ */
+fun NoticeboardReply?.mergeServerSign(serverSigned: Boolean?): NoticeboardReply = when (serverSigned) {
+  true -> NoticeboardReply.YES
+  false -> NoticeboardReply.NO
+  null -> if (this == NoticeboardReply.NO) NoticeboardReply.NO else NoticeboardReply.PENDING
+}
 
 @Serializable
 data class CommunicationDetail(
@@ -773,47 +842,6 @@ data class SchoolbookCourse(
 )
 
 @Serializable
-data class MeetingTeacher(
-  val id: String,
-  val name: String,
-  val subject: String? = null,
-)
-
-@Serializable
-data class MeetingSlot(
-  val id: String,
-  val teacherId: String,
-  val date: String,
-  val startTime: String,
-  val endTime: String? = null,
-  val location: String? = null,
-  val available: Boolean = true,
-  val joinUrl: String? = null,
-)
-
-@Serializable
-data class MeetingBooking(
-  val id: String,
-  val teacher: MeetingTeacher,
-  val slot: MeetingSlot,
-  val status: String,
-  val bookingPosition: String? = null,
-)
-
-@Serializable
-data class MeetingJoinLink(
-  val bookingId: String,
-  val url: String,
-)
-
-@Serializable
-data class MeetingCancellation(
-  val bookingId: String,
-  val cancelledAt: String,
-  val message: String? = null,
-)
-
-@Serializable
 data class Period(
   val code: String,
   val order: Int,
@@ -878,6 +906,11 @@ data class DashboardSnapshot(
   val unseenGrades: List<Grade> = emptyList(),
   val upcomingItems: List<AgendaItem> = emptyList(),
   val unreadCommunications: List<Communication> = emptyList(),
+  /**
+   * Le circolari gia' lette che chiedono ancora una firma o un'adesione, con la richiesta letta da
+   * ClasseViva ([NoticeboardReply.PENDING]): il «Da fare» della Home le tiene finche' non c'e' una risposta.
+   */
+  val openRequestCommunications: List<Communication> = emptyList(),
   val highlightedNotes: List<Note> = emptyList(),
   val recentAbsences: List<AbsenceRecord> = emptyList(),
   val pendingAbsenceJustificationsCount: Int = 0,
@@ -1070,9 +1103,11 @@ interface CommunicationsRepository {
   suspend fun queueDownload(attachment: RemoteAttachment): Result<Long>
   /** Downloads the attachment if not locally cached (or if expired), returns its absolute local path. */
   suspend fun resolveAttachmentLocalPath(attachment: RemoteAttachment): Result<String>
-  suspend fun acknowledgeCommunication(detail: CommunicationDetail): Result<CommunicationDetail>
+  /** Firma la circolare ([accept] vero) o rifiuta la firma ([accept] falso). */
+  suspend fun acknowledgeCommunication(detail: CommunicationDetail, accept: Boolean = true): Result<CommunicationDetail>
   suspend fun replyToCommunication(detail: CommunicationDetail, text: String): Result<CommunicationDetail>
-  suspend fun joinCommunication(detail: CommunicationDetail): Result<CommunicationDetail>
+  /** Aderisce alla circolare ([accept] vero) o dice di non aderire ([accept] falso). */
+  suspend fun joinCommunication(detail: CommunicationDetail, accept: Boolean = true): Result<CommunicationDetail>
   suspend fun uploadCommunicationFile(
     detail: CommunicationDetail,
     fileName: String,
@@ -1111,18 +1146,6 @@ interface AbsencesRepository {
 
 data class PortalCookieDto(val name: String, val value: String) {
   override fun toString(): String = "PortalCookieDto(redacted)"
-}
-
-interface MeetingsRepository {
-  fun observeMeetingTeachers(): Flow<List<MeetingTeacher>>
-  fun observeMeetingSlots(): Flow<List<MeetingSlot>>
-  fun observeMeetingBookings(): Flow<List<MeetingBooking>>
-  suspend fun refreshMeetings(force: Boolean = false): Result<List<MeetingBooking>>
-  suspend fun bookMeeting(slot: MeetingSlot): Result<MeetingBooking>
-  suspend fun cancelMeeting(booking: MeetingBooking): Result<List<MeetingBooking>>
-  suspend fun joinMeeting(booking: MeetingBooking): Result<MeetingJoinLink>
-  fun getPortalMeetingsUrl(): String
-  suspend fun getPortalSessionCookies(): List<PortalCookieDto>
 }
 
 interface SchoolYearRepository {

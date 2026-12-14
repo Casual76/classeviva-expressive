@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.core.assistant.tools
 
+import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
+import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -243,7 +245,7 @@ object SchoolToolCards {
       .mapNotNull(::notice)
       .firstOrNull()
 
-  private fun Communication.needsAnyAction(): Boolean = needsAck || needsReply || needsJoin || needsFile
+  private fun Communication.needsAnyAction(): Boolean = signPending() || joinPending() || needsReply || needsFile
 
   private fun noticePriority(read: Boolean?, needsAction: Boolean): Int = when {
     read == false && needsAction -> 3
@@ -357,9 +359,17 @@ object SchoolToolCards {
       .sortedWith(
         compareByDescending<JsonObject> { row ->
           val read = (row["read"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
-          val needsAction = listOf("needsAck", "needsReply", "needsJoin", "needsFile").any { key ->
-            (row[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+          fun flag(key: String) = (row[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+          fun reply(key: String) = (row[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+          // Le stesse regole di `signPending()` / `joinPending()`: una firma o un'adesione con la
+          // risposta data non chiede piu' niente, una firma senza risposta nota su una letta nemmeno.
+          val signOpen = flag("needsAck") && when (reply("signReply")) {
+            "YES", "NO" -> false
+            "PENDING" -> true
+            else -> read == false
           }
+          val joinOpen = flag("needsJoin") && reply("joinReply") !in setOf("YES", "NO")
+          val needsAction = signOpen || joinOpen || flag("needsReply") || flag("needsFile")
           noticePriority(read = read, needsAction = needsAction)
         }.thenByDescending { row -> isoDate(row.strOrNull("date")).orEmpty() },
       )

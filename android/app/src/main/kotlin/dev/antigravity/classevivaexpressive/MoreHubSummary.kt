@@ -14,10 +14,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
@@ -64,8 +60,6 @@ data class MoreHubSummary(
   val materialsCount: Int = 0,
   /** «Pagella» se c'e' un esito, altrimenti «3 documenti»; null se non c'e' niente. */
   val documentsBadge: String? = null,
-  /** «Gio 15:30» per il prossimo colloquio prenotato, «4 liberi» se ci sono posti, altrimenti null. */
-  val meetingsBadge: String? = null,
   val professorsCount: Int = 0,
   /** «84/100» dall'ultimo punteggio, se c'e'. */
   val studentScoreLabel: String? = null,
@@ -122,9 +116,6 @@ class MoreHubSources(
   val notes: Flow<List<Note>> = emptyFlow(),
   val materials: Flow<List<MaterialItem>> = emptyFlow(),
   val documents: Flow<List<DocumentItem>> = emptyFlow(),
-  val meetingBookings: Flow<List<MeetingBooking>> = emptyFlow(),
-  val meetingSlots: Flow<List<MeetingSlot>> = emptyFlow(),
-  val meetingTeachers: Flow<List<MeetingTeacher>> = emptyFlow(),
   val studentScore: Flow<StudentScoreSnapshot?> = emptyFlow(),
   /** L'ora con cui si leggono «adesso» e «domani»: di serie l'orologio, ribattuto ogni minuto. */
   val clock: Flow<LocalDateTime> = minuteClock(),
@@ -137,7 +128,6 @@ class MoreHubSources(
     communications: CommunicationsRepository,
     materials: MaterialsRepository,
     documents: DocumentsRepository,
-    meetings: MeetingsRepository,
     studentScore: StudentScoreRepository,
   ) : this(
     absences = absences.observeAbsences(),
@@ -147,9 +137,6 @@ class MoreHubSources(
     notes = communications.observeNotes(),
     materials = materials.observeMaterials(),
     documents = documents.observeDocuments(),
-    meetingBookings = meetings.observeMeetingBookings(),
-    meetingSlots = meetings.observeMeetingSlots(),
-    meetingTeachers = meetings.observeMeetingTeachers(),
     studentScore = studentScore.observeCurrentScore(),
   )
 
@@ -183,9 +170,6 @@ internal data class MoreHubInputs(
   val notes: List<Note> = emptyList(),
   val materials: List<MaterialItem> = emptyList(),
   val documents: List<DocumentItem> = emptyList(),
-  val meetingBookings: List<MeetingBooking> = emptyList(),
-  val meetingSlots: List<MeetingSlot> = emptyList(),
-  val meetingTeachers: List<MeetingTeacher> = emptyList(),
   val studentScore: StudentScoreSnapshot? = null,
 )
 
@@ -206,8 +190,7 @@ internal fun buildMoreHubSummary(inputs: MoreHubInputs): MoreHubSummary {
     totalNotesCount = inputs.notes.size,
     materialsCount = inputs.materials.size,
     documentsBadge = documentsBadge(inputs.documents),
-    meetingsBadge = meetingsBadge(inputs.now, inputs.meetingBookings, inputs.meetingSlots),
-    professorsCount = professorsCount(inputs.timetable, inputs.meetingTeachers),
+    professorsCount = professorsCount(inputs.timetable),
     studentScoreLabel = inputs.studentScore?.let { "${it.score.roundToInt().coerceIn(0, 100)}/100" },
     student = inputs.student,
     schoolClass = inputs.schoolClass,
@@ -229,32 +212,11 @@ private fun documentsBadge(documents: List<DocumentItem>): String? = when {
   else -> null
 }
 
-private fun meetingsBadge(now: LocalDateTime, bookings: List<MeetingBooking>, slots: List<MeetingSlot>): String? {
-  val nextBooking = bookings
-    .mapNotNull { booking -> booking.slot.startsAt()?.takeIf { !it.isBefore(now) } }
-    .minOrNull()
-  if (nextBooking != null) return "${dayLabel(nextBooking.toLocalDate(), now.toLocalDate())} ${nextBooking.toLocalTime().format(ClockFormat)}"
-  val free = slots.count { slot -> slot.available && slot.startsAt()?.isBefore(now) != true }
-  return when {
-    free <= 0 -> null
-    free == 1 -> "1 libero"
-    else -> "$free liberi"
-  }
-}
-
-/** Data e ora di un posto, o null se il portale non le ha scritte in modo leggibile. */
-private fun MeetingSlot.startsAt(): LocalDateTime? {
-  val day = date.take(10).toLocalDateOrNull() ?: return null
-  return LocalDateTime.of(day, startTime.toLocalTimeOrNull() ?: LocalTime.MIDNIGHT)
-}
-
-private fun professorsCount(timetable: TimetableTemplate, meetingTeachers: List<MeetingTeacher>): Int {
-  val fromTimetable = timetable.withOverridesApplied().slots
+private fun professorsCount(timetable: TimetableTemplate): Int =
+  timetable.withOverridesApplied().slots
     .mapNotNull { it.teacher?.trim()?.takeIf(String::isNotEmpty)?.lowercase(Locale.ITALIAN) }
     .toSet()
-  if (fromTimetable.isNotEmpty()) return fromTimetable.size
-  return meetingTeachers.map { it.name.trim().lowercase(Locale.ITALIAN) }.filter(String::isNotEmpty).toSet().size
-}
+    .size
 
 /** Un'ora del giorno: una lezione firmata o uno slot dell'orario tipo. */
 private data class LessonWindow(val start: LocalTime, val end: LocalTime, val subject: String)

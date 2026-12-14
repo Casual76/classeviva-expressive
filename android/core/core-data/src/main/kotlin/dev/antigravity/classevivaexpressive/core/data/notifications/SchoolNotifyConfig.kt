@@ -1943,7 +1943,7 @@ internal fun buildCommunicationNotificationMessages(
       val body = buildList {
         if (senderLabel != null) add("Mittente: $senderLabel")
         add(preview.take(240))
-        if (comm.needsAck) add("Richiede presa visione.")
+        if (comm.needsAck) add("Chiede la firma.")
         if (comm.needsReply) add("Richiede risposta.")
       }.joinToString("\n")
       FluidNotifyMessage(

@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.core.data.sync
 
+import dev.antigravity.classevivaexpressive.core.database.database.CommunicationReplyRow
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import android.util.Log
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.data.repository.AgendaSection
@@ -7,9 +9,6 @@ import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.MaterialsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingTeachersSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingSlotsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingBookingsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.DocumentsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.SchoolbooksSection
@@ -63,6 +62,8 @@ import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import io.mockk.coEvery
 import io.mockk.coVerify
+import dev.antigravity.classevivaexpressive.core.network.client.NoticeboardServerReplies
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -201,51 +202,17 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
-  fun refreshMeetings_unavailableOrLoginHtmlNeverReplacesSavedCache() = runTest {
+  fun refreshAll_noLongerAsksThePortalForMeetings() = runTest {
+    // I colloqui sono stati tolti (14/12): la prima sincronizzazione finiva sempre con un errore
+    // «colloqui» perche' la pagina del portale non rispondeva. Ora il giro completo non la chiede.
     stubLog()
+    stubFullRefresh()
     val coordinator = buildCoordinator()
-    val sections = setOf(MeetingTeachersSection, MeetingSlotsSection, MeetingBookingsSection)
-    coEvery { portalClient.getMeetingsPageHtml() } returns null
-    coordinator.refreshSections(force = true, sections = sections)
-    coEvery { portalClient.getMeetingsPageHtml() } returns ("<h3>Colloqui</h3><form><input type='password'></form>" to "https://web.spaggiari.eu/")
-    coordinator.refreshSections(force = true, sections = sections)
-    coEvery { portalClient.getMeetingsPageHtml() } returns ("<html>Service unavailable</html>" to "https://web.spaggiari.eu/")
-    coordinator.refreshSections(force = true, sections = sections)
-    coEvery { portalClient.getMeetingsPageHtml() } throws ClassevivaNetworkException("offline")
-    coordinator.refreshSections(force = true, sections = sections)
 
-    coVerify(exactly = 0) {
-      snapshotCacheDao.upsert(match { row -> sections.any { row.cacheKey == yearScopedCacheKey(session.studentId, it, currentYear) } })
-    }
-  }
+    val status = coordinator.refreshAll(force = true)
 
-  @Test
-  fun refreshMeetings_explicitlyEmptyValidPageCanReplaceSavedCache() = runTest {
-    stubLog()
-    val coordinator = buildCoordinator()
-    val sections = setOf(MeetingTeachersSection, MeetingSlotsSection, MeetingBookingsSection)
-    coEvery { portalClient.getMeetingsPageHtml() } returns ("<html><p>Nessun colloquio disponibile</p></html>" to "https://web.spaggiari.eu/")
-
-    coordinator.refreshSections(force = true, sections = sections)
-
-    sections.forEach { section ->
-      coVerify(exactly = 1) { snapshotCacheDao.upsert(match { it.cacheKey == yearScopedCacheKey(session.studentId, section, currentYear) && it.payload == "[]" }) }
-    }
-  }
-
-  @Test
-  fun refreshMeetings_failedSharedFetchFailsEveryRequestedMeetingSection() = runTest {
-    stubLog()
-    val coordinator = buildCoordinator()
-    val sections = setOf(MeetingTeachersSection, MeetingSlotsSection, MeetingBookingsSection)
-    coEvery { portalClient.getMeetingsPageHtml() } throws ClassevivaNetworkException("Colloqui non disponibili.")
-
-    val status = coordinator.refreshSections(force = true, sections = sections)
-
-    assertEquals(sections, status.failedSections.toSet())
-    sections.forEach { section ->
-      coVerify { syncMetadataDao.upsert(match { it.section == section && it.lastError != null && it.lastSuccessAtEpochMillis == null }) }
-    }
+    assertTrue(status.failedSections.none { it.startsWith("meeting") })
+    assertFalse(status.message.orEmpty().contains("colloqui", ignoreCase = true))
   }
 
   @Test
@@ -403,7 +370,7 @@ class SchoolSyncCoordinatorTest {
     val second = communicationEntity(id = "ko-2", pubId = "22", evtCode = "CIR")
 
     coEvery { communicationDao.getUnread(session.studentId, currentYear.id) } returns listOf(first, second)
-    coEvery { restClient.markNoticeboardRead(pubId = "11", evtCode = "CIR") } returns Unit
+    coEvery { restClient.markNoticeboardRead(pubId = "11", evtCode = "CIR") } returns null
     coEvery { restClient.markNoticeboardRead(pubId = "22", evtCode = "CIR") } throws
       ClassevivaNetworkException("Errore remoto")
 
@@ -429,32 +396,133 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
   }
 
-  @Test
-  fun acknowledgeCommunication_success() = runTest {
-    val coordinator = buildCoordinator()
-    val detail = CommunicationDetail(
-      communication = Communication(
-        id = "9873375",
-        pubId = "25836170",
-        evtCode = "CF",
-        title = "Circolare",
-        contentPreview = "Preview",
-        sender = "Scuola",
-        date = "20260520",
-        read = false,
-      ),
-      content = "Dettaglio",
-      acknowledgeUrl = "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php",
-    )
+  private fun answerableDetail(
+    joinUrl: String? = null,
+    acknowledgeUrl: String? = null,
+  ) = CommunicationDetail(
+    communication = Communication(
+      id = "9873375",
+      pubId = "25836170",
+      evtCode = "CF",
+      title = "Gita a Firenze",
+      contentPreview = "Preview",
+      sender = "Scuola",
+      date = "2026-05-20",
+      read = false,
+      needsAck = true,
+      needsJoin = true,
+    ),
+    content = "Dettaglio",
+    joinUrl = joinUrl,
+    acknowledgeUrl = acknowledgeUrl,
+  )
 
-    coEvery { restClient.confirmNoticeboard(any()) } returns Unit
-    coEvery { restClient.getCommunicationDetail(any()) } returns detail
+  @Test
+  fun acknowledgeCommunication_signsOnClasseVivaAndSavesTheAnswer() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail(acknowledgeUrl = "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php")
+    val signed = detail.copy(communication = detail.communication.copy(read = true, signReply = NoticeboardReply.YES))
+    coEvery { restClient.respondNoticeboard(any(), join = null, sign = true) } returns signed
 
     val result = coordinator.acknowledgeCommunication(detail)
 
     assertTrue(result.isSuccess)
-    coVerify(exactly = 1) { restClient.confirmNoticeboard(detail.communication) }
-    coVerify(exactly = 1) { communicationDao.markRead(detail.communication.id) }
+    assertEquals(NoticeboardReply.YES, result.getOrThrow().communication.signReply)
+    coVerify(exactly = 1) { restClient.respondNoticeboard(detail.communication, join = null, sign = true) }
+    coVerify(exactly = 1) { communicationDao.markRead("9873375") }
+    coVerify(exactly = 1) { communicationDao.updateReplies("9873375", session.studentId, null, "YES") }
+    // Il portale e' un ripiego: con ClasseViva che risponde non si tocca.
+    coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any()) }
+  }
+
+  @Test
+  fun joinCommunication_declineIsSentAndSaved() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail()
+    val declined = detail.copy(communication = detail.communication.copy(read = true, joinReply = NoticeboardReply.NO))
+    coEvery { restClient.respondNoticeboard(any(), join = false, sign = null) } returns declined
+
+    val result = coordinator.joinCommunication(detail, accept = false)
+
+    assertTrue(result.isSuccess)
+    coVerify(exactly = 1) { communicationDao.updateReplies("9873375", session.studentId, "NO", null) }
+  }
+
+  @Test
+  fun answers_neverFallBackToAPortalFormFoundByKeywords() = runTest {
+    // Il modulo del portale si trovava a parole chiave e poteva mandare una firma al posto di
+    // un'adesione: se ClasseViva non registra, la risposta fallisce e non si salva niente.
+    val coordinator = buildCoordinator()
+    val joinUrl = "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php?a=join"
+    val detail = answerableDetail(joinUrl = joinUrl, acknowledgeUrl = joinUrl)
+    coEvery { restClient.respondNoticeboard(any(), any(), any()) } throws
+      ClassevivaNetworkException("ClasseViva non ha registrato la risposta.")
+
+    val joinYes = coordinator.joinCommunication(detail)
+    val joinNo = coordinator.joinCommunication(detail, accept = false)
+    val sign = coordinator.acknowledgeCommunication(detail)
+
+    assertTrue(joinYes.isFailure && joinNo.isFailure && sign.isFailure)
+    coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any(), any(), any()) }
+    coVerify(exactly = 0) { communicationDao.updateReplies(any(), any(), any(), any()) }
+    coVerify(exactly = 0) { communicationDao.markRead(any()) }
+  }
+
+  @Test
+  fun markReadRemotely_keepsTheRequestOpenWithTheRepliesSavedOnClasseViva() = runTest {
+    val coordinator = buildCoordinator()
+    val entity = communicationEntity(id = "c1", pubId = "11", evtCode = "CF").copy(needsAck = true, needsJoin = true)
+    coEvery { communicationDao.getById("c1") } returns entity
+    // Letta senza firmare: `replSign` null, `replJoin` col suo `false` di serie.
+    coEvery { restClient.markNoticeboardRead(pubId = "11", evtCode = "CF") } returns
+      NoticeboardServerReplies(joined = false, signed = null)
+
+    val result = coordinator.markCommunicationReadRemotely("c1", "11", "CF")
+
+    assertTrue(result.isSuccess)
+    coVerifyOrder {
+      communicationDao.updateReplies("c1", session.studentId, "PENDING", "PENDING")
+      communicationDao.markRead("c1")
+    }
+  }
+
+  @Test
+  fun markReadRemotely_savesASignatureGivenElsewhere() = runTest {
+    val coordinator = buildCoordinator()
+    val entity = communicationEntity(id = "c2", pubId = "12", evtCode = "CF").copy(needsAck = true)
+    coEvery { communicationDao.getUnread(session.studentId, currentYear.id) } returns listOf(entity)
+    coEvery { restClient.markNoticeboardRead(pubId = "12", evtCode = "CF") } returns
+      NoticeboardServerReplies(joined = false, signed = true)
+
+    val result = coordinator.markAllCommunicationsReadRemotely()
+
+    assertTrue(result.isSuccess)
+    // L'adesione non e' chiesta: resta com'era (null). La firma data sul sito si salva.
+    coVerify(exactly = 1) { communicationDao.updateReplies("c2", session.studentId, null, "YES") }
+    coVerify(exactly = 1) { communicationDao.markRead("c2") }
+  }
+
+  @Test
+  fun refreshingCommunicationsKeepsTheSavedAnswers() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail()
+    val signed = detail.copy(communication = detail.communication.copy(read = true, signReply = NoticeboardReply.YES))
+    coEvery { restClient.respondNoticeboard(any(), join = null, sign = true) } returns signed
+    // L'elenco di ClasseViva non porta le risposte: tornano dalle righe salvate.
+    coEvery { restClient.getCommunications() } returns listOf(detail.communication)
+    coEvery { communicationDao.getReplies(session.studentId, currentYear.id) } returns listOf(
+      CommunicationReplyRow(id = "9873375", joinReply = "NO", signReply = "YES"),
+    )
+
+    coordinator.acknowledgeCommunication(detail)
+
+    coVerify {
+      communicationDao.replaceByYearKeepingReplies(
+        session.studentId,
+        currentYear.id,
+        match { rows -> rows.single().joinReply == "NO" && rows.single().signReply == "YES" },
+      )
+    }
   }
 
   @Test
@@ -826,7 +894,6 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getMaterials() } returns emptyList()
     coEvery { restClient.getDocuments() } returns emptyList()
     coEvery { restClient.getSchoolbooks() } returns emptyList()
-    coEvery { portalClient.getMeetingsPageHtml() } returns null
     val coordinator = buildCoordinator()
 
     coordinator.refreshAll(force = true)
@@ -1312,7 +1379,6 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 0) { restClient.getMaterials() }
     coVerify(exactly = 0) { restClient.getDocuments() }
     coVerify(exactly = 0) { restClient.getSchoolbooks() }
-    coVerify(exactly = 0) { portalClient.getMeetingsPageHtml() }
     verify(exactly = 0) { predictiveTimetableUseCase.generateTimetableTemplate(any()) }
   }
 
@@ -1753,7 +1819,7 @@ class SchoolSyncCoordinatorTest {
       communication = base,
       content = "La classe 3B entrerà alle ore 9:10 il giorno 8/5.",
     )
-    coEvery { communicationDao.getByPubIdAndEvtCode("2690", "CIR") } returns entity
+    coEvery { communicationDao.getByPubIdAndEvtCode(session.studentId, "2690", "CIR") } returns entity
     coEvery { restClient.getCommunicationDetail(any<Communication>()) } returns detail
 
     val result = coordinator.getCommunicationDetail(pubId = "2690", evtCode = "CIR")
@@ -1786,7 +1852,6 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getMaterials() } returns emptyList()
     coEvery { restClient.getDocuments() } returns emptyList()
     coEvery { restClient.getSchoolbooks() } returns emptyList()
-    coEvery { portalClient.getMeetingsPageHtml() } returns null
   }
 
   private fun gradeEntity(

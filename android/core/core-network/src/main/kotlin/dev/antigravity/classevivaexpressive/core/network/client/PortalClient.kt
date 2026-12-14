@@ -50,13 +50,7 @@ private const val PortalUserAgent = "CVVS/std/4.1.7 Android/10"
 private const val PortalAuthApiPath = "/auth-p7/app/default/AuthApi4.php"
 private const val PortalAuthApiLoginQuery = "a=aLoginPwd"
 private val PortalLoggedInPattern = Regex("\"loggedIn\"\\s*:\\s*true")
-// Era colloqui.php, che dal 2026 risponde 404: la pagina vera e' quella che il menu del portale
-// linka, anche per gli studenti. Serve anche al tasto "Apri portale colloqui".
-const val PortalMeetingsUrl = "https://web.spaggiari.eu/fml/app/default/genitori_colloqui.php"
-private const val PortalMeetingsPath = "/fml/app/default/genitori_colloqui.php"
 
-/** Il menu del portale per uno studente: la pagina da cui partono tutti i link, a sessione aperta. */
-private const val PortalMenuPath = "/home/app/default/menu_webinfoschool_studenti.php"
 
 class NetworkDocumentStream internal constructor(
   private val body: ResponseBody,
@@ -445,7 +439,7 @@ class PortalClient private constructor(
       // Due strade, nell'ordine. La prima e' quella che il sito stesso usa dietro al suo form:
       // AuthApi4, che risponde in JSON con `loggedIn` e lascia il cookie. Dal settembre 2026 il
       // portale rimanda chi si presenta come l'app ufficiale all'accesso SPID, su un altro dominio,
-      // e il form non arriva mai — il motivo per cui colloqui, conferme di lettura e tutto il resto
+      // e il form non arriva mai — il motivo per cui conferme di lettura, giustificazioni e tutto il resto
       // del portale fallivano con "errore di rete".
       // Il form resta come ripiego, ma dopo: il suo successo non si puo' verificare (una password
       // rifiutata risponde 200 con la pagina di login, e il cookie anonimo c'e' gia' dalla GET), e
@@ -1064,12 +1058,6 @@ class PortalClient private constructor(
       textValue = text,
     )
 
-  suspend fun joinNoticeboard(joinUrl: String) =
-    submitPortalAction(
-      pageUrl = joinUrl,
-      formKeywords = listOf("adesione", "aderisci", "join", "partecipa"),
-    )
-
   suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload) =
     submitPortalAction(
       pageUrl = uploadUrl,
@@ -1084,36 +1072,6 @@ class PortalClient private constructor(
       textValue = text,
       fileAttachment = attachment,
     )
-
-  suspend fun getMeetingsPageHtml(): Pair<String, String>? = withPortalOperation {
-    ensurePortalSession()
-    // L'indirizzo diretto prima della ricerca fra i link: la ricerca parte dalla pagina di login,
-    // che chi si presenta come l'app ufficiale rimanda all'accesso SPID anche da autenticato, e
-    // cosi' il portale sembrava irraggiungibile. La pagina dei colloqui ha un indirizzo suo.
-    fetchPortalPage(PortalMeetingsPath)
-      ?: runCatching { discoverPortalPage(listOf("colloqui", "ricevimento", "prenot")) }.getOrNull()
-  }
-
-  /**
-   * Una pagina del portale per indirizzo, o null se non e' una pagina del portale autenticato: un
-   * rimando al login o fuori dall'origine, una risposta d'errore. Non lancia: chi chiama ha sempre
-   * un'altra strada, e un null e' un'assenza, non un guasto da mostrare.
-   */
-  private fun fetchPortalPage(path: String): Pair<String, String>? {
-    val url = portalOrigin.newBuilder().encodedPath(path).query(null).build()
-    return runCatching {
-      portalHttpClient.newCall(
-        portalRequest().url(url).header("User-Agent", PortalUserAgent).build(),
-      ).execute().use { response ->
-        val finalUrl = response.request.url
-        if (!response.isSuccessful || !isPortalOrigin(finalUrl) || "login" in finalUrl.encodedPath) {
-          return@use null
-        }
-        val html = response.body?.string()?.takeIf(String::isNotBlank) ?: return@use null
-        html to finalUrl.toString()
-      }
-    }.getOrNull()
-  }
 
   suspend fun getNoticeboardDetail(pageUrl: String): PortalNoticeboardDetail? = withPortalOperation {
     ensurePortalSession()
@@ -1173,40 +1131,6 @@ class PortalClient private constructor(
       publishedPortalSnapshot = null
       advanceCookieVersion()
     }
-  }
-
-  private suspend fun discoverPortalPage(keywords: List<String>): Pair<String, String>? {
-    // Si parte dal menu, non dalla pagina di login: da autenticati il login rimanda chi si presenta
-    // come l'app ufficiale all'accesso SPID, fuori dal portale, e la ricerca finiva prima di cominciare.
-    val (landingHtml, landingUrl) = fetchPortalPage(PortalMenuPath) ?: run {
-      val landingResponse = portalHttpClient.newCall(
-        portalRequest().url(PortalLoginUrl).header("User-Agent", PortalUserAgent).build()
-      ).execute()
-      val html = landingResponse.body?.string() ?: return null
-      html to landingResponse.request.url.toString()
-    }
-    val doc = Jsoup.parse(landingHtml, landingUrl)
-
-    if (soupMatches(doc, keywords)) return landingHtml to landingUrl
-
-    for (element in doc.select("a[href], button[formaction], input[formaction]")) {
-      val href = element.absUrl("href").ifBlank { element.absUrl("formaction") }
-      if (href.isBlank()) continue
-      val elementText = listOf(
-        element.text(),
-        element.attr("title"),
-        element.attr("aria-label"),
-        href,
-      ).filter(String::isNotBlank).joinToString(" ").lowercase()
-      if (keywords.any { elementText.contains(it) }) {
-        val response = portalHttpClient.newCall(
-          portalRequest().url(href).header("User-Agent", PortalUserAgent).build()
-        ).execute()
-        val html = response.body?.string() ?: continue
-        return html to response.request.url.toString()
-      }
-    }
-    return null
   }
 
   private fun findMatchingForm(doc: Document, keywords: List<String>): Element? {
@@ -1347,11 +1271,6 @@ class PortalClient private constructor(
         throw ClassevivaNetworkException("Sessione portale scaduta o non valida.")
       }
     }
-  }
-
-  private fun soupMatches(doc: Document, keywords: List<String>): Boolean {
-    val text = doc.text().lowercase()
-    return keywords.any { text.contains(it) }
   }
 
 private fun findLoginField(form: Element, candidates: List<String>): String? {

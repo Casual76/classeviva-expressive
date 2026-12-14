@@ -3,6 +3,8 @@ package dev.antigravity.classevivaexpressive.feature.communications
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
+import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.LocalDate
@@ -181,34 +183,25 @@ internal fun noteFilterOptions(summary: NoteSummary): List<Pair<String, String>>
  *
  * Scaricare un allegato non e' una richiesta: contarlo come azione metteva un badge in arancio su
  * ogni circolare con un PDF, cioe' su quasi tutte, e il badge che deve saltare all'occhio non diceva
- * piu' niente.
+ * piu' niente. Firma e adesione chiedono finche' non hanno una risposta ([signPending], [joinPending]).
  */
-internal fun Communication.asksSomething(): Boolean {
-  // Una circolare letta ha gia' avuto la sua presa visione: e' la stessa regola del dettaglio
-  // (`shouldShowAcknowledgeAction`), che dopo la lettura non offre piu' la conferma.
-  val pendingAck = needsAck && !read
-  return pendingAck || needsReply || needsJoin || needsFile ||
-    actions.any { action ->
-      when (action.type) {
-        NoticeboardActionType.DOWNLOAD -> false
-        NoticeboardActionType.ACKNOWLEDGE -> !read
-        else -> true
-      }
-    }
-}
+internal fun Communication.asksSomething(): Boolean =
+  signPending() || joinPending() || needsReply || needsFile ||
+    actions.any { it.type == NoticeboardActionType.REPLY || it.type == NoticeboardActionType.UPLOAD }
 
 /**
  * Il verbo concreto che la circolare chiede, detto come lo si farebbe: «Da firmare», «Rispondi»,
- * «Aderisci», «Carica file». Null quando non chiede niente: una circolare letta e senza richieste non
+ * «Adesione», «Carica file». Null quando non chiede niente: una circolare letta e senza richieste non
  * porta badge (il vecchio «LETTA» ripeteva cio' che il titolo non in grassetto dice gia').
+ * L'adesione si accetta o si rifiuta, percio' il badge dice la richiesta, non «Aderisci».
  */
 internal fun communicationActionLabel(communication: Communication): String? {
   if (!communication.asksSomething()) return null
   val types = communication.actions.mapTo(mutableSetOf()) { it.type }
   return when {
-    !communication.read && (communication.needsAck || NoticeboardActionType.ACKNOWLEDGE in types) -> "Da firmare"
+    communication.signPending() -> "Da firmare"
     communication.needsReply || NoticeboardActionType.REPLY in types -> "Rispondi"
-    communication.needsJoin || NoticeboardActionType.JOIN in types -> "Aderisci"
+    communication.joinPending() -> "Adesione"
     communication.needsFile || NoticeboardActionType.UPLOAD in types -> "Carica file"
     else -> "Da fare"
   }

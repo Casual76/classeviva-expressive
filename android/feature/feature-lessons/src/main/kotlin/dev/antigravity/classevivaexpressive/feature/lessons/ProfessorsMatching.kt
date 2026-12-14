@@ -2,23 +2,21 @@ package dev.antigravity.classevivaexpressive.feature.lessons
 
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
 
 /**
- * Cio' che un docente ha in comune con il resto dell'app: le ultime lezioni firmate, i materiali
- * che ha condiviso in Didattica e — se compare fra i docenti dei colloqui — la sua scheda colloqui.
+ * Cio' che un docente ha in comune con il resto dell'app: le ultime lezioni firmate e i materiali
+ * che ha condiviso in Didattica.
  *
- * I tre pezzi arrivano da repository diversi, ognuno dei quali scrive il nome a modo suo
+ * I due pezzi arrivano da repository diversi, ognuno dei quali scrive il nome a modo suo
  * ("ROSSI MARIO", "Rossi Mario", "Prof.ssa M. Rossi"): l'abbinamento passa sempre da
  * [teacherNamesMatch], mai da un confronto di stringhe.
  */
 data class ProfessorLinks(
   val recentLessons: List<ProfessorLessonTopic> = emptyList(),
   val materials: List<MaterialItem> = emptyList(),
-  val meetingTeacher: MeetingTeacher? = null,
 ) {
   companion object {
     val Empty = ProfessorLinks()
@@ -131,32 +129,15 @@ internal fun materialsSharedBy(
   .sortedByDescending { it.sharedAt }
   .take(limit)
 
-/**
- * Il docente dei colloqui che corrisponde a questo. Se il nome e' ambiguo (due docenti dei colloqui
- * abbinabili, per esempio due «Rossi») non ne sceglie nessuno: un tasto che prenota con la persona
- * sbagliata e' peggio di nessun tasto.
- */
-internal fun meetingTeacherFor(
-  teacherName: String,
-  meetingTeachers: List<MeetingTeacher>,
-): MeetingTeacher? {
-  val candidates = meetingTeachers.filter { teacherNamesMatch(teacherName, it.name) }
-  if (candidates.size <= 1) return candidates.firstOrNull()
-  val exact = candidates.filter { teacherNameTokens(it.name).sorted() == teacherNameTokens(teacherName).sorted() }
-  return exact.singleOrNull()
-}
-
 /** I collegamenti di ogni docente, indicizzati per nome. */
 internal fun buildProfessorLinks(
   teacherNames: List<String>,
   lessons: List<Lesson>,
   materials: List<MaterialItem>,
-  meetingTeachers: List<MeetingTeacher>,
 ): Map<String, ProfessorLinks> = teacherNames.associateWith { name ->
   ProfessorLinks(
     recentLessons = recentLessonTopics(name, lessons),
     materials = materialsSharedBy(name, materials),
-    meetingTeacher = meetingTeacherFor(name, meetingTeachers),
   )
 }
 

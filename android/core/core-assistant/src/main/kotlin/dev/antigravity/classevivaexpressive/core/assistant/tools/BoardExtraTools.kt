@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.core.assistant.tools
 
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantAction
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
@@ -32,7 +33,8 @@ class ComunicazioneAdesioneTool : AiTool<AssistantToolContext> {
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
     val communication = ctx.findCommunication(args.str("id")) ?: return ToolOutput.error("comunicazione non trovata: cerca prima con comunicazioni_cerca")
-    if (!communication.needsJoin) return ToolOutput("\"${communication.title}\" non chiede un'adesione (o l'hai gia' data)")
+    if (!communication.needsJoin) return ToolOutput("\"${communication.title}\" non chiede un'adesione")
+    if (communication.joinReply == NoticeboardReply.YES) return ToolOutput("\"${communication.title}\": l'adesione e' gia' stata data")
     val result = ctx.actions.perform(AssistantAction.Join(communication.pubId, communication.evtCode, communication.title))
     return ToolOutput(result.toolText("fatto: adesione inviata per \"${communication.title}\""))
   }

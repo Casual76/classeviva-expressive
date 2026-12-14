@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
+import dev.antigravity.classevivaexpressive.core.data.sync.toNoticeboardReply
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.change.fieldChangesTo
 import dev.antigravity.classevivaexpressive.core.domain.change.meaningfulVersionChain
 
@@ -112,11 +114,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingJoinLink
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NotificationPreferences
@@ -626,7 +623,6 @@ class SchoolDataRepository @Inject constructor(
   MaterialsRepository,
   DocumentsRepository,
   AbsencesRepository,
-  MeetingsRepository,
   SchoolYearRepository,
   StatsRepository,
   StudentScoreRepository {
@@ -712,6 +708,10 @@ class SchoolDataRepository @Inject constructor(
       val recentGrades = academic.grades.sortedByDescending { it.date }
       val unseenGrades = recentGrades.filterNot { unseenGradeIds.contains(it.id) }
       val unreadCommunications = school.communications.filter { !it.read }.sortedByDescending { it.date }
+      // Lette ma con una firma o un'adesione ancora aperta su ClasseViva: restano nel «Da fare».
+      val openRequestCommunications = school.communications
+        .filter { it.read && (it.signReply == NoticeboardReply.PENDING || it.joinReply == NoticeboardReply.PENDING) }
+        .sortedByDescending { it.date }
       val upcoming = upcomingOpenAgendaItems(academic.agenda, today.toString())
       DashboardSnapshot(
         profile = profile,
@@ -731,6 +731,7 @@ class SchoolDataRepository @Inject constructor(
         unseenGrades = unseenGrades,
         upcomingItems = upcoming,
         unreadCommunications = unreadCommunications,
+        openRequestCommunications = openRequestCommunications,
         highlightedNotes = school.notes.filter { !it.read }.take(3),
         recentAbsences = academic.absences.sortedByDescending { it.date }.take(3),
         pendingAbsenceJustificationsCount = academic.absences.count { !it.justified && it.canJustify },
@@ -1403,16 +1404,16 @@ class SchoolDataRepository @Inject constructor(
     }
   }
 
-  override suspend fun acknowledgeCommunication(detail: CommunicationDetail): Result<CommunicationDetail> {
-    return syncCoordinator.acknowledgeCommunication(detail)
+  override suspend fun acknowledgeCommunication(detail: CommunicationDetail, accept: Boolean): Result<CommunicationDetail> {
+    return syncCoordinator.acknowledgeCommunication(detail, accept)
   }
 
   override suspend fun replyToCommunication(detail: CommunicationDetail, text: String): Result<CommunicationDetail> {
     return syncCoordinator.replyToCommunication(detail, text)
   }
 
-  override suspend fun joinCommunication(detail: CommunicationDetail): Result<CommunicationDetail> {
-    return syncCoordinator.joinCommunication(detail)
+  override suspend fun joinCommunication(detail: CommunicationDetail, accept: Boolean): Result<CommunicationDetail> {
+    return syncCoordinator.joinCommunication(detail, accept)
   }
 
   override suspend fun uploadCommunicationFile(
@@ -1557,30 +1558,6 @@ class SchoolDataRepository @Inject constructor(
       ),
     )
   }
-
-  override fun observeMeetingTeachers(): Flow<List<MeetingTeacher>> = observeYearScopedValue(MeetingTeachersSection, emptyList())
-  override fun observeMeetingSlots(): Flow<List<MeetingSlot>> = observeYearScopedValue(MeetingSlotsSection, emptyList())
-  override fun observeMeetingBookings(): Flow<List<MeetingBooking>> = observeYearScopedValue(MeetingBookingsSection, emptyList())
-
-  override suspend fun refreshMeetings(force: Boolean): Result<List<MeetingBooking>> = runCatching {
-    syncCoordinator.refreshMeetings(force)
-  }
-
-  override suspend fun bookMeeting(slot: MeetingSlot): Result<MeetingBooking> {
-    return syncCoordinator.bookMeeting(slot)
-  }
-
-  override suspend fun cancelMeeting(booking: MeetingBooking): Result<List<MeetingBooking>> {
-    return syncCoordinator.cancelMeeting(booking)
-  }
-
-  override suspend fun joinMeeting(booking: MeetingBooking): Result<MeetingJoinLink> {
-    return syncCoordinator.joinMeeting(booking)
-  }
-
-  override fun getPortalMeetingsUrl(): String = dev.antigravity.classevivaexpressive.core.network.client.PortalMeetingsUrl
-
-  override suspend fun getPortalSessionCookies() = syncCoordinator.getPortalSessionCookies()
 
   override fun observeSelectedSchoolYear(): Flow<SchoolYearRef> = schoolYearStore.observeSelectedSchoolYear()
   override fun observeAvailableSchoolYears(): Flow<List<SchoolYearRef>> = schoolYearStore.observeAvailableSchoolYears()
@@ -1990,7 +1967,6 @@ abstract class RepositoryModule {
   @Binds abstract fun bindMaterialsRepository(impl: SchoolDataRepository): MaterialsRepository
   @Binds abstract fun bindDocumentsRepository(impl: SchoolDataRepository): DocumentsRepository
   @Binds abstract fun bindAbsencesRepository(impl: SchoolDataRepository): AbsencesRepository
-  @Binds abstract fun bindMeetingsRepository(impl: SchoolDataRepository): MeetingsRepository
   @Binds abstract fun bindSchoolYearRepository(impl: SchoolDataRepository): SchoolYearRepository
   @Binds abstract fun bindStatsRepository(impl: SchoolDataRepository): StatsRepository
   @Binds abstract fun bindStudentScoreRepository(impl: SchoolDataRepository): StudentScoreRepository
@@ -2018,6 +1994,8 @@ internal fun CommunicationEntity.toCommunication(json: Json): Communication = Co
   actions = json.decodeFromString(actions),
   noticeboardAttachments = json.decodeFromString(noticeboardAttachments),
   capabilityState = json.decodeFromString(capabilityState),
+  joinReply = joinReply.toNoticeboardReply(),
+  signReply = signReply.toNoticeboardReply(),
 )
 
 internal fun GradeEntity.toGrade(history: List<GradeVersion> = emptyList()): Grade = Grade(

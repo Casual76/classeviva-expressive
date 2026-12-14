@@ -13,9 +13,6 @@ import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkDedicat
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.MaterialsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingBookingsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingSlotsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingTeachersSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.PeriodsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.ProfileSection
@@ -79,14 +76,14 @@ import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSubmission
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingJoinLink
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAction
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
+import dev.antigravity.classevivaexpressive.core.network.client.NoticeboardServerReplies
+import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerSign
+import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerJoin
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolbookCourse
@@ -99,7 +96,6 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaNetwor
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.LoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
-import dev.antigravity.classevivaexpressive.core.network.client.parseMeetingsSnapshot
 import dev.antigravity.classevivaexpressive.core.network.client.withExpectedAccount
 import java.time.LocalDate
 import java.time.ZoneId
@@ -483,21 +479,6 @@ class SchoolSyncCoordinator @Inject constructor(
     }
   }
 
-  suspend fun refreshMeetings(force: Boolean = false): List<MeetingBooking> {
-    val operation = captureSessionOperation()
-    return withExpectedAccount(operation.lease) {
-    val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
-    refreshSelectedSections(
-      selectedYear = selectedYear,
-      force = force,
-      refreshProfile = false,
-      sections = setOf(MeetingTeachersSection, MeetingSlotsSection, MeetingBookingsSection),
-    )
-    val effectiveYear = schoolYearStore.observeSelectedSchoolYear().first()
-    readYearScopedValue(operation, MeetingBookingsSection, effectiveYear, emptyList())
-    }
-  }
-
   suspend fun submitHomework(submission: HomeworkSubmission): Result<HomeworkSubmissionReceipt> = sessionResult { operation ->
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
     val submitUrl = submission.submitUrl
@@ -522,7 +503,7 @@ class SchoolSyncCoordinator @Inject constructor(
   }
 
   suspend fun getCommunicationDetail(pubId: String, evtCode: String) = sessionResult(allowOffline = true) { operation ->
-    val entity = communicationDao.getByPubIdAndEvtCode(pubId, evtCode)
+    val entity = communicationDao.getByPubIdAndEvtCode(operation.session.studentId, pubId, evtCode)
     val base = entity?.toCommunication(json)
     val restDetail = if (base != null) {
       runSyncCatching { restClient.getCommunicationDetail(base) }
@@ -539,7 +520,18 @@ class SchoolSyncCoordinator @Inject constructor(
       restClient.getCommunicationDetail(pubId, evtCode)
     }
     val detail = enrichCommunicationDetailFromPortalIfNeeded(restDetail)
-    runSyncCatching { commitOperation(operation) { communicationDao.markRead(detail.communication.id) } }
+    // La lettura porta la risposta salvata su ClasseViva (adesione, firma): la riga la tiene, cosi'
+    // l'elenco sa se la circolare chiede ancora qualcosa. Prima delle risposte, poi la lettura: segnare
+    // letta lascia aperte solo le richieste senza risposta nota (vedi [CommunicationDao.markRead]).
+    val replies = detail.communication
+    runSyncCatching {
+      commitOperation(operation) {
+        if (replies.joinReply != null || replies.signReply != null) {
+          communicationDao.updateReplies(replies.id, operation.session.studentId, replies.joinReply?.name, replies.signReply?.name)
+        }
+        communicationDao.markRead(replies.id)
+      }
+    }
     detail
   }
 
@@ -552,8 +544,25 @@ class SchoolSyncCoordinator @Inject constructor(
   ) = restClient.downloadAttachmentToFile(url, destination, maxBytes)
 
   suspend fun markCommunicationReadRemotely(id: String, pubId: String, evtCode: String): Result<Unit> = sessionResult { operation ->
-    restClient.markNoticeboardRead(pubId = pubId, evtCode = evtCode)
-    commitOperation(operation) { communicationDao.markRead(id) }
+    val server = restClient.markNoticeboardRead(pubId = pubId, evtCode = evtCode)
+    commitOperation(operation) {
+      communicationDao.getById(id)?.let { entity -> saveServerReplies(entity, server) }
+      communicationDao.markRead(id)
+    }
+  }
+
+  /**
+   * La lettura dell'avviso porta le risposte salvate su ClasseViva: segnando letta una circolare che
+   * chiede una firma o un'adesione la riga le tiene, cosi' sa se la richiesta e' ancora aperta.
+   * Senza risposte dal server ci pensa [CommunicationDao.markRead], che la lascia aperta.
+   */
+  private suspend fun saveServerReplies(entity: CommunicationEntity, server: NoticeboardServerReplies?) {
+    if (server == null) return
+    val join = if (entity.needsJoin) entity.joinReply.toNoticeboardReply().mergeServerJoin(server.joined).name else entity.joinReply
+    val sign = if (entity.needsAck) entity.signReply.toNoticeboardReply().mergeServerSign(server.signed).name else entity.signReply
+    if (join != entity.joinReply || sign != entity.signReply) {
+      communicationDao.updateReplies(entity.id, entity.studentId, join, sign)
+    }
   }
 
   suspend fun markAllCommunicationsReadRemotely(): Result<Unit> = sessionResult { operation ->
@@ -568,8 +577,11 @@ class SchoolSyncCoordinator @Inject constructor(
             null
           } else {
             runSyncCatching {
-              restClient.markNoticeboardRead(pubId = entity.pubId, evtCode = entity.evtCode)
-              commitOperation(operation) { communicationDao.markRead(entity.id) }
+              val server = restClient.markNoticeboardRead(pubId = entity.pubId, evtCode = entity.evtCode)
+              commitOperation(operation) {
+                saveServerReplies(entity, server)
+                communicationDao.markRead(entity.id)
+              }
             }.exceptionOrNull()?.let { entity.title.ifBlank { entity.id } }
           }
         }
@@ -585,42 +597,46 @@ class SchoolSyncCoordinator @Inject constructor(
     }
   }
 
-  suspend fun acknowledgeCommunication(detail: CommunicationDetail): Result<CommunicationDetail> = sessionResult { operation ->
+  /** Firma la circolare ([accept] vero) o rifiuta la firma ([accept] falso). */
+  suspend fun acknowledgeCommunication(
+    detail: CommunicationDetail,
+    accept: Boolean = true,
+  ): Result<CommunicationDetail> = answerCommunication(detail, join = null, sign = accept)
+
+  /** Aderisce alla circolare ([accept] vero) o dice di non aderire ([accept] falso). */
+  suspend fun joinCommunication(
+    detail: CommunicationDetail,
+    accept: Boolean = true,
+  ): Result<CommunicationDetail> = answerCommunication(detail, join = accept, sign = null)
+
+  /**
+   * La risposta a una richiesta che si accetta o si rifiuta: l'adesione ([join]) o la firma ([sign]).
+   *
+   * Va su ClasseViva con la lettura dell'avviso ([ClassevivaRestClient.respondNoticeboard]), che dice
+   * se l'ha registrata. Niente ripiego sul portale: il modulo si trovava a parole chiave e poteva
+   * mandare una firma al posto di un'adesione, e un successo del portale non prova la risposta. La
+   * risposta si salva sulla riga, cosi' la circolare smette di chiedere, e resta alle sincronizzazioni.
+   */
+  private suspend fun answerCommunication(
+    detail: CommunicationDetail,
+    join: Boolean?,
+    sign: Boolean?,
+  ): Result<CommunicationDetail> = sessionResult { operation ->
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
-
-    val restResult = runSyncCatching {
-      restClient.confirmNoticeboard(detail.communication)
+    val communication = detail.communication
+    if (communication.pubId.isBlank() || communication.evtCode.isBlank()) {
+      throw ClassevivaNetworkException("Questa circolare non ha gli identificativi di ClasseViva: rispondi dal registro.")
     }
-    val ackUrl = detail.acknowledgeUrl
-    val portalResult: Result<Unit>? = if (!ackUrl.isNullOrBlank()) {
-      runSyncCatching {
-        portalClient.submitPortalAction(
-          pageUrl = ackUrl,
-          formKeywords = listOf("conferma", "presa", "visione", "sign", "firma", "ack"),
-        )
-        Unit
+    val answered = restClient.respondNoticeboard(communication, join = join, sign = sign)
+    val saved = answered.communication
+    runSyncCatching {
+      commitOperation(operation) {
+        communicationDao.updateReplies(communication.id, operation.session.studentId, saved.joinReply?.name, saved.signReply?.name)
+        communicationDao.markRead(communication.id)
       }
-    } else {
-      null
     }
-
-    val anyOk = restResult.isSuccess || portalResult?.isSuccess == true
-    if (!anyOk) {
-      val restErr = restResult.exceptionOrNull()?.message
-      val portalErr = portalResult?.exceptionOrNull()?.message
-      val composed = listOfNotNull(
-        restErr?.let { "REST: $it" },
-        portalErr?.let { "PORTALE: $it" }
-      ).joinToString(" | ")
-      throw ClassevivaNetworkException("Nessuna delle due modalità di conferma è riuscita: $composed")
-    }
-
-    runSyncCatching { commitOperation(operation) { communicationDao.markRead(detail.communication.id) } }
     runSyncCatching { refreshCommunicationsSnapshot(selectedYear, operation) }
-    val updated = runSyncCatching {
-      restClient.getCommunicationDetail(detail.communication)
-    }.getOrDefault(detail)
-    updated
+    answered.keepingPortalDetailsOf(detail)
   }
 
   suspend fun replyToCommunication(detail: CommunicationDetail, text: String): Result<CommunicationDetail> = sessionResult { operation ->
@@ -639,25 +655,6 @@ class SchoolSyncCoordinator @Inject constructor(
       restClient.getCommunicationDetail(detail.communication)
     }.getOrDefault(detail)
     updated.copy(replyText = text)
-  }
-
-  suspend fun joinCommunication(detail: CommunicationDetail): Result<CommunicationDetail> = sessionResult { operation ->
-    val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
-    val joinUrl = detail.joinUrl
-    if (joinUrl.isNullOrBlank()) {
-      restClient.joinNoticeboard(
-        pubId = detail.communication.pubId,
-        evtCode = detail.communication.evtCode,
-      )
-    } else {
-      portalClient.joinNoticeboard(joinUrl = joinUrl)
-    }
-    runSyncCatching { restClient.markNoticeboardRead(detail.communication.pubId, detail.communication.evtCode) }
-    runSyncCatching { commitOperation(operation) { communicationDao.markRead(detail.communication.id) } }
-    runSyncCatching { refreshCommunicationsSnapshot(selectedYear, operation) }
-    runSyncCatching {
-      restClient.getCommunicationDetail(detail.communication)
-    }.getOrDefault(detail)
   }
 
   suspend fun uploadCommunicationFile(
@@ -859,41 +856,6 @@ class SchoolSyncCoordinator @Inject constructor(
     updated
   }
 
-  suspend fun bookMeeting(slot: MeetingSlot): Result<MeetingBooking> = sessionResult { operation ->
-    val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
-    portalClient.submitPortalAction(
-      pageUrl = slot.id,
-      formKeywords = listOf("prenota", "book", "conferma"),
-    )
-    refreshMeetingsSnapshot(selectedYear, operation)
-    readYearScopedValue(operation, MeetingBookingsSection, selectedYear, emptyList<MeetingBooking>())
-      .firstOrNull()
-      ?: MeetingBooking(
-        id = slot.id,
-        teacher = MeetingTeacher(id = slot.teacherId, name = "Docente"),
-        slot = slot,
-        status = "BOOKED",
-      )
-  }
-
-  suspend fun cancelMeeting(booking: MeetingBooking): Result<List<MeetingBooking>> = sessionResult { operation ->
-    val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
-    portalClient.submitPortalAction(
-      pageUrl = booking.id,
-      formKeywords = listOf("annulla", "cancel", "rimuovi", "disdici"),
-    )
-    refreshMeetingsSnapshot(selectedYear, operation)
-    readYearScopedValue(operation, MeetingBookingsSection, selectedYear, emptyList())
-  }
-
-  suspend fun joinMeeting(booking: MeetingBooking): Result<MeetingJoinLink> = sessionResult { operation ->
-    val joinUrl = booking.slot.joinUrl
-      ?: throw ClassevivaNetworkException("Link colloquio non disponibile.")
-    MeetingJoinLink(bookingId = booking.id, url = joinUrl)
-  }
-
-  fun getPortalSessionCookies() = portalClient.getSessionCookies()
-
   private suspend fun refreshSelectedSections(
     selectedYear: SchoolYearRef,
     force: Boolean,
@@ -946,12 +908,6 @@ class SchoolSyncCoordinator @Inject constructor(
         throw error
       }
     } }
-  }
-
-  private fun CommunicationDetail.requiresVerifiedRestAcknowledgement(): Boolean {
-    return communication.needsAck ||
-      !acknowledgeUrl.isNullOrBlank() ||
-      actions.any { action -> action.type == NoticeboardActionType.ACKNOWLEDGE }
   }
 
   private suspend fun refreshSchoolYear(
@@ -1132,17 +1088,6 @@ class SchoolSyncCoordinator @Inject constructor(
         unavailableForYear += SchoolbooksSection
       } else {
         clearYearScoped(operation, SchoolbooksSection, selectedYear, emptyList<SchoolbookCourse>())
-      }
-    }
-
-    if (
-      selectedSections.contains(MeetingTeachersSection) ||
-      selectedSections.contains(MeetingSlotsSection) ||
-      selectedSections.contains(MeetingBookingsSection)
-    ) {
-      runSyncCatching { refreshMeetingsSnapshot(selectedYear, operation) }.onFailure { cause ->
-        selectedSections.filter { it in setOf(MeetingTeachersSection, MeetingSlotsSection, MeetingBookingsSection) }
-          .forEach { section -> errors.record(section, cause) }
       }
     }
 
@@ -1718,8 +1663,19 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val session = operation.session
+      val fetched = fetch()
       val localReadIds = communicationDao.getReadIds(session.studentId, schoolYear.id).toSet()
-      val communications = preserveLocallyReadCommunications(fetch(), localReadIds)
+      val savedReplies = communicationDao.getReplies(session.studentId, schoolYear.id).associateBy { it.id }
+      // L'elenco di ClasseViva non porta le risposte (adesione, firma): restano quelle gia' lette.
+      // Si leggono dopo la rete; nel database le riunisce di nuovo la transazione di
+      // [CommunicationDao.replaceByYearKeepingReplies], per una risposta data proprio adesso.
+      val communications = preserveLocallyReadCommunications(fetched, localReadIds).map { comm ->
+        val saved = savedReplies[comm.id] ?: return@map comm
+        comm.copy(
+          joinReply = comm.joinReply ?: saved.joinReply.toNoticeboardReply(),
+          signReply = comm.signReply ?: saved.signReply.toNoticeboardReply(),
+        )
+      }
       val entities = communications.map { comm ->
         CommunicationEntity(
           id = comm.id,
@@ -1741,10 +1697,12 @@ class SchoolSyncCoordinator @Inject constructor(
           actions = json.encodeToString(comm.actions),
           noticeboardAttachments = json.encodeToString(comm.noticeboardAttachments),
           capabilityState = json.encodeToString(comm.capabilityState),
+          joinReply = comm.joinReply?.name,
+          signReply = comm.signReply?.name,
         )
       }
       ensureSessionUnchanged(operation)
-      commitOperation(operation) { communicationDao.replaceByYear(session.studentId, schoolYear.id, entities) }
+      commitOperation(operation) { communicationDao.replaceByYearKeepingReplies(session.studentId, schoolYear.id, entities) }
       storeYearScopedValue(operation, CommunicationsSection, schoolYear, communications)
     }.onFailure { cause ->
       errors.record(CommunicationsSection, cause)
@@ -1963,8 +1921,12 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     if (schoolYear.id != schoolYearStore.currentSchoolYearRef().id) return
     ensureSessionUnchanged(operation)
+    // Come il giro completo: solo le circolari dell'anno, perche' le righe di un anno passato (con le
+    // loro risposte) non finiscano sotto quello corrente.
+    val yearStart = schoolYearStart(schoolYear)
+    val yearEnd = schoolYearEnd(schoolYear)
     syncCommunications(schoolYear, SyncErrors(), operation) {
-      restClient.getCommunications()
+      restClient.getCommunications().filter { comm -> filterByDate(comm.date, yearStart, yearEnd) }
     }
   }
 
@@ -2031,28 +1993,6 @@ class SchoolSyncCoordinator @Inject constructor(
     )
   }
 
-  private suspend fun refreshMeetingsSnapshot(
-    schoolYear: SchoolYearRef,
-    operation: SessionOperation,
-  ) {
-    val page = portalClient.getMeetingsPageHtml()
-    ensureSessionUnchanged(operation)
-    if (page == null) throw ClassevivaNetworkException("Il portale dei colloqui non è disponibile.")
-    val html = page.first.lowercase()
-    val loginForm = Regex("<input\\b[^>]*type\\s*=\\s*['\"]?password", RegexOption.IGNORE_CASE).containsMatchIn(html)
-    if (loginForm || !("colloqui" in html || "riceviment" in html || "prenotaz" in html)) {
-      throw ClassevivaNetworkException("La risposta dei colloqui non è riconoscibile; mantengo i dati salvati.")
-    }
-    val snapshot = parseMeetingsSnapshot(page.first, page.second)
-    if (snapshot.teachers.isEmpty() && snapshot.slots.isEmpty() && snapshot.bookings.isEmpty() &&
-      !isExplicitEmptyMeetingsPage(page.first)) {
-      throw ClassevivaNetworkException("La risposta dei colloqui non è riconoscibile; mantengo i dati salvati.")
-    }
-    storeYearScopedValue(operation, MeetingTeachersSection, schoolYear, snapshot.teachers)
-    storeYearScopedValue(operation, MeetingSlotsSection, schoolYear, snapshot.slots)
-    storeYearScopedValue(operation, MeetingBookingsSection, schoolYear, snapshot.bookings)
-  }
-
   private suspend fun persistTimetableTemplate(
     schoolYear: SchoolYearRef,
     operation: SessionOperation,
@@ -2086,12 +2026,6 @@ class SchoolSyncCoordinator @Inject constructor(
     commitOperation(operation) {
       timetableTemplateStore.writeTemplate(schoolYear.id, merged)
     }
-  }
-
-  private fun isExplicitEmptyMeetingsPage(html: String): Boolean {
-    val text = html.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").lowercase()
-    return ("colloqui" in text || "riceviment" in text) &&
-      listOf("nessun colloquio", "nessuna prenotazione", "nessun ricevimento", "non sono presenti colloqui", "nessuna disponibilità").any(text::contains)
   }
 
   private fun schoolYearStart(schoolYear: SchoolYearRef): LocalDate {
@@ -2448,9 +2382,6 @@ class SchoolSyncCoordinator @Inject constructor(
       MaterialsSection,
       DocumentsSection,
       SchoolbooksSection,
-      MeetingTeachersSection,
-      MeetingSlotsSection,
-      MeetingBookingsSection,
     )
   }
 
@@ -2488,3 +2419,22 @@ class SchoolSyncCoordinator @Inject constructor(
   }
 
 }
+
+/** Il nome salvato sulla riga, tollerante: un valore sconosciuto vale «mai letta». */
+internal fun String?.toNoticeboardReply(): NoticeboardReply? =
+  this?.let { name -> NoticeboardReply.entries.firstOrNull { it.name == name } }
+
+/**
+ * La risposta di ClasseViva dopo un'adesione o una firma e' una lettura dell'avviso: non porta gli
+ * indirizzi del portale ne' il testo arricchito che il dettaglio aperto aveva gia'. Li si tiene.
+ */
+internal fun CommunicationDetail.keepingPortalDetailsOf(original: CommunicationDetail): CommunicationDetail = copy(
+  content = content.takeIf { it.isNotBlank() && it != communication.contentPreview } ?: original.content,
+  replyText = replyText ?: original.replyText,
+  portalDetailUrl = portalDetailUrl ?: original.portalDetailUrl,
+  acknowledgeUrl = acknowledgeUrl ?: original.acknowledgeUrl,
+  replyUrl = replyUrl ?: original.replyUrl,
+  joinUrl = joinUrl ?: original.joinUrl,
+  fileUploadUrl = fileUploadUrl ?: original.fileUploadUrl,
+  actions = (actions + original.actions).distinctBy { "${it.type}:${it.url.orEmpty()}" },
+)

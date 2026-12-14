@@ -5,6 +5,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSource
@@ -369,6 +370,51 @@ class NetworkParsersTest {
     assertTrue(detail.content.contains("La classe 3B entrerà alle ore 9:10"))
     assertTrue(detail.content.contains("prof.ssa Paola Neri"))
     assertEquals(NoticeboardActionType.JOIN, detail.actions.single().type)
+  }
+
+  @Test
+  fun normalizeCommunicationDetail_readsTheSavedAnswersFromTheReplyBlock() {
+    val base = Communication(
+      id = "9357479",
+      pubId = "24510451",
+      evtCode = "CF",
+      title = "Gita",
+      contentPreview = "",
+      sender = "Scuola",
+      date = "2026-05-07",
+      read = true,
+      needsAck = true,
+      needsJoin = true,
+    )
+    fun detail(reply: String, local: Communication = base) = normalizeCommunicationDetail(
+      Json.parseToJsonElement("""{ "item": { "text": "Testo" }, "reply": $reply }""").obj(),
+      local,
+    ).communication
+
+    // Nessuna risposta: `replJoin` e' il suo `false` di serie, `replSign` e' null.
+    val open = detail("""{ "replJoin": false, "replSign": null }""")
+    assertEquals(NoticeboardReply.PENDING, open.joinReply)
+    assertEquals(NoticeboardReply.PENDING, open.signReply)
+
+    val answered = detail("""{ "replJoin": true, "replSign": false }""")
+    assertEquals(NoticeboardReply.YES, answered.joinReply)
+    assertEquals(NoticeboardReply.NO, answered.signReply)
+
+    // Un «no» dato dall'app resta, perche' ClasseViva lo scrive come il suo valore di serie.
+    val declined = detail(
+      """{ "replJoin": false, "replSign": null }""",
+      base.copy(joinReply = NoticeboardReply.NO, signReply = NoticeboardReply.NO),
+    )
+    assertEquals(NoticeboardReply.NO, declined.joinReply)
+    assertEquals(NoticeboardReply.NO, declined.signReply)
+
+    // Senza il blocco `reply` (portale, cache) non si inventa niente.
+    val noReply = normalizeCommunicationDetail(
+      Json.parseToJsonElement("""{ "item": { "text": "Testo" } }""").obj(),
+      base.copy(joinReply = NoticeboardReply.YES),
+    ).communication
+    assertEquals(NoticeboardReply.YES, noReply.joinReply)
+    assertNull(noReply.signReply)
   }
 
   @Test

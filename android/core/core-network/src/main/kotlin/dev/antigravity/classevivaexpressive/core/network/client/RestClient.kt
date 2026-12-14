@@ -15,6 +15,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAction
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolbookCourse
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
@@ -270,7 +271,8 @@ class ClassevivaRestClient @Inject constructor(
     }.getOrElse { firstError ->
       val refreshed = getCommunications().firstOrNull { it.pubId == base.pubId && it.evtCode == base.evtCode }
       if (refreshed == null || refreshed.id == base.id) throw firstError
-      readCommunicationDetail(session, refreshed)
+      // L'elenco non porta le risposte: quelle note all'app (un «no» dato qui) restano.
+      readCommunicationDetail(session, refreshed.copy(joinReply = base.joinReply, signReply = base.signReply))
     }
   }
 
@@ -284,20 +286,26 @@ class ClassevivaRestClient @Inject constructor(
    * Segna come letta una comunicazione di bacheca. Lancia eccezione quando
    * ClasseViva rifiuta la chiamata, tollerando solo risposte esplicite da
    * operazione gia' completata.
+   *
+   * Restituisce le risposte che ClasseViva ha salvato per l'avviso (il blocco `reply` della lettura),
+   * o null se la risposta non le porta: chi segna letta una circolare che chiede una firma o
+   * un'adesione deve sapere se la richiesta e' ancora aperta.
    */
-  suspend fun markNoticeboardRead(pubId: String, evtCode: String): Unit = withContext(Dispatchers.IO) {
+  suspend fun markNoticeboardRead(pubId: String, evtCode: String): NoticeboardServerReplies? = withContext(Dispatchers.IO) {
     val session = requireSession()
     val base = getCommunications().firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
       ?: fallbackCommunication(pubId = pubId, evtCode = evtCode)
     try {
       apiCall {
-        apiService.readNoticeboard(
+        val root = apiService.readNoticeboard(
           studentId = session.studentId,
           evtCode = evtCode,
           pubId = pubId,
           body = noticeboardDetailPayload(base),
-        )
-        Unit
+        ).toPayload()
+        (root["reply"] as? kotlinx.serialization.json.JsonObject)?.takeIf { it.isNotEmpty() }?.let { reply ->
+          NoticeboardServerReplies(joined = reply.bool("replJoin"), signed = reply.bool("replSign"))
+        }
       }
     } catch (e: ClassevivaNetworkException) {
       // Solo gli errori espliciti "gia' letta" sono idempotenti; un payload invalido deve restare
@@ -306,30 +314,57 @@ class ClassevivaRestClient @Inject constructor(
       // l'URL /noticeboard/read/..., cosi' qualunque errore passava per una conferma. E la frase
       // italiana vera, "gia' letta", non conteneva nessuna delle due.
       if (!isAlreadyReadError(e.message)) throw e
+      null
     }
   }
 
   /**
-   * Conferma una comunicazione di bacheca ("Conferma lettura") richiamando direttamente
-   * l'endpoint di lettura, che su Classeviva registra la ricezione ed è pienamente supportato.
+   * Risponde a una richiesta di bacheca che si accetta o si rifiuta: l'adesione ([join]) o la firma
+   * ([sign]). Uno dei due, non entrambi.
+   *
+   * ClasseViva non ha un indirizzo per l'adesione: la risposta va sulla stessa lettura dell'avviso
+   * (`noticeboard/read/{evtCode}/{pubId}/101`) con un corpo JSON che porta solo il campo della risposta
+   * (`{"join": true}`, `{"sign": false}`). E' il gesto del client web, documentato da open-viva e usato
+   * da ClassevivaPCTO e BetterViva. La lettura restituisce il blocco `reply` aggiornato: se non porta la
+   * risposta mandata, ClasseViva non l'ha registrata e l'app lo dice invece di dare per fatto.
    */
-  suspend fun confirmNoticeboard(communication: Communication): Unit = withContext(Dispatchers.IO) {
-    markNoticeboardRead(pubId = communication.pubId, evtCode = communication.evtCode)
-  }
-
-  suspend fun joinNoticeboard(pubId: String, evtCode: String): Unit = withContext(Dispatchers.IO) {
+  suspend fun respondNoticeboard(
+    communication: Communication,
+    join: Boolean? = null,
+    sign: Boolean? = null,
+  ): CommunicationDetail = withContext(Dispatchers.IO) {
+    require((join == null) != (sign == null)) { "Una risposta alla volta: adesione o firma." }
     val session = requireSession()
-    val base = getCommunications().firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
-      ?: fallbackCommunication(pubId = pubId, evtCode = evtCode)
-    apiCall {
-      apiService.joinNoticeboard(
-        studentId = session.studentId,
-        evtCode = evtCode,
-        pubId = pubId,
-        body = noticeboardDetailPayload(base),
-      )
-      Unit
+    val body = GsonJsonObject().apply {
+      join?.let { addProperty("join", it) }
+      sign?.let { addProperty("sign", it) }
     }
+    val root = apiCall {
+      apiService.readNoticeboard(
+        studentId = session.studentId,
+        evtCode = communication.evtCode,
+        pubId = communication.pubId,
+        body = body,
+      ).toPayload()
+    }
+    val reply = root["reply"] as? kotlinx.serialization.json.JsonObject
+    if (!noticeboardReplyRegistered(reply, join = join, sign = sign)) {
+      throw ClassevivaNetworkException(
+        if (join != null) {
+          "ClasseViva non ha registrato la risposta all'adesione. Riprova o controlla su ClasseViva."
+        } else {
+          "ClasseViva non ha registrato la risposta alla firma. Riprova o controlla su ClasseViva."
+        },
+      )
+    }
+    // La risposta data e' certa anche quando ClasseViva la scrive come il suo valore di serie
+    // (`replJoin = false`): la si mette sul modello prima di leggere il blocco `reply`.
+    val answered = communication.copy(
+      read = true,
+      joinReply = join?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.joinReply,
+      signReply = sign?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.signReply,
+    )
+    normalizeCommunicationDetail(root, answered).withOfficialAttachmentUrls(session.studentId)
   }
 
   suspend fun downloadAttachmentBytes(
@@ -751,10 +786,6 @@ private fun CommunicationDetail.withOfficialAttachmentUrls(studentId: String): C
   return copy(communication = updatedCommunication)
 }
 
-private fun Communication.requiresAdvancedNoticeboardAnswer(): Boolean {
-  return needsAck || needsReply || needsJoin || needsFile
-}
-
 fun buildNoticeboardAttachmentUrl(
   studentId: String,
   evtCode: String,
@@ -809,3 +840,6 @@ private fun isAlreadyReadError(message: String?): Boolean {
   return listOf("already read", "alreadyread", "already been read", "gia letta", "gia letto", "gia confermata")
     .any { normalized.contains(it) }
 }
+
+/** Le risposte che ClasseViva ha salvato per un avviso: `replJoin` e `replSign` del blocco `reply`. */
+data class NoticeboardServerReplies(val joined: Boolean?, val signed: Boolean?)

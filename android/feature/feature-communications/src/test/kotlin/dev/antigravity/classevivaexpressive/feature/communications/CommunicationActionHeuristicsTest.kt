@@ -23,13 +23,16 @@ class CommunicationActionHeuristicsTest {
   }
 
   @Test
-  fun shouldShowAcknowledgeAction_staysHiddenIfAlreadyRead() {
+  fun shouldShowAcknowledgeAction_staysVisibleOnceRead() {
+    // Aprire la circolare la segna letta: se la firma sparisse per questo, non la si darebbe mai.
+    // Data la risposta, la scheda resta per dirla e lasciarla cambiare.
     val detail = buildDetail(
       communication = buildCommunication(read = true, needsAck = true),
-      content = "Messaggio con presa visione ma già letto.",
+      content = "Messaggio con firma richiesta, gia' letto.",
     )
 
-    assertFalse(shouldShowAcknowledgeAction(detail))
+    assertTrue(shouldShowAcknowledgeAction(detail))
+    assertEquals("Da firmare", detailActionLabel(detail))
   }
 
   @Test

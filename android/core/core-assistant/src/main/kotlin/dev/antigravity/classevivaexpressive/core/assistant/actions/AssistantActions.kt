@@ -20,7 +20,6 @@ enum class AppPage(val id: String, val label: String) {
   DOCUMENTI("documenti", "Documenti e libri"),
   PROFESSORI("professori", "Professori"),
   PUNTEGGIO("punteggio", "Punteggio studente"),
-  COLLOQUI("colloqui", "Colloqui"),
   IMPOSTAZIONI("impostazioni", "Impostazioni"),
   ASSISTENTE("assistente", "Assistente"),
   ;
@@ -131,10 +130,10 @@ sealed interface AssistantAction {
     override val detail get() = communicationTitle
   }
 
-  /** Presa visione: un atto verso la scuola, quindi con conferma e col titolo per intero. */
+  /** La firma della circolare (la presa visione): un atto verso la scuola, quindi con conferma e col titolo per intero. */
   data class Acknowledge(val pubId: String, val evtCode: String, val communicationTitle: String) : AssistantAction {
     override val needsConfirmation = true
-    override val title get() = "Confermare la presa visione?"
+    override val title get() = "Firmare la circolare?"
     override val detail get() = communicationTitle
   }
 
@@ -155,7 +154,7 @@ sealed interface AssistantAction {
     override val detail get() = "$subject: media $target" + (periodLabel?.let { " nel $it" } ?: "")
   }
 
-  /** Adesione a una comunicazione che la chiede (una gita, un colloquio): un atto verso la scuola. */
+  /** Adesione a una comunicazione che la chiede (una gita, un'uscita): un atto verso la scuola. */
   data class Join(val pubId: String, val evtCode: String, val communicationTitle: String) : AssistantAction {
     override val needsConfirmation = true
     override val title get() = "Confermare l'adesione?"

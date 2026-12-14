@@ -14,7 +14,7 @@ class AriaContextualChipsTest {
   private val allRoutes = listOf(
     "home", "grades", "grade/g-1", "agenda", "agenda-detail/a-1", "communications", "notes",
     "lessons", "absences", "homework", "homework-detail/hw-1", "materials", "material-detail/m-1",
-    "documents", "document-detail/d-1", "professors", "professor-detail/p-1", "meetings",
+    "documents", "document-detail/d-1", "professors", "professor-detail/p-1",
     "studentScore", "more", "subject/{subjectKey}", "analytics", null,
   )
 
@@ -42,7 +42,6 @@ class AriaContextualChipsTest {
     assertEquals(listOf("Orario di domani", "Ultimi argomenti", "Cerca argomento"), AriaRouteContexts.forRoute("lessons").suggestions)
     assertEquals(listOf("Da giustificare", "Margine limite 25%", "Riepilogo anno"), AriaRouteContexts.forRoute("absences").suggestions)
     assertEquals(listOf("Compiti domani", "Piano di studio", "Compiti aperti"), AriaRouteContexts.forRoute("homework").suggestions)
-    assertEquals(listOf("Prossimi colloqui", "Slot disponibili"), AriaRouteContexts.forRoute("meetings").suggestions)
     assertEquals(listOf("Statistiche docenti", "Docenti più severi"), AriaRouteContexts.forRoute("professors").suggestions)
   }
 

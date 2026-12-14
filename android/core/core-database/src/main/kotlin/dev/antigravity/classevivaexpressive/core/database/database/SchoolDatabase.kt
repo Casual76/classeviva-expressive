@@ -214,6 +214,17 @@ data class CommunicationEntity(
   val actions: String, // JSON
   val noticeboardAttachments: String, // JSON
   val capabilityState: String, // JSON
+  /** La risposta all'adesione (`NoticeboardReply`), null se l'app non l'ha mai letta. Dalla 15. */
+  val joinReply: String? = null,
+  /** La risposta alla firma (`NoticeboardReply`), null se l'app non l'ha mai letta. Dalla 15. */
+  val signReply: String? = null,
+)
+
+/** Le risposte salvate di una circolare, per riportarle sulle righe nuove a ogni sincronizzazione. */
+data class CommunicationReplyRow(
+  val id: String,
+  val joinReply: String?,
+  val signReply: String?,
 )
 
 @Serializable
@@ -554,10 +565,26 @@ interface CommunicationDao {
     if (entities.isNotEmpty()) upsertAll(entities)
   }
 
-  @Query("UPDATE communications SET read = 1 WHERE studentId = :studentId AND schoolYearId = :schoolYearId")
+  /**
+   * Segnare letta non risponde a niente: una firma o un'adesione chiesta e senza risposta nota resta
+   * aperta (`PENDING`), cosi' il badge non si spegne su una circolare mai firmata. Le risposte gia'
+   * note non si toccano; quella vera di ClasseViva arriva alla prossima lettura dell'avviso.
+   */
+  @Query(
+    "UPDATE communications SET read = 1, " +
+      "signReply = CASE WHEN needsAck = 1 AND signReply IS NULL THEN 'PENDING' ELSE signReply END, " +
+      "joinReply = CASE WHEN needsJoin = 1 AND joinReply IS NULL THEN 'PENDING' ELSE joinReply END " +
+      "WHERE studentId = :studentId AND schoolYearId = :schoolYearId",
+  )
   suspend fun markAllRead(studentId: String, schoolYearId: String)
 
-  @Query("UPDATE communications SET read = 1 WHERE id = :id")
+  /** Come [markAllRead], per una circolare sola. */
+  @Query(
+    "UPDATE communications SET read = 1, " +
+      "signReply = CASE WHEN needsAck = 1 AND signReply IS NULL THEN 'PENDING' ELSE signReply END, " +
+      "joinReply = CASE WHEN needsJoin = 1 AND joinReply IS NULL THEN 'PENDING' ELSE joinReply END " +
+      "WHERE id = :id",
+  )
   suspend fun markRead(id: String)
 
   @Query("SELECT id FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND read = 1")
@@ -566,11 +593,42 @@ interface CommunicationDao {
   @Query("SELECT * FROM communications WHERE id = :id LIMIT 1")
   suspend fun getById(id: String): CommunicationEntity?
 
-  @Query("SELECT * FROM communications WHERE pubId = :pubId AND evtCode = :evtCode LIMIT 1")
-  suspend fun getByPubIdAndEvtCode(pubId: String, evtCode: String): CommunicationEntity?
+  @Query("SELECT * FROM communications WHERE studentId = :studentId AND pubId = :pubId AND evtCode = :evtCode LIMIT 1")
+  suspend fun getByPubIdAndEvtCode(studentId: String, pubId: String, evtCode: String): CommunicationEntity?
 
   @Query("SELECT * FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND read = 0")
   suspend fun getUnread(studentId: String, schoolYearId: String): List<CommunicationEntity>
+
+  @Query(
+    "SELECT id, joinReply, signReply FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId " +
+      "AND (joinReply IS NOT NULL OR signReply IS NOT NULL)",
+  )
+  suspend fun getReplies(studentId: String, schoolYearId: String): List<CommunicationReplyRow>
+
+  /** Le risposte di una circolare, solo sulla riga di questo studente. */
+  @Query("UPDATE communications SET joinReply = :joinReply, signReply = :signReply WHERE id = :id AND studentId = :studentId")
+  suspend fun updateReplies(id: String, studentId: String, joinReply: String?, signReply: String?)
+
+  /**
+   * Come [replaceByYear], ma le risposte gia' salvate (adesione, firma) si leggono dentro la stessa
+   * transazione e passano alle righe nuove che non ne portano una: una risposta data mentre la
+   * sincronizzazione aspettava la rete non viene cancellata dall'elenco arrivato dopo.
+   */
+  @Transaction
+  suspend fun replaceByYearKeepingReplies(studentId: String, schoolYearId: String, entities: List<CommunicationEntity>) {
+    val saved = getReplies(studentId, schoolYearId).associateBy { it.id }
+    replaceByYear(
+      studentId,
+      schoolYearId,
+      entities.map { entity ->
+        val replies = saved[entity.id] ?: return@map entity
+        entity.copy(
+          joinReply = entity.joinReply ?: replies.joinReply,
+          signReply = entity.signReply ?: replies.signReply,
+        )
+      },
+    )
+  }
 }
 
 @Dao
@@ -663,7 +721,7 @@ interface AttachmentCacheDao {
     AssistantMessageEntity::class,
     AssistantRunEntity::class,
   ],
-  version = 14,
+  version = 15,
   exportSchema = true,
   // 11 -> 12 aggiunge solo le tre tabelle dell'assistente: Room la deriva dallo schema esportato.
   autoMigrations = [AutoMigration(from = 11, to = 12)],
@@ -883,6 +941,27 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
   }
 }
 
+/**
+ * Le risposte alle circolari che si accettano o si rifiutano (adesione e firma), e via i colloqui.
+ *
+ * Due colonne nuove, nulle: le righe esistenti restano «risposta mai letta», come prima. Niente
+ * valore di serie, come lo vuole lo schema di Room per una colonna `String?`.
+ *
+ * I colloqui sono stati tolti dall'app: le loro righe in cache (`<studente>::<anno>::meeting_*`, anche
+ * sotto `full_refresh::`) e i loro metadati di sincronizzazione non le legge piu' nessuno. Solo quelle.
+ */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+  override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL("ALTER TABLE `communications` ADD COLUMN `joinReply` TEXT")
+    db.execSQL("ALTER TABLE `communications` ADD COLUMN `signReply` TEXT")
+    db.execSQL(
+      "DELETE FROM `snapshot_cache` WHERE `cacheKey` LIKE '%::meeting\\_teachers' ESCAPE '\\' " +
+        "OR `cacheKey` LIKE '%::meeting\\_slots' ESCAPE '\\' OR `cacheKey` LIKE '%::meeting\\_bookings' ESCAPE '\\'",
+    )
+    db.execSQL("DELETE FROM `sync_metadata` WHERE `section` IN ('meeting_teachers', 'meeting_slots', 'meeting_bookings')")
+  }
+}
+
 /** Tutte le migrazioni manuali, in ordine: unica lista usata dal builder del database. */
 val SchoolDatabaseMigrations: Array<Migration> = arrayOf(
   MIGRATION_6_7,
@@ -892,6 +971,7 @@ val SchoolDatabaseMigrations: Array<Migration> = arrayOf(
   MIGRATION_10_11,
   MIGRATION_12_13,
   MIGRATION_13_14,
+  MIGRATION_14_15,
 )
 
 @Module

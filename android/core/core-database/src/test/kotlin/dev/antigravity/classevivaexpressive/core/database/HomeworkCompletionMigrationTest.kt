@@ -65,11 +65,11 @@ class HomeworkCompletionMigrationTest {
   }
 
   @Test
-  fun builderMigrationListIsContiguousAndEndsAtVersion14() {
+  fun builderMigrationListIsContiguousAndEndsAtVersion15() {
     val migrations = SchoolDatabaseMigrations.toList()
     assertTrue(MIGRATION_12_13 in migrations)
     assertTrue(MIGRATION_13_14 in migrations)
-    assertEquals(14, migrations.maxOf { it.endVersion })
+    assertEquals(15, migrations.maxOf { it.endVersion })
     migrations.zipWithNext().forEach { (previous, next) ->
       assertTrue("Migrazioni fuori ordine: ${previous.endVersion} -> ${next.startVersion}", previous.endVersion <= next.startVersion)
     }

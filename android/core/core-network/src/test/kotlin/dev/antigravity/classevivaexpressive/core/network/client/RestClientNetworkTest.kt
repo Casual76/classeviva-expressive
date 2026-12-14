@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStorage
 import dev.antigravity.classevivaexpressive.core.datastore.StoredCredentials
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
@@ -460,52 +461,104 @@ class RestClientNetworkTest {
     assertTrue(body.contains("\"evtCode\":\"CIR\""))
   }
 
+  private fun answerableCommunication() = Communication(
+    id = "9357479",
+    pubId = "24510451",
+    evtCode = "CF",
+    title = "3B - entrata posticipata",
+    contentPreview = "Preview",
+    sender = "Scuola",
+    date = "2026-05-07",
+    read = false,
+    needsAck = true,
+    needsJoin = true,
+  )
+
   @Test
-  fun confirmNoticeboard_callsReadEndpointDirectly() = runBlocking {
+  fun respondNoticeboard_joinPostsOnlyTheAnswerOnTheReadEndpoint() = runBlocking {
     setActiveSession(token = "token-notice", studentId = "312345")
-    val communication = Communication(
-      id = "25849227",
-      pubId = "25849227",
-      evtCode = "CIR",
-      title = "Circolare",
-      contentPreview = "Preview",
-      sender = "Scuola",
-      date = "20260520",
-      read = false,
-      needsAck = true,
-    )
     server.enqueue(
       jsonResponse(
-        """
-        {
-          "items": [
-            {
-              "id": "25849227",
-              "pubId": "25849227",
-              "evtCode": "CIR",
-              "cntTitle": "Circolare",
-              "itemText": "Preview",
-              "authorName": "Scuola",
-              "evtDate": "20260520"
-            }
-          ]
-        }
-        """.trimIndent(),
+        """{ "item": { "title": "t", "text": "Testo" }, "reply": { "replJoin": true, "replText": null, "replFile": null, "replSign": null } }""",
       ),
     )
-    server.enqueue(jsonResponse("""{ "item": { "text": "Dettaglio" } }"""))
 
-    restClient.confirmNoticeboard(communication)
+    val detail = restClient.respondNoticeboard(answerableCommunication(), join = true)
 
-    server.takeRequest() // Consume getCommunications list request
-    val readRequest = server.takeRequest()
-    assertEquals("/rest/v1/students/312345/noticeboard/read/CIR/25849227/101", readRequest.path)
-    assertEquals("POST", readRequest.method)
-    assertEquals("token-notice", readRequest.getHeader("Z-Auth-Token"))
-    val readBody = readRequest.body.readUtf8()
-    assertTrue(readBody.contains("\"pubId\":25849227"))
-    assertTrue(readBody.contains("\"cntId\":25849227"))
-    assertTrue(readBody.contains("\"evtCode\":\"CIR\""))
+    val request = server.takeRequest()
+    assertEquals("/rest/v1/students/312345/noticeboard/read/CF/24510451/101", request.path)
+    assertEquals("POST", request.method)
+    assertEquals("token-notice", request.getHeader("Z-Auth-Token"))
+    assertTrue(request.getHeader("Content-Type").orEmpty().startsWith("application/json"))
+    assertEquals("""{"join":true}""", request.body.readUtf8())
+    assertEquals(NoticeboardReply.YES, detail.communication.joinReply)
+    assertTrue(detail.communication.read)
+    // Niente indirizzi inventati: la vecchia `noticeboard/join/...` non esiste su ClasseViva.
+    assertEquals(1, server.requestCount)
+  }
+
+  @Test
+  fun respondNoticeboard_declineJoinIsKeptEvenWhenClasseVivaWritesItsDefaultFalse() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": null } }"""))
+
+    val detail = restClient.respondNoticeboard(answerableCommunication(), join = false)
+
+    assertEquals("""{"join":false}""", server.takeRequest().body.readUtf8())
+    assertEquals(NoticeboardReply.NO, detail.communication.joinReply)
+  }
+
+  @Test
+  fun respondNoticeboard_signAndRefusal() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": true } }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": false } }"""))
+
+    val signed = restClient.respondNoticeboard(answerableCommunication(), sign = true)
+    val refused = restClient.respondNoticeboard(answerableCommunication(), sign = false)
+
+    assertEquals("""{"sign":true}""", server.takeRequest().body.readUtf8())
+    assertEquals("""{"sign":false}""", server.takeRequest().body.readUtf8())
+    assertEquals(NoticeboardReply.YES, signed.communication.signReply)
+    assertEquals(NoticeboardReply.NO, refused.communication.signReply)
+  }
+
+  @Test
+  fun respondNoticeboard_failsWhenClasseVivaDidNotRegisterTheAnswer() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    // Il «si'» non scritto, la firma rimasta senza risposta, e una lettura senza il blocco `reply`.
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": null } }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": null } }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" } }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": {} }"""))
+
+    val join = runCatching { restClient.respondNoticeboard(answerableCommunication(), join = true) }
+    val sign = runCatching { restClient.respondNoticeboard(answerableCommunication(), sign = false) }
+    val noReply = runCatching { restClient.respondNoticeboard(answerableCommunication(), join = false) }
+    // Il «no» vuole il `false` scritto: un blocco vuoto non prova niente.
+    val emptyReply = runCatching { restClient.respondNoticeboard(answerableCommunication(), join = false) }
+
+    assertTrue(join.exceptionOrNull() is ClassevivaNetworkException)
+    assertTrue(join.exceptionOrNull()?.message.orEmpty().contains("adesione"))
+    assertTrue(sign.exceptionOrNull() is ClassevivaNetworkException)
+    assertTrue(sign.exceptionOrNull()?.message.orEmpty().contains("firma"))
+    assertTrue(noReply.exceptionOrNull() is ClassevivaNetworkException)
+    assertTrue(emptyReply.exceptionOrNull() is ClassevivaNetworkException)
+  }
+
+  @Test
+  fun markNoticeboardRead_returnsTheRepliesSavedOnClasseViva() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    server.enqueue(jsonResponse("""{ "items": [ { "pubId": "24510451", "cntId": "9357479", "evtCode": "CF", "cntTitle": "Gita" } ] }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": true } }"""))
+    server.enqueue(jsonResponse("""{ "items": [] }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" } }"""))
+
+    val withReplies = restClient.markNoticeboardRead(pubId = "24510451", evtCode = "CF")
+    val withoutReplies = restClient.markNoticeboardRead(pubId = "24510451", evtCode = "CF")
+
+    assertEquals(NoticeboardServerReplies(joined = false, signed = true), withReplies)
+    assertNull(withoutReplies)
   }
 
   @Test

@@ -1,16 +1,23 @@
 package dev.antigravity.classevivaexpressive.core.assistant.actions
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppPageTest {
 
   @Test
-  fun `la pagina dei colloqui si apre con la sua parola`() {
-    assertEquals(AppPage.COLLOQUI, AppPage.fromId("colloqui"))
-    assertEquals(AppPage.COLLOQUI, AppPage.fromId(" Colloqui "))
-    assertEquals("Colloqui", AppPage.COLLOQUI.label)
+  fun `una pagina si apre con la sua parola`() {
+    assertEquals(AppPage.DOCUMENTI, AppPage.fromId("documenti"))
+    assertEquals(AppPage.DOCUMENTI, AppPage.fromId(" Documenti "))
+    assertEquals("Documenti e libri", AppPage.DOCUMENTI.label)
+  }
+
+  @Test
+  fun `i colloqui non ci sono piu`() {
+    // Tolti dall'app (14/12): Aria non deve poterli aprire.
+    assertNull(AppPage.fromId("colloqui"))
   }
 
   @Test

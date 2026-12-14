@@ -4,7 +4,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import dev.antigravity.classevivaexpressive.core.domain.model.ProfessorStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,42 +72,6 @@ class ProfessorsMatchingTest {
     assertEquals(ProfessorMaterialsLimit, materialsSharedBy("ROSSI MARIO", materials).size)
   }
 
-  // ── Colloqui ──────────────────────────────────────────────────────────────
-
-  @Test
-  fun meetingTeacher_isFoundBySurnameAndName() {
-    val teachers = listOf(
-      MeetingTeacher(id = "t1", name = "Bianchi Luca"),
-      MeetingTeacher(id = "t2", name = "Rossi Mario", subject = "Matematica"),
-    )
-    assertEquals("t2", meetingTeacherFor("ROSSI MARIO", teachers)?.id)
-  }
-
-  @Test
-  fun meetingTeacher_ambiguousSurname_prefersExactName() {
-    val teachers = listOf(
-      MeetingTeacher(id = "t1", name = "Rossi"),
-      MeetingTeacher(id = "t2", name = "Rossi Mario"),
-    )
-    assertEquals("t2", meetingTeacherFor("ROSSI MARIO", teachers)?.id)
-  }
-
-  @Test
-  fun meetingTeacher_ambiguousWithoutExactName_isNull() {
-    val teachers = listOf(
-      MeetingTeacher(id = "t1", name = "Rossi Mario"),
-      MeetingTeacher(id = "t2", name = "Rossi Maria"),
-    )
-    // «Rossi» da solo corrisponde a entrambi: meglio nessun tasto che la persona sbagliata.
-    assertNull(meetingTeacherFor("ROSSI", teachers))
-  }
-
-  @Test
-  fun meetingTeacher_absent_isNull() {
-    assertNull(meetingTeacherFor("ROSSI MARIO", listOf(MeetingTeacher(id = "t1", name = "Verdi Giulia"))))
-    assertNull(meetingTeacherFor("ROSSI MARIO", emptyList()))
-  }
-
   // ── Lezioni ───────────────────────────────────────────────────────────────
 
   @Test
@@ -143,13 +106,11 @@ class ProfessorsMatchingTest {
       teacherNames = listOf("ROSSI MARIO", "VERDI GIULIA"),
       lessons = listOf(lesson("l1", "2026-11-03", "08:00", topic = "Limiti")),
       materials = listOf(material("m1", "Rossi Mario", sharedAt = "2026-11-01")),
-      meetingTeachers = listOf(MeetingTeacher(id = "t1", name = "Rossi Mario")),
     )
 
     val rossi = links.getValue("ROSSI MARIO")
     assertEquals(1, rossi.recentLessons.size)
     assertEquals(1, rossi.materials.size)
-    assertEquals("t1", rossi.meetingTeacher?.id)
     assertEquals(ProfessorLinks.Empty, links.getValue("VERDI GIULIA"))
   }
 
@@ -190,7 +151,6 @@ class ProfessorsMatchingTest {
       prof = stats(),
       links = ProfessorLinks(
         recentLessons = listOf(ProfessorLessonTopic("l1", "2026-11-03", "Matematica", "Limiti")),
-        meetingTeacher = MeetingTeacher(id = "t1", name = "Rossi Mario"),
       ),
     )
 
@@ -199,7 +159,7 @@ class ProfessorsMatchingTest {
     assertTrue(page.lines.any { it.startsWith("Presenza stimata: 80%") })
     assertTrue(page.lines.any { it.contains("Limiti") })
     assertTrue(page.lines.any { it == "Probabili assenze recenti: 28 nov, 12 nov" })
-    assertTrue("Cosa chiedo al colloquio?" in page.suggestions)
+    assertTrue(page.suggestions.none { it.contains("colloquio", ignoreCase = true) })
   }
 
   @Test

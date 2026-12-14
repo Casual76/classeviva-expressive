@@ -74,6 +74,8 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinu
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
+import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
+import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -325,7 +327,7 @@ internal fun dueDayWord(date: LocalDate, today: LocalDate): String = when (date.
 private enum class CommunicationAction(val one: String, val many: String) {
   File("1 file da caricare", "%d file da caricare"),
   Reply("1 circolare a cui rispondere", "%d circolari a cui rispondere"),
-  Join("1 adesione da confermare", "%d adesioni da confermare"),
+  Join("1 adesione a cui rispondere", "%d adesioni a cui rispondere"),
   Ack("1 circolare da firmare", "%d circolari da firmare"),
 }
 
@@ -333,8 +335,8 @@ private enum class CommunicationAction(val one: String, val many: String) {
 private fun Communication.primaryAction(): CommunicationAction? = when {
   needsFile -> CommunicationAction.File
   needsReply -> CommunicationAction.Reply
-  needsJoin -> CommunicationAction.Join
-  needsAck -> CommunicationAction.Ack
+  joinPending() -> CommunicationAction.Join
+  signPending() -> CommunicationAction.Ack
   else -> null
 }
 
@@ -372,7 +374,10 @@ internal fun buildDashboardTodos(
     else -> add(DashboardTodo(DashboardTodoKind.Homework, "${homework.size} compiti per $dueWord", DashboardTarget.Agenda))
   }
 
-  val byAction = snapshot.unreadCommunications
+  // Le non lette, piu' le lette con una firma o un'adesione ancora aperta: aprire una circolare non
+  // risponde alla scuola, quindi non la toglie dal «Da fare».
+  val byAction = (snapshot.unreadCommunications + snapshot.openRequestCommunications)
+    .distinctBy { it.id }
     .mapNotNull { communication -> communication.primaryAction()?.let { it to communication } }
     .groupBy({ it.first }, { it.second })
   CommunicationAction.entries.forEach { action ->

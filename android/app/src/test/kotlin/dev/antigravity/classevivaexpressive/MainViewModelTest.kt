@@ -20,9 +20,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingBooking
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingSlot
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
@@ -787,12 +784,6 @@ class MainViewModelTest {
         notes = flowOf(listOf(note("n1", read = false), note("n2", read = true))),
         materials = flowOf(listOf(material("m1"), material("m2"))),
         documents = flowOf(listOf(DocumentItem(id = "d1", title = "Pagella", detail = "", kind = DocumentKind.SCHOOL_REPORT))),
-        meetingBookings = flowOf(listOf(MeetingBooking(
-          id = "b1",
-          teacher = MeetingTeacher(id = "t1", name = "Rossi"),
-          slot = MeetingSlot(id = "s1", teacherId = "t1", date = "2026-12-17", startTime = "15:30"),
-          status = "BOOKED",
-        ))),
         studentScore = flowOf(StudentScoreSnapshot(84.4, "Ottimo", 0L, emptyList(), "")),
         clock = flowOf(now),
       ),
@@ -815,7 +806,6 @@ class MainViewModelTest {
         totalNotesCount = 2,
         materialsCount = 2,
         documentsBadge = "Pagella",
-        meetingsBadge = "Gio 15:30",
         professorsCount = 2,
         studentScoreLabel = "84/100",
         student = studentIdentity("Mario", "Rossi"),

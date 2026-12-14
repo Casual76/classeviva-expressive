@@ -1,9 +1,9 @@
 # Stato Migrazione Fluid Engine 4.0 (R35) — Classeviva Expressive
 
-> Aggiornato: 2026-12-08 · Branch: `t3/fluid-engine-r35-migration` · Perimetro: solo `android/`
+> Aggiornato: 2026-12-14 · Branch: `t3/fluid-engine-r35-migration` · Perimetro: solo `android/`
 
 ## Riepilogo Rapido
-- **Submodule `android/engine`:** aggiornato al commit R36 **`9ef28de445ab9ddf9c867226cbbfad3e2a9e6981`** (`origin/t3/liquid-glass-engine`; partito da R35 `5616b73c2`) ✅
+- **Submodule `android/engine`:** aggiornato alla R38 **`2f13ea06`** (`origin/t3/liquid-glass-engine`, con dentro R37 e CV-04; prima R36 `9ef28de4`, partito da R35 `5616b73c2`) — 2026-12-14 ✅
 - **Piano approvato:** [`android/PIANO.md`](PIANO.md) con tutte le decisioni A1–A5 di Alessio ✅
 - **Fase 0:** **COMPLETATA e APPROVATA** (`841/841` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi, review Opus 5.5 + re-check/sign-off GPT-6.2 Sol `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
 - **Fase 1:** **COMPLETATA e APPROVATA** (`855/855` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi, Salto Estetico R35 completo su app/core/settings + tutti i 6 moduli feature, review & sign-off indipendente Claude Opus 5.5 `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
@@ -23,6 +23,14 @@
   
   Restano com'erano, per scelta: il numero del gauge che tocca l'anello col carattere al 200% e il contrasto di alcuni colori dell'Orario. RTL non verificabile sul Tab S9 (Android 17 non lo forza). Da riguardare sul tablet: larghezza della barra, colonna che si ferma, lente, avatar.
 - **Verifica dell'insieme** (2026-12-09, `cv-wear-ui-final-verify` + `cv-wear-recheck-verify`): **1.535/1.535** unit test su 20 moduli, `assembleDebug`/`assembleRelease` di `:app` e `:wear`, `lintDebug` 0 errori, `lintVitalRelease` «No issues found», 16 KB ok.
+
+- **Dopo la prova di Alessio della beta (2026-12-14)**:
+  - **Adesioni e firme in bacheca, corrette.** L'app mandava l'adesione a `noticeboard/join/…`, un indirizzo che ClasseViva non ha, e offriva solo «Aderisci». La firma (`needSign`) era trattata come presa visione: il tasto leggeva soltanto, e la scheda spariva appena la circolare era letta (aprirla la segna letta), quindi non si vedeva mai. Ora la risposta va sulla lettura dell'avviso con `{"join": true|false}` o `{"sign": true|false}`, come il client web (fonti: open-viva/endpoints, ClassevivaPCTO, BetterViva), e l'app controlla nel blocco `reply` che ClasseViva l'abbia registrata. Nel dettaglio ci sono «Aderisci» / «Non aderire» e «Firma» / «Rifiuta la firma»; data la risposta, la scheda la dice e lascia cambiarla. La risposta si salva sulla riga (Room 15, colonne `joinReply`/`signReply`, `MIGRATION_14_15`) e resta alle sincronizzazioni; badge, contatori della Home e di Aria contano solo le richieste ancora aperte. Lo scorrimento sulla riga ora dice «Firma».
+  - **Colloqui tolti del tutto** (scelta di Alessio): dati, rete (portale e gateway), sincronizzazione, schermate, menu «Altro», «Prenota colloquio» in scheda materia e scheda docente, Aria, link `…/open/meetings`. La prima sincronizzazione non finisce più con l'errore «colloqui». Restano, senza effetti, le vecchie righe in cache delle sezioni `meeting_*`.
+  - **Engine R38**: nessuna rottura per l'app (E-114, E-115, FW-13, P-33, P-37, P-60, E-129 controllati), nessun modulo nuovo; il `CollapseToButton` della ricerca resta finché CV-04 non si prova sul Tab S9. Segnalato all'engine che sul Galaxy A52 l'app funziona ma fa molta fatica.
+  - **Verifica** (`cv-r38-full-verify`, `cv-r38-swipe-fix`): **1.533/1.533** unit test su 20 moduli, `assembleDebug`/`assembleRelease` di `:app` e `:wear`, `lintDebug` 0 errori, `lintVitalRelease` «No issues found», `zipalign -P 16` ok. `OUTSIDE_ANDROID=0`, `ENGINE_DIRTY=0`, `SECRET_HITS=0`.
+  - **Revisione indipendente:** GPT-6.3 Astra si è fermato per i crediti Codex esauriti (fino al 19/12); su scelta di Alessio l'ha fatta **Gemini 4 Neon `xhigh`**: «approvato con correzioni», 6 rilievi importanti, tutti corretti. Una circolare letta (aperta, «Segna letta», «Segna tutte lette», aperta offline) non spegne più una firma o un'adesione aperta: `markRead` la lascia `PENDING` e la lettura dal server porta la risposta vera. La Home tiene nel «Da fare» le lette con una richiesta aperta. Niente più ripiego sul portale per le risposte: poteva mandare una firma al posto di un'adesione. Il «no» all'adesione vuole il `false` scritto. Le risposte si riuniscono dentro una transazione della sincronizzazione, con il filtro dell'anno anche nel giro breve, e si scrivono solo sulla riga dello studente. Il dettaglio aperto prende le risposte date altrove e aspetta la lettura vera prima di offrire i tasti. Aria usa le stesse regole e dice «firma». La migrazione 15 toglie anche le vecchie righe dei colloqui.
+  - **Da provare su un dispositivo vero:** una circolare con adesione e una con firma (rispondere sì, no, cambiare); che il protocollo sia quello giusto si vede solo lì.
 
 ---
 

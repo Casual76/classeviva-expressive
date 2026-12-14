@@ -306,17 +306,8 @@ class MainViewModel private constructor(
     val archive = combine(
       moreHubSources.materials.orEmptyOnFailure(emptyList()),
       moreHubSources.documents.orEmptyOnFailure(emptyList()),
-      moreHubSources.meetingBookings.orEmptyOnFailure(emptyList()),
-      moreHubSources.meetingSlots.orEmptyOnFailure(emptyList()),
-      moreHubSources.meetingTeachers.orEmptyOnFailure(emptyList()),
-    ) { materials, documents, bookings, slots, teachers ->
-      MoreHubInputs(
-        materials = materials,
-        documents = documents,
-        meetingBookings = bookings,
-        meetingSlots = slots,
-        meetingTeachers = teachers,
-      )
+    ) { materials, documents ->
+      MoreHubInputs(materials = materials, documents = documents)
     }
     combine(
       shell,
@@ -333,9 +324,6 @@ class MainViewModel private constructor(
           notes = school.notes,
           materials = files.materials,
           documents = files.documents,
-          meetingBookings = files.meetingBookings,
-          meetingSlots = files.meetingSlots,
-          meetingTeachers = files.meetingTeachers,
           studentScore = score,
         ),
       )

@@ -159,7 +159,6 @@ import dev.antigravity.classevivaexpressive.feature.dashboard.HomeworkViewModel
 import dev.antigravity.classevivaexpressive.feature.dashboard.MaterialsRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.MaterialDetailRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.MaterialsViewModel
-import dev.antigravity.classevivaexpressive.feature.dashboard.MeetingsRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.StudentScoreRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.SubjectHubRoute
 import dev.antigravity.classevivaexpressive.feature.grades.GradesRoute
@@ -234,7 +233,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Error
 import dev.antigravity.fluidengine.ui.fluid.icons.EventBusy
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Folder
-import dev.antigravity.fluidengine.ui.fluid.icons.Forum
 import dev.antigravity.fluidengine.ui.fluid.icons.Gavel
 import dev.antigravity.fluidengine.ui.fluid.icons.Group
 import dev.antigravity.fluidengine.ui.fluid.icons.Home
@@ -1188,7 +1186,6 @@ private fun TopLevelNavigationSuitePreview() {
           onOpenHomework = {},
           onOpenDocuments = {},
           onOpenProfessors = {},
-          onOpenMeetings = {},
           onOpenStudentScore = {},
           onOpenAnalytics = {},
           summary = MoreHubSummary(
@@ -1201,7 +1198,6 @@ private fun TopLevelNavigationSuitePreview() {
             totalNotesCount = 4,
             materialsCount = 14,
             documentsBadge = "Pagella",
-            meetingsBadge = "Gio 15:30",
             professorsCount = 11,
             studentScoreLabel = "84/100",
             student = studentIdentity("Studente", "Esempio"),
@@ -1499,7 +1495,6 @@ private fun AuthenticatedApp(
       AppPage.DIDATTICA -> navigateRoute(if (id != null) "materials?materialId=${Uri.encode(id)}" else "materials")
       AppPage.DOCUMENTI -> navigateRoute(if (id != null) "documents?documentId=${Uri.encode(id)}" else "documents")
       AppPage.PROFESSORI -> navigateRoute("professors")
-      AppPage.COLLOQUI -> navigateRoute("meetings")
       AppPage.PUNTEGGIO -> navigateRoute("studentScore")
       AppPage.IMPOSTAZIONI -> navigateRoute("settings")
       AppPage.ASSISTENTE -> ariaState.onHome()
@@ -1776,7 +1771,6 @@ private fun AuthenticatedApp(
             onOpenHomework = { navigateRoute("homework") },
             onOpenDocuments = { navigateRoute("documents") },
             onOpenProfessors = { navigateRoute("professors") },
-            onOpenMeetings = { navigateRoute("meetings") },
             onOpenStudentScore = { navigateRoute("studentScore") },
             onOpenAnalytics = { navigateRoute(AnalyticsRouteName) },
             // La Perla di Aria sta gia' su questa pagina: una riga che fa la stessa cosa e' un doppione.
@@ -2025,15 +2019,6 @@ private fun AuthenticatedApp(
             onBack = navController::navigateUp,
           )
         }
-        composable(
-          route = "meetings",
-          transition = FluidPageTransition.Expand,
-          deepLinks = listOf(
-            navDeepLink { uriPattern = "classevivaexpressive://open/meetings" },
-          ),
-        ) { entry ->
-          MeetingsRoute(onBack = navController::navigateUp)
-        }
         composable("professors", transition = FluidPageTransition.Expand) { entry ->
           val professorsViewModel: ProfessorsViewModel = hiltViewModel()
           val paneRequest by entry.savedStateHandle
@@ -2054,7 +2039,6 @@ private fun AuthenticatedApp(
                 selectedId = selectedId,
                 inPane = inPane,
                 viewModel = professorsViewModel,
-                onOpenMeetings = { navigateRoute("meetings") },
                 onOpenSubject = ::openSubject,
               )
             },
@@ -2063,7 +2047,6 @@ private fun AuthenticatedApp(
                 teacherName = teacherName,
                 onBack = null,
                 viewModel = professorsViewModel,
-                onOpenMeetings = { navigateRoute("meetings") },
                 onOpenSubject = ::openSubject,
               )
             },
@@ -2088,7 +2071,6 @@ private fun AuthenticatedApp(
               teacherName = entry.arguments?.getString("teacherName").orEmpty(),
               onBack = { navController.popBackStack() },
               viewModel = professorsViewModel,
-              onOpenMeetings = { navigateRoute("meetings") },
               onOpenSubject = ::openSubject,
             )
           }
@@ -2164,7 +2146,6 @@ private fun AuthenticatedApp(
             onOpenGrade = { gradeId -> navigateTopLevelRoute("grades?gradeId=${Uri.encode(gradeId)}") },
             onOpenHomework = ::openHomework,
             onOpenAgendaItem = ::openAgendaItem,
-            onOpenMeetings = { navigateRoute("meetings") },
             onOpenProfessor = ::openProfessor,
           )
         }
@@ -2267,7 +2248,6 @@ private fun MoreHubScreen(
   onOpenHomework: () -> Unit,
   onOpenDocuments: () -> Unit,
   onOpenProfessors: () -> Unit,
-  onOpenMeetings: () -> Unit,
   onOpenStudentScore: () -> Unit,
   onOpenAnalytics: () -> Unit,
   summary: MoreHubSummary = MoreHubSummary(),
@@ -2297,7 +2277,6 @@ private fun MoreHubScreen(
       summary = summary,
       onOpenMaterials = onOpenMaterials,
       onOpenDocuments = onOpenDocuments,
-      onOpenMeetings = onOpenMeetings,
       onOpenProfessors = onOpenProfessors,
       onOpenStudentScore = onOpenStudentScore,
       onOpenAnalytics = onOpenAnalytics,
@@ -2601,7 +2580,6 @@ private fun MoreHubArchiveSection(
   summary: MoreHubSummary,
   onOpenMaterials: () -> Unit,
   onOpenDocuments: () -> Unit,
-  onOpenMeetings: () -> Unit,
   onOpenProfessors: () -> Unit,
   onOpenStudentScore: () -> Unit,
   onOpenAnalytics: () -> Unit,
@@ -2621,19 +2599,6 @@ private fun MoreHubArchiveSection(
         badge = summary.documentsBadge,
         badgeTone = if (summary.documentsBadge == "Pagella") FluidTone.Primary else FluidTone.Neutral,
         onClick = onOpenDocuments,
-      )
-      FluidListDivider()
-      MoreHubArchiveRow(
-        title = "Colloqui",
-        icon = FluidIcons.Forum,
-        badge = summary.meetingsBadge,
-        // Un colloquio prenotato e' un appuntamento; dei posti liberi sono solo un'informazione.
-        badgeTone = if (summary.meetingsBadge?.let { it.endsWith("liberi") || it.endsWith("libero") } == true) {
-          FluidTone.Neutral
-        } else {
-          FluidTone.Info
-        },
-        onClick = onOpenMeetings,
       )
       FluidListDivider()
       MoreHubArchiveRow(

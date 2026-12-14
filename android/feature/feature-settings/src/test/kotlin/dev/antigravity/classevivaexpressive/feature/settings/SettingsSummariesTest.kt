@@ -155,7 +155,7 @@ class SettingsSummariesTest {
       FeatureCapability(RegistroFeature.GRADES, FeatureCapabilityMode.DIRECT_REST),
       FeatureCapability(RegistroFeature.AGENDA, FeatureCapabilityMode.DIRECT_REST),
       FeatureCapability(RegistroFeature.MATERIALS, FeatureCapabilityMode.DIRECT_PORTAL),
-      FeatureCapability(RegistroFeature.MEETINGS, FeatureCapabilityMode.GATEWAY),
+      FeatureCapability(RegistroFeature.NOTICEBOARD_JOIN, FeatureCapabilityMode.GATEWAY),
       FeatureCapability(RegistroFeature.SPORTELLO, FeatureCapabilityMode.UNSUPPORTED),
       FeatureCapability(RegistroFeature.QUESTIONNAIRES, FeatureCapabilityMode.TENANT_OPTIONAL, enabled = false),
     )

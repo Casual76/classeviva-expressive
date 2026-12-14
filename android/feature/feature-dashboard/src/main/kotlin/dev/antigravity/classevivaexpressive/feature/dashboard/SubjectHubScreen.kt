@@ -49,8 +49,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingTeacher
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
@@ -73,7 +71,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
 import dev.antigravity.fluidengine.ui.fluid.icons.CalendarMonth
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
-import dev.antigravity.fluidengine.ui.fluid.icons.Group
 import dev.antigravity.fluidengine.ui.fluid.icons.Person
 import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
 import dev.antigravity.fluidengine.ui.theme.FluidCard
@@ -114,7 +111,6 @@ internal data class SubjectHubUiState(
 
 private data class SubjectGradeInputs(val grades: List<Grade>, val subjects: List<Subject>, val goals: List<SubjectGoal>)
 private data class SubjectTimeInputs(val lessons: List<Lesson>, val homeworks: List<Homework>, val agenda: List<AgendaItem>)
-private data class SubjectPeopleInputs(val materials: List<MaterialItem>, val teachers: List<MeetingTeacher>)
 private data class SubjectHubLocal(
   val subjectKey: String? = null,
   val today: LocalDate = LocalDate.now(),
@@ -130,7 +126,6 @@ class SubjectHubViewModel @Inject constructor(
   private val homeworkRepository: HomeworkRepository,
   agendaRepository: AgendaRepository,
   private val materialsRepository: MaterialsRepository,
-  private val meetingsRepository: MeetingsRepository,
 ) : ViewModel() {
   private val local = MutableStateFlow(SubjectHubLocal())
   private var materialJob: Job? = null
@@ -147,12 +142,9 @@ class SubjectHubViewModel @Inject constructor(
       homeworkRepository.observeHomeworks(),
       agendaRepository.observeAgenda(),
     ) { lessons, homeworks, agenda -> SubjectTimeInputs(lessons, homeworks, agenda) },
-    combine(
-      materialsRepository.observeMaterials(),
-      meetingsRepository.observeMeetingTeachers(),
-    ) { materials, teachers -> SubjectPeopleInputs(materials, teachers) },
+    materialsRepository.observeMaterials(),
     local,
-  ) { g, t, p, l ->
+  ) { g, t, materials, l ->
     val key = l.subjectKey
     if (key.isNullOrBlank()) {
       SubjectHubUiState(loading = true)
@@ -165,8 +157,7 @@ class SubjectHubViewModel @Inject constructor(
           lessons = t.lessons,
           homeworks = applyDoneOverrides(t.homeworks, l.doneOverrides),
           agenda = t.agenda,
-          materials = p.materials,
-          meetingTeachers = p.teachers,
+          materials = materials,
           subjects = g.subjects,
           goals = g.goals,
           today = l.today,
@@ -178,10 +169,9 @@ class SubjectHubViewModel @Inject constructor(
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SubjectHubUiState())
 
   init {
-    // I materiali e i ricevimenti non arrivano con la sincronizzazione di base: li si chiede una
-    // volta, senza forzare (la cache del repository decide se serve la rete).
+    // I materiali non arrivano con la sincronizzazione di base: li si chiede una volta, senza
+    // forzare (la cache del repository decide se serve la rete).
     viewModelScope.launch { runCatching { materialsRepository.refreshMaterials(force = false) } }
-    viewModelScope.launch { runCatching { meetingsRepository.refreshMeetings(force = false) } }
   }
 
   fun setSubject(subjectKey: String, today: LocalDate = LocalDate.now()) {
@@ -249,7 +239,6 @@ fun SubjectHubRoute(
   onOpenGrade: (String) -> Unit = {},
   onOpenHomework: (String) -> Unit = {},
   onOpenAgendaItem: (String) -> Unit = {},
-  onOpenMeetings: () -> Unit = {},
   onOpenProfessor: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -308,7 +297,6 @@ fun SubjectHubRoute(
         onOpenGrade = onOpenGrade,
         onOpenHomework = onOpenHomework,
         onOpenAgendaItem = onOpenAgendaItem,
-        onOpenMeetings = onOpenMeetings,
         onOpenProfessor = onOpenProfessor,
         onOpenMaterial = { material ->
           viewModel.openMaterial(material) { asset ->
@@ -336,7 +324,6 @@ private fun LazyListScope.subjectHubContent(
   onOpenGrade: (String) -> Unit,
   onOpenHomework: (String) -> Unit,
   onOpenAgendaItem: (String) -> Unit,
-  onOpenMeetings: () -> Unit,
   onOpenProfessor: (String) -> Unit,
   onOpenMaterial: (MaterialItem) -> Unit,
 ) {
@@ -460,18 +447,12 @@ private fun LazyListScope.subjectHubContent(
     item(key = "subject:teachers-header") {
       FluidSectionHeader(if (hub.teacherNames.size == 1) "Docente" else "Docenti")
     }
-    // «Prenota colloquio» sul docente che riceve; se l'abbinamento e' solo per materia, sul primo.
-    val bookIndex = hub.meetingTeacher?.let { teacher ->
-      hub.teacherNames.indexOfFirst { normalizePersonName(it) == normalizePersonName(teacher.name) }.coerceAtLeast(0)
-    }
     hub.teacherNames.take(3).forEachIndexed { index, name ->
       item(key = "subject:teacher:$index") {
-        val bookable = index == bookIndex
         TeacherCard(
           name = name,
           subjectTitle = hub.title,
           onOpenProfessor = { onOpenProfessor(name) },
-          onBook = if (bookable) onOpenMeetings else null,
         )
       }
     }
@@ -612,7 +593,6 @@ private fun TeacherCard(
   name: String,
   subjectTitle: String,
   onOpenProfessor: () -> Unit,
-  onBook: (() -> Unit)?,
 ) {
   FluidCard(modifier = Modifier.fillMaxWidth(), glass = true) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -630,15 +610,6 @@ private fun TeacherCard(
         size = FluidButtonSize.Small,
         leading = { FluidIcon(FluidIcons.Person, contentDescription = null) },
       )
-      if (onBook != null) {
-        FluidButton(
-          text = "Prenota colloquio",
-          onClick = onBook,
-          style = FluidButtonStyle.Plain,
-          size = FluidButtonSize.Small,
-          leading = { FluidIcon(FluidIcons.Group, contentDescription = null) },
-        )
-      }
     }
   }
 }

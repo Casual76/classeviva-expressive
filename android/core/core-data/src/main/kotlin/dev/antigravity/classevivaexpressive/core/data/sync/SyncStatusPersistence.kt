@@ -8,9 +8,6 @@ import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.MaterialsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingBookingsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingSlotsSection
-import dev.antigravity.classevivaexpressive.core.data.repository.MeetingTeachersSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.PeriodsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.ProfileSection
@@ -90,7 +87,4 @@ private val syncStatusYearScopedSections = listOf(
   MaterialsSection,
   DocumentsSection,
   SchoolbooksSection,
-  MeetingTeachersSection,
-  MeetingSlotsSection,
-  MeetingBookingsSection,
 )

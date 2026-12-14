@@ -6,6 +6,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetai
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAction
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import java.time.LocalDate
@@ -83,7 +84,7 @@ class CommunicationsActionAttachmentFirstTest {
   fun actionLabels_nameTheConcreteRequest_neverTheReadState() {
     assertEquals("Da firmare", communicationActionLabel(communication("a", read = false, needsAck = true)))
     assertEquals("Rispondi", communicationActionLabel(communication("b", needsReply = true)))
-    assertEquals("Aderisci", communicationActionLabel(communication("c", needsJoin = true)))
+    assertEquals("Adesione", communicationActionLabel(communication("c", needsJoin = true)))
     assertEquals("Carica file", communicationActionLabel(communication("d", needsFile = true)))
     assertEquals(
       "Carica file",
@@ -91,7 +92,7 @@ class CommunicationsActionAttachmentFirstTest {
         communication("e", actions = listOf(NoticeboardAction(NoticeboardActionType.UPLOAD, "Carica"))),
       ),
     )
-    // Gia' letta: la presa visione e' avvenuta, non resta niente da firmare.
+    // Gia' letta e risposta mai letta: una vecchia circolare firmata altrove, non si riaccende.
     assertNull(communicationActionLabel(communication("f", read = true, needsAck = true)))
     // Scaricare un allegato non e' una richiesta.
     assertNull(
@@ -111,9 +112,57 @@ class CommunicationsActionAttachmentFirstTest {
     assertNull(
       detailActionLabel(CommunicationDetail(base, "Testo", replyUrl = "https://x.test/reply", replyText = "Fatto")),
     )
-    assertEquals("Aderisci", detailActionLabel(CommunicationDetail(base, "Testo", joinUrl = "https://x.test/join")))
+    assertEquals("Adesione", detailActionLabel(CommunicationDetail(base, "Testo", joinUrl = "https://x.test/join")))
     assertEquals("Carica file", detailActionLabel(CommunicationDetail(base, "Testo", fileUploadUrl = "https://x.test/up")))
     assertNull(detailActionLabel(CommunicationDetail(base, "Avviso informativo.")))
+  }
+
+  @Test
+  fun signAndJoin_askUntilTheyHaveAnAnswer() {
+    // La firma letta da ClasseViva e ancora senza risposta chiede anche a circolare letta.
+    val signOpen = communication("s", read = true, needsAck = true).copy(signReply = NoticeboardReply.PENDING)
+    assertEquals("Da firmare", communicationActionLabel(signOpen))
+    assertNull(communicationActionLabel(signOpen.copy(signReply = NoticeboardReply.YES)))
+    assertNull(communicationActionLabel(signOpen.copy(signReply = NoticeboardReply.NO)))
+
+    // `needJoin` resta vero dopo la risposta: conta la risposta.
+    val joinOpen = communication("j", read = true, needsJoin = true)
+    assertEquals("Adesione", communicationActionLabel(joinOpen))
+    assertEquals("Adesione", communicationActionLabel(joinOpen.copy(joinReply = NoticeboardReply.PENDING)))
+    assertNull(communicationActionLabel(joinOpen.copy(joinReply = NoticeboardReply.YES)))
+    assertNull(communicationActionLabel(joinOpen.copy(joinReply = NoticeboardReply.NO)))
+    // Anche l'azione JOIN del parser, sempre presente con `needJoin`, smette di chiedere.
+    val joinAction = communication(
+      "k",
+      read = true,
+      actions = listOf(NoticeboardAction(NoticeboardActionType.JOIN, "Aderisci")),
+    ).copy(joinReply = NoticeboardReply.YES)
+    assertNull(communicationActionLabel(joinAction))
+  }
+
+  @Test
+  fun detail_keepsTheSignAndJoinRequestsVisibleWithTheirAnswer() {
+    // Aprire la circolare la segna letta: la firma non deve sparire per questo.
+    val read = communication("a", read = true, needsAck = true, needsJoin = true)
+    val open = CommunicationDetail(read.copy(signReply = NoticeboardReply.PENDING, joinReply = NoticeboardReply.PENDING), "Testo")
+    assertTrue(shouldShowAcknowledgeAction(open))
+    assertTrue(shouldShowJoinAction(open))
+    assertEquals("Da firmare", detailActionLabel(open))
+
+    val signed = open.copy(communication = open.communication.copy(signReply = NoticeboardReply.YES))
+    assertEquals("Adesione", detailActionLabel(signed))
+
+    val answered = signed.copy(communication = signed.communication.copy(joinReply = NoticeboardReply.NO))
+    assertTrue(shouldShowAcknowledgeAction(answered))
+    assertTrue(shouldShowJoinAction(answered))
+    assertEquals(AnsweredLabel, detailActionLabel(answered))
+
+    assertEquals("La scuola chiede la tua firma.", signRequestText(null))
+    assertEquals("Hai firmato la circolare.", signRequestText(NoticeboardReply.YES))
+    assertEquals("Hai rifiutato la firma.", signRequestText(NoticeboardReply.NO))
+    assertEquals("La scuola chiede se aderisci.", joinRequestText(NoticeboardReply.PENDING))
+    assertEquals("Hai aderito.", joinRequestText(NoticeboardReply.YES))
+    assertEquals("Hai indicato che non aderisci.", joinRequestText(NoticeboardReply.NO))
   }
 
   // ─── Mittente ──────────────────────────────────────────────────────────────

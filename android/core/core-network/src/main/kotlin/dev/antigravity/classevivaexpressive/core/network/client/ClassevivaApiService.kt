@@ -119,16 +119,12 @@ interface ClassevivaApiService {
   @GET("v1/students/{id}/noticeboard")
   suspend fun getNoticeboard(@Path("id") studentId: String): JsonObject
 
+  /**
+   * Legge un avviso (e lo segna letto). Con un corpo `{"join": …}` o `{"sign": …}` e' anche la risposta
+   * all'adesione o alla firma: ClasseViva non ha un indirizzo a parte (vedi `respondNoticeboard`).
+   */
   @POST("v1/students/{id}/noticeboard/read/{evtCode}/{pubId}/101")
   suspend fun readNoticeboard(
-    @Path("id") studentId: String,
-    @Path("evtCode") evtCode: String,
-    @Path("pubId") pubId: String,
-    @Body body: JsonObject = JsonObject(),
-  ): JsonObject
-
-  @POST("v1/students/{id}/noticeboard/join/{evtCode}/{pubId}/101")
-  suspend fun joinNoticeboard(
     @Path("id") studentId: String,
     @Path("evtCode") evtCode: String,
     @Path("pubId") pubId: String,

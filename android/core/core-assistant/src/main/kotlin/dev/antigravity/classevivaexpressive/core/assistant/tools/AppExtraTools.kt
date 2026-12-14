@@ -208,7 +208,7 @@ class OrarioModificaTool : AiTool<AssistantToolContext> {
 class FunzioniDisponibiliTool : AiTool<AssistantToolContext> {
   override val name = "funzioni_disponibili"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Quali funzioni del registro questa scuola espone davvero (voti, agenda, bacheca, materiali, colloqui...) e quali no. Da usare quando una sezione risulta sempre vuota"
+  override val description = "Quali funzioni del registro questa scuola espone davvero (voti, agenda, bacheca, materiali, documenti...) e quali no. Da usare quando una sezione risulta sempre vuota"
   override val parameters = Schema.obj(emptyMap())
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {

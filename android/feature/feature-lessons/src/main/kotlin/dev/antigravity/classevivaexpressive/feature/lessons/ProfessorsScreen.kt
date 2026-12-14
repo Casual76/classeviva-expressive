@@ -57,7 +57,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.MeetingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.ProfessorStats
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
@@ -80,7 +79,6 @@ import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Description
-import dev.antigravity.fluidengine.ui.fluid.icons.Event
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Link
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
@@ -110,7 +108,7 @@ data class ProfessorsUiState(
   val professors: List<ProfessorStats> = emptyList(),
   val isRefreshing: Boolean = false,
   val selectedProfessor: ProfessorStats? = null,
-  /** Lezioni, materiali e colloqui di ogni docente, per nome ([ProfessorStats.teacherName]). */
+  /** Lezioni e materiali di ogni docente, per nome ([ProfessorStats.teacherName]). */
   val links: Map<String, ProfessorLinks> = emptyMap(),
 ) {
   fun linksFor(teacherName: String): ProfessorLinks = links[teacherName] ?: ProfessorLinks.Empty
@@ -123,7 +121,7 @@ private data class ProfessorsContent(
 )
 
 /**
- * Una sorgente accessoria (materiali, colloqui): parte vuota e resta vuota se fallisce, cosi' non
+ * Una sorgente accessoria (i materiali): parte vuota e resta vuota se fallisce, cosi' non
  * trattiene mai l'elenco dei docenti, che dipende solo da lezioni e voti.
  */
 private fun <T> Flow<List<T>>.optionalSource(): Flow<List<T>> =
@@ -134,7 +132,6 @@ class ProfessorsViewModel @Inject constructor(
   private val lessonsRepository: LessonsRepository,
   private val gradesRepository: GradesRepository,
   private val materialsRepository: MaterialsRepository,
-  private val meetingsRepository: MeetingsRepository,
 ) : ViewModel() {
   private val isRefreshing = MutableStateFlow(false)
   private val selectedProfessor = MutableStateFlow<ProfessorStats?>(null)
@@ -145,12 +142,11 @@ class ProfessorsViewModel @Inject constructor(
     gradesRepository.observeGrades(),
     gradesRepository.observeSubjects(),
     materialsRepository.observeMaterials().optionalSource(),
-    meetingsRepository.observeMeetingTeachers().optionalSource(),
-  ) { lessons, grades, subjects, materials, meetingTeachers ->
+  ) { lessons, grades, subjects, materials ->
     val professors = computeProfessorStats(lessons, grades, subjects)
     ProfessorsContent(
       professors = professors,
-      links = buildProfessorLinks(professors.map { it.teacherName }, lessons, materials, meetingTeachers),
+      links = buildProfessorLinks(professors.map { it.teacherName }, lessons, materials),
     )
   }
 
@@ -184,7 +180,6 @@ class ProfessorsViewModel @Inject constructor(
         gradesRepository.refreshGrades(force = true)
         // Accessori: non bloccano l'indicatore e un errore non tocca la pagina.
         launch { quietly { materialsRepository.refreshMaterials(force = false) } }
-        launch { quietly { meetingsRepository.refreshMeetings(force = false) } }
       } finally {
         isRefreshing.value = false
       }
@@ -540,14 +535,12 @@ internal fun professorAriaPage(prof: ProfessorStats, links: ProfessorLinks): Ari
         ?.joinToString("; ") { it.title }
         ?.take(600)
         ?.let { "Materiali condivisi: $it" },
-      links.meetingTeacher?.let { "Prenotabile nei colloqui." },
     ),
     // Argomenti e titoli dei materiali sono testo scritto da altri: Aria li tratta come dati.
     untrusted = true,
     suggestions = listOfNotNull(
       "Come mi preparo alle sue verifiche?",
       "Riassumi gli ultimi argomenti svolti".takeIf { links.recentLessons.isNotEmpty() },
-      "Cosa chiedo al colloquio?".takeIf { links.meetingTeacher != null },
     ),
   )
 }
@@ -564,8 +557,6 @@ fun ProfessorsRoute(
    */
   selectedId: String? = null,
   inPane: Boolean = false,
-  /** Apre i colloqui: il dettaglio lo offre quando il docente e' fra quelli prenotabili. */
-  onOpenMeetings: () -> Unit = {},
   /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.keyOf]). */
   onOpenSubject: (String) -> Unit = {},
   viewModel: ProfessorsViewModel = hiltViewModel(),
@@ -649,7 +640,6 @@ fun ProfessorsRoute(
           prof = prof,
           links = state.linksFor(prof.teacherName),
           onOpenSubject = onOpenSubject,
-          onOpenMeetings = onOpenMeetings,
           onOpenMaterial = opener::open,
           materialMessage = opener.message,
         )
@@ -663,8 +653,6 @@ fun ProfessorDetailRoute(
   teacherName: String,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
-  /** Apre i colloqui: il dettaglio lo offre quando il docente e' fra quelli prenotabili. */
-  onOpenMeetings: () -> Unit = {},
   /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.keyOf]). */
   onOpenSubject: (String) -> Unit = {},
   viewModel: ProfessorsViewModel = hiltViewModel(),
@@ -692,7 +680,6 @@ fun ProfessorDetailRoute(
           prof = professor,
           links = state.linksFor(professor.teacherName),
           onOpenSubject = onOpenSubject,
-          onOpenMeetings = onOpenMeetings,
           onOpenMaterial = opener::open,
           materialMessage = opener.message,
         )
@@ -834,7 +821,6 @@ private fun ProfessorDetailBody(
   prof: ProfessorStats,
   links: ProfessorLinks,
   onOpenSubject: (String) -> Unit,
-  onOpenMeetings: () -> Unit,
   onOpenMaterial: (MaterialItem) -> Unit,
   materialMessage: String?,
   modifier: Modifier = Modifier,
@@ -916,29 +902,13 @@ private fun ProfessorDetailBody(
     }
 
     // ── Azioni ───────────────────────────────────────────────────────────
-    val canBook = links.meetingTeacher != null
-    if (canBook || openAria != null) {
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        if (canBook) {
-          FluidButton(
-            text = "Prenota colloquio",
-            onClick = onOpenMeetings,
-            style = FluidButtonStyle.Filled,
-            leading = { FluidIcon(FluidIcons.Event, contentDescription = null) },
-          )
-        }
-        if (openAria != null) {
-          FluidButton(
-            text = "Chiedi ad Aria",
-            onClick = openAria,
-            style = FluidButtonStyle.Tinted,
-            leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
-          )
-        }
-      }
+    if (openAria != null) {
+      FluidButton(
+        text = "Chiedi ad Aria",
+        onClick = openAria,
+        style = FluidButtonStyle.Tinted,
+        leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
+      )
     }
 
     // ── Assenze probabili ────────────────────────────────────────────────

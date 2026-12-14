@@ -13,9 +13,6 @@ internal const val NotesSection = "notes"
 internal const val MaterialsSection = "materials"
 internal const val DocumentsSection = "documents"
 internal const val SchoolbooksSection = "schoolbooks"
-internal const val MeetingTeachersSection = "meeting_teachers"
-internal const val MeetingSlotsSection = "meeting_slots"
-internal const val MeetingBookingsSection = "meeting_bookings"
 
 /**
  * L'ultima lettura della sezione Compiti del registro, com'era, prima dell'unione con l'agenda.

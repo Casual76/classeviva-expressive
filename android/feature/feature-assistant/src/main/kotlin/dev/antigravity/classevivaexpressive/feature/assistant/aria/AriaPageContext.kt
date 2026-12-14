@@ -243,20 +243,6 @@ object AriaRouteContexts {
         suggestions = listOf("Statistiche docenti", "Docenti più severi"),
       )
 
-      "meetings" -> AriaPageContext(
-        page = AiAssistPage(
-          title = "Colloqui",
-          kind = "meetings",
-          address = "classevivaexpressive://open/meetings",
-          lines = listOfNotNull(
-            "Disponibilità e prenotazioni dei colloqui con i docenti",
-            profileLine,
-          ),
-        ),
-        untrusted = false,
-        suggestions = listOf("Prossimi colloqui", "Slot disponibili"),
-      )
-
       "studentScore" -> AriaPageContext(
         page = AiAssistPage(
           title = "Punteggio studente",
@@ -308,7 +294,7 @@ object AriaRouteContexts {
           kind = "more",
           address = null,
           lines = listOfNotNull(
-            "Sezioni del registro: lezioni, assenze, compiti, didattica, documenti, docenti e colloqui",
+            "Sezioni del registro: lezioni, assenze, compiti, didattica, documenti e docenti",
             profileLine,
           ),
         ),

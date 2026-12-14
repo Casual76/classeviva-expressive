@@ -1885,7 +1885,6 @@ internal fun RegistroFeature.displayName(): String = when (this) {
   RegistroFeature.MATERIALS -> "Didattica"
   RegistroFeature.DOCUMENTS -> "Documenti"
   RegistroFeature.SCHOOLBOOKS -> "Libri"
-  RegistroFeature.MEETINGS -> "Colloqui"
   RegistroFeature.NOTIFICATIONS -> "Notifiche"
   RegistroFeature.PREVIOUS_SCHOOL_YEAR -> "Anni precedenti"
   RegistroFeature.SPORTELLO -> "Sportello"
