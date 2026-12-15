@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private const val RequestNotifications = 0x5746
 
     fun routeOf(intent: Intent?): WearRoute =
-      WearRoute.parse(intent?.getStringExtra(ExtraRoute)) ?: WearRoute.parse(intent?.dataString) ?: WearRoute.Home
+      WearRoute.parse(intent?.getStringExtra(ExtraRoute)) ?: WearRoute.parse(intent?.dataString)
+        ?: tileRoute(intent?.component) ?: WearRoute.Home
   }
 }

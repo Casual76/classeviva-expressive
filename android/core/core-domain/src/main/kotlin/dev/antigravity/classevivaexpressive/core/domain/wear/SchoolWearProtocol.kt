@@ -64,6 +64,7 @@ object SchoolWearUris {
   const val Schedule: String = "classeviva-wear://schedule"
   const val Tasks: String = "classeviva-wear://tasks"
   const val Grades: String = "classeviva-wear://grades"
+  const val Noticeboard: String = "classeviva-wear://noticeboard"
 }
 
 @Serializable

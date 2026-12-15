@@ -60,6 +60,17 @@
 
 ## Wear OS
 
+### Schermate dell’orologio (2026-12-15)
+
+La Home mostra la materia, l’aula e quando finisce la lezione o inizia la prossima. Scorrendo trovi i compiti di
+oggi, la prossima verifica, le richieste in Bacheca, le assenze da giustificare e l’ora dell’ultimo aggiornamento.
+Se l’orario è scaduto puoi riprovare. In modalità sempre attiva restano l’ora, la lezione e un arco sottile.
+
+Orario si apre sulla lezione in corso. In Compiti tocchi la consegna per spuntarla o annullare la spunta.
+In Bacheca leggi i titoli in attesa. Per rispondere o giustificare un’assenza usi il telefono.
+In fondo alla Home puoi disattivare «Mostra i voti sull’orologio» per nascondere anche la media sul quadrante.
+Le due Tile aprono direttamente Orario e Compiti. Per tornare alla Home scorri verso destra.
+
 ### Dati sul polso (2026-12-15)
 
 Il telefono apre i flussi del registro dopo il primo contatto con l'orologio. Legge lo studente attivo e l'anno

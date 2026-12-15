@@ -1,10 +1,10 @@
 package dev.antigravity.classevivaexpressive.wear
 
 import android.app.AlarmManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Looper
-import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
-import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
-import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.DeviceParametersBuilders
 import androidx.wear.protolayout.LayoutElementBuilders
@@ -12,8 +12,14 @@ import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileService
 import androidx.wear.tiles.testing.TestTileClient
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearUris
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearTasksPayload
 import dev.antigravity.fluidengine.wear.sync.FluidWearFormat
 import dev.antigravity.fluidengine.wear.sync.FluidWearPaths
 import dev.antigravity.fluidengine.wear.sync.FluidWearRouted
@@ -89,23 +95,23 @@ class SchoolWearTilesTest {
     val walk = render(LessonTileService())
     assertTrue("testi: ${walk.texts}", WearStateMapper.StaleText in walk.texts)
     assertFalse("Aula 3" in walk.texts)
+    assertFalse("10:00" in walk.texts)
+    assertTrue("—" in walk.texts)
+    checkRoutes(walk, WearRoute.Schedule)
   }
 
   @Test
   fun `il tocco e il tasto Apri lanciano MainActivity, il tocco sulla schermata giusta`() {
     publish(lessonStatus())
     val walk = render(LessonTileService())
-    val main = MainActivity::class.java.name
-    assertTrue("lanci: ${walk.launches}", walk.launches.isNotEmpty())
-    assertTrue("lanci: ${walk.launches}", walk.launches.all { it.className == main && it.packageName == app.packageName })
-    assertTrue("rotte: ${walk.launches}", walk.launches.any { it.route == SchoolWearUris.Schedule })
+    checkRoutes(walk, WearRoute.Schedule)
   }
 
   @Test
   fun `lo stato puo' chiedere un'altra schermata con openUri`() {
     publish(lessonStatus().copy(openUri = SchoolWearUris.Grades))
     val walk = render(LessonTileService())
-    assertTrue("rotte: ${walk.launches}", walk.launches.any { it.route == SchoolWearUris.Grades })
+    checkRoutes(walk, WearRoute.Schedule, WearRoute.Grades)
   }
 
   @Test
@@ -126,7 +132,7 @@ class SchoolWearTilesTest {
     )
     val walk = render(OverviewTileService())
     assertTrue("testi: ${walk.texts}", "Verifica" in walk.texts && "Domani" in walk.texts && "Storia · cap. 4" in walk.texts)
-    assertTrue(walk.launches.all { it.className == MainActivity::class.java.name })
+    checkRoutes(walk, WearRoute.Tasks)
   }
 
   @Test fun datedTileAndSingleNonWakingAlarmUseTheNextBoundary() {
@@ -148,6 +154,53 @@ class SchoolWearTilesTest {
     sync.statuses.remove(SchoolWearKeys.TodaySchedule)
     WatchSurfaces.schedule(app, archive)
     assertTrue(alarm.scheduledAlarms.none { it.triggerAtMs == next })
+  }
+
+  @Suppress("DEPRECATION")
+  private fun checkRoutes(walk: Walk, edge: WearRoute, body: WearRoute = edge) {
+    val main = MainActivity::class.java.name
+    assertTrue("lanci: ${walk.launches}", walk.launches.all { it.packageName == app.packageName })
+    val target = walk.launches.single { it.className != main }
+    val alias = ComponentName(app.packageName, requireNotNull(target.className))
+    val info = app.packageManager.getActivityInfo(alias, 0)
+    assertTrue(info.exported)
+    assertEquals(main, info.targetActivity)
+    assertEquals(edge, MainActivity.routeOf(Intent().setComponent(alias)))
+    assertEquals(body.uri, walk.launches.single { it.className == main }.route)
+  }
+
+  @Test fun ancheSenzaDatiApriPortaAllaSezioneDellaTile() {
+    checkRoutes(render(LessonTileService()), WearRoute.Schedule)
+    checkRoutes(render(OverviewTileService()), WearRoute.Tasks)
+    assertEquals(WearRoute.Home, MainActivity.routeOf(Intent(app, MainActivity::class.java)))
+  }
+
+  @Test fun anteprimeDistinteNelManifest() {
+    @Suppress("DEPRECATION")
+    fun preview(type: Class<out TileService>): Int = app.packageManager
+      .getServiceInfo(ComponentName(app, type), PackageManager.GET_META_DATA)
+      .metaData.getInt("androidx.wear.tiles.PREVIEW")
+    val lesson = preview(LessonTileService::class.java)
+    val tasks = preview(OverviewTileService::class.java)
+    assertTrue(lesson != 0 && tasks != 0 && lesson != tasks)
+    for (id in listOf(lesson, tasks)) {
+      val preview = checkNotNull(app.getDrawable(id))
+      assertEquals(preview.intrinsicHeight, preview.intrinsicWidth)
+      assertTrue(preview.intrinsicWidth >= 384)
+    }
+  }
+
+  @Test fun impegnoConDataLontanaMostraGiornoEMateria() {
+    val date = java.time.LocalDate.now().plusDays(5)
+    val task = WearTaskEntry("1", "Leggi il capitolo 4", "Italiano", date.toString())
+    val payload = WearTasksPayload(listOf(task), scope = WearScope("demo", "anno"))
+    publish(FluidWearStatus(SchoolWearKeys.OpenTasks, "", "", SchoolWearCodec.encodeTasks(payload),
+      updatedAtMillis = System.currentTimeMillis()))
+    val tile = render(OverviewTileService())
+    val expected = date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"))
+    assertTrue(tile.texts.any { it.trim() == expected })
+    assertTrue("Italiano" in tile.texts)
+    checkRoutes(tile, WearRoute.Tasks)
   }
 
   // --- Il servizio della Tile, chiesto come lo chiede il sistema ---

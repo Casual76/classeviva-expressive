@@ -8,6 +8,7 @@ enum class WearRoute(val uri: String) {
   Schedule(SchoolWearUris.Schedule),
   Tasks(SchoolWearUris.Tasks),
   Grades(SchoolWearUris.Grades),
+  Noticeboard(SchoolWearUris.Noticeboard),
   ;
 
   companion object {

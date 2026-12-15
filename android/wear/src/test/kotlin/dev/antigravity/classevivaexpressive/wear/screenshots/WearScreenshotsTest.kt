@@ -4,11 +4,14 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -22,15 +25,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.wear.protolayout.DeviceParametersBuilders
 import androidx.wear.protolayout.ResourceBuilders
@@ -42,12 +58,14 @@ import androidx.wear.tiles.testing.TestTileClient
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearDelivery
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearDueCounts
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradeEntry
-import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
-import dev.antigravity.classevivaexpressive.core.domain.wear.WearSyncPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradesPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSyncPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTasksPayload
@@ -95,6 +113,60 @@ import org.robolectric.util.ReflectionHelpers
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class)
 class WearScreenshotsTest {
+  /** Le immagini di partenza rimangono in build, mai in res. Nessuna dipendenza da strumenti grafici esterni. */
+  @After fun compare() {
+    val before = File("build/outputs/wear-screens-prima")
+    if (!before.isDirectory) return
+    val after = File("build/outputs/wear-screens")
+    val rows = listOf(
+      "home" to "Home", "orario" to "Orario", "compiti" to "Compiti", "voti" to "Voti",
+      "bacheca" to "Bacheca", "scaduto" to "Orario scaduto", "ambient" to "Ambient",
+      "tile-compiti" to "Tile compiti",
+    )
+    val sheet = Bitmap.createBitmap(1320, 124 + rows.size * 288, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(sheet)
+    canvas.drawColor(Color.rgb(37, 38, 42))
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+      typeface = Typeface.DEFAULT_BOLD
+      color = Color.WHITE
+      textSize = 31f
+    }
+    canvas.drawText("ClasseViva", 26f, 64f, paint)
+    paint.textSize = 23f
+    for ((column, width) in listOf(192, 192, 227, 227).withIndex()) {
+      val x = 196 + column * 280
+      val old = column % 2 == 0
+      paint.textAlign = Paint.Align.CENTER
+      paint.color = if (old) Color.LTGRAY else Color.rgb(210, 159, 255)
+      canvas.drawText(if (old) "Prima" else "Ora", x + 140f, 86f, paint)
+      if (old) canvas.drawText("$width dp", x + 280f, 44f, paint)
+      for ((index, row) in rows.withIndex()) {
+        val y = 110 + index * 288
+        if (column == 0) {
+          paint.textAlign = Paint.Align.LEFT
+          canvas.drawText(row.second, 26f, y + 149f, paint)
+          paint.textAlign = Paint.Align.CENTER
+        }
+        if (old && row.first == "bacheca") {
+          canvas.drawText("—", x + 140f, y + 149f, paint)
+          continue
+        }
+        val file = File(if (old) before else after, "${row.first}-$width.png")
+        if (!file.isFile) return
+        val source = BitmapFactory.decodeFile(file.path)
+        val inset = if (width == 192) 26 else 6
+        canvas.save()
+        canvas.clipPath(android.graphics.Path().apply {
+          addCircle(x + 140f, y + 140f, 140f - inset, android.graphics.Path.Direction.CW)
+        })
+        canvas.drawBitmap(source, null, Rect(x + inset, y + inset, x + 280 - inset, y + 280 - inset), paint)
+        canvas.restore()
+        source.recycle()
+      }
+    }
+    File(after, "confronto.png").outputStream().use { check(sheet.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+  }
+
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   private val app = RuntimeEnvironment.getApplication()
@@ -136,7 +208,7 @@ class WearScreenshotsTest {
     TimeZone.setDefault(SimpleTimeZone(offset, java.time.ZoneOffset.ofTotalSeconds(offset / 1000).id))
   }
 
-  private data class Screen(val name: String, val route: WearRoute, val scale: Float, val ambient: Boolean)
+  private data class Screen(val name: String, val route: WearRoute, val scale: Float, val ambient: Boolean, val lowBit: Boolean)
 
   private fun captureWatch(dp: Int) {
     check(app.resources.configuration.isScreenRound && size == dp && app.resources.displayMetrics.density == 2f)
@@ -156,7 +228,7 @@ class WearScreenshotsTest {
         key(scene.name) {
           CompositionLocalProvider(
             LocalDensity provides Density(LocalDensity.current.density, scene.scale),
-            LocalFluidWearAmbient provides FluidAmbientState.preview(scene.ambient, scene.ambient, scene.ambient),
+            LocalFluidWearAmbient provides FluidAmbientState.preview(scene.ambient, scene.ambient, scene.lowBit),
           ) {
             FluidWearTheme(brand = ClassevivaWearBrand) {
               WearApp(bridge, installer, scene.route, onNavigate = {})
@@ -166,38 +238,69 @@ class WearScreenshotsTest {
       }
     }
 
-    fun shot(name: String, route: WearRoute = WearRoute.Home, scale: Float = 1f, ambient: Boolean = false, index: Int? = null) {
-      compose.runOnIdle { screen = Screen(name, route, scale, ambient) }
+    fun shot(name: String, route: WearRoute = WearRoute.Home, scale: Float = 1f, ambient: Boolean = false, index: Int? = null, lowBit: Boolean = false) {
+      compose.runOnIdle { screen = Screen(name, route, scale, ambient, lowBit) }
       compose.waitForIdle()
       if (index != null) scroll(index)
       compose.mainClock.advanceTimeBy(600)
       save(name, captureWindow())
     }
 
+    runBlocking { bridge.setShowGrades(true) }
     shot("primo-avvio")
-    val preview = Bitmap.createBitmap(size * 2, size * 2, Bitmap.Config.ARGB_8888)
-    checkNotNull(app.getDrawable(R.drawable.ic_wear_tile_preview)).apply {
-      setBounds(0, 0, preview.width, preview.height)
-      draw(Canvas(preview))
+    shot("primo-avvio-130", scale = 1.3f)
+    fun preview(name: String, resource: Int) {
+      val image = Bitmap.createBitmap(size * 2, size * 2, Bitmap.Config.ARGB_8888)
+      checkNotNull(app.getDrawable(resource)).apply {
+        setBounds(0, 0, image.width, image.height)
+        draw(Canvas(image))
+      }
+      save("tile-anteprima-$name", image)
     }
-    save("tile-anteprima", preview)
+    preview("lezione", R.drawable.ic_wear_lesson_preview)
+    preview("compiti", R.drawable.ic_wear_tasks_preview)
     val now = bridge.sync.now()
     val live = schoolDay(now)
     live.forEach(store::put)
     shot("home")
+    compose.onNode(hasText("Fino alle 11:00") and hasText("Matematica") and hasText("Aula 12")).assertIsDisplayed()
+    compose.onNodeWithText("Orario").assertHeightIsAtLeast(48.dp)
     shot("home-130", scale = 1.3f)
     shot("ambient", ambient = true)
+    shot("ambient-pochi-colori", ambient = true, lowBit = true, scale = 1.3f)
     shot("orario", WearRoute.Schedule)
+    compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and hasText("Matematica")).assertIsDisplayed()
+    shot("orario-130", WearRoute.Schedule, 1.3f)
     shot("compiti", WearRoute.Tasks)
+    shot("compiti-130", WearRoute.Tasks, 1.3f)
+    val homework = SemanticsMatcher("Segna come fatto") {
+      it.config.getOrNull(SemanticsActions.OnClick)?.label == "Segna come fatto"
+    } and hasText("Domani · Matematica") and
+      hasText("Sistemi lineari, es. 14–18 a pag. 127") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
+    compose.onNode(homework).assertIsDisplayed().assertIsOff().assertHeightIsAtLeast(48.dp)
+    shot("bacheca", WearRoute.Noticeboard)
+    compose.onNodeWithText("Rispondi sul telefono").assertIsDisplayed()
+    compose.onNodeWithText("Autorizzazione per la gita a Firenze").assertIsDisplayed()
+    shot("bacheca-titoli", WearRoute.Noticeboard, index = 2)
+    shot("bacheca-130", WearRoute.Noticeboard, 1.3f)
     shot("voti", WearRoute.Grades)
+    compose.onNodeWithText("8½").assertIsDisplayed()
+    shot("voti-130", WearRoute.Grades, 1.3f)
     shot("home-menu", index = 2)
-    shot("home-impostazioni", index = 6)
+    shot("home-verifica", index = 3)
+    shot("home-bacheca", index = 5)
+    shot("home-assenze", index = 6)
+    shot("home-aggiorna", index = 8)
+    shot("home-impostazioni", index = 9)
     installer.autoUpdate = false
-    shot("home-manuale", index = 6)
+    shot("home-manuale", index = 11)
     installer.autoUpdate = true
     shot("orario-ora", WearRoute.Schedule, index = 3)
-    shot("compiti-fatti", WearRoute.Tasks, index = 3)
+    shot("compiti-fatti", WearRoute.Tasks, index = 4)
     shot("voti-elenco", WearRoute.Grades, index = 3)
+    shot("voti-estesi", WearRoute.Grades, 1.3f, index = 4)
+    shot("voti-decimali", WearRoute.Grades, 1.3f, index = 3)
+    shot("compiti-verifica", WearRoute.Tasks, index = 2)
 
     // La conferma Android è esterna. Nell'app tutte le fasi sono la seconda riga della Home.
     fun update(name: String, phase: String, reason: String? = null) {
@@ -229,18 +332,44 @@ class WearScreenshotsTest {
     localTime(11)
     schoolDay(now - 3_600_000L).forEach(store::put)
     shot("scaduto")
+    compose.onNodeWithText("Riprova").assertIsDisplayed()
+    compose.onNodeWithText("Fino alle 11:00").assertDoesNotExist()
+    shot("orario-scaduto", WearRoute.Schedule)
+    shot("scaduto-130", scale = 1.3f)
     shot("ambient-scaduto", ambient = true)
     reset()
     localTime(10)
+    schoolDay(now, tomorrow = true).forEach(store::put)
+    shot("home-domani")
+    shot("orario-domani", WearRoute.Schedule)
+    reset()
     schoolDay(now, empty = true).forEach(store::put)
     shot("vuota")
     shot("orario-vuoto", WearRoute.Schedule)
     shot("compiti-vuoti", WearRoute.Tasks)
     shot("voti-vuoti", WearRoute.Grades)
+    shot("bacheca-vuota", WearRoute.Noticeboard)
     // Il telefono ritira tutte le chiavi al logout.
     reset()
     store.put(FluidWearStatus(SchoolWearKeys.Sync, "", "", SchoolWearCodec.encodeSync(WearSyncPayload(signedOut = true)), updatedAtMillis = now))
     shot("logout")
+    shot("logout-130", scale = 1.3f)
+    compose.onNodeWithText("Accedi nell’app sul telefono").assertIsDisplayed()
+
+    reset()
+    localTime(10)
+    live.forEach(store::put)
+    shot("home-interruttore-130", scale = 1.3f, index = 9)
+    val switch = hasText("Mostra i voti sull’orologio") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+    compose.onNode(switch).assertExists().assertIsDisplayed().assertIsOn().assertHeightIsAtLeast(48.dp).performClick()
+    compose.waitUntil(5_000) { bridge.loaded?.showGrades?.value == false }
+    shot("home-nascosti", index = 4)
+    compose.onNodeWithText("Media 7,25", substring = true).assertDoesNotExist()
+    shot("voti-nascosti", WearRoute.Grades)
+    compose.onNodeWithText("7,25").assertDoesNotExist()
+    compose.onNodeWithText("Italiano").assertDoesNotExist()
+    compose.onNode(switch).assertIsOff().performClick()
+    compose.waitUntil(5_000) { bridge.loaded?.showGrades?.value == true }
   }
 
   private fun scroll(index: Int) {
@@ -282,7 +411,7 @@ class WearScreenshotsTest {
     return bitmap
   }
 
-  private fun schoolDay(now: Long, empty: Boolean = false): List<FluidWearStatus> {
+  private fun schoolDay(now: Long, empty: Boolean = false, tomorrow: Boolean = false): List<FluidWearStatus> {
     val end = now + 36 * 60_000L
     val date = java.time.LocalDate.now()
     val schedule = if (empty) WearSchedulePayload("Oggi") else WearSchedulePayload(
@@ -296,7 +425,7 @@ class WearScreenshotsTest {
       ),
       currentLessonStartMillis = end - 3_600_000L,
       currentLessonEndMillis = end,
-      date = date.toString(),
+      date = (if (tomorrow) date.plusDays(1) else date).toString(),
     )
     val tasks = if (empty) WearTasksPayload() else WearTasksPayload(
       listOf(
@@ -306,6 +435,12 @@ class WearScreenshotsTest {
         WearTaskEntry("4", "Leggere il capitolo 6", "Italiano", date.plusDays(3).toString(), done = true, canMarkDone = true),
       ),
       scope = WearScope("demo", "2026-2027"),
+      counts = listOf(
+        WearDueCounts(date.toString(), totalHomework = 2),
+        WearDueCounts(date.plusDays(1).toString(), homework = 1, totalHomework = 1),
+        WearDueCounts(date.plusDays(2).toString(), assessments = 1),
+        WearDueCounts(date.plusDays(3).toString(), events = 1),
+      ),
     )
     val grades = if (empty) WearGradesPayload() else WearGradesPayload(
       overallAverage = 7.25,
@@ -313,8 +448,8 @@ class WearScreenshotsTest {
       grades = listOf(
         WearGradeEntry("Italiano", "8½", 8.5, "2026-12-14", "Orale"),
         WearGradeEntry("Matematica", "5½", 5.5, "2026-12-11", "Scritto"),
-        WearGradeEntry("Inglese", "7", 7.0, "2026-12-10", "Orale"),
-        WearGradeEntry("Scienze naturali", "8", 8.0, "2026-12-09", "Pratico"),
+        WearGradeEntry("Inglese", "8,25", 8.25, "2026-12-10", "Orale"),
+        WearGradeEntry("Scienze naturali", "Ottimo", null, "2026-12-09", "Pratico"),
       ),
     )
     fun status(key: String, title: String, value: String, detail: String) =
@@ -327,6 +462,11 @@ class WearScreenshotsTest {
       if (empty) status(SchoolWearKeys.NextUp, "Compiti", "0", "Tutto fatto")
       else status(SchoolWearKeys.NextUp, "Compito", "Domani", "Matematica · Sistemi lineari, es. 14–18 a pag. 127"),
       status(SchoolWearKeys.Noticeboard, "Bacheca", if (empty) "0" else "1", if (empty) "Tutto letto" else "1 circolare"),
+      status(SchoolWearKeys.Absences, "Assenze", if (empty) "0" else "1", ""),
+      status(SchoolWearKeys.Requests, "Richieste", if (empty) "0" else "2", SchoolWearCodec.encodeNoticeboard(
+        if (empty) WearNoticeboardPayload() else WearNoticeboardPayload(1, 1, 1,
+          listOf("Autorizzazione per la gita a Firenze", "Assemblea di classe del 18 dicembre")),
+      )),
       status(SchoolWearKeys.Average, "Media", average, if (empty) "Nessun voto" else "4 voti"),
       status(SchoolWearKeys.TodaySchedule, "Oggi", schedule.lessons.size.toString(), SchoolWearCodec.encodeSchedule(schedule))
         .copy(staleAfterMillis = end),
@@ -351,16 +491,31 @@ class WearScreenshotsTest {
     schoolDay(now).forEach(store::put)
     tile("tile-lezione", LessonTileService())
     tile("tile-compiti", OverviewTileService())
+    if (size == 192) {
+      tile("tile-lezione", LessonTileService(), round = false)
+      tile("tile-compiti", OverviewTileService(), round = false)
+    }
     reset()
     localTime(11)
     schoolDay(now - 3_600_000L).forEach(store::put)
     tile("tile-scaduta", LessonTileService())
+    reset()
+    localTime(10)
+    schoolDay(now, empty = true).forEach(store::put)
+    tile("tile-lezione-vuota", LessonTileService())
+    tile("tile-compiti-vuota", OverviewTileService())
+    reset()
+    schoolDay(now, tomorrow = true).forEach(store::put)
+    tile("tile-domani", LessonTileService())
+    reset()
+    store.put(FluidWearStatus(SchoolWearKeys.Sync, "", "", SchoolWearCodec.encodeSync(WearSyncPayload(signedOut = true)), updatedAtMillis = now))
+    tile("tile-logout", LessonTileService())
   }
 
-  private fun tile(name: String, service: TileService) {
+  private fun tile(name: String, service: TileService, round: Boolean = true) {
     val device = DeviceParametersBuilders.DeviceParameters.Builder()
       .setScreenWidthDp(size).setScreenHeightDp(size).setScreenDensity(2f).setFontScale(1f)
-      .setScreenShape(DeviceParametersBuilders.SCREEN_SHAPE_ROUND)
+      .setScreenShape(if (round) DeviceParametersBuilders.SCREEN_SHAPE_ROUND else DeviceParametersBuilders.SCREEN_SHAPE_RECT)
       .setDevicePlatform(DeviceParametersBuilders.DEVICE_PLATFORM_WEAR_OS)
       .setRendererSchemaVersion(VersionBuilders.VersionInfo.Builder().setMajor(1).setMinor(500).build())
       .build()
@@ -377,7 +532,32 @@ class WearScreenshotsTest {
     parent.layout(0, 0, px, px)
     val image = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
     parent.draw(Canvas(image).apply { drawColor(Color.BLACK) })
-    save(name, image)
+    if (round) save(name, image)
+    if (size == 192 && name in listOf("tile-lezione", "tile-compiti")) {
+      val folder = if (round) "drawable-round-nodpi" else "drawable-nodpi"
+      val section = if (name == "tile-lezione") "lesson" else "tasks"
+      val directory = File("build/outputs/wear-previews/$folder").apply { mkdirs() }
+      writePreview(image, File(directory, "ic_wear_${section}_preview.png"))
+    }
+  }
+
+  /** Limita la tavolozza delle anteprime per dar modo ad AAPT di comprimerle senza ridurre la risoluzione. */
+  private fun writePreview(bitmap: Bitmap, file: File) {
+    val side = bitmap.width
+    val pixels = IntArray(side * side)
+    bitmap.getPixels(pixels, 0, side, 0, 0, side, side)
+    val colors = pixels.asIterable().groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+    val palette = colors.take(256).map { it.key }
+    fun square(x: Int) = x * x
+    val replacements = colors.drop(256).associate { (color, _) ->
+      color to palette.minBy { other ->
+        square(Color.red(color) - Color.red(other)) + square(Color.green(color) - Color.green(other)) +
+          square(Color.blue(color) - Color.blue(other))
+      }
+    }
+    for (i in pixels.indices) pixels[i] = replacements[pixels[i]] ?: pixels[i]
+    bitmap.setPixels(pixels, 0, side, 0, 0, side, side)
+    file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
   }
 
   private fun <T> Future<T>.awaitLayout(): T {
@@ -396,7 +576,9 @@ class WearScreenshotsTest {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     }
-    Canvas(round).apply { drawColor(Color.DKGRAY) }.drawCircle(px / 2f, px / 2f, px / 2f, paint)
+    val outside = Color.rgb(37, 38, 42)
+    Canvas(round).apply { drawColor(outside) }.drawCircle(px / 2f, px / 2f, px / 2f, paint)
+    check(round.getPixel(0, 0) == outside && round.getPixel(px - 1, px - 1) == outside)
     check((0 until px step 4).any { y ->
       (0 until px step 4).any { x -> Color.green(round.getPixel(x, y)) > 96 }
     }) { "Cattura vuota: $name" }

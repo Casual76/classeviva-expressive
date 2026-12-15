@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearUris
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradeEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradesPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
@@ -247,6 +248,7 @@ class WearStateMapperTest {
       WearStateMapper.tasksSubtitle(null, status(SchoolWearKeys.NextUp, detail = "Storia", value = "Dom.")),
     )
     assertEquals("Non ancora sincronizzato", WearStateMapper.gradesSubtitle(null))
+    assertEquals("Nessun voto", WearStateMapper.gradesSubtitle(WearGradesPayload()))
     assertEquals("Media 8,3", WearStateMapper.gradesSubtitle(null, status(SchoolWearKeys.Average, value = "8,3")))
   }
 
@@ -304,5 +306,50 @@ class WearStateMapperTest {
     assertEquals(WearStateMapper.StaleText, WearStateMapper.statusDetail(stale.lesson, 2_000))
     assertEquals("Aula 3", WearStateMapper.statusDetail(lesson, 2_000))
     assertNull(WearStateMapper.lessonRing(SchoolWearSnapshot(lesson = lesson.copy(progress = null)), 2_000))
+  }
+
+  @Test fun orarioSenzaRipetizioniEConProvenienza() {
+    val lesson = status(SchoolWearKeys.Lesson, "Aula 3 · fino alle 11:00", "11:00")
+    val snapshot = SchoolWearSnapshot(lesson = lesson)
+    assertEquals("Aula 3", lesson.roomDetail())
+    assertEquals("Alle 11:00", snapshot.lessonTime())
+    assertEquals("Fino alle 11:00", snapshot.copy(lesson = lesson.copy(progress = .4f)).lessonTime())
+    assertNull(snapshot.copy(lesson = lesson.copy(value = "—")).lessonTime())
+    assertEquals("Aula 3 · fino alle 11 · Orario tipo",
+      WearStateMapper.lessonDetail(WearLessonEntry("10:00", "11:00", "Arte", "3", fromTemplate = true)))
+    assertEquals("fino alle 12:45", WearStateMapper.lessonDetail(WearLessonEntry("11:45", "12:45", "Arte")))
+    val stale = snapshot.copy(scheduleStale = true, schedule = WearSchedulePayload("Oggi",
+      currentLessonStartMillis = 1, currentLessonEndMillis = 100))
+    assertNull(WearStateMapper.lessonRing(stale, 50))
+  }
+
+  @Test fun oggiEInScadenzaSonoConteggiDistinti() {
+    val snapshot = SchoolWearSnapshot(todayHomework = 2, openTasksCount = 18)
+    assertEquals("2 oggi · 18 da fare", WearStateMapper.tasksSummary(snapshot))
+    assertEquals("Niente in scadenza", WearStateMapper.tasksSummary(snapshot.copy(todayHomework = 0, openTasksCount = 0)))
+    val task = WearTaskEntry("1", "Esercizi 1–3", "Matematica", "Domani")
+    assertEquals("Domani · Matematica", WearStateMapper.taskHeading(task))
+    assertEquals("Interrogazione", WearStateMapper.assessmentLabel(task.copy(title = "Interrogazioni di storia")))
+    assertEquals("Prossima verifica", WearStateMapper.assessmentLabel(task.copy(title = "Verifica sui polinomi")))
+    assertEquals("Domani · Verifica", WearStateMapper.taskHeading(task.copy(subject = null, kind = WearTaskKind.ASSESSMENT)))
+  }
+
+  @Test fun bachecaEAssenzeRispettanoSingolareEPlurale() {
+    val requests = WearNoticeboardPayload(1, 1, 2)
+    val snapshot = SchoolWearSnapshot(requests = requests)
+    assertEquals("1 firma · 2 adesioni · 1 non letta", WearStateMapper.boardSummary(snapshot, 0))
+    assertEquals("2 firme · 1 adesione · 3 non lette",
+      WearStateMapper.boardSummary(snapshot.copy(requests = WearNoticeboardPayload(3, 2, 1)), 0))
+    assertEquals("Tutto letto", WearStateMapper.boardSummary(snapshot.copy(requests = WearNoticeboardPayload()), 0))
+    assertEquals("1 assenza da giustificare", WearStateMapper.absenceLabel(1))
+    assertEquals("3 assenze da giustificare", WearStateMapper.absenceLabel(3))
+  }
+
+  @Test fun dateBreviEPeriodoDellaMedia() {
+    assertEquals("14 dic · Orale", WearStateMapper.gradeSubtitle(WearGradeEntry("Arte", "8", 8.0, "2026-12-14", "Orale")))
+    assertEquals("Media annua", WearStateMapper.averageLabel("Anno scolastico"))
+    assertEquals("Media · 1° quadr.", WearStateMapper.averageLabel("Primo quadrimestre"))
+    assertEquals("Media · 2° quadr.", WearStateMapper.averageLabel("Secondo quadrimestre"))
+    assertEquals("Media", WearStateMapper.averageLabel(null))
   }
 }

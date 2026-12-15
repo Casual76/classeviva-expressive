@@ -3,15 +3,15 @@ package dev.antigravity.classevivaexpressive.wear
 import android.app.PendingIntent
 import androidx.wear.watchface.complications.data.*
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
-import java.time.Instant
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
 import dev.antigravity.fluidengine.wear.tiles.FluidComplications
 import dev.antigravity.fluidengine.wear.tiles.FluidStatusComplicationService
 import dev.antigravity.fluidengine.wear.tiles.fluidTileColors
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** La complicazione «Lezione»: materia e orario della lezione attuale o prossima; il tocco apre l'orario. */
 class LessonComplicationService : FluidStatusComplicationService(
@@ -25,11 +25,12 @@ class LessonComplicationService : FluidStatusComplicationService(
     val now = archive.sync.now()
     val snapshot = archive.snapshot(archive.sync.statuses.statuses.value, now)
     val status = snapshot.lesson
-    if (status == null && request.complicationType != ComplicationType.RANGED_VALUE) return@withContext NoDataComplicationData()
-    val stale = status?.isStale(now) == true || snapshot.scheduleStale
+    if (status == null && snapshot.schedule == null && !snapshot.scheduleStale &&
+      request.complicationType != ComplicationType.RANGED_VALUE) return@withContext NoDataComplicationData()
+    val stale = snapshot.staleSchedule(now)
     val title = when {
       snapshot.signedOut -> "Accedi sul telefono"
-      stale -> "Orario da aggiornare"
+      stale -> StaleSchedule
       else -> status?.title ?: "Nessuna lezione"
     }
     val end = snapshot.schedule?.currentLessonEndMillis
@@ -41,8 +42,7 @@ class LessonComplicationService : FluidStatusComplicationService(
       local && status != null -> "Alle $time"
       else -> time
     }
-    val detail = status?.detail?.takeUnless { stale }?.replace(" · fino alle $time", "")
-      ?.takeUnless { it == "In corso · fino alle $time" }
+    val detail = status?.roomDetail()?.takeUnless { stale }
     val long = listOfNotNull(line, detail).joinToString(" · ")
     val spoken = text("$title. $long")
     val valid = status?.staleAfterMillis?.takeIf { it > now }?.let { TimeRange.before(Instant.ofEpochMilli(it)) }
@@ -65,8 +65,13 @@ class LessonComplicationService : FluidStatusComplicationService(
     }
   }
 
-  private fun text(value: String) = PlainComplicationText.Builder(value).build()
+  override fun getPreviewData(type: ComplicationType): ComplicationData? {
+    if (type !in FluidComplications.SupportedTypes) return null
+    val lesson = FluidWearStatus(SchoolWearKeys.Lesson, "Matematica", "11:00", "Aula 12", .4f, 0)
+    return FluidComplications.dataFor(type, lesson, 0, fluidTileColors(ClassevivaWearBrand))
+  }
 
+  private fun text(value: String) = PlainComplicationText.Builder(value).build()
 }
 
 /** La complicazione «Media voti»: la media generale, con l'anello da 0 a 10; il tocco apre i voti. */

@@ -9,8 +9,8 @@ import androidx.wear.watchface.complications.data.NoDataComplicationData
 import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
-import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
 import dev.antigravity.fluidengine.wear.sync.FluidWearFormat
@@ -22,10 +22,10 @@ import dev.antigravity.fluidengine.wear.tiles.FluidTileContent
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,11 +153,28 @@ class SchoolWearComplicationsTest {
   }
 
   @Test
-  fun `l'anteprima della lezione resta quella dell'engine`() {
+  fun `l'anteprima della lezione mostra materia ora e aula`() {
     val service = service(LessonComplicationService::class.java)
     for (type in listOf(ComplicationType.SHORT_TEXT, ComplicationType.LONG_TEXT, ComplicationType.RANGED_VALUE)) {
       assertEquals(type, service.getPreviewData(type)?.type)
     }
+    val long = service.getPreviewData(ComplicationType.LONG_TEXT) as LongTextComplicationData
+    assertEquals("Matematica", long.title?.read())
+    assertEquals("11:00 · Aula 12", long.text.read())
+    assertNull(service.getPreviewData(ComplicationType.SMALL_IMAGE))
+  }
+
+  @Test fun dettagliPrecedentiNonRipetonoOraONascondonoScadenza() {
+    val now = System.currentTimeMillis()
+    val service = service(LessonComplicationService::class.java)
+    publish(lesson(now).copy(detail = "In corso · fino alle 10:00"))
+    val live = service.request(ComplicationType.LONG_TEXT) as LongTextComplicationData
+    assertEquals("10:00", live.text.read())
+    publish(FluidWearStatus(SchoolWearKeys.TodaySchedule, "", "", "", updatedAtMillis = now, staleAfterMillis = now - 1))
+    val expired = service.request(ComplicationType.LONG_TEXT) as LongTextComplicationData
+    assertEquals(WearStateMapper.StaleText, expired.text.read())
+    assertEquals(StaleSchedule, expired.title?.read())
+    assertNotNull(expired.tapAction)
   }
 
   @Test fun datedLessonHasAnExpiryAndTheLongTextMentionsTheTimeOnlyOnce() {

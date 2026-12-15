@@ -5,20 +5,20 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearEvents
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradeEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradesPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSyncPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTasksPayload
 import dev.antigravity.fluidengine.wear.sync.FluidWearDelivery
 import dev.antigravity.fluidengine.wear.sync.FluidWearDeliveryState
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
-import java.util.Locale
-import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
-import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
-import dev.antigravity.classevivaexpressive.core.domain.wear.WearSyncPayload
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Tutto quello che il telefono ha pubblicato, letto una volta: le quattro chiavi sintetiche così come sono e le tre
@@ -185,6 +185,7 @@ object WearStateMapper {
 
   /** L'anello della lezione in corso: dagli orari dell'orario di oggi, o dall'avanzamento della chiave `lezione`. */
   fun lessonRing(snapshot: SchoolWearSnapshot, nowMillis: Long): LessonRing? {
+    if (snapshot.staleSchedule(nowMillis)) return null
     val start = snapshot.schedule?.currentLessonStartMillis
     val end = snapshot.schedule?.currentLessonEndMillis
     if (start != null && end != null && end > start && nowMillis in start until end) {
@@ -249,7 +250,11 @@ object WearStateMapper {
       avg?.let { "Media $it" },
       count?.takeIf { it > 0 }?.let { plural(it, "voto", "voti") },
     )
-    return if (parts.isEmpty()) "Non ancora sincronizzato" else parts.joinToString(" · ")
+    return when {
+      parts.isNotEmpty() -> parts.joinToString(" · ")
+      grades != null -> "Nessun voto"
+      else -> "Non ancora sincronizzato"
+    }
   }
 
   fun noticeboardSubtitle(
@@ -257,11 +262,7 @@ object WearStateMapper {
   ): String {
     if (noticeboard.isStale(nowMillis)) return StaleText
     if (requests != null && (requests.signatures > 0 || requests.joins > 0)) {
-      return listOfNotNull(
-        requests.signatures.takeIf { it > 0 }?.let { plural(it, "firma", "firme") },
-        requests.joins.takeIf { it > 0 }?.let { plural(it, "adesione", "adesioni") },
-        requests.unread.takeIf { it > 0 }?.let { plural(it, "non letta", "non lette") },
-      ).joinToString(" · ")
+      return requestCounts(requests)
     }
     val unread = noticeboard.value.takeIf { it.isNotBlank() && it != "0" && it != "—" }?.let { if (it == "1") "1 non letta" else "$it non lette" }
     return listOfNotNull(unread, noticeboard.detail).joinToString(" · ").ifBlank { "Nessuna novità" }
@@ -279,7 +280,56 @@ object WearStateMapper {
   }
 
   fun gradeSubtitle(entry: WearGradeEntry): String =
-    listOfNotNull(entry.date.takeIf(String::isNotBlank)?.let { relativeDate(it) }, entry.type?.takeIf(String::isNotBlank)).joinToString(" · ")
+    listOfNotNull(entry.date.takeIf(String::isNotBlank)?.let { raw ->
+      runCatching { java.time.LocalDate.parse(raw.take(10)).format(gradeDate).replace(".", "") }.getOrDefault(raw)
+    }, entry.type?.takeIf(String::isNotBlank)).joinToString(" · ")
+
+  private val gradeDate = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
+
+  fun averageLabel(period: String?) = when (period?.trim()?.lowercase(Locale.ITALIAN)) {
+    "anno scolastico" -> "Media annua"
+    "primo quadrimestre", "1° quadrimestre" -> "Media · 1° quadr."
+    "secondo quadrimestre", "2° quadrimestre" -> "Media · 2° quadr."
+    null, "" -> "Media"
+    else -> "Media · $period"
+  }
+
+  fun taskHeading(entry: WearTaskEntry): String = listOfNotNull(
+    entry.dueDate.takeIf(String::isNotBlank)?.let { relativeDate(it) },
+    entry.subject?.takeIf(String::isNotBlank) ?: kindLabel(entry.kind),
+  ).joinToString(" · ")
+
+  fun assessmentLabel(entry: WearTaskEntry): String =
+    if (entry.title.contains("interrogazion", ignoreCase = true)) "Interrogazione" else "Prossima verifica"
+
+  fun tasksSummary(snapshot: SchoolWearSnapshot): String {
+    val today = snapshot.todayHomework
+    val count = snapshot.openTasksCount
+    if (today == null || count == null) return tasksSubtitle(snapshot.tasks, snapshot.nextUp, count)
+    return if (today == 0 && count == 0) "Niente in scadenza" else "$today oggi · $count da fare"
+  }
+
+  fun absenceLabel(count: Int) = plural(count, "assenza", "assenze") + " da giustificare"
+
+  fun boardSummary(snapshot: SchoolWearSnapshot, now: Long): String {
+    val requests = snapshot.requests
+    if (requests == null) return snapshot.noticeboard?.let { noticeboardSubtitle(it, now) } ?: "Apri ClasseViva sul telefono"
+    return requestCounts(requests)
+  }
+
+  private fun requestCounts(requests: WearNoticeboardPayload): String =
+    listOfNotNull(
+      requests.signatures.takeIf { it > 0 }?.let { plural(it, "firma", "firme") },
+      requests.joins.takeIf { it > 0 }?.let { plural(it, "adesione", "adesioni") },
+      requests.unread.takeIf { it > 0 }?.let { plural(it, "non letta", "non lette") },
+    ).joinToString(" · ").ifBlank { "Tutto letto" }
+
+  fun lessonDetail(entry: WearLessonEntry): String =
+    listOfNotNull(
+      entry.room?.takeIf(String::isNotBlank)?.let { if (it.first().isDigit()) "Aula $it" else it },
+      "fino alle ${entry.endTime.removeSuffix(":00")}",
+      "Orario tipo".takeIf { entry.fromTemplate },
+    ).joinToString(" · ")
 
   fun kindLabel(kind: WearTaskKind): String = when (kind) {
     WearTaskKind.HOMEWORK -> "Compito"
@@ -301,4 +351,17 @@ object WearStateMapper {
 
   /** La scala dell'anello quando l'avanzamento arriva già come frazione. */
   private const val RingScale: Long = 1_000L
+}
+
+internal fun SchoolWearSnapshot.staleSchedule(now: Long) =
+  scheduleStale || lesson?.isStale(now) == true
+
+/** Il telefono precedente aggiungeva l'ora di fine anche al dettaglio dell'aula. */
+internal fun FluidWearStatus.roomDetail() = detail?.split(" · ")
+  ?.filterNot { it.equals("fino alle $value", ignoreCase = true) || it == "In corso" }
+  ?.joinToString(" · ")?.takeIf(String::isNotBlank)
+
+internal fun SchoolWearSnapshot.lessonTime(): String? {
+  val time = lesson?.value?.takeUnless { it.isBlank() || it == "—" } ?: return null
+  return if (schedule?.currentLessonEndMillis != null || lesson.progress != null) "Fino alle $time" else "Alle $time"
 }

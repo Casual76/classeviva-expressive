@@ -62,7 +62,7 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-      <!-- I deep-link interni (SchoolWearUris): classeviva-wear://home|schedule|tasks|grades -->
+      <!-- I deep-link interni (SchoolWearUris): classeviva-wear://home|schedule|tasks|grades|noticeboard -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
@@ -117,6 +117,10 @@
       android:taskAffinity=""
       android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+    <!-- R39: FluidTileAction. L'azione di bordo in R38 non accetta gli extra di MainActivity. -->
+    <activity-alias android:name=".MainActivitySchedule" android:targetActivity=".MainActivity" android:exported="true" />
+    <activity-alias android:name=".MainActivityTasks" android:targetActivity=".MainActivity" android:exported="true" />
+
     <!-- Tile -->
     <service
       android:name=".LessonTileService"
@@ -130,7 +134,7 @@
       </intent-filter>
       <meta-data
         android:name="androidx.wear.tiles.PREVIEW"
-        android:resource="@drawable/ic_wear_tile_preview" />
+        android:resource="@drawable/ic_wear_lesson_preview" />
     </service>
 
     <service
@@ -145,7 +149,7 @@
       </intent-filter>
       <meta-data
         android:name="androidx.wear.tiles.PREVIEW"
-        android:resource="@drawable/ic_wear_tile_preview" />
+        android:resource="@drawable/ic_wear_tasks_preview" />
     </service>
 
     <!-- Complicazioni -->
