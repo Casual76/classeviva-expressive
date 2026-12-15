@@ -55,6 +55,11 @@ android {
       shrinkResources true
       proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
     }
+    debug {
+      // Le build di prova hanno un pacchetto a parte («.debug»), uguale su telefono e orologio, così il Data Layer
+      // li collega e lo Store di prova (com.pampa.store.debug) le riconosce. Si firmano con la chiave debug della VM.
+      applicationIdSuffix ".debug"
+    }
   }
 
   buildFeatures {
