@@ -107,6 +107,15 @@ android {
   }
 }
 
+// La release tiene il DEX non compresso (installazione più rapida e niente copia estratta sul polso).
+// La build di prova no: non passa da R8 e porta per intero material-icons-extended (arriva da engine-ui
+// via engine-wear), quindi col DEX non compresso supererebbe i 100 MB, vicino al tetto dello Store di prova.
+androidComponents {
+  onVariants(selector().withBuildType("debug")) { variant ->
+    variant.packaging.dex.useLegacyPackaging.set(true)
+  }
+}
+
 def wearScreens = providers.gradleProperty("wear.screens").map { it.toBoolean() }.orElse(false)
 
 dependencies {
