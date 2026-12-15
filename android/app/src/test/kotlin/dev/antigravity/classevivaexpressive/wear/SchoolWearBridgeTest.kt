@@ -208,4 +208,40 @@ class SchoolWearBridgeTest {
     assertTrue(request.handle(event(SchoolWearEvents.RequestSync)))
     assertEquals(SchoolWearKeys.All, withdrawn)
   }
+
+  @Test fun logoutInterruptsSuspensionEvenWhenAllRetriesAreSpent() = runTest {
+    val publisher = publisher()
+    assertTrue(publisher.publishNow())
+    data.value = WearSchoolData(toJustify = 1)
+    failPublish = true
+    publisher.start(backgroundScope)
+    advanceTimeBy(3_600_000)
+    assertEquals(5, reads)
+    failPublish = false
+    session.value = null
+    runCurrent()
+    assertEquals(SchoolWearKeys.All, withdrawn)
+    assertEquals(5, reads)
+  }
+
+  @Test fun unavailableWearableBacksOffStopsReadingAndResumesOnNewContact() = runTest {
+    val publisher = publisher()
+    assertTrue(publisher.publishNow())
+    data.value = WearSchoolData(toJustify = 1)
+    failPublish = true
+    publisher.start(backgroundScope)
+    advanceTimeBy(62_000)
+    assertEquals(3, reads)
+    advanceTimeBy(61_000)
+    assertEquals(3, reads)
+    advanceTimeBy(3_600_000)
+    assertEquals(5, reads)
+    advanceTimeBy(3_600_000)
+    assertEquals(5, reads)
+    failPublish = false
+    publisher.seen("watch")
+    advanceTimeBy(600)
+    assertEquals(6, reads)
+    assertEquals("1", published.last { it.key == SchoolWearKeys.Absences }.value)
+  }
 }

@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.*
 import dev.antigravity.fluidengine.wear.sync.*
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -35,10 +36,12 @@ internal class BatchWearStore(private val disk: FluidWearStore) : FluidWearStore
 }
 
 /** Lo stesso archivio per attività, servizio e quadrante. Si apre su IO, nel percorso già usato dall'engine. */
-internal class WatchArchive(store: FluidWearStore, private val application: Application? = null) {
+internal class WatchArchive(
+  store: FluidWearStore, private val application: Application? = null, clock: () -> Long = System::currentTimeMillis,
+) {
   val mutex = Mutex()
   private val batch = BatchWearStore(store)
-  val sync = FluidWearSync(FluidWearRole.Watch, batch)
+  val sync = FluidWearSync(FluidWearRole.Watch, batch, clock)
   private val decoder = WatchSnapshotDecoder()
   private val prefs = application?.getSharedPreferences("wear_school", Context.MODE_PRIVATE)
   val showGrades = MutableStateFlow(prefs?.getBoolean("show_grades", true) ?: true)
@@ -90,7 +93,7 @@ internal class WatchArchive(store: FluidWearStore, private val application: Appl
     }
     if (present != null || SchoolWearKeys.OpenTasks in changed || SchoolWearKeys.Sync in changed) {
       val scope = if (control?.signedOut == true) null else decoder.scope(after[SchoolWearKeys.OpenTasks])
-      refuseForeign(scope, forget)
+      invalidateForeign(scope, forget)
     }
     changed
   }
@@ -100,25 +103,79 @@ internal class WatchArchive(store: FluidWearStore, private val application: Appl
     prefs?.edit { putBoolean("received", true) }
   }
 
-  private fun refuseForeign(scope: WearScope?, forget: (String) -> Unit) {
-    for (delivery in sync.outbox.deliveries.value) {
-      if (delivery.state != FluidWearDeliveryState.Queued || delivery.event.type !in WearStateMapper.HomeworkEventTypes) continue
-      val change = SchoolWearCodec.decodeChange(delivery.event.payload)
-      if (change == null || scope != change.scope) {
-        // L'engine non espone l'annullamento. Chiudiamo la riga in locale e togliamo
-        // anche l'eventuale copia in attesa nel Data Layer.
-        sync.outbox.onReceipt(FluidWearReceipt(delivery.event.id, FluidWearReceiptOutcome.Refused, sync.now()))
-        if (delivery.lastSentAtMillis != null) forget(delivery.event.id)
+  // R38 non sa annullare una singola consegna. L'elenco locale blocca anche i reinvii
+  // dopo un riavvio, ma lascia passare una vera ricevuta tardiva sullo stesso ID.
+  private val invalidated = MutableStateFlow(
+    batch.read(InvalidatedFile)?.decodeToString()?.lineSequence()?.filter(String::isNotBlank)?.toSet().orEmpty(),
+  )
+
+  private fun invalidateForeign(scope: WearScope?, forget: (String) -> Unit) {
+    val blocked = buildSet {
+      for (delivery in sync.outbox.deliveries.value) {
+        if (delivery.state != FluidWearDeliveryState.Queued || delivery.event.type !in WearStateMapper.HomeworkEventTypes) continue
+        val id = delivery.event.id
+        val change = SchoolWearCodec.decodeChange(delivery.event.payload)
+        if (id in invalidated.value || change == null || scope != change.scope) {
+          add(id)
+          if (id !in invalidated.value && delivery.lastSentAtMillis != null) forget(id)
+        }
+      }
+    }
+    if (blocked != invalidated.value) {
+      batch.write(InvalidatedFile, blocked.joinToString("\n").encodeToByteArray())
+      invalidated.value = blocked
+    }
+  }
+
+  private fun visible(delivery: FluidWearDelivery, blocked: Set<String>) =
+    if (!delivery.confirmedByPhone && delivery.event.id in blocked) delivery.copy(state = FluidWearDeliveryState.Expired)
+    else delivery
+
+  val deliveries by lazy {
+    combine(sync.outbox.deliveries, invalidated) { queue, blocked -> queue.map { visible(it, blocked) } }
+  }
+
+  fun delivery(id: String) = sync.outbox.get(id)?.let { visible(it, invalidated.value) }
+
+  fun due(resendAll: Boolean = false): List<FluidWearOutgoing> {
+    val scope = decoder.scope(sync.statuses.get(SchoolWearKeys.OpenTasks))
+    return sync.outbox.due(resendAll).filter { outgoing ->
+      val event = outgoing.event
+      when (event.type) {
+        // Riaprire l'app ritenta le spunte, senza duplicare una richiesta già sul Data Layer.
+        SchoolWearEvents.RequestSync -> outgoing.attempt == 0
+        // Ricontrollo anche dopo un arresto fra il salvataggio degli stati e quello degli annullamenti.
+        in WearStateMapper.HomeworkEventTypes -> event.id !in invalidated.value &&
+          scope != null && SchoolWearCodec.decodeChange(event.payload)?.scope == scope
+        else -> true
       }
     }
   }
 
+  /** Chiamata sotto mutex dopo la lettura del Data Layer, anche se la lettura non è riuscita. */
+  fun syncOnOpen(): FluidWearEvent? {
+    val now = sync.now()
+    val last = sync.outbox.deliveries.value.lastOrNull { it.event.type == SchoolWearEvents.RequestSync }
+      ?.event?.createdAtMillis
+    if (last != null && now - last in 0 until OpenCooldownMillis) return null
+    val statuses = sync.statuses.statuses.value
+    val data = snapshot(statuses, now)
+    val quiet = data.updatedAtMillis?.let { now - it >= SilenceMillis } ?: true
+    if (last != null && !data.isEmpty && !quiet && !data.staleSchedule(now) &&
+      statuses[SchoolWearKeys.OpenTasks]?.isStale(now) != true) return null
+    return enqueueSync()
+  }
+
+  private fun enqueueSync(): FluidWearEvent {
+    val versions = sync.statuses.statuses.value.mapValues { it.value.updatedAtMillis }
+    val payload = SchoolWearCodec.encodeSync(WearSyncPayload(versions = versions))
+    return sync.outbox.enqueue(SchoolWearEvents.RequestSync, payload, SchoolWearEvents.RequestSyncTtlMillis)
+  }
+
   suspend fun requestSync(flush: suspend () -> Unit, connected: suspend () -> Boolean?): WatchRefresh? {
     val event = mutex.withLock {
-      val versions = sync.statuses.statuses.value.mapValues { it.value.updatedAtMillis }
-      val payload = SchoolWearCodec.encodeSync(WearSyncPayload(versions = versions))
       val queued = try {
-        sync.outbox.enqueue(SchoolWearEvents.RequestSync, payload, SchoolWearEvents.RequestSyncTtlMillis)
+        enqueueSync()
       } catch (_: java.io.IOException) {
         return null
       }
@@ -137,6 +194,9 @@ internal class WatchArchive(store: FluidWearStore, private val application: Appl
   }
 
   companion object {
+    private const val InvalidatedFile = "annullati.fws"
+    private const val OpenCooldownMillis = 15 * 60_000L
+    private const val SilenceMillis = 6 * 60 * 60_000L
     @Volatile private var instance: WatchArchive? = null
 
     fun get(context: Context): WatchArchive {

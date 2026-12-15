@@ -66,6 +66,7 @@ class SchoolWearPublisher internal constructor(
   private val mutex = Mutex()
   private var job: Job? = null
   private var state = store.load()
+  private val contacts = MutableStateFlow(0L)
   private val connectedOnce = MutableStateFlow(state.node != null || state.owner != null || state.pendingWithdrawal)
 
   private fun save(next: WearPublication) {
@@ -77,6 +78,7 @@ class SchoolWearPublisher internal constructor(
   suspend fun seen(node: String) = withContext(ioDispatcher) {
     mutex.withLock {
       save(state.copy(node = node))
+      contacts.value++
       connectedOnce.value = true
     }
   }
@@ -98,6 +100,7 @@ class SchoolWearPublisher internal constructor(
         }.first { it }
       }
       var observed = current()
+      var retries = 0
       combine(session.map { it?.studentId }.distinctUntilChanged(), days()) { _, _ -> current() }
         .flatMapLatest { account ->
           flow {
@@ -111,15 +114,30 @@ class SchoolWearPublisher internal constructor(
         .onEach { pass ->
           mutex.withLock {
             if (pass.account != current()) return@withLock
+            if (pass.account != observed) retries = 0
             observed = pass.account
             check(prepare(pass.account))
-            if (pass.account != null && pass.data != null) check(publish(pass.account, pass.data))
+            if (pass.account != null) {
+              val data = pass.data ?: return@withLock
+              check(publish(pass.account, data))
+            }
+            retries = 0
           }
         }
         .retryWhen { cause, _ ->
           if (cause is CancellationException) throw cause
-          // Un logout interrompe subito anche l'attesa dopo un errore del Data Layer.
-          withTimeoutOrNull(RetryMillis) { session.first { current() != observed } }
+          // Dopo tre tentativi chiudiamo i flussi Room fino a un contatto o cambio di account.
+          val before = contacts.value
+          val resume = combine(session, contacts) { _, count -> count != before || current() != observed }
+          val wait = RetryDelays.getOrNull(retries)
+          if (wait == null) {
+            resume.first { it }
+            retries = 0
+          } else if (withTimeoutOrNull(wait) { resume.first { it } } == true) {
+            retries = 0
+          } else {
+            retries++
+          }
           true
         }.collect()
     }.also { job = it }
@@ -237,7 +255,7 @@ class SchoolWearPublisher internal constructor(
   }
 
   private companion object {
-    const val RetryMillis = 60_000L
+    val RetryDelays = listOf(60_000L, 120_000L, 240_000L)
     fun hash(bytes: ByteArray): String =
       Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
   }

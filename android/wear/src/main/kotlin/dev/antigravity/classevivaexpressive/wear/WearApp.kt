@@ -102,7 +102,7 @@ private fun SchoolApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route
   val updateStatus by (installer?.status ?: noUpdates).collectAsStateWithLifecycle()
   val updateLine = WatchUpdateTexts.line(updateStatus, canRetry = installer?.canRetry == true)
   var autoUpdate by remember { mutableStateOf(installer?.autoUpdate ?: true) }
-  val deliveries by bridge.sync.outbox.deliveries.collectAsStateWithLifecycle()
+  val deliveries by archive.deliveries.collectAsStateWithLifecycle(initialValue = emptyList())
   val ambient = LocalFluidWearAmbient.current
   val now = rememberNowMillis(ambient, route, statuses, archive)
   val snapshot = remember(statuses, now, showGrades) { archive.snapshot(statuses, now, showGrades) }
@@ -163,7 +163,7 @@ private fun SchoolApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route
         return@launch
       }
       // La ricevuta può essere già arrivata mentre si consegnava: allora lo si dice subito.
-      val settled = bridge.sync.outbox.get(event.id)?.let(WearStateMapper::settledToast)
+      val settled = archive.delivery(event.id)?.let(WearStateMapper::settledToast)
       if (settled != null) {
         val current = archive.snapshot(archive.sync.statuses.statuses.value, System.currentTimeMillis())
         toast = if (current.tasks?.scope == account) settled else WearStateMapper.ScopeChanged

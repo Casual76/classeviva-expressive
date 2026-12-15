@@ -48,7 +48,7 @@ object WatchSurfaces {
     val intent = PendingIntent.getBroadcast(
       context, 0, Intent(context, LessonBoundaryReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
     )
-    if (next == null) alarm.cancel(intent) else alarm.set(AlarmManager.RTC, next, intent)
+    if (next == null) alarm.cancel(intent) else alarm.setWindow(AlarmManager.RTC, next, 10 * 60_000L, intent)
   }
 }
 

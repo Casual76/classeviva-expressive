@@ -33,7 +33,7 @@ internal class FileWearPublicationStore(context: Context) : WearPublicationStore
         node = props.getProperty("node"),
         owner = props.getProperty("owner"),
         since = props.getProperty("since").toLong(),
-        pendingWithdrawal = props.getProperty("pending").toBoolean(),
+        pendingWithdrawal = props.getProperty("pending").toBooleanStrict(),
         keys = SchoolWearKeys.All.mapNotNull { key ->
           props.getProperty(key)?.let { key to PublishedKey(it.substringBefore(':'), it.substringAfter(':').toLong()) }
         }.toMap(),

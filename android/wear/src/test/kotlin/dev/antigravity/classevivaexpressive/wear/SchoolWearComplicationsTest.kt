@@ -8,6 +8,11 @@ import androidx.wear.watchface.complications.data.LongTextComplicationData
 import androidx.wear.watchface.complications.data.NoDataComplicationData
 import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
+import androidx.wear.protolayout.expression.pipeline.DynamicTypeBindingRequest
+import androidx.wear.protolayout.expression.pipeline.DynamicTypeEvaluator
+import androidx.wear.protolayout.expression.pipeline.DynamicTypeValueReceiver
+import androidx.wear.watchface.complications.datasource.ComplicationDataSourceService
+import androidx.wear.watchface.complications.datasource.ComplicationDataTimeline
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
@@ -20,12 +25,17 @@ import dev.antigravity.fluidengine.wear.sync.FluidWearSync
 import dev.antigravity.fluidengine.wear.tiles.FluidStatusComplicationService
 import dev.antigravity.fluidengine.wear.tiles.FluidTileContent
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,11 +68,31 @@ class SchoolWearComplicationsTest {
     sync.route(FluidWearPaths.status(status.key), FluidWearFormat.encode(status))
   }
 
-  private fun <T : FluidStatusComplicationService> service(type: Class<T>): T =
+  private fun <T : ComplicationDataSourceService> service(type: Class<T>): T =
     Robolectric.buildService(type).create().get()
 
   private fun FluidStatusComplicationService.request(type: ComplicationType): ComplicationData? =
     runBlocking { onComplicationRequest(ComplicationRequest(1, type, false)) }
+
+  private fun LessonComplicationService.requestTimeline(type: ComplicationType): ComplicationDataTimeline {
+    val result = CompletableFuture<ComplicationDataTimeline>()
+    onComplicationRequest(ComplicationRequest(1, type, false),
+      object : ComplicationDataSourceService.ComplicationRequestListener {
+        override fun onComplicationData(complicationData: ComplicationData?) {
+          result.completeExceptionally(AssertionError("Manca la sequenza temporale"))
+        }
+        override fun onComplicationDataTimeline(complicationDataTimeline: ComplicationDataTimeline?) {
+          result.complete(checkNotNull(complicationDataTimeline))
+        }
+      })
+    return result.get(5, TimeUnit.SECONDS)
+  }
+
+  private fun ComplicationDataTimeline.at(time: Instant) = timelineEntries.singleOrNull {
+    time >= it.validity.start && time < it.validity.end
+  }?.complicationData ?: defaultComplicationData
+
+  private fun LessonComplicationService.request(type: ComplicationType) = requestTimeline(type).at(Instant.now())
 
   private fun lesson(now: Long, staleAfter: Long? = null) = FluidWearStatus(
     key = SchoolWearKeys.Lesson,
@@ -75,9 +105,13 @@ class SchoolWearComplicationsTest {
   )
 
   @Test
-  fun `senza stato del telefono la complicazione non ha dati`() {
+  fun `senza stato Lezione apre Orario e la Media rimane nascosta`() {
     val lesson = service(LessonComplicationService::class.java)
-    assertTrue(lesson.request(ComplicationType.SHORT_TEXT) is NoDataComplicationData)
+    for (type in listOf(ComplicationType.SHORT_TEXT, ComplicationType.LONG_TEXT, ComplicationType.RANGED_VALUE)) {
+      val empty = lesson.request(type)
+      assertEquals(type, empty.type)
+      assertOpens(empty.tapAction, WearRoute.Schedule)
+    }
     val average = service(AverageComplicationService::class.java)
     assertTrue(average.request(ComplicationType.LONG_TEXT) is NoDataComplicationData)
   }
@@ -100,7 +134,7 @@ class SchoolWearComplicationsTest {
     assertEquals(0f, ranged.min, 0f)
     assertEquals(1f, ranged.max, 0f)
 
-    assertOpens(service.tapAction(), WearRoute.Schedule)
+    assertOpens(ranged.tapAction, WearRoute.Schedule)
   }
 
   @Test
@@ -188,10 +222,12 @@ class SchoolWearComplicationsTest {
     publish(FluidWearStatus(SchoolWearKeys.TodaySchedule, "", "", SchoolWearCodec.encodeSchedule(payload),
       updatedAtMillis = now.toInstant().toEpochMilli()))
     val service = service(LessonComplicationService::class.java)
-    val long = service.request(ComplicationType.LONG_TEXT) as LongTextComplicationData
+    val timeline = service.requestTimeline(ComplicationType.LONG_TEXT)
+    val long = timeline.at(Instant.now()) as LongTextComplicationData
     val time = if (end < start) first else last
+    if (end >= start) assertNotNull((service.request(ComplicationType.RANGED_VALUE) as RangedValueComplicationData).dynamicValue)
     assertEquals(1, Regex(time).findAll(long.text.read()).count())
-    assertEquals(date.atTime(java.time.LocalTime.parse(time)).atZone(now.zone).toInstant(), long.validTimeRange.endDateTimeMillis)
+    assertEquals(date.atTime(java.time.LocalTime.parse(time)).atZone(now.zone).toInstant(), timeline.timelineEntries.first().validity.end)
     assertNotNull(long.tapAction)
   }
 
@@ -216,6 +252,52 @@ class SchoolWearComplicationsTest {
       archive.setShowGrades(true)
     }
     assertTrue(average.request(ComplicationType.SHORT_TEXT) is ShortTextComplicationData)
+  }
+
+  @Test @Config(sdk = [33])
+  fun oneRequestCoversConsecutiveLessonsABreakAndExpiryWithATap() {
+    val date = LocalDate.of(2026, 12, 10)
+    fun at(hour: Int, minute: Int = 0) = date.atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant()
+    val schedule = WearSchedulePayload("Oggi", listOf(
+      WearLessonEntry("08:00", "09:00", "Arte"),
+      WearLessonEntry("09:00", "10:00", "Storia"),
+      WearLessonEntry("10:15", "11:00", "Latino"),
+    ), date = date.toString())
+    publish(FluidWearStatus(SchoolWearKeys.TodaySchedule, "", "", SchoolWearCodec.encodeSchedule(schedule),
+      updatedAtMillis = at(7).toEpochMilli(), staleAfterMillis = at(12).toEpochMilli()))
+    val service = service(LessonComplicationService::class.java)
+    val archive = WatchArchive.get(app)
+    val timeline = service.timeline(ComplicationType.RANGED_VALUE, archive, at(7).toEpochMilli())
+    fun read(time: Instant) = (timeline.at(time) as RangedValueComplicationData).also {
+      assertOpens(it.tapAction, WearRoute.Schedule)
+      assertTrue(it.validTimeRange.contains(time))
+    }
+    assertNull(read(at(7)).dynamicValue)
+    assertEquals("Arte", read(at(8)).title?.read())
+    val arc = checkNotNull(read(at(8)).dynamicValue)
+    fun evaluate(time: Instant): Float {
+      var result: Float? = null
+      val evaluator = DynamicTypeEvaluator(DynamicTypeEvaluator.Config.Builder().setClock { time }.build())
+      val request = DynamicTypeBindingRequest.forDynamicFloat(arc, Runnable::run,
+        object : DynamicTypeValueReceiver<Float> {
+          override fun onData(value: Float) { result = value }
+          override fun onInvalidated() = fail("Valore dinamico non valido")
+        })
+      evaluator.bind(request).use { it.startEvaluation() }
+      return checkNotNull(result)
+    }
+    assertEquals(.25f, evaluate(at(8, 15)), .001f)
+    assertEquals(.75f, evaluate(at(8, 45)), .001f)
+    assertEquals("Storia", read(at(9)).title?.read())
+    assertEquals("Latino", read(at(10)).title?.read())
+    assertNull(read(at(10, 5)).dynamicValue)
+    assertNotNull(read(at(10, 15)).dynamicValue)
+    assertEquals("Nessuna lezione", read(at(11)).title?.read())
+    assertEquals(StaleSchedule, read(at(12)).title?.read())
+    for (type in listOf(ComplicationType.SHORT_TEXT, ComplicationType.LONG_TEXT)) {
+      val text = service.timeline(type, archive, at(8).toEpochMilli())
+      for (time in listOf(at(9), at(11), at(13))) assertOpens(text.at(time).tapAction, WearRoute.Schedule)
+    }
   }
 
   private fun assertOpens(intent: PendingIntent?, route: WearRoute) {

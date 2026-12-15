@@ -150,6 +150,7 @@ class SchoolWearTilesTest {
     repeat(2) { WatchSurfaces.schedule(app, archive) }
     val scheduled = alarm.scheduledAlarms.single { it.triggerAtMs == next }
     assertEquals(AlarmManager.RTC, scheduled.getType())
+    assertEquals(600_000L, scheduled.windowLengthMs)
     assertTrue(scheduled.windowLengthMs != 0L)
     sync.statuses.remove(SchoolWearKeys.TodaySchedule)
     WatchSurfaces.schedule(app, archive)

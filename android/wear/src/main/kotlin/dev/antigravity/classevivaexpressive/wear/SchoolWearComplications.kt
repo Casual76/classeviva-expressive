@@ -1,36 +1,84 @@
 package dev.antigravity.classevivaexpressive.wear
 
 import android.app.PendingIntent
+import android.os.RemoteException
+import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInstant
 import androidx.wear.watchface.complications.data.*
-import androidx.wear.watchface.complications.datasource.ComplicationRequest
+import androidx.wear.watchface.complications.datasource.*
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
 import dev.antigravity.fluidengine.wear.tiles.FluidComplications
 import dev.antigravity.fluidengine.wear.tiles.FluidStatusComplicationService
 import dev.antigravity.fluidengine.wear.tiles.fluidTileColors
 import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** La complicazione «Lezione»: materia e orario della lezione attuale o prossima; il tocco apre l'orario. */
-class LessonComplicationService : FluidStatusComplicationService(
-  key = SchoolWearKeys.Lesson,
-  brand = ClassevivaWearBrand,
-) {
-  public override fun tapAction(): PendingIntent? = mainActivityPendingIntent(this, WearRoute.Schedule)
+class LessonComplicationService : ComplicationDataSourceService() {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-  override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData = withContext(Dispatchers.IO) {
-    val archive = WatchArchive.get(this@LessonComplicationService)
-    val now = archive.sync.now()
-    val snapshot = archive.snapshot(archive.sync.statuses.statuses.value, now)
+  override fun onDestroy() {
+    scope.cancel()
+    super.onDestroy()
+  }
+
+  override fun onComplicationRequest(request: ComplicationRequest, listener: ComplicationRequestListener) {
+    scope.launch {
+      val archive = WatchArchive.get(this@LessonComplicationService)
+      val timeline = timeline(request.complicationType, archive, archive.sync.now())
+      try {
+        listener.onComplicationDataTimeline(timeline)
+      } catch (_: RemoteException) {
+        // Il quadrante si è scollegato durante la lettura.
+      }
+    }
+  }
+
+  /** Un'unica lettura anche se l'allarme arriva tardi. Ogni intervallo è [inizio, fine). */
+  internal fun timeline(type: ComplicationType, archive: WatchArchive, now: Long): ComplicationDataTimeline {
+    val all = archive.sync.statuses.statuses.value
+    // Non rileggere i compiti e i voti a ogni cambio d'ora.
+    val statuses = all.filterKeys { it == SchoolWearKeys.TodaySchedule || it == SchoolWearKeys.Lesson || it == SchoolWearKeys.Sync }
+    val decoder = WatchSnapshotDecoder()
+    val expiry = statuses[SchoolWearKeys.TodaySchedule]?.staleAfterMillis
+    val tap = mainActivityPendingIntent(this, WearRoute.Schedule)
+    val entries = mutableListOf<TimelineEntry>()
+    val zone = ZoneId.systemDefault()
+    var at = now
+    // Due giornate da dodici ore con gli intervalli e fino a sette cambi di data.
+    repeat(64) {
+      val snapshot = if (statuses.isEmpty()) archive.snapshot(all, at) else decoder.snapshot(statuses, at, zone)
+      val data = lessonData(type, snapshot, at, tap)
+      val boundary = listOfNotNull(snapshot.nextBoundaryMillis, snapshot.lesson?.staleAfterMillis,
+        snapshot.schedule?.currentLessonEndMillis, expiry).filter { it > at }.minOrNull()
+      if (boundary == null) return ComplicationDataTimeline(data, entries)
+      // Anche «Domani» può cambiare prima della prossima lezione.
+      val start = Instant.ofEpochMilli(at)
+      val midnight = start.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
+      val next = if (snapshot.schedule?.date != null && snapshot.lesson != null)
+        minOf(boundary, midnight.toEpochMilli()) else boundary
+      entries += TimelineEntry(TimeInterval(start, Instant.ofEpochMilli(next)), data)
+      at = next
+    }
+    return ComplicationDataTimeline(lessonData(type, SchoolWearSnapshot(scheduleStale = true), at, tap), entries)
+  }
+
+  private fun lessonData(
+    type: ComplicationType, snapshot: SchoolWearSnapshot, now: Long, tap: PendingIntent,
+  ): ComplicationData {
     val status = snapshot.lesson
-    if (status == null && snapshot.schedule == null && !snapshot.scheduleStale &&
-      request.complicationType != ComplicationType.RANGED_VALUE) return@withContext NoDataComplicationData()
     val stale = snapshot.staleSchedule(now)
     val title = when {
       snapshot.signedOut -> "Accedi sul telefono"
       stale -> StaleSchedule
+      snapshot.isEmpty -> "Apri sul telefono"
       else -> status?.title ?: "Nessuna lezione"
     }
     val end = snapshot.schedule?.currentLessonEndMillis
@@ -45,22 +93,28 @@ class LessonComplicationService : FluidStatusComplicationService(
     val detail = status?.roomDetail()?.takeUnless { stale }
     val long = listOfNotNull(line, detail).joinToString(" · ")
     val spoken = text("$title. $long")
-    val valid = status?.staleAfterMillis?.takeIf { it > now }?.let { TimeRange.before(Instant.ofEpochMilli(it)) }
-      ?: TimeRange.ALWAYS
     val short = if (local && end != null && end > now && !stale) {
       TimeDifferenceComplicationText.Builder(
         TimeDifferenceStyle.SHORT_SINGLE_UNIT, CountDownTimeReference(Instant.ofEpochMilli(end)),
       ).setMinimumTimeUnit(TimeUnit.MINUTES).build()
     } else text(time.take(7))
-    when (request.complicationType) {
+    return when (type) {
       ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(short, spoken)
-        .setTitle(text(title)).setValidTimeRange(valid).setTapAction(tapAction()).build()
+        .setTitle(text(title)).setTapAction(tap).build()
       ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(text(long), spoken)
-        .setTitle(text(title)).setValidTimeRange(valid).setTapAction(tapAction()).build()
-      ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(
-        if (stale) 0f else status?.progress ?: 0f, 0f, 1f, spoken,
-      ).setText(short).setTitle(text(title)).setTapAction(tapAction()).setValidTimeRange(valid)
-        .setColorRamp(FluidComplications.accentRamp(fluidTileColors(ClassevivaWearBrand))).build()
+        .setTitle(text(title)).setTapAction(tap).build()
+      ComplicationType.RANGED_VALUE -> {
+        val ring = WearStateMapper.lessonRing(snapshot, now)
+        val start = ring?.startMillis
+        val fallback = ring?.let { it.positionAt(now).toFloat() / it.durationMs } ?: 0f
+        val builder = if (start != null && ring.durationMs >= 1_000) {
+          val elapsed = DynamicInstant.withSecondsPrecision(Instant.ofEpochMilli(start))
+            .durationUntil(DynamicInstant.platformTimeWithSecondsPrecision()).toIntSeconds()
+          RangedValueComplicationData.Builder(elapsed.div(ring.durationMs / 1_000f), fallback, 0f, 1f, spoken)
+        } else RangedValueComplicationData.Builder(fallback, 0f, 1f, spoken)
+        builder.setText(short).setTitle(text(title)).setTapAction(tap)
+          .setColorRamp(FluidComplications.accentRamp(fluidTileColors(ClassevivaWearBrand))).build()
+      }
       else -> NoDataComplicationData()
     }
   }

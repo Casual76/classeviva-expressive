@@ -64,7 +64,7 @@ internal fun ScheduleScreen(snapshot: SchoolWearSnapshot, now: Long, onRefresh: 
       val tint = if (entry.live) accent else colors.onSurfaceVariant
       SchoolRow(Modifier.semantics(mergeDescendants = true) {
         selected = entry.live
-        if (entry.live) stateDescription = "Lezione in corso"
+        if (entry.live) stateDescription = if (entry.uncertain) "Lezione da confermare" else "Lezione in corso"
       }) {
         val large = LocalDensity.current.fontScale > 1.15f
         if (!large) {

@@ -65,7 +65,7 @@ internal class WatchSnapshotDecoder {
       scheduleStale = stale,
       tasks = work,
       openTasksCount = if (work?.scope == null) fresh(SchoolWearKeys.OpenTasks)?.value?.toIntOrNull()
-        else work.counts.sumOf { it.homework + it.assessments + it.events },
+        else work.counts.sumOf { it.homework },
       tasksUpdatedAtMillis = tasksStatus?.updatedAtMillis,
       nextUp = if (tasksStatus?.isStale(now) == true) null else fresh(SchoolWearKeys.NextUp)?.let {
         it.copy(value = dueValue(it.value))
@@ -76,7 +76,7 @@ internal class WatchSnapshotDecoder {
       noticeboard = fresh(SchoolWearKeys.Noticeboard),
       requests = requests(fresh(SchoolWearKeys.Requests)),
       toJustify = fresh(SchoolWearKeys.Absences)?.value?.toIntOrNull(),
-      todayHomework = work?.counts?.firstOrNull { it.date == date }?.totalHomework
+      todayHomework = work?.counts?.firstOrNull { it.date == date }?.homework
         ?: work?.scope?.let { 0 },
       signedOut = signedOut,
       updatedAtMillis = current.values.maxOfOrNull { it.updatedAtMillis },
@@ -120,7 +120,7 @@ private fun SchoolWearSnapshot.localSchedule(
     val until = minOf(boundary, source.staleAfterMillis ?: Long.MAX_VALUE)
     val entry = next.entry
     val room = entry.room?.let { if (it.firstOrNull()?.isDigit() == true) "Aula $it" else it }
-    val detail = listOfNotNull(label.takeIf { date != today }, room, "Orario tipo".takeIf { entry.fromTemplate })
+    val detail = listOfNotNull(label.takeIf { date != today }, room, entry.predictionLabel())
       .joinToString(" · ").ifBlank { null }
     return copy(
       schedule = WearSchedulePayload(
@@ -128,7 +128,7 @@ private fun SchoolWearSnapshot.localSchedule(
         next.start.takeIf { live }, next.end.takeIf { live }, day.date,
       ),
       lesson = FluidWearStatus(
-        SchoolWearKeys.Lesson, entry.subject, if (live) entry.endTime else entry.startTime, detail,
+        SchoolWearKeys.Lesson, if (entry.uncertain) "Forse ${entry.subject}" else entry.subject, if (live) entry.endTime else entry.startTime, detail,
         if (live) (now - next.start).toFloat() / (next.end - next.start) else null,
         source.updatedAtMillis, until, SchoolWearUris.Schedule,
       ),

@@ -510,4 +510,25 @@ class SchoolWearSnapshotMapperTest {
     assertNotNull(value)
     return value!!
   }
+
+  @Test fun christmasBreakUntilSchoolReturnsAndSignedLessonsStillWin() {
+    val closed = agendaItem("c", LocalDate.parse("2026-12-23"), AgendaCategory.EVENT, "Vacanze di Natale")
+    val back = agendaItem("r", LocalDate.parse("2027-01-07"), AgendaCategory.EVENT, "Ripresa delle lezioni")
+    fun day(date: String) = input(LocalDate.parse(date).atTime(8, 15), agenda = listOf(closed, back))
+    for (date in listOf("2026-12-24", "2026-12-28", "2026-12-31", "2027-01-04")) {
+      assertTrue(date, SchoolWearSnapshotMapper.todayWindows(day(date)).isEmpty())
+    }
+    assertTrue(SchoolWearSnapshotMapper.todayWindows(day("2027-01-07")).isNotEmpty())
+    val holiday = agendaItem("e", LocalDate.parse("2026-12-08"), AgendaCategory.EVENT, "Festività")
+    val regular = day("2026-12-10").copy(agenda = listOf(holiday, closed, back))
+    assertTrue(SchoolWearSnapshotMapper.todayWindows(regular).isNotEmpty())
+    assertTrue(SchoolWearSnapshotMapper.todayWindows(regular).none { it.uncertain })
+    val noReturn = day("2026-12-24").copy(agenda = listOf(closed))
+    val possible = SchoolWearCodec.decodeSchedule(SchoolWearSnapshotMapper.todaySchedule(noReturn).detail)!!
+    assertTrue(possible.lessons.isNotEmpty())
+    assertTrue(possible.lessons.all { it.fromTemplate && it.uncertain })
+    val signed = Lesson("l", "Arte", "2026-12-24", "08:00", 60, isSigned = true)
+    val withLesson = day("2026-12-24").copy(lessons = listOf(signed))
+    assertEquals("Arte", SchoolWearSnapshotMapper.todayWindows(withLesson).single().subject)
+  }
 }

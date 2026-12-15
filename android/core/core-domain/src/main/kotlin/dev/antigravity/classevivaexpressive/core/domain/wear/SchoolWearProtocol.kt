@@ -76,6 +76,7 @@ data class WearLessonEntry(
   val teacher: String? = null,
   val live: Boolean = false,
   val fromTemplate: Boolean = false,
+  val uncertain: Boolean = false,
 )
 
 @Serializable

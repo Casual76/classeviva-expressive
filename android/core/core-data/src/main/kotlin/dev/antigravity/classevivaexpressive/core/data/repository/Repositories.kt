@@ -1202,10 +1202,15 @@ class SchoolDataRepository @Inject constructor(
           previous?.payload == eventId -> WearWrite.Repeated
           previous != null && previous.updatedAtEpochMillis >= change.revision -> WearWrite.Refused
           else -> {
+            val local = homeworkCompletionDao.getOne(student, year.id, id)
+            if (local != null && change.revision < local.updatedAtEpochMillis - WearClockToleranceMillis) {
+              return@transaction WearWrite.Refused
+            }
             val raw = snapshotCacheDao.getByKey(yearScopedCacheKey(student, HomeworkSection, year))
             val exists = raw != null && json.decodeFromString<List<Homework>>(raw.payload).any { it.id == id }
             if (!exists) return@transaction WearWrite.Refused
-            homeworkCompletionDao.upsert(HomeworkCompletionEntity(student, year.id, id, done, System.currentTimeMillis()))
+            // L'ora della riconnessione falserebbe il confronto con le altre scelte ancora in coda.
+            homeworkCompletionDao.upsert(HomeworkCompletionEntity(student, year.id, id, done, change.revision))
             snapshotCacheDao.upsert(SnapshotCacheEntity(key, eventId, change.revision))
             WearWrite.Applied
           }
@@ -2039,6 +2044,8 @@ data class WearSchoolData(
   val lastCompletedId: String? = null,
   val toJustify: Int = 0,
 )
+
+private const val WearClockToleranceMillis = 5_000L
 
 internal enum class WearWrite { Applied, Repeated, Refused }
 

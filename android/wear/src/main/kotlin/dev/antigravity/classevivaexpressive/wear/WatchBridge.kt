@@ -72,8 +72,9 @@ class WatchBridge(context: Context) {
         }
       }.orEmpty()
       WatchSurfaces.changed(app, archive, changed)
-      for (id in invalidated) safely { layer.forget(id) }
-      safely { layer.flush(resendAll = true) }
+      safely { archive.syncOnOpen() }
+      for (id in invalidated) safely { withdrawEvent(id) }
+      safely { flush(resendAll = true) }
       changed.size
     }
   }
@@ -81,28 +82,42 @@ class WatchBridge(context: Context) {
   /** Il callback del servizio tiene vivo il processo finché gli archivi sono scritti. */
   internal suspend fun accept(events: Iterable<DataEvent>) = withContext(Dispatchers.IO) {
     archive.mutex.withLock {
+      val invalidated = mutableListOf<String>()
       val settled = mutableListOf<String>()
-      val changed = archive.update(forget = { settled += it }) {
+      val changed = archive.update(forget = { invalidated += it }) {
         FluidWearDataLayer.route(sync, events).forEach {
           if (it is FluidWearRouted.DeliverySettled) settled += it.delivery.event.id
         }
       }
       WatchSurfaces.changed(app, archive, changed)
+      for (id in invalidated) safely { withdrawEvent(id) }
       for (id in settled) safely { layer.forget(id) }
+    }
+  }
+
+  // Togliamo solo l'evento. La ricevuta del telefono potrebbe essere già in viaggio.
+  private fun withdrawEvent(id: String) {
+    Tasks.await(client.deleteDataItems(FluidWearDataLayer.wildcard(FluidWearPaths.event(id))))
+  }
+
+  private fun flush(resendAll: Boolean = false) {
+    for (outgoing in archive.due(resendAll)) {
+      Tasks.await(client.putDataItem(FluidWearDataLayer.requestFor(outgoing.path, outgoing.bytes())))
+      sync.outbox.markSent(outgoing.event.id)
     }
   }
 
   suspend fun toggle(scope: WearScope, id: String, type: String): FluidWearEvent? = withContext(Dispatchers.IO) {
     archive.mutex.withLock {
       val event = safely { archive.enqueueHomework(scope, id, type) } ?: return@withLock null
-      safely { layer.flush() }
+      safely { flush() }
       event
     }
   }
 
   suspend fun requestSync(): WatchRefresh? = withContext(Dispatchers.IO) {
     archive.requestSync(
-      flush = { safely { layer.flush() } },
+      flush = { safely { flush() } },
       connected = { safely { Tasks.await(Wearable.getNodeClient(app).connectedNodes, 3, TimeUnit.SECONDS).isNotEmpty() } },
     )
   }

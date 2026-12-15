@@ -210,6 +210,7 @@ object SchoolWearSnapshotMapper {
         teacher = window.teacher?.let { clean(it, 40) }?.takeIf(String::isNotEmpty),
         live = window == active,
         fromTemplate = window.fromTemplate,
+        uncertain = window.uncertain,
       )
     }
     val lessons = entries(windows, current)
@@ -501,6 +502,7 @@ object SchoolWearSnapshotMapper {
     val room: String?,
     val teacher: String?,
     val fromTemplate: Boolean = false,
+    val uncertain: Boolean = false,
   )
 
   /**
@@ -519,7 +521,11 @@ object SchoolWearSnapshotMapper {
           ?: start.plusMinutes(lesson.durationMinutes.coerceAtLeast(1).toLong())
         LessonWindow(start, end, lesson.subject, lesson.room?.takeIf(String::isNotBlank), lesson.teacher)
       }
-    val predicted = if (schoolDay(input, today)) template.windowsOn(today.dayOfWeek) else emptyList()
+    val predicted = when (schoolDay(input, today)) {
+      SchoolDay.Closed -> emptyList()
+      SchoolDay.Regular -> template.windowsOn(today.dayOfWeek)
+      SchoolDay.Uncertain -> template.windowsOn(today.dayOfWeek).map { it.copy(uncertain = true) }
+    }
     return (fromRegister + predicted.filter { slot ->
       fromRegister.none { kotlin.math.abs(it.start.toSecondOfDay() - slot.start.toSecondOfDay()) <= 600 }
     })
@@ -548,25 +554,48 @@ object SchoolWearSnapshotMapper {
     .distinctBy { it.start }
     .sortedBy { it.start }
 
-  /** I periodi delimitano le date quando il registro le fornisce. Le lezioni firmate restano autorevoli. */
-  private fun schoolDay(input: SchoolWearInput, day: LocalDate): Boolean {
+  private enum class SchoolDay { Regular, Closed, Uncertain }
+
+  /** L'agenda conserva la data iniziale. Si estende una chiusura solo fino a un rientro esplicito. */
+  private fun schoolDay(input: SchoolWearInput, day: LocalDate): SchoolDay {
     val year = SchoolYearSelectionPolicy.current(input.now.toLocalDate())
-    if (day.dayOfWeek == DayOfWeek.SUNDAY || SchoolYearSelectionPolicy.current(day) != year) return false
+    if (day.dayOfWeek == DayOfWeek.SUNDAY || SchoolYearSelectionPolicy.current(day) != year ||
+      day.monthValue in 7..8 || day.toString().takeLast(5) in FixedHolidays
+    ) return SchoolDay.Closed
     val periods = input.periods.mapNotNull {
       val start = it.startDate.toLocalDateOrNull() ?: return@mapNotNull null
       val end = it.endDate.toLocalDateOrNull() ?: return@mapNotNull null
       if (end < start) null else start..end
     }
-    if (periods.isNotEmpty() && periods.none { day in it }) return false
-    if (day.monthValue in 7..8 || day.toString().takeLast(5) in FixedHolidays) return false
-    return input.agenda.none {
-      it.category == AgendaCategory.EVENT && it.date.take(10) == day.toString() &&
-        Closure.containsMatchIn(it.title.lowercase(Locale.ITALIAN))
+    if (periods.isNotEmpty() && periods.none { day in it }) return SchoolDay.Closed
+
+    val events = input.agenda.filter { it.category == AgendaCategory.EVENT }
+    val returns = events.filter { ReturnToSchool.containsMatchIn(it.title) }.mapNotNull { it.date.toLocalDateOrNull() }
+    // Senza una data di rientro la pausa natalizia varia da scuola a scuola.
+    var uncertain = (day.monthValue == 12 && day.dayOfMonth >= 23) || (day.monthValue == 1 && day.dayOfMonth <= 6)
+    for (event in events) {
+      val start = event.date.toLocalDateOrNull() ?: continue
+      if (start > day || !Closure.containsMatchIn(event.title)) continue
+      if (day == start) return SchoolDay.Closed
+      // Una festività isolata non apre un periodo di vacanza.
+      if (!BreakStart.containsMatchIn(event.title) || day > start.plusDays(30)) continue
+      val back = returns.filter { it > start && it <= start.plusDays(30) }.minOrNull()
+      if (back != null) {
+        if (day < back) return SchoolDay.Closed
+        if (start.monthValue == 12 && start.dayOfMonth >= 20) uncertain = false
+      } else if (event.title.contains("vacanze", ignoreCase = true) && day <= start.plusDays(14)) {
+        uncertain = true
+      }
     }
+    return if (uncertain) SchoolDay.Uncertain else SchoolDay.Regular
   }
 
+  private val ReturnToSchool = Regex(
+    "ripresa (delle )?(lezioni|attività didattiche)|rientro (a scuola|in classe)", RegexOption.IGNORE_CASE,
+  )
   private val FixedHolidays = setOf("01-01", "01-06", "04-25", "05-01", "06-02", "11-01", "12-08", "12-25", "12-26")
-  private val Closure = Regex("vacanze|sospensione (delle )?(lezioni|attività didattiche)|scuola chiusa|festività")
+  private val BreakStart = Regex("vacanze|sospensione (delle )?(lezioni|attività didattiche)", RegexOption.IGNORE_CASE)
+  private val Closure = Regex("${BreakStart.pattern}|scuola chiusa|festività", RegexOption.IGNORE_CASE)
 
   private fun progressBetween(nowMillis: Long, startMillis: Long, endMillis: Long): Float {
     if (endMillis <= startMillis) return 0f

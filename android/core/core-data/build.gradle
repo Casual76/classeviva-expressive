@@ -53,6 +53,7 @@ dependencies {
   testImplementation libs.retrofit
   testImplementation libs.retrofit.converter.gson
   testImplementation libs.junit4
+  testImplementation libs.robolectric
   testImplementation libs.mockk
   testImplementation libs.kotlinx.coroutines.test
 }

@@ -323,9 +323,11 @@ class WearStateMapperTest {
     assertNull(WearStateMapper.lessonRing(stale, 50))
   }
 
-  @Test fun oggiEInScadenzaSonoConteggiDistinti() {
+  @Test fun riepilogoCompitiApertiOggiESulTotale() {
     val snapshot = SchoolWearSnapshot(todayHomework = 2, openTasksCount = 18)
-    assertEquals("2 oggi · 18 da fare", WearStateMapper.tasksSummary(snapshot))
+    assertEquals("18 compiti da fare\n2 per oggi", WearStateMapper.tasksSummary(snapshot))
+    assertEquals("1 compito da fare\nNessuno per oggi",
+      WearStateMapper.tasksSummary(snapshot.copy(todayHomework = 0, openTasksCount = 1)))
     assertEquals("Niente in scadenza", WearStateMapper.tasksSummary(snapshot.copy(todayHomework = 0, openTasksCount = 0)))
     val task = WearTaskEntry("1", "Esercizi 1–3", "Matematica", "Domani")
     assertEquals("Domani · Matematica", WearStateMapper.taskHeading(task))

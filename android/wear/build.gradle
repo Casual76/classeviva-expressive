@@ -29,8 +29,11 @@ android {
     targetSdk 36
     versionCode (rootProject.ext.phoneVersionCode + 50)
     versionName rootProject.ext.phoneVersionName
-    resourceConfigurations += ["it", "en"]
     vectorDrawables.useSupportLibrary = true
+  }
+
+  androidResources {
+    localeFilters += ["it", "en"]
   }
 
   signingConfigs {
@@ -78,11 +81,6 @@ android {
   }
 
   packaging {
-    // Con minSdk 33 il DEX viene archiviato senza compressione di serie. Manteniamo la compressione
-    // delle versioni precedenti per ridurre i byte da trasferire al polso.
-    dex {
-      useLegacyPackaging = true
-    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -136,6 +134,7 @@ dependencies {
   // Il renderer richiede le risorse dell'AAR anche nel pacchetto sotto prova.
   if (wearScreens.get()) debugImplementation libs.wear.tiles.renderer
   testImplementation libs.wear.tiles.testing
+  testImplementation libs.wear.protolayout.expression.pipeline
 }
 
 // Le schermate native sono costose. Si rigenerano con -Pwear.screens=true.

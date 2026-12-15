@@ -159,7 +159,7 @@ object WearStateMapper {
     FluidWearDeliveryState.Expired -> "Richiesta scaduta"
   }
 
-  const val ScopeChanged = "Non applicato. Account o anno diverso sul telefono"
+  const val ScopeChanged = "Invio interrotto. Account o anno cambiato"
 
   fun refreshLabel(delivery: FluidWearDelivery, sync: WearSyncPayload?, statuses: Map<String, FluidWearStatus>): String {
     if (sync?.requestId == delivery.event.id) {
@@ -272,7 +272,7 @@ object WearStateMapper {
 
   fun lessonSubtitle(entry: WearLessonEntry): String =
     listOfNotNull("${entry.startTime}–${entry.endTime}", entry.room?.takeIf(String::isNotBlank),
-      "Orario tipo".takeIf { entry.fromTemplate }).joinToString(" · ")
+      entry.predictionLabel()).joinToString(" · ")
 
   fun taskSubtitle(entry: WearTaskEntry, receipt: FluidWearDeliveryState?): String {
     val lead = receiptLabel(receipt) ?: entry.subject?.takeIf(String::isNotBlank) ?: kindLabel(entry.kind)
@@ -306,7 +306,9 @@ object WearStateMapper {
     val today = snapshot.todayHomework
     val count = snapshot.openTasksCount
     if (today == null || count == null) return tasksSubtitle(snapshot.tasks, snapshot.nextUp, count)
-    return if (today == 0 && count == 0) "Niente in scadenza" else "$today oggi · $count da fare"
+    if (count == 0) return snapshot.tasks?.let { tasksSubtitle(it) } ?: "Niente in scadenza"
+    val due = if (today == 0) "Nessuno per oggi" else "$today per oggi"
+    return plural(count, "compito", "compiti") + " da fare\n$due"
   }
 
   fun absenceLabel(count: Int) = plural(count, "assenza", "assenze") + " da giustificare"
@@ -328,7 +330,7 @@ object WearStateMapper {
     listOfNotNull(
       entry.room?.takeIf(String::isNotBlank)?.let { if (it.first().isDigit()) "Aula $it" else it },
       "fino alle ${entry.endTime.removeSuffix(":00")}",
-      "Orario tipo".takeIf { entry.fromTemplate },
+      entry.predictionLabel(),
     ).joinToString(" · ")
 
   fun kindLabel(kind: WearTaskKind): String = when (kind) {
@@ -364,4 +366,10 @@ internal fun FluidWearStatus.roomDetail() = detail?.split(" · ")
 internal fun SchoolWearSnapshot.lessonTime(): String? {
   val time = lesson?.value?.takeUnless { it.isBlank() || it == "—" } ?: return null
   return if (schedule?.currentLessonEndMillis != null || lesson.progress != null) "Fino alle $time" else "Alle $time"
+}
+
+internal fun WearLessonEntry.predictionLabel() = when {
+  uncertain -> "Da confermare"
+  fromTemplate -> "Orario tipo"
+  else -> null
 }

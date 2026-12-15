@@ -89,6 +89,9 @@ class HomeworkCompletionRepositoryTest {
       val yearId = secondArg<String>()
       completionRows.map { rows -> rows.values.filter { it.studentId == studentId && it.schoolYearId == yearId } }
     }
+    coEvery { getOne(any(), any(), any()) } answers {
+      completionRows.value[Triple(firstArg<String>(), secondArg<String>(), thirdArg<String>())]
+    }
     coEvery { upsert(any()) } answers {
       val row = firstArg<HomeworkCompletionEntity>()
       completionRows.value = completionRows.value + (Triple(row.studentId, row.schoolYearId, row.homeworkId) to row)

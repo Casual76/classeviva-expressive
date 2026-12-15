@@ -60,6 +60,11 @@
 
 ## Wear OS
 
+### Rilascio su Pampa Store
+
+- La versione è in `ext.phoneVersionName` e `ext.phoneVersionCode` di `android/build.gradle`. Passare `--version` con il nome della versione a `publisher.py`.
+- telefono e orologio si aggiornano insieme; un orologio 8.0.0-beta.1 con un telefono nuovo mostra la lezione ferma
+
 ### Schermate dell’orologio (2026-12-15)
 
 La Home mostra la materia, l’aula e quando finisce la lezione o inizia la prossima. Scorrendo trovi i compiti di
@@ -73,7 +78,10 @@ Le due Tile aprono direttamente Orario e Compiti. Per tornare alla Home scorri v
 
 ### Dati sul polso (2026-12-15)
 
-Il telefono apre i flussi del registro dopo il primo contatto con l'orologio. Legge lo studente attivo e l'anno
+Alla prima apertura l'orologio accoda `request_sync` sul Data Layer, indipendentemente dalla consegna dell'APK.
+Lo rifà all'apertura con archivio vuoto, dati scaduti o dopo sei ore di silenzio, al massimo una volta ogni 15 minuti.
+Il telefono apre i flussi del registro dopo il primo contatto con l'orologio. Se il Data Layer fallisce, riprova dopo
+1, 2 e 4 minuti, poi attende un nuovo contatto o un cambio di account. Legge lo studente attivo e l'anno
 corrente anche mentre sul telefono si consulta un altro anno. Conserva l'ultimo nodo e le impronte delle chiavi
 già inviate. A mezzanotte cambia giorno. Durante le lezioni non rilegge tutto ogni minuto.
 
@@ -81,17 +89,22 @@ Il ponte usa ancora il formato 1 di Fluid e gli indirizzi `/fluid-wear/status/�
 I campi aggiunti hanno valori predefiniti e si possono ignorare.
 
 - `orario-oggi` porta la data, le ore e, se disponibile, la prossima giornata. L'orologio calcola da sé la lezione,
-  l'avanzamento e «Oggi» o «Domani». Al cambio di lezione chiede di ridisegnare la Tile e la complicazione con un
-  allarme non esatto che non sveglia il dispositivo. Una firma entro dieci minuti sostituisce l'ora prevista.
-  Le previsioni indicano «Orario tipo». Si usano le date dei periodi, le chiusure indicate in agenda e le festività
-  fisse. Il registro non fornisce un calendario completo delle vacanze di ogni scuola.
+  l'avanzamento e «Oggi» o «Domani». Il quadrante riceve tutti gli intervalli e calcola l'arco con l'ora di sistema.
+  Alla scadenza conserva il tocco per aprire Orario. La Tile resta apribile anche mentre attende l'allarme RTC,
+  con finestra di dieci minuti e senza risveglio. Riavvio, cambio di ora o fuso e aggiornamento ripristinano l'allarme.
+- Le date dei periodi, le festività fisse e le chiusure in agenda limitano l'orario tipo. L'agenda conserva solo
+  il giorno iniziale. Se c'è una ripresa esplicita entro 30 giorni si escludono le previsioni fino al rientro.
+  Senza date certe, dal 23 dicembre al 6 gennaio e nelle due settimane dopo un avviso di vacanze le previsioni
+  dicono «Da confermare». Le lezioni del registro prevalgono sempre.
 - `compiti-aperti` porta studente e anno, i conteggi per giorno, la prossima verifica e fino a 15 righe. Il totale
-  comprende anche i compiti personali. Vale la categoria scelta in agenda. La spunta più recente resta annullabile.
-  Solo i compiti del registro hanno una spunta salvabile. Le date si leggono nel fuso dell'orologio.
+  in Home e il dato di oggi contano solo i compiti ancora da fare, inclusi quelli personali. Vale la categoria
+  scelta in agenda. La spunta più recente resta annullabile. Solo i compiti del registro hanno una spunta
+  salvabile. Le date si leggono nel fuso dell'orologio.
 - `homework_done` e `homework_undone` portano studente, anno, compito e revisione. Il telefono controlla l'ambito sotto
   lo stesso blocco del cambio di account e salva ID evento e revisione insieme alla spunta in Room. Una consegna
-  vecchia non annulla una scelta più recente. Una spunta senza ambito viene rifiutata. Per spuntare occorre
-  aggiornare entrambi i dispositivi.
+  vecchia non annulla una scelta più recente sul telefono, con cinque secondi di tolleranza fra i due orologi.
+  Il cambio di ambito blocca i reinvii locali e lascia valida una ricevuta successiva del telefono. Una spunta
+  senza ambito viene rifiutata. Per spuntare occorre aggiornare entrambi i dispositivi.
 - `bacheca` resta il riepilogo breve. `richieste-bacheca` distingue non lette, firme e adesioni e porta i titoli
   in attesa. `da-giustificare` conta le assenze ancora giustificabili. Si risponde dal telefono.
 - La media riguarda l'anno scolastico. La preferenza locale «Mostra i voti sull'orologio» vale anche per la
@@ -111,8 +124,14 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
 - `cv-a1-phone` e `cv-a1-release` verdi. 84 test in `:core:core-domain`, 305 in `:core:core-data`, 147 in `:app`
   e 53 in `:wear`. Entrambi gli APK release generati. Lint debug senza errori su telefono e orologio.
 - `cv-a1-screens` verde con le quattro prove aggiuntive e 64 immagini a 192 e 227 dp, comprese le Tile.
-- `cv-a1-dex` verde dopo il ripristino della compressione del DEX. L'APK Wear non firmato passa da 4.402.856
-  a 3.720.056 byte. R8 conserva solo i 12 serializer del protocollo fra quelli di `core-domain`.
+- La prova `cv-a1-dex` usava la compressione del DEX. Per Pampa Store si torna al DEX senza compressione,
+  con risorse in italiano e inglese. L'APK Wear release non firmato pesa 6.102.948 byte e il debug 102.347.989 byte.
+- `cv-wear-rcheck-final` verde sul ricontrollo. 609 test distinti (84 dominio, 308 dati, 151 telefono e 66 orologio),
+  le quattro build debug e release e lint debug con zero errori su entrambi i dispositivi. Le prove Room verificano
+  il rollback, la riconsegna dopo il riavvio e la scelta più recente fra telefono e polso. Robolectric verifica
+  anche la catena degli allarmi e l'avanzamento sul quadrante con il valutatore di Wear OS su API 33.
+- `cv-wear-rcheck-screens2` verde con le quattro prove grafiche aggiuntive e 122 schermate controllate a 192 e 227 dp.
+  Nel riepilogo Compiti la scadenza di oggi ha una riga dedicata.
 - Restano da verificare su dispositivi abbinati la riconnessione dopo un'uscita e il ritardo degli allarmi
   non esatti con il quadrante in risparmio energetico.
 

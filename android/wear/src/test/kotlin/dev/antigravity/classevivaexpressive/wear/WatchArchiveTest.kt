@@ -69,7 +69,8 @@ class WatchArchiveTest {
     val decoder = WatchSnapshotDecoder()
     val first = decoder.snapshot(data, at(8), zone)
     assertSame(first.grades, decoder.snapshot(data, at(8, 10), zone).grades)
-    assertEquals(22, first.todayHomework)
+    assertEquals(21, first.todayHomework)
+    assertEquals("21 compiti da fare\n21 per oggi", WearStateMapper.tasksSummary(first))
     assertEquals("21 compiti · 1 verifica", WearStateMapper.tasksSubtitle(first.tasks))
     assertEquals("Aggiornato alle 07:00", WearStateMapper.updatedLabel(first, zone))
     val next = decoder.snapshot(data, at(0, days = 1), zone)
@@ -83,7 +84,8 @@ class WatchArchiveTest {
   }
 
   @Test fun offlineTickIsInvalidatedOnScopeChangeAndAbsentDataIsRemovedOnlyOnFullPull() {
-    val archive = WatchArchive(FluidWearMemoryStore())
+    val disk = FluidWearMemoryStore()
+    val archive = WatchArchive(disk)
     val sync = archive.sync
     val key = SchoolWearKeys.OpenTasks
     fun publish(account: WearScope) = archive.update {
@@ -97,6 +99,7 @@ class WatchArchiveTest {
     assertEquals(second, WearStateMapper.latestHomeworkDelivery("hw", sync.outbox.deliveries.value, scope)?.event)
     archive.update {}
     assertEquals(2, sync.outbox.due().size)
+    assertEquals(2, archive.due().size)
     val other = scope.copy(studentId = "S2")
     sync.outbox.markSent(first.id)
     val invalidated = mutableListOf<String>()
@@ -104,13 +107,24 @@ class WatchArchiveTest {
       sync.statuses.put(status(key, SchoolWearCodec.encodeTasks(WearTasksPayload(scope = other))))
     }
     assertEquals(listOf(first.id), invalidated)
-    assertTrue(sync.outbox.due().isEmpty())
-    assertEquals(FluidWearDeliveryState.Refused, sync.outbox.get(first.id)?.state)
+    assertTrue(archive.due(resendAll = true).isEmpty())
+    assertEquals(FluidWearDeliveryState.Expired, archive.delivery(first.id)?.state)
+    assertFalse(archive.delivery(first.id)!!.confirmedByPhone)
+    val restored = WatchArchive(disk)
+    assertTrue(restored.due(resendAll = true).isEmpty())
+    restored.update {
+      restored.sync.statuses.put(status(key, SchoolWearCodec.encodeTasks(WearTasksPayload(scope = scope))))
+    }
+    assertTrue(restored.due(resendAll = true).isEmpty())
+    val receipt = FluidWearReceipt(first.id, FluidWearReceiptOutcome.Registered, sync.now())
+    restored.update { restored.sync.route(FluidWearPaths.receipt(first.id), FluidWearFormat.encode(receipt)) }
+    assertEquals(FluidWearDeliveryState.Registered, restored.delivery(first.id)?.state)
+    assertTrue(restored.delivery(first.id)!!.confirmedByPhone)
     assertNull(WearStateMapper.latestHomeworkDelivery("hw", sync.outbox.deliveries.value, other))
     assertNull(archive.enqueueHomework(scope, "hw", SchoolWearEvents.MarkHomeworkDone))
     archive.enqueueHomework(other, "hw", SchoolWearEvents.MarkHomeworkDone)
     publish(other.copy(schoolYearId = "2027-2028"))
-    assertTrue(sync.outbox.due().isEmpty())
+    assertTrue(archive.due(resendAll = true).isEmpty())
     archive.update(emptySet()) {}
     assertTrue(sync.statuses.statuses.value.isEmpty())
     assertTrue(archive.snapshot(emptyMap(), at(7)).signedOut)
@@ -146,6 +160,36 @@ class WatchArchiveTest {
     assertTrue(snapshot.signedOut && snapshot.isEmpty)
   }
 
+  @Test fun firstOpenEmptyStaleAndSilentArchiveRequestSyncWithoutDeliveryHello() {
+    val disk = FluidWearMemoryStore()
+    var now = at(7)
+    val first = WatchArchive(disk, clock = { now }).syncOnOpen()!!
+    assertEquals(SchoolWearEvents.RequestSync, first.type)
+    assertTrue(SchoolWearCodec.decodeSync(first.payload)!!.versions.isEmpty())
+    val archive = WatchArchive(disk, clock = { now })
+    assertNull(archive.syncOnOpen())
+    assertEquals(first, archive.due().single().event)
+    archive.sync.outbox.markSent(first.id)
+    assertTrue(archive.due(resendAll = true).isEmpty())
+    now = at(7, 16)
+    assertNotNull(archive.syncOnOpen())
+    val key = SchoolWearKeys.TodaySchedule
+    val payload = SchoolWearCodec.encodeSchedule(WearSchedulePayload("Oggi", date = today.toString()))
+    val day = status(key, payload, now).copy(staleAfterMillis = at(8))
+    archive.update { archive.sync.statuses.put(day) }
+    now = at(7, 40)
+    assertNull(archive.syncOnOpen())
+    now = at(8)
+    val stale = archive.syncOnOpen()!!
+    assertEquals(mapOf(key to day.updatedAtMillis), SchoolWearCodec.decodeSync(stale.payload)!!.versions)
+    assertNull(archive.syncOnOpen())
+    archive.update { archive.sync.statuses.put(day.copy(updatedAtMillis = now, staleAfterMillis = null)) }
+    now = at(13, 59)
+    assertNull(archive.syncOnOpen())
+    now = at(14)
+    assertNotNull(archive.syncOnOpen())
+  }
+
   @Test fun refreshFlushesOnlyOnceAndChecksReachability() = kotlinx.coroutines.test.runTest {
     val archive = WatchArchive(FluidWearMemoryStore())
     var flushes = 0
@@ -176,5 +220,35 @@ class WatchArchiveTest {
     assertEquals("Richiesta ricevuta dal telefono", WearStateMapper.refreshLabel(received, expected, emptyMap()))
     assertEquals("Richiesta ricevuta dal telefono", WearStateMapper.refreshLabel(received, expected.copy(requestId = "old"), data))
     assertEquals("Dati aggiornati", WearStateMapper.refreshLabel(received, expected, data))
+  }
+
+  @Test fun possibleHolidayNeverLooksLikeAConfirmedLesson() {
+    val lesson = WearLessonEntry("08:00", "09:00", "Arte", fromTemplate = true, uncertain = true)
+    val raw = status(SchoolWearKeys.TodaySchedule, SchoolWearCodec.encodeSchedule(
+      WearSchedulePayload("Oggi", listOf(lesson), date = today.toString()),
+    ))
+    val snapshot = WatchSnapshotDecoder().snapshot(mapOf(raw.key to raw), at(8), zone)
+    assertEquals("Forse Arte", snapshot.lesson?.title)
+    assertEquals("Da confermare", snapshot.lesson?.detail)
+    assertTrue(WearStateMapper.lessonDetail(lesson).contains("Da confermare"))
+  }
+
+  @Test fun legacyPhoneWirePayloadsHaveNoScopeOrDateAndKeepTheirOwnExpiry() {
+    val day = status(SchoolWearKeys.TodaySchedule, """{"dayLabel":"Oggi","lessons":[{"startTime":"08:00","endTime":"09:00","subject":"Arte","live":true}],"currentLessonStartMillis":${at(8)},"currentLessonEndMillis":${at(9)}}""")
+    val lesson = status(SchoolWearKeys.Lesson, "Aula 2 · fino alle 09:00")
+      .copy(title = "Arte", value = "09:00", staleAfterMillis = at(9))
+    val tasks = status(SchoolWearKeys.OpenTasks, """{"items":[{"id":"hw","title":"Tema","dueDate":"Dom","canMarkDone":true}]}""").copy(value = "1")
+    val archive = WatchArchive(FluidWearMemoryStore())
+    archive.update { listOf(day, lesson, tasks).forEach {
+      archive.sync.route(FluidWearPaths.status(it.key), FluidWearFormat.encode(it))
+    } }
+    fun read(time: Long) = archive.snapshot(archive.sync.statuses.statuses.value, time)
+    assertEquals("Arte", read(at(8)).lesson?.title)
+    assertNull(read(at(8)).schedule?.date)
+    assertEquals("Tema", read(at(8)).tasks?.items?.single()?.title)
+    assertNull(read(at(8)).tasks?.scope)
+    assertNull(archive.enqueueHomework(scope, "hw", SchoolWearEvents.MarkHomeworkDone))
+    assertTrue(read(at(9)).staleSchedule(at(9)))
+    assertFalse(read(at(9)).schedule!!.lessons.single().live)
   }
 }
