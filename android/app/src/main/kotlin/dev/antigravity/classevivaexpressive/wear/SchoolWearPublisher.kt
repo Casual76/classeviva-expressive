@@ -6,245 +6,240 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dev.antigravity.classevivaexpressive.core.data.repository.SchoolDataRepository
+import dev.antigravity.classevivaexpressive.core.data.repository.WearSchoolData
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
-import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
-import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.Communication
-import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.Grade
-import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.Homework
-import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
-import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.Note
-import dev.antigravity.classevivaexpressive.core.domain.model.Period
-import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSyncPayload
+import dev.antigravity.fluidengine.wear.sync.FluidWearFormat
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
+import java.security.MessageDigest
+import java.time.Instant
 import java.time.ZoneId
+import java.util.Base64
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
-/** I flussi del registro da cui il polso legge. Freddi: si aprono solo quando c'e' una sessione. */
-class SchoolWearSources(
-  val timetable: Flow<TimetableTemplate>,
-  val lessons: Flow<List<Lesson>>,
-  val grades: Flow<List<Grade>>,
-  val periods: Flow<List<Period>>,
-  val agenda: Flow<List<AgendaItem>>,
-  val homeworks: Flow<List<Homework>>,
-  val communications: Flow<List<Communication>>,
-  val notes: Flow<List<Note>>,
-) {
-  /** Tutto insieme, in un solo valore. */
-  fun data(): Flow<SchoolWearData> = combine(
-    combine(timetable, lessons, grades, periods) { timetable, lessons, grades, periods ->
-      SchoolWearData(timetable = timetable, lessons = lessons, grades = grades, periods = periods)
-    },
-    combine(agenda, homeworks, communications, notes) { agenda, homeworks, communications, notes ->
-      SchoolWearData(agenda = agenda, homeworks = homeworks, communications = communications, notes = notes)
-    },
-  ) { academic, school ->
-    academic.copy(
-      agenda = school.agenda,
-      homeworks = school.homeworks,
-      communications = school.communications,
-      notes = school.notes,
-    )
-  }
-}
-
-/** L'ora del publisher: di serie l'orologio di sistema e il fuso del telefono. */
 class SchoolWearClock(
-  val nowMillis: () -> Long = { java.lang.System.currentTimeMillis() },
+  val nowMillis: () -> Long = System::currentTimeMillis,
   val zoneId: () -> ZoneId = ZoneId::systemDefault,
 ) {
-  companion object {
-    val Default = SchoolWearClock()
-  }
+  fun today() = Instant.ofEpochMilli(nowMillis()).atZone(zoneId()).toLocalDate()
 }
 
-/**
- * Tiene gli stati dell'orologio uguali a quello che dice l'app.
- *
- * - Con una sessione Classeviva legge i repository, aspetta che i dati si fermino ([debounceMillis])
- *   e pubblica solo le chiavi cambiate (il confronto ignora `updatedAtMillis`). Un battito ogni
- *   [tickMillis] ricalcola «adesso»: la lezione in corso diventa la prossima senza che cambi un dato.
- * - Senza sessione (uscita, account cancellato) ritira **tutte** le chiavi di [SchoolWearKeys.All],
- *   una volta sola: l'orologio non tiene mai i dati di uno studente che non c'e' piu'.
- *
- * Ogni errore del trasporto si assorbe: senza Play services o senza orologio il ciclo continua.
- */
+/** I flussi del registro partono solo al primo contatto. L'ora della lezione la segue il polso. */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @Singleton
 class SchoolWearPublisher internal constructor(
   private val session: StateFlow<UserSession?>,
-  private val sources: SchoolWearSources,
+  private val sources: (String, SchoolYearRef) -> Flow<WearSchoolData>,
   private val transport: WearStatusTransport,
-  private val clock: SchoolWearClock = SchoolWearClock.Default,
+  private val store: WearPublicationStore,
+  private val clock: SchoolWearClock = SchoolWearClock(),
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-  private val debounceMillis: Long = DefaultDebounceMillis,
-  private val tickMillis: Long = DefaultTickMillis,
-  private val publishNowTimeoutMillis: Long = DefaultPublishNowTimeoutMillis,
+  private val debounceMillis: Long = 500,
+  private val publishNowTimeoutMillis: Long = 5_000,
 ) {
   @Inject
   constructor(
     sessionStore: SessionStore,
-    lessonsRepository: LessonsRepository,
-    gradesRepository: GradesRepository,
-    agendaRepository: AgendaRepository,
-    homeworkRepository: HomeworkRepository,
-    communicationsRepository: CommunicationsRepository,
+    repository: Provider<SchoolDataRepository>,
     transport: WearStatusTransport,
+    @ApplicationContext context: Context,
   ) : this(
-    session = sessionStore.session,
-    sources = SchoolWearSources(
-      timetable = lessonsRepository.observeTimetableTemplate(),
-      lessons = lessonsRepository.observeLessons(),
-      grades = gradesRepository.observeGrades(),
-      periods = gradesRepository.observePeriods(),
-      agenda = agendaRepository.observeAgenda(),
-      homeworks = homeworkRepository.observeHomeworks(),
-      communications = communicationsRepository.observeCommunications(),
-      notes = communicationsRepository.observeNotes(),
-    ),
-    transport = transport,
+    sessionStore.session,
+    { student, year -> repository.get().observeWearData(student, year) },
+    transport,
+    FileWearPublicationStore(context),
   )
 
   private val mutex = Mutex()
-  private val startLock = Any()
   private var job: Job? = null
+  private var state = store.load()
+  private val connectedOnce = MutableStateFlow(state.node != null || state.owner != null || state.pendingWithdrawal)
 
-  /** L'ultimo stato pubblicato per chiave, con `updatedAtMillis = 0`: il confronto della deduplica. */
-  private val published = mutableMapOf<String, FluidWearStatus>()
-  private var publishedFor: String? = null
-  private var allWithdrawn = false
+  private fun save(next: WearPublication) {
+    if (state == next) return
+    store.save(next)
+    state = next
+  }
 
-  /** Avvia il ciclo nel [scope] dell'app. Chiamato due volte, non ne avvia un secondo. */
+  suspend fun seen(node: String) = withContext(ioDispatcher) {
+    mutex.withLock {
+      save(state.copy(node = node))
+      connectedOnce.value = true
+    }
+  }
+
+  @Synchronized
   fun start(scope: CoroutineScope): Job {
-    synchronized(startLock) {
-      job?.takeIf { it.isActive }?.let { return it }
-      return launchLoop(scope).also { job = it }
-    }
+    job?.takeIf { it.isActive }?.let { return it }
+    return scope.launch(ioDispatcher) {
+      // Prima di questa versione il ponte non registrava i nodi. Anche quel logout deve ritirare i dati.
+      if (!connectedOnce.value) {
+        var previous = session.value?.studentId
+        combine(connectedOnce, session) { known, user ->
+          val exit = previous != null && previous != user?.studentId
+          previous = user?.studentId
+          if (!known && exit) mutex.withLock {
+            if (!withdraw()) connectedOnce.value = true
+          }
+          known
+        }.first { it }
+      }
+      var observed = current()
+      combine(session.map { it?.studentId }.distinctUntilChanged(), days()) { _, _ -> current() }
+        .flatMapLatest { account ->
+          flow {
+            emit(Pass(account))
+            if (account != null) {
+              sources(account.student, account.year).distinctUntilChanged().debounce(debounceMillis)
+                .collect { emit(Pass(account, it)) }
+            }
+          }
+        }
+        .onEach { pass ->
+          mutex.withLock {
+            if (pass.account != current()) return@withLock
+            observed = pass.account
+            check(prepare(pass.account))
+            if (pass.account != null && pass.data != null) check(publish(pass.account, pass.data))
+          }
+        }
+        .retryWhen { cause, _ ->
+          if (cause is CancellationException) throw cause
+          // Un logout interrompe subito anche l'attesa dopo un errore del Data Layer.
+          withTimeoutOrNull(RetryMillis) { session.first { current() != observed } }
+          true
+        }.collect()
+    }.also { job = it }
   }
 
-  private fun launchLoop(scope: CoroutineScope): Job =
-    scope.launch(ioDispatcher) {
-      studentIds()
-        .flatMapLatest { studentId ->
-          if (studentId == null) {
-            flowOf<Pass>(Pass.SignedOut)
-          } else {
-            combine(sources.data().debounce(debounceMillis), ticks()) { data, _ -> Pass.SignedIn(studentId, data) }
-          }
-        }
-        .collect { pass ->
-          when (pass) {
-            Pass.SignedOut -> withdrawAll()
-            is Pass.SignedIn -> publish(pass.studentId, pass.data, force = false)
-          }
-        }
-    }
-
-  /**
-   * Ripubblica subito tutto quello che c'e' (o ritira tutto, senza sessione), senza aspettare il
-   * debounce ne' il prossimo battito. Lo usa il servizio del Data Layer dopo un evento del polso.
-   * Non lancia per un errore del trasporto e non aspetta piu' di [publishNowTimeoutMillis] i dati.
-   */
-  suspend fun publishNow() {
+  /** La ricevuta positiva richiede una lettura completa e una pubblicazione riuscita. */
+  suspend fun publishNow(requestId: String? = null, known: Map<String, Long>? = null): Boolean =
     withContext(ioDispatcher) {
-      val studentId = session.value?.studentId?.takeIf(String::isNotBlank)
-      if (studentId == null) {
-        withdrawAll()
-        return@withContext
+      val account = current()
+      val data = account?.let {
+        withTimeoutOrNull(publishNowTimeoutMillis) { sources(it.student, it.year).first() }
+          ?: return@withContext false
       }
-      val data = withTimeoutOrNull(publishNowTimeoutMillis) { sources.data().first() } ?: return@withContext
-      publish(studentId, data, force = true)
+      mutex.withLock {
+        if (account != current()) return@withLock false
+        if (!prepare(account)) return@withLock false
+        if (account == null) return@withLock requestId == null || marker(true, requestId)
+        publish(account, checkNotNull(data), requestId, known)
+      }
     }
-  }
 
-  private fun studentIds(): Flow<String?> =
-    session.map { it?.studentId?.takeIf(String::isNotBlank) }.distinctUntilChanged()
-
-  /** Subito, poi allo scoccare di ogni [tickMillis]. */
-  private fun ticks(): Flow<Unit> = flow {
+  private fun days() = flow {
     while (true) {
-      emit(Unit)
-      val now = clock.nowMillis()
-      val wait = tickMillis - Math.floorMod(now, tickMillis)
-      delay(if (wait <= 0L) tickMillis else wait)
+      val today = clock.today()
+      emit(today)
+      val midnight = today.plusDays(1).atStartOfDay(clock.zoneId()).toInstant().toEpochMilli()
+      delay((midnight - clock.nowMillis()).coerceAtLeast(1L))
     }
   }
 
-  private suspend fun publish(studentId: String, data: SchoolWearData, force: Boolean) {
-    val input = SchoolWearInput.of(data, clock.nowMillis(), clock.zoneId())
-    val statuses = SchoolWearSnapshotMapper.map(input)
-    mutex.withLock {
-      if (publishedFor != studentId) {
-        // Un altro studente: niente di quello pubblicato prima vale piu' come confronto.
-        published.clear()
-        publishedFor = studentId
+  private data class Account(val student: String, val year: SchoolYearRef) {
+    val owner = hash("$student:${year.id}".toByteArray())
+  }
+  private data class Pass(val account: Account?, val data: WearSchoolData? = null)
+
+  private fun current() = session.value?.studentId?.takeIf { it.isNotBlank() }?.let {
+    Account(it, SchoolYearSelectionPolicy.current(clock.today()))
+  }
+
+  /** Il cambio d'ambito passa sempre per il ritiro, anche se la prossima lettura si blocca. */
+  private suspend fun prepare(account: Account?): Boolean {
+    if (state.pendingWithdrawal || (state.owner != null && state.owner != account?.owner) ||
+      (account == null && state.since == 0L)
+    ) {
+      if (!withdraw()) return false
+    }
+    if (account == null || state.owner == account.owner) return true
+    if (current() != account) return false
+    val since = maxOf(clock.nowMillis(), state.since + 1)
+    if (!marker(false, since = since)) return false
+    save(state.copy(owner = account.owner, since = since, keys = emptyMap()))
+    return true
+  }
+
+  private suspend fun publish(
+    account: Account, data: WearSchoolData, requestId: String? = null, known: Map<String, Long>? = null,
+  ): Boolean {
+    val now = clock.nowMillis()
+    val input = SchoolWearInput.of(data, now, clock.zoneId()).copy(scope = WearScope(account.student, account.year.id))
+    // Le chiavi di compatibilità contengono l'ora di invio. La loro impronta dipende
+    // dall'orario del giorno, non da quanto è avanzata la lezione fra due avvii.
+    val daily = input.copy(now = input.now.toLocalDate().atStartOfDay())
+    val schedule = SchoolWearSnapshotMapper.todaySchedule(daily).copy(updatedAtMillis = 0)
+    val scheduleFingerprint = hash(FluidWearFormat.encode(schedule))
+    val keys = state.keys.toMutableMap()
+    var success = true
+    for (status in SchoolWearSnapshotMapper.map(input)) {
+      if (current() != account) break
+      val previous = keys[status.key]
+      val fingerprint = when (status.key) {
+        SchoolWearKeys.TodaySchedule, SchoolWearKeys.Lesson -> scheduleFingerprint
+        else -> hash(FluidWearFormat.encode(status.copy(updatedAtMillis = 0)))
       }
-      for (status in statuses) {
-        val comparable = status.copy(updatedAtMillis = 0L)
-        if (!force && published[status.key] == comparable) continue
-        if (absorbWearErrors { transport.publish(status) }) {
-          published[status.key] = comparable
-        } else {
-          // Si riprova al prossimo passaggio.
-          published.remove(status.key)
-        }
+      if (previous?.fingerprint == fingerprint && (known == null || known[status.key] == previous.version)) continue
+      val version = maxOf(now, state.since, (previous?.version ?: 0L) + 1)
+      if (attempt { transport.publish(status.copy(updatedAtMillis = version)) }) {
+        keys[status.key] = PublishedKey(fingerprint, version)
+      } else {
+        success = false
       }
-      allWithdrawn = false
+    }
+    if (current() != account) {
+      withdraw()
+      return false
+    }
+    save(state.copy(keys = keys))
+    return success && (requestId == null || marker(false, requestId))
+  }
+
+  private suspend fun withdraw(): Boolean {
+    val since = if (state.pendingWithdrawal) state.since else maxOf(clock.nowMillis(), state.since + 1)
+    save(state.copy(pendingWithdrawal = true, since = since, keys = emptyMap()))
+    var ok = marker(true)
+    for (key in SchoolWearKeys.All) {
+      if (!attempt { transport.withdraw(key) }) ok = false
+    }
+    if (ok) save(state.copy(owner = null, pendingWithdrawal = false))
+    return ok
+  }
+
+  private suspend fun marker(signedOut: Boolean, request: String? = null, since: Long = state.since): Boolean {
+    val versions = if (request != null && !signedOut) state.keys.mapValues { it.value.version } else emptyMap()
+    val payload = WearSyncPayload(signedOut, request, versions, since)
+    return attempt {
+      transport.publish(FluidWearStatus(
+        SchoolWearKeys.Sync, "Sincronizzazione", "", SchoolWearCodec.encodeSync(payload),
+        updatedAtMillis = maxOf(since, clock.nowMillis()),
+      ))
     }
   }
 
-  private suspend fun withdrawAll() {
-    mutex.withLock {
-      if (allWithdrawn) return
-      var allOk = true
-      for (key in SchoolWearKeys.All) {
-        if (!absorbWearErrors { transport.withdraw(key) }) allOk = false
-      }
-      published.clear()
-      publishedFor = null
-      allWithdrawn = allOk
-    }
+  private suspend fun attempt(block: suspend () -> Boolean): Boolean {
+    var ok = false
+    return absorbWearErrors { ok = block() } && ok
   }
 
-  private sealed interface Pass {
-    object SignedOut : Pass
-    data class SignedIn(val studentId: String, val data: SchoolWearData) : Pass
-  }
-
-  companion object {
-    const val DefaultDebounceMillis: Long = 500L
-    const val DefaultTickMillis: Long = 60_000L
-    const val DefaultPublishNowTimeoutMillis: Long = 5_000L
+  private companion object {
+    const val RetryMillis = 60_000L
+    fun hash(bytes: ByteArray): String =
+      Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
   }
 }
 

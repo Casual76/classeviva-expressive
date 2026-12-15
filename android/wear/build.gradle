@@ -25,10 +25,11 @@ android {
 
   defaultConfig {
     applicationId configuredApplicationId
-    minSdk 26
+    minSdk 33
     targetSdk 36
-    versionCode 2026120851
-    versionName "8.0.0-beta.1"
+    versionCode (rootProject.ext.phoneVersionCode + 50)
+    versionName rootProject.ext.phoneVersionName
+    resourceConfigurations += ["it", "en"]
     vectorDrawables.useSupportLibrary = true
   }
 
@@ -72,6 +73,11 @@ android {
   }
 
   packaging {
+    // Con minSdk 33 il DEX viene archiviato senza compressione di serie. Manteniamo la compressione
+    // delle versioni precedenti per ridurre i byte da trasferire al polso.
+    dex {
+      useLegacyPackaging = true
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -98,6 +104,8 @@ android {
   }
 }
 
+def wearScreens = providers.gradleProperty("wear.screens").map { it.toBoolean() }.orElse(false)
+
 dependencies {
   implementation project(":core:core-domain")
   implementation project(":engine-wear")
@@ -118,6 +126,16 @@ dependencies {
   testImplementation libs.kotlinx.coroutines.test
   testImplementation libs.robolectric
   testImplementation libs.androidx.test.core
+  testImplementation libs.compose.ui.test.junit4
   testImplementation libs.wear.tiles.renderer
+  // Il renderer richiede le risorse dell'AAR anche nel pacchetto sotto prova.
+  if (wearScreens.get()) debugImplementation libs.wear.tiles.renderer
   testImplementation libs.wear.tiles.testing
+}
+
+// Le schermate native sono costose. Si rigenerano con -Pwear.screens=true.
+tasks.withType(Test).configureEach {
+  if (!wearScreens.get()) exclude "**/screenshots/**"
+  systemProperty "phone.versionCode", rootProject.ext.phoneVersionCode
+  systemProperty "phone.versionName", rootProject.ext.phoneVersionName
 }

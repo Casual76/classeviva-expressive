@@ -1,6 +1,14 @@
 package dev.antigravity.classevivaexpressive.wear
 
+import dev.antigravity.classevivaexpressive.core.data.repository.WearSchoolData
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
+import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
+import dev.antigravity.classevivaexpressive.core.domain.model.signPending
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearDueCounts
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -32,39 +40,27 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * Quello che il telefono sa del registro, gia' letto dai repository: l'aritmetica sotto non sa
- * niente di flussi ne' di Play services.
- */
-data class SchoolWearData(
-  val timetable: TimetableTemplate = TimetableTemplate(),
-  val lessons: List<Lesson> = emptyList(),
-  val grades: List<Grade> = emptyList(),
-  val periods: List<Period> = emptyList(),
-  val homeworks: List<Homework> = emptyList(),
-  val agenda: List<AgendaItem> = emptyList(),
-  val communications: List<Communication> = emptyList(),
-  val notes: List<Note> = emptyList(),
-)
-
 /** Tutti gli ingressi del mapper, ora compresa: con gli stessi ingressi esce sempre la stessa lista. */
 data class SchoolWearInput(
   val timetable: TimetableTemplate = TimetableTemplate(),
-  /** Le lezioni del registro: il mapper tiene da solo quelle di oggi. */
+  /** Lezioni del registro, con la loro data. */
   val lessons: List<Lesson> = emptyList(),
   val grades: List<Grade> = emptyList(),
   val periods: List<Period> = emptyList(),
   val homeworks: List<Homework> = emptyList(),
-  /** L'agenda gia' fusa coi compiti (`observeAgenda`): le righe `homework-*` si scartano qui. */
+  /** L'agenda gia' fusa coi compiti (`observeAgenda`): la categoria scelta vale anche per le righe `homework-*`. */
   val agenda: List<AgendaItem> = emptyList(),
   val communications: List<Communication> = emptyList(),
   val notes: List<Note> = emptyList(),
   val now: LocalDateTime,
   val nowMillis: Long,
   val zoneId: ZoneId,
+  val scope: WearScope? = null,
+  val lastCompletedId: String? = null,
+  val toJustify: Int = 0,
 ) {
   companion object {
-    fun of(data: SchoolWearData, nowMillis: Long, zoneId: ZoneId): SchoolWearInput = SchoolWearInput(
+    fun of(data: WearSchoolData, nowMillis: Long, zoneId: ZoneId): SchoolWearInput = SchoolWearInput(
       timetable = data.timetable,
       lessons = data.lessons,
       grades = data.grades,
@@ -73,6 +69,8 @@ data class SchoolWearInput(
       agenda = data.agenda,
       communications = data.communications,
       notes = data.notes,
+      lastCompletedId = data.lastCompletedId,
+      toJustify = data.toJustify,
       now = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), zoneId),
       nowMillis = nowMillis,
       zoneId = zoneId,
@@ -92,7 +90,7 @@ data class SchoolWearInput(
 object SchoolWearSnapshotMapper {
 
   /** Il valore grande di Tile e complicazioni: oltre questi caratteri non si legge piu'. */
-  const val MaxValueLength: Int = 5
+  const val MaxValueLength: Int = 7
 
   /** Il tetto di ogni testo libero (titoli, descrizioni, righe di dettaglio). */
   const val MaxTextLength: Int = 80
@@ -114,6 +112,8 @@ object SchoolWearSnapshotMapper {
     todaySchedule(input),
     openTasks(input),
     recentGrades(input),
+    requests(input),
+    status(input, SchoolWearKeys.Absences, "Da giustificare", input.toJustify.toString(), null, null, null, SchoolWearUris.Home),
   )
 
   // ---------------------------------------------------------------------------------------------
@@ -201,17 +201,25 @@ object SchoolWearSnapshotMapper {
       null
     }
     val label = dayLabel(day, today)
-    val lessons = windows.take(MaxScheduleLessons).map { window ->
+    fun entries(slots: List<LessonWindow>, active: LessonWindow?) = slots.take(MaxScheduleLessons).map { window ->
       WearLessonEntry(
         startTime = window.start.format(ClockFormat),
         endTime = window.end.format(ClockFormat),
         subject = subjectLabel(window.subject),
         room = window.room?.let { clean(it, 40) },
         teacher = window.teacher?.let { clean(it, 40) }?.takeIf(String::isNotEmpty),
-        live = window == current,
+        live = window == active,
+        fromTemplate = window.fromTemplate,
       )
     }
+    val lessons = entries(windows, current)
+    // Anche la prossima giornata è utilizzabile senza telefono. Le vecchie versioni leggono il primo giorno.
+    val following = if (day == today) nextSchoolDay(input)?.let { (date, slots) ->
+      WearSchoolDay(date.toString(), entries(slots, null))
+    } else null
     val payload = WearSchedulePayload(
+      date = day.toString(),
+      following = listOfNotNull(following),
       dayLabel = label,
       lessons = lessons,
       currentLessonStartMillis = current?.let { input.millisOf(today, it.start) },
@@ -224,8 +232,7 @@ object SchoolWearSnapshotMapper {
       value = lessons.size.toString(),
       detail = SchoolWearCodec.encodeSchedule(payload),
       progress = null,
-      // L'orario di un giorno non vale piu' a mezzanotte di quel giorno.
-      staleAfterMillis = input.millisOf(day.plusDays(1), LocalTime.MIDNIGHT),
+      staleAfterMillis = input.millisOf((following?.date?.toLocalDateOrNull() ?: day).plusDays(1), LocalTime.MIDNIGHT),
       openUri = SchoolWearUris.Schedule,
       rich = true,
     )
@@ -278,9 +285,7 @@ object SchoolWearSnapshotMapper {
       }
     val payload = WearGradesPayload(
       overallAverage = average,
-      periodLabel = currentPeriod(input)?.let { period ->
-        clean(period.label.ifBlank { period.description }, 40).takeIf(String::isNotEmpty)
-      },
+      periodLabel = if (average == null) null else "Anno scolastico",
       grades = grades,
     )
     return status(
@@ -345,19 +350,31 @@ object SchoolWearSnapshotMapper {
    */
   fun openTasks(input: SchoolWearInput): FluidWearStatus {
     val today = input.now.toLocalDate()
-    val open = openTaskCandidates(input).map { it.entry }
-    val doneHomeworks = input.homeworks
-      .filter { it.done }
-      .mapNotNull { homework -> homework.dueDate.toLocalDateOrNull()?.takeIf { !it.isBefore(today) }?.let { homework to it } }
-      .sortedWith(compareBy<Pair<Homework, LocalDate>> { it.second }.thenBy { it.first.id })
-      .map { (homework, due) -> homework.toEntry(due) }
-    val items = (open + doneHomeworks).take(MaxTasks)
+    val open = openTaskCandidates(input, today).map { it.entry }
+    val changed = input.agenda.filter { it.category != AgendaCategory.HOMEWORK }.mapTo(hashSetOf()) { it.id }
+    val done = input.homeworks.filter { it.done && "$MergedHomeworkPrefix${it.id}" !in changed }
+      .filter { it.dueDate.toLocalDateOrNull()?.isBefore(today) == false }
+      .sortedWith(compareByDescending<Homework> { it.id == input.lastCompletedId }.thenBy { it.dueDate }.thenBy { it.id })
+      .map { it.toEntry(LocalDate.parse(it.dueDate.take(10))) }
+    // Riserva l'ultimo posto alla spunta appena fatta, anche con una lista piena.
+    val reserve = if (done.firstOrNull()?.id == input.lastCompletedId && done.isNotEmpty()) 1 else 0
+    val items = (open.take(MaxTasks - reserve) + done).take(MaxTasks)
+    val counts = (open + done).groupBy { it.dueDate }.toSortedMap().map { (date, entries) ->
+      WearDueCounts(
+        date,
+        homework = entries.count { it.kind == WearTaskKind.HOMEWORK && !it.done },
+        assessments = entries.count { it.kind == WearTaskKind.ASSESSMENT },
+        events = entries.count { it.kind == WearTaskKind.EVENT },
+        totalHomework = entries.count { it.kind == WearTaskKind.HOMEWORK },
+      )
+    }
+    val payload = WearTasksPayload(items, input.scope, counts, open.firstOrNull { it.kind == WearTaskKind.ASSESSMENT })
     return status(
       input = input,
       key = SchoolWearKeys.OpenTasks,
       title = "Compiti",
-      value = countLabel(open.size),
-      detail = SchoolWearCodec.encodeTasks(WearTasksPayload(items)),
+      value = open.size.toString(),
+      detail = SchoolWearCodec.encodeTasks(payload),
       progress = null,
       staleAfterMillis = null,
       openUri = SchoolWearUris.Tasks,
@@ -368,10 +385,12 @@ object SchoolWearSnapshotMapper {
   private data class TaskCandidate(val entry: WearTaskEntry, val due: LocalDate, val time: String)
 
   /** Le scadenze aperte da oggi in poi: compiti non fatti + verifiche/eventi d'agenda (mai le righe `homework-*`). */
-  private fun openTaskCandidates(input: SchoolWearInput): List<TaskCandidate> {
-    val today = input.now.toLocalDate()
+  private fun openTaskCandidates(input: SchoolWearInput, today: LocalDate = input.now.toLocalDate()): List<TaskCandidate> {
+    val merged = input.agenda.filter { it.id.startsWith(MergedHomeworkPrefix) }
+      .associateBy { it.id.removePrefix(MergedHomeworkPrefix) }
+    val ids = input.homeworks.mapTo(hashSetOf()) { "$MergedHomeworkPrefix${it.id}" }
     val homeworks = input.homeworks
-      .filter { !it.done }
+      .filter { !it.done && (merged[it.id]?.category ?: AgendaCategory.HOMEWORK) == AgendaCategory.HOMEWORK }
       .mapNotNull { homework ->
         val due = homework.dueDate.toLocalDateOrNull()?.takeIf { !it.isBefore(today) } ?: return@mapNotNull null
         TaskCandidate(homework.toEntry(due), due, "")
@@ -379,13 +398,16 @@ object SchoolWearSnapshotMapper {
     val agenda = input.agenda
       .filter { item ->
         !item.done &&
-          !item.id.startsWith(MergedHomeworkPrefix) &&
           item.category != AgendaCategory.LESSON &&
-          item.category != AgendaCategory.HOMEWORK
+          !(item.category == AgendaCategory.HOMEWORK && item.id in ids)
       }
       .mapNotNull { item ->
         val due = item.date.toLocalDateOrNull()?.takeIf { !it.isBefore(today) } ?: return@mapNotNull null
-        val kind = if (item.category == AgendaCategory.ASSESSMENT) WearTaskKind.ASSESSMENT else WearTaskKind.EVENT
+        val kind = when (item.category) {
+          AgendaCategory.ASSESSMENT -> WearTaskKind.ASSESSMENT
+          AgendaCategory.HOMEWORK -> WearTaskKind.HOMEWORK
+          else -> WearTaskKind.EVENT
+        }
         TaskCandidate(
           entry = WearTaskEntry(
             id = item.id,
@@ -425,16 +447,28 @@ object SchoolWearSnapshotMapper {
     canMarkDone = true,
   )
 
-  /** «Oggi», «Dom» (domani), altrimenti «14/05»: sempre entro [MaxValueLength] caratteri. */
+  /** «Oggi», «Domani», altrimenti «14/05»: sempre entro [MaxValueLength] caratteri. */
   internal fun dueLabel(due: LocalDate, today: LocalDate): String = when (due) {
     today -> "Oggi"
-    today.plusDays(1) -> "Dom"
+    today.plusDays(1) -> "Domani"
     else -> due.format(ShortDateFormat)
   }
 
   // ---------------------------------------------------------------------------------------------
   // Bacheca
   // ---------------------------------------------------------------------------------------------
+
+  fun requests(input: SchoolWearInput): FluidWearStatus {
+    val pending = input.communications.filter { it.signPending() || it.joinPending() }
+    val payload = WearNoticeboardPayload(
+      unread = input.communications.count { !it.read } + input.notes.count { !it.read },
+      signatures = pending.count { it.signPending() },
+      joins = pending.count { it.joinPending() },
+      pendingTitles = pending.take(30).map { clean(it.title, MaxTextLength) },
+    )
+    return status(input, SchoolWearKeys.Requests, "Richieste", pending.size.toString(),
+      SchoolWearCodec.encodeNoticeboard(payload), null, null, SchoolWearUris.Home, rich = true)
+  }
 
   fun noticeboard(input: SchoolWearInput): FluidWearStatus {
     val unreadCommunications = input.communications.count { !it.read }
@@ -466,14 +500,16 @@ object SchoolWearSnapshotMapper {
     val subject: String,
     val room: String?,
     val teacher: String?,
+    val fromTemplate: Boolean = false,
   )
 
   /**
    * Le ore di oggi come in `nextLessonLabel`: prima il registro (lezioni firmate e del giorno), poi
    * l'orario tipo per le ore non ancora firmate.
    */
-  internal fun todayWindows(input: SchoolWearInput): List<LessonWindow> {
-    val today = input.now.toLocalDate()
+  internal fun todayWindows(input: SchoolWearInput) = windowsOn(input, input.now.toLocalDate())
+
+  private fun windowsOn(input: SchoolWearInput, today: LocalDate): List<LessonWindow> {
     val template = input.timetable.withOverridesApplied()
     val fromRegister = input.lessons
       .filter { it.subject.isNotBlank() && it.date.toLocalDateOrNull() == today }
@@ -483,8 +519,10 @@ object SchoolWearSnapshotMapper {
           ?: start.plusMinutes(lesson.durationMinutes.coerceAtLeast(1).toLong())
         LessonWindow(start, end, lesson.subject, lesson.room?.takeIf(String::isNotBlank), lesson.teacher)
       }
-    val registerStarts = fromRegister.map { it.start }.toSet()
-    return (fromRegister + template.windowsOn(today.dayOfWeek).filter { it.start !in registerStarts })
+    val predicted = if (schoolDay(input, today)) template.windowsOn(today.dayOfWeek) else emptyList()
+    return (fromRegister + predicted.filter { slot ->
+      fromRegister.none { kotlin.math.abs(it.start.toSecondOfDay() - slot.start.toSecondOfDay()) <= 600 }
+    })
       .distinctBy { it.start }
       .sortedBy { it.start }
   }
@@ -492,10 +530,9 @@ object SchoolWearSnapshotMapper {
   /** Il primo giorno dopo oggi (entro una settimana) con lezioni nell'orario tipo. */
   private fun nextSchoolDay(input: SchoolWearInput): Pair<LocalDate, List<LessonWindow>>? {
     val today = input.now.toLocalDate()
-    val template = input.timetable.withOverridesApplied()
     for (offset in 1L..7L) {
       val day = today.plusDays(offset)
-      val windows = template.windowsOn(day.dayOfWeek)
+      val windows = windowsOn(input, day)
       if (windows.isNotEmpty()) return day to windows
     }
     return null
@@ -506,19 +543,30 @@ object SchoolWearSnapshotMapper {
     .mapNotNull { slot ->
       val start = slot.time.toLocalTimeOrNull() ?: return@mapNotNull null
       val end = slot.endTime?.toLocalTimeOrNull() ?: start.plusMinutes(slot.durationMinutes.coerceAtLeast(1).toLong())
-      LessonWindow(start, end, slot.subject, slot.room?.takeIf(String::isNotBlank), slot.teacher)
+      LessonWindow(start, end, slot.subject, slot.room?.takeIf(String::isNotBlank), slot.teacher, fromTemplate = true)
     }
     .distinctBy { it.start }
     .sortedBy { it.start }
 
-  private fun currentPeriod(input: SchoolWearInput): Period? {
-    val today = input.now.toLocalDate()
-    return input.periods.firstOrNull { period ->
-      val start = period.startDate.toLocalDateOrNull() ?: return@firstOrNull false
-      val end = period.endDate.toLocalDateOrNull() ?: return@firstOrNull false
-      !today.isBefore(start) && !today.isAfter(end)
+  /** I periodi delimitano le date quando il registro le fornisce. Le lezioni firmate restano autorevoli. */
+  private fun schoolDay(input: SchoolWearInput, day: LocalDate): Boolean {
+    val year = SchoolYearSelectionPolicy.current(input.now.toLocalDate())
+    if (day.dayOfWeek == DayOfWeek.SUNDAY || SchoolYearSelectionPolicy.current(day) != year) return false
+    val periods = input.periods.mapNotNull {
+      val start = it.startDate.toLocalDateOrNull() ?: return@mapNotNull null
+      val end = it.endDate.toLocalDateOrNull() ?: return@mapNotNull null
+      if (end < start) null else start..end
+    }
+    if (periods.isNotEmpty() && periods.none { day in it }) return false
+    if (day.monthValue in 7..8 || day.toString().takeLast(5) in FixedHolidays) return false
+    return input.agenda.none {
+      it.category == AgendaCategory.EVENT && it.date.take(10) == day.toString() &&
+        Closure.containsMatchIn(it.title.lowercase(Locale.ITALIAN))
     }
   }
+
+  private val FixedHolidays = setOf("01-01", "01-06", "04-25", "05-01", "06-02", "11-01", "12-08", "12-25", "12-26")
+  private val Closure = Regex("vacanze|sospensione (delle )?(lezioni|attività didattiche)|scuola chiusa|festività")
 
   private fun progressBetween(nowMillis: Long, startMillis: Long, endMillis: Long): Float {
     if (endMillis <= startMillis) return 0f
@@ -580,5 +628,5 @@ object SchoolWearSnapshotMapper {
     takeIf(String::isNotBlank)?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
 
   private fun String.toLocalTimeOrNull(): LocalTime? =
-    trim().takeIf(String::isNotEmpty)?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    trim().replace('.', ':').takeIf(String::isNotEmpty)?.let { runCatching { LocalTime.parse(if (it.indexOf(':') == 1) "0$it" else it) }.getOrNull() }
 }

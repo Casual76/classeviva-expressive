@@ -4,38 +4,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.wear.tiles.TileService
+import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.DataClient
+import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.Wearable
-import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearEvents
-import dev.antigravity.fluidengine.wear.sync.FluidWearDataLayer
-import dev.antigravity.fluidengine.wear.sync.FluidWearEvent
-import dev.antigravity.fluidengine.wear.sync.FluidWearRole
-import dev.antigravity.fluidengine.wear.sync.FluidWearSync
-import dev.antigravity.fluidengine.wear.tiles.FluidWearSurfaces
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-
-private const val Tag = "ClassevivaWear"
-
-/** Le superfici dell'orologio da ridisegnare quando il telefono pubblica uno stato nuovo. */
-object WatchSurfaces {
-  val Tiles: List<Class<out TileService>> = listOf(
-    LessonTileService::class.java,
-    OverviewTileService::class.java,
-  )
-
-  val Complications: List<Class<*>> = listOf(
-    LessonComplicationService::class.java,
-    AverageComplicationService::class.java,
-  )
-
-  /** Chiede il ridisegno di Tile e complicazioni. Non lancia: un sistema che rifiuta non deve rompere il ponte. */
-  fun refresh(context: Context) {
-    runCatching { FluidWearSurfaces.refresh(context, tiles = Tiles, complications = Complications) }
-      .onFailure { Log.w(Tag, "Ridisegno di Tile e complicazioni non riuscito", it) }
-  }
-}
+import dev.antigravity.classevivaexpressive.core.domain.wear.*
+import dev.antigravity.fluidengine.wear.sync.*
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 
 /** L'intento che apre l'app dell'orologio sulla schermata [route]. */
 fun mainActivityIntent(context: Context, route: WearRoute = WearRoute.Home): Intent =
@@ -52,61 +29,89 @@ fun mainActivityPendingIntent(context: Context, route: WearRoute): PendingIntent
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
   )
 
-/**
- * Il ponte col telefono visto dall'app: il processo ha un solo [FluidWearSync] (lo stesso della Tile, delle complicazioni
- * e del servizio del Data Layer) e l'adattatore del Data Layer col client di questo contesto.
- *
- * Ogni chiamata gira su IO e non lancia mai (salvo la cancellazione, che risale): senza telefono vicino o senza Play
- * services l'app resta in piedi e mostra quello che ha.
- */
+data class WatchRefresh(val event: FluidWearEvent, val reachable: Boolean?)
+
 class WatchBridge(context: Context) {
-  private val appContext = context.applicationContext
+  private val app = context.applicationContext
+  internal val archive by lazy { WatchArchive.get(app) }
+  val sync get() = archive.sync
+  private val client by lazy { Wearable.getDataClient(app) }
+  private val layer by lazy { FluidWearDataLayer(client, sync) }
 
-  val sync: FluidWearSync = FluidWearSync.get(appContext, FluidWearRole.Watch)
+  @Volatile internal var loaded: WatchArchive? = null
+    private set
 
-  private val dataLayer: FluidWearDataLayer by lazy {
-    FluidWearDataLayer(Wearable.getDataClient(appContext), sync)
+  internal suspend fun load(): WatchArchive = withContext(Dispatchers.IO) {
+    archive.apply {
+      sync.statuses.statuses
+      sync.outbox.deliveries
+    }.also { loaded = it }
   }
 
-  /**
-   * All'avvio e a ogni ritorno in primo piano: legge gli stati già sul Data Layer, riconsegna tutta la coda del polso e,
-   * se qualcosa è cambiato, ridisegna Tile e complicazioni. Torna quanti stati sono cambiati (0 se non è riuscito).
-   */
+  suspend fun setShowGrades(show: Boolean) = withContext(Dispatchers.IO) { archive.setShowGrades(show) }
+
+  /** Un solo buffer, chiuso anche se un elemento non è leggibile. Una lettura fallita lascia intatta la copia offline. */
   suspend fun refreshFromPhone(): Int = withContext(Dispatchers.IO) {
-    safely("Sincronizzazione col telefono") {
-      val changed = dataLayer.pullStatuses()
-      dataLayer.flush(resendAll = true)
-      if (changed > 0) WatchSurfaces.refresh(appContext)
-      changed
-    } ?: 0
+    archive.mutex.withLock {
+      val invalidated = mutableListOf<String>()
+      val changed = safely {
+        val uri = FluidWearDataLayer.wildcard(FluidWearPaths.StatusPrefix)
+        val items = Tasks.await(client.getDataItems(uri, DataClient.FILTER_PREFIX))
+        try {
+          check(items.status.isSuccess)
+          val present = items.mapNotNull { it.uri.path?.removePrefix(FluidWearPaths.StatusPrefix) }.toSet()
+          archive.update(present, forget = { invalidated += it }) {
+            for (item in items) {
+              val path = item.uri.path ?: continue
+              val bytes = FluidWearDataLayer.bytesOf(item) ?: continue
+              sync.route(path, bytes)
+            }
+          }
+        } finally {
+          items.release()
+        }
+      }.orEmpty()
+      WatchSurfaces.changed(app, archive, changed)
+      for (id in invalidated) safely { layer.forget(id) }
+      safely { layer.flush(resendAll = true) }
+      changed.size
+    }
   }
 
-  /**
-   * Salva al polso l'evento [type] (prima di tutto, anche offline) e prova a consegnarlo subito. Torna l'evento
-   * salvato, o `null` se nemmeno il salvataggio è riuscito.
-   */
-  suspend fun send(type: String, payload: String = "", ttlMillis: Long? = null): FluidWearEvent? =
-    withContext(Dispatchers.IO) {
-      val event = safely("Salvataggio dell'evento $type") { sync.outbox.enqueue(type, payload, ttlMillis) }
-        ?: return@withContext null
-      // La consegna può fallire (telefono lontano): l'evento resta «In coda» e riparte al prossimo flush.
-      safely("Consegna dell'evento $type") { dataLayer.flush() }
+  /** Il callback del servizio tiene vivo il processo finché gli archivi sono scritti. */
+  internal suspend fun accept(events: Iterable<DataEvent>) = withContext(Dispatchers.IO) {
+    archive.mutex.withLock {
+      val settled = mutableListOf<String>()
+      val changed = archive.update(forget = { settled += it }) {
+        FluidWearDataLayer.route(sync, events).forEach {
+          if (it is FluidWearRouted.DeliverySettled) settled += it.delivery.event.id
+        }
+      }
+      WatchSurfaces.changed(app, archive, changed)
+      for (id in settled) safely { layer.forget(id) }
+    }
+  }
+
+  suspend fun toggle(scope: WearScope, id: String, type: String): FluidWearEvent? = withContext(Dispatchers.IO) {
+    archive.mutex.withLock {
+      val event = safely { archive.enqueueHomework(scope, id, type) } ?: return@withLock null
+      safely { layer.flush() }
       event
     }
-
-  /** «Aggiorna»: chiede al telefono di ripubblicare tutto, poi rilegge gli stati. */
-  suspend fun requestSync(): FluidWearEvent? {
-    val event = send(SchoolWearEvents.RequestSync, ttlMillis = SchoolWearEvents.RequestSyncTtlMillis)
-    refreshFromPhone()
-    return event
   }
 
-  private suspend fun <T> safely(what: String, block: suspend () -> T): T? = try {
+  suspend fun requestSync(): WatchRefresh? = withContext(Dispatchers.IO) {
+    archive.requestSync(
+      flush = { safely { layer.flush() } },
+      connected = { safely { Tasks.await(Wearable.getNodeClient(app).connectedNodes, 3, TimeUnit.SECONDS).isNotEmpty() } },
+    )
+  }
+
+  private suspend fun <T> safely(block: suspend () -> T): T? = try {
     block()
-  } catch (e: CancellationException) {
-    throw e
   } catch (e: Exception) {
-    Log.w(Tag, "$what non riuscita", e)
+    currentCoroutineContext().ensureActive()
+    Log.w("ClassevivaWear", "Sincronizzazione non riuscita (${e.javaClass.simpleName})")
     null
   }
 }

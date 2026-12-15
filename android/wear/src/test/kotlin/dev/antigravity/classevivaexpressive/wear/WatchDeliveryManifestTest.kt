@@ -39,6 +39,19 @@ class WatchDeliveryManifestTest {
   }
 
   @Test
+  fun `il manifest unito rispetta il contratto Pampa Store v1 e mantiene la consegna attuale`() {
+    @Suppress("DEPRECATION")
+    val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+    assertTrue(info.metaData.getBoolean("com.pampa.store.WEAR_APK"))
+    assertTrue(info.metaData.getBoolean(SchoolWearDelivery.WatchApkMarker))
+    assertEquals(33, info.minSdkVersion)
+    assertEquals(36, info.targetSdkVersion)
+    @Suppress("DEPRECATION")
+    val permissions = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+    assertTrue(android.Manifest.permission.REQUEST_INSTALL_PACKAGES in permissions.requestedPermissions.orEmpty())
+  }
+
+  @Test
   fun `la capability e' quella che il telefono cerca`() {
     val id = context.resources.getIdentifier("android_wear_capabilities", "array", context.packageName)
     val capabilities = context.resources.getStringArray(id).toList()
@@ -80,6 +93,8 @@ class WatchDeliveryManifestTest {
   @Test
   fun `il versionCode dell'orologio e' quello del telefono piu' 50`() {
     assertTrue(BuildConfig.VERSION_CODE.toString(), SchoolWearVersions.isWatchVersionCode(BuildConfig.VERSION_CODE.toLong()))
+    assertEquals(SchoolWearVersions.watchCodeFor(requireNotNull(System.getProperty("phone.versionCode")).toLong()), BuildConfig.VERSION_CODE.toLong())
+    assertEquals(System.getProperty("phone.versionName"), BuildConfig.VERSION_NAME)
   }
 }
 

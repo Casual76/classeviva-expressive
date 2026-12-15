@@ -10,7 +10,7 @@ import kotlinx.serialization.json.Json
  * - Le 4 chiavi sintetiche (`lezione`, `media`, `prossimo`, `bacheca`) alimentano direttamente
  *   le Tile (`FluidStatusTileService`) e le complicazioni (`FluidStatusComplicationService`),
  *   con `value` corto (<= 5-7 caratteri) e `progress` opzionale in `0..1`.
- * - Le 3 chiavi ricche (`orario-oggi`, `compiti-aperti`, `voti-recenti`) portano nel campo
+ * - Le chiavi ricche (orario, compiti, voti, richieste) portano nel campo
  *   `detail` un JSON compatto ([SchoolWearCodec]) per le schermate scorrevoli dell'orologio,
  *   disponibili anche offline col telefono lontano.
  */
@@ -23,6 +23,11 @@ object SchoolWearKeys {
   const val OpenTasks: String = "compiti-aperti"
   const val RecentGrades: String = "voti-recenti"
 
+  const val Requests = "richieste-bacheca"
+  const val Absences = "da-giustificare"
+  /** Solo controllo, senza dati scolastici. Resta anche dopo il ritiro. */
+  const val Sync = "sincronizzazione"
+
   /** Tutte le chiavi pubblicate dal telefono: ritirate in blocco su logout o cambio utente. */
   val All: List<String> = listOf(
     Lesson,
@@ -32,6 +37,8 @@ object SchoolWearKeys {
     TodaySchedule,
     OpenTasks,
     RecentGrades,
+    Requests,
+    Absences,
   )
 }
 
@@ -39,10 +46,10 @@ object SchoolWearKeys {
  * Tipi di eventi inviati dal polso al telefono con ricevuta garantita (`FluidWearOutbox` -> `FluidWearInbox`).
  */
 object SchoolWearEvents {
-  /** Segna un compito come svolto; `payload` = `homeworkId`. Nessun TTL: si accoda anche offline. */
+  /** Segna un compito come svolto; `payload` = [WearHomeworkChange]. Nessun TTL: si accoda anche offline. */
   const val MarkHomeworkDone: String = "homework_done"
 
-  /** Ripristina un compito come da fare; `payload` = `homeworkId`. Nessun TTL. */
+  /** Ripristina un compito come da fare; `payload` = [WearHomeworkChange]. Nessun TTL. */
   const val UndoHomeworkDone: String = "homework_undone"
 
   /** Chiede al telefono di ripubblicare gli stati correnti (TTL breve: 2 minuti). */
@@ -67,6 +74,7 @@ data class WearLessonEntry(
   val room: String? = null,
   val teacher: String? = null,
   val live: Boolean = false,
+  val fromTemplate: Boolean = false,
 )
 
 @Serializable
@@ -75,6 +83,14 @@ data class WearSchedulePayload(
   val lessons: List<WearLessonEntry> = emptyList(),
   val currentLessonStartMillis: Long? = null,
   val currentLessonEndMillis: Long? = null,
+  val date: String? = null,
+  val following: List<WearSchoolDay> = emptyList(),
+)
+
+@Serializable
+data class WearSchoolDay(
+  val date: String,
+  val lessons: List<WearLessonEntry>,
 )
 
 @Serializable
@@ -98,6 +114,45 @@ data class WearTaskEntry(
 @Serializable
 data class WearTasksPayload(
   val items: List<WearTaskEntry> = emptyList(),
+  val scope: WearScope? = null,
+  val counts: List<WearDueCounts> = emptyList(),
+  val nextAssessment: WearTaskEntry? = null,
+)
+
+@Serializable
+data class WearDueCounts(
+  val date: String,
+  val homework: Int = 0,
+  val assessments: Int = 0,
+  val events: Int = 0,
+  val totalHomework: Int = 0,
+)
+
+@Serializable
+data class WearScope(val studentId: String, val schoolYearId: String)
+
+@Serializable
+data class WearHomeworkChange(
+  val scope: WearScope,
+  val homeworkId: String,
+  val revision: Long,
+)
+
+@Serializable
+data class WearNoticeboardPayload(
+  val unread: Int = 0,
+  val signatures: Int = 0,
+  val joins: Int = 0,
+  val pendingTitles: List<String> = emptyList(),
+)
+
+/** Le versioni attese distinguono la ricevuta dalla disponibilità dei dati sul polso. */
+@Serializable
+data class WearSyncPayload(
+  val signedOut: Boolean = false,
+  val requestId: String? = null,
+  val versions: Map<String, Long> = emptyMap(),
+  val sinceMillis: Long = 0,
 )
 
 @Serializable
@@ -121,6 +176,20 @@ object SchoolWearCodec {
     ignoreUnknownKeys = true
     encodeDefaults = true
   }
+
+  fun encodeChange(change: WearHomeworkChange): String = json.encodeToString(change)
+  fun decodeChange(raw: String): WearHomeworkChange? =
+    runCatching { json.decodeFromString<WearHomeworkChange>(raw) }.getOrNull()?.takeIf {
+      it.scope.studentId.isNotBlank() && it.scope.schoolYearId.isNotBlank() && it.homeworkId.isNotBlank() && it.revision > 0
+    }
+
+  fun encodeSync(payload: WearSyncPayload): String = json.encodeToString(payload)
+  fun decodeSync(raw: String?): WearSyncPayload? =
+    raw?.let { runCatching { json.decodeFromString<WearSyncPayload>(it) }.getOrNull() }
+
+  fun encodeNoticeboard(payload: WearNoticeboardPayload): String = json.encodeToString(payload)
+  fun decodeNoticeboard(raw: String?): WearNoticeboardPayload? =
+    raw?.let { runCatching { json.decodeFromString<WearNoticeboardPayload>(it) }.getOrNull() }
 
   fun encodeSchedule(payload: WearSchedulePayload): String = json.encodeToString(payload)
   fun decodeSchedule(raw: String?): WearSchedulePayload? =

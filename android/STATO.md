@@ -58,7 +58,59 @@
 
 ---
 
-## Wear OS — consegna dell'app orologio (2026-12-09, non rilasciata)
+## Wear OS
+
+### Dati sul polso (2026-12-15)
+
+Il telefono apre i flussi del registro dopo il primo contatto con l'orologio. Legge lo studente attivo e l'anno
+corrente anche mentre sul telefono si consulta un altro anno. Conserva l'ultimo nodo e le impronte delle chiavi
+già inviate. A mezzanotte cambia giorno. Durante le lezioni non rilegge tutto ogni minuto.
+
+Il ponte usa ancora il formato 1 di Fluid e gli indirizzi `/fluid-wear/status/…`. Le vecchie chiavi restano leggibili.
+I campi aggiunti hanno valori predefiniti e si possono ignorare.
+
+- `orario-oggi` porta la data, le ore e, se disponibile, la prossima giornata. L'orologio calcola da sé la lezione,
+  l'avanzamento e «Oggi» o «Domani». Al cambio di lezione chiede di ridisegnare la Tile e la complicazione con un
+  allarme non esatto che non sveglia il dispositivo. Una firma entro dieci minuti sostituisce l'ora prevista.
+  Le previsioni indicano «Orario tipo». Si usano le date dei periodi, le chiusure indicate in agenda e le festività
+  fisse. Il registro non fornisce un calendario completo delle vacanze di ogni scuola.
+- `compiti-aperti` porta studente e anno, i conteggi per giorno, la prossima verifica e fino a 15 righe. Il totale
+  comprende anche i compiti personali. Vale la categoria scelta in agenda. La spunta più recente resta annullabile.
+  Solo i compiti del registro hanno una spunta salvabile. Le date si leggono nel fuso dell'orologio.
+- `homework_done` e `homework_undone` portano studente, anno, compito e revisione. Il telefono controlla l'ambito sotto
+  lo stesso blocco del cambio di account e salva ID evento e revisione insieme alla spunta in Room. Una consegna
+  vecchia non annulla una scelta più recente. Una spunta senza ambito viene rifiutata. Per spuntare occorre
+  aggiornare entrambi i dispositivi.
+- `bacheca` resta il riepilogo breve. `richieste-bacheca` distingue non lette, firme e adesioni e porta i titoli
+  in attesa. `da-giustificare` conta le assenze ancora giustificabili. Si risponde dal telefono.
+- La media riguarda l'anno scolastico. La preferenza locale «Mostra i voti sull'orologio» vale anche per la
+  complicazione della media.
+- «Aggiorna» manda le versioni presenti sul polso. Il telefono rilegge la copia locale e rimanda le chiavi cambiate
+  o mancanti. La ricevuta conferma la lettura. «Dati aggiornati» richiede anche tutte le versioni indicate in
+  `sincronizzazione` per quella richiesta. Una lettura scaduta non viene confermata.
+- All'uscita il telefono segnala la disconnessione e ritira le chiavi scolastiche. Se il ritiro fallisce lo riprova
+  anche dopo il riavvio e alla richiesta successiva. Il polso elimina i dati al ricevimento e riconcilia le chiavi
+  dopo una lettura completa del Data Layer. Se i dispositivi sono separati l'uscita arriva quando si ritrovano.
+
+Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUnitTest`. Le PNG sono in
+`wear/build/outputs/wear-screens`. La versione dell'orologio viene da quella del telefono, con il codice aumentato di 50.
+
+#### Verifica dei dati sul polso
+
+- `cv-a1-phone` e `cv-a1-release` verdi. 84 test in `:core:core-domain`, 305 in `:core:core-data`, 147 in `:app`
+  e 53 in `:wear`. Entrambi gli APK release generati. Lint debug senza errori su telefono e orologio.
+- `cv-a1-screens` verde con le quattro prove aggiuntive e 64 immagini a 192 e 227 dp, comprese le Tile.
+- `cv-a1-dex` verde dopo il ripristino della compressione del DEX. L'APK Wear non firmato passa da 4.402.856
+  a 3.720.056 byte. R8 conserva solo i 12 serializer del protocollo fra quelli di `core-domain`.
+- Restano da verificare su dispositivi abbinati la riconnessione dopo un'uscita e il ritardo degli allarmi
+  non esatti con il quadrante in risparmio energetico.
+
+### Consegna dell'app orologio (2026-12-09, non rilasciata)
+
+> **15 dicembre 2026** · Installazione e aggiornamenti passano a Pampa Store. La descrizione che segue documenta
+> l'implementazione precedente. Per il contratto v1 lo stesso APK dichiara `com.pampa.store.WEAR_APK = true`,
+> mantiene il segno di Classeviva e richiede almeno SDK 33 (target 36). Il permesso di installazione e i componenti
+> della consegna attuale restano fino al passaggio coordinato con lo Store.
 
 L'app orologio (`:wear`) si installa e si aggiorna **dal telefono**, come in Fluidify. Niente Play Store, niente PC (lo
 script `android/tools/install-wear.ps1` resta come ripiego). Nessuna release è stata fatta: `manifest-wear.json` non

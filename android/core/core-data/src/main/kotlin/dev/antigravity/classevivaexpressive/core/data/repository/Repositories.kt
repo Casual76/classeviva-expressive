@@ -7,6 +7,11 @@ import dev.antigravity.classevivaexpressive.core.domain.change.meaningfulVersion
 
 import android.app.DownloadManager
 import android.content.Context
+import androidx.room.withTransaction
+import dev.antigravity.classevivaexpressive.core.database.database.SchoolDatabase
+import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearHomeworkChange
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
 import android.os.Environment
 import androidx.core.net.toUri
 import dagger.Binds
@@ -898,25 +903,36 @@ class SchoolDataRepository @Inject constructor(
       },
       observeAgendaCategoryOverrides(),
     ) { agenda, homeworks, schoolYear, customEvents, categoryOverrides ->
-      val merged = mergeHomeworksIntoAgenda(agenda, homeworks) + customEvents.filter { event ->
-        isInSchoolYear(event.date, schoolYear)
-      }.map { event ->
-        AgendaItem(
-          id = event.id,
-          title = event.title,
-          subtitle = event.subject,
-          date = event.date,
-          time = event.time,
-          detail = event.description,
-          subject = event.subject,
-          category = event.category,
-          sharePayload = "${event.title} - ${event.date} ${event.time.orEmpty()}",
-          createdAt = event.createdAt,
-        )
-      }
-      applyAgendaCategoryOverrides(merged, categoryOverrides)
-        .sortedBy { "${it.date}-${it.time.orEmpty()}" }
+      mergedAgenda(agenda, homeworks, schoolYear, customEvents, categoryOverrides)
     }.flowOn(Dispatchers.Default)
+  }
+
+  private fun mergedAgenda(
+    agenda: List<AgendaItem>,
+    homeworks: List<Homework>,
+    schoolYear: SchoolYearRef,
+    customEvents: List<CustomEvent>,
+    categoryOverrides: List<AgendaCategoryOverrideEntity>,
+  ): List<AgendaItem> {
+    val merged = mergeHomeworksIntoAgenda(agenda, homeworks) + customEvents.filter { event ->
+      isInSchoolYear(event.date, schoolYear)
+    }.map { event ->
+      AgendaItem(
+        id = event.id,
+        title = event.title,
+        subtitle = event.subject,
+        date = event.date,
+        time = event.time,
+        detail = event.description,
+        subject = event.subject,
+        category = event.category,
+        sharePayload = "${event.title} - ${event.date} ${event.time.orEmpty()}",
+        createdAt = event.createdAt,
+      )
+    }
+    return applyAgendaCategoryOverrides(merged, categoryOverrides)
+      .sortedBy { "${it.date}-${it.time.orEmpty()}" }
+
   }
 
   private fun observeAgendaCategoryOverrides(): Flow<List<AgendaCategoryOverrideEntity>> {
@@ -1119,6 +1135,88 @@ class SchoolDataRepository @Inject constructor(
     // Pull-to-refresh: solo fetch dei dati, niente ricalcolo del template (è oneroso e va in background).
     syncCoordinator.refreshSections(force = force, sections = LessonsRefreshSections)
     observeLessons().firstValue()
+  }
+
+  /** Lettura locale a identità fissa. Il selettore degli anni passati non cambia il polso. */
+  fun observeWearData(student: String, year: SchoolYearRef): Flow<WearSchoolData> {
+    val agenda = agendaDao.observeByYear(student, year.id).map { rows -> rows.map { it.toAgendaItem() } }
+    val tasks = combine(
+      agenda,
+      cachedForWear(student, year, HomeworkSection, emptyList<Homework>()),
+      homeworkCompletionDao.observeForScope(student, year.id),
+      observeCustomEvents(),
+      agendaCategoryOverrideDao.observeByYear(student, year.id),
+    ) { items, raw, completions, custom, overrides ->
+      val homework = applyHomeworkCompletions(raw, completions)
+      WearSchoolData(
+        agenda = mergedAgenda(items, homework, year, custom, overrides),
+        homeworks = homework,
+        lastCompletedId = completions.filter { it.done }.maxByOrNull { it.updatedAtEpochMillis }?.homeworkId,
+      )
+    }
+    val academic = combine(
+      cachedForWear(student, year, LessonsSection, emptyList<Lesson>()),
+      timetableTemplateStore.observeTemplate(year.id),
+      gradeDao.observeByYear(student, year.id),
+      cachedForWear(student, year, PeriodsSection, emptyList<Period>()),
+    ) { lessons, template, grades, periods ->
+      WearSchoolData(lessons = lessons, timetable = template, grades = grades.map { it.toGrade() }, periods = periods)
+    }
+    return combine(
+      academic, tasks, communicationDao.observeByYear(student, year.id),
+      cachedForWear(student, year, NotesSection, emptyList<Note>()),
+      absenceDao.observeByYear(student, year.id),
+    ) { school, work, communications, notes, absences ->
+      school.copy(
+        homeworks = work.homeworks, agenda = work.agenda, lastCompletedId = work.lastCompletedId,
+        communications = communications.map { it.toCommunication(json) }, notes = notes,
+        toJustify = absences.count { !it.justified && it.canJustify },
+      )
+    }.flowOn(Dispatchers.Default)
+  }
+
+  private inline fun <reified T> cachedForWear(student: String, year: SchoolYearRef, key: String, default: T): Flow<T> =
+    snapshotCacheDao.observeByKey(yearScopedCacheKey(student, key, year)).map { row ->
+      row?.let { json.decodeFromString<T>(it.payload) } ?: default
+    }
+
+  /** La verifica dell'ambito e la scrittura passano dallo stesso blocco del cambio di account. */
+  internal suspend fun saveWearHomework(
+    change: WearHomeworkChange, eventId: String, done: Boolean,
+    transaction: suspend (suspend () -> WearWrite) -> WearWrite,
+  ): Boolean {
+    val work = sessionStore.captureAccountWork(allowOffline = true)
+    return sessionStore.commitAccountWork(work) {
+      val student = work.session.studentId
+      val year = schoolYearStore.currentSchoolYearRef()
+      val id = change.homeworkId
+      val result = transaction {
+        if (change.scope != WearScope(student, year.id) || year != schoolYearStore.currentSchoolYearRef()) {
+          return@transaction WearWrite.Refused
+        }
+        // Una riga per compito, nella stessa transazione Room della spunta. Anche un riavvio
+        // fra commit e ricevuta conserva l'ordine e riconosce la riconsegna.
+        val key = yearScopedCacheKey(student, "wear-event:$id", year)
+        val previous = snapshotCacheDao.getByKey(key)
+        when {
+          previous?.payload == eventId -> WearWrite.Repeated
+          previous != null && previous.updatedAtEpochMillis >= change.revision -> WearWrite.Refused
+          else -> {
+            val raw = snapshotCacheDao.getByKey(yearScopedCacheKey(student, HomeworkSection, year))
+            val exists = raw != null && json.decodeFromString<List<Homework>>(raw.payload).any { it.id == id }
+            if (!exists) return@transaction WearWrite.Refused
+            homeworkCompletionDao.upsert(HomeworkCompletionEntity(student, year.id, id, done, System.currentTimeMillis()))
+            snapshotCacheDao.upsert(SnapshotCacheEntity(key, eventId, change.revision))
+            WearWrite.Applied
+          }
+        }
+      }
+      if (result == WearWrite.Applied) {
+        userLocalSync.onHomeworkCompletionSaved(student, year.id, id, done)
+        notifyExternalDashboardInvalidators()
+      }
+      result != WearWrite.Refused
+    }
   }
 
   override fun observeHomeworks(): Flow<List<Homework>> {
@@ -1927,6 +2025,29 @@ internal fun computeStudentScore(stats: StatsSnapshot, absences: List<AbsenceRec
   val payload = Base64.getUrlEncoder().withoutPadding()
     .encodeToString(kotlinx.serialization.json.Json.encodeToString(snapshot.copy(sharePayload = "")).encodeToByteArray())
   return snapshot.copy(sharePayload = payload)
+}
+
+data class WearSchoolData(
+  val timetable: TimetableTemplate = TimetableTemplate(),
+  val lessons: List<Lesson> = emptyList(),
+  val grades: List<Grade> = emptyList(),
+  val periods: List<Period> = emptyList(),
+  val homeworks: List<Homework> = emptyList(),
+  val agenda: List<AgendaItem> = emptyList(),
+  val communications: List<Communication> = emptyList(),
+  val notes: List<Note> = emptyList(),
+  val lastCompletedId: String? = null,
+  val toJustify: Int = 0,
+)
+
+internal enum class WearWrite { Applied, Repeated, Refused }
+
+class WearHomeworkWriter @Inject constructor(
+  private val database: SchoolDatabase,
+  private val repository: SchoolDataRepository,
+) {
+  suspend fun save(change: WearHomeworkChange, eventId: String, done: Boolean): Boolean =
+    repository.saveWearHomework(change, eventId, done) { write -> database.withTransaction { write() } }
 }
 
 private suspend fun <T> Flow<T>.firstValue(): T = first()

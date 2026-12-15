@@ -41,6 +41,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
+import dev.antigravity.fluidengine.wear.sync.FluidWearDeliveryState
 import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -84,15 +89,18 @@ private const val ClockTickMillis = 15_000L
  */
 @Composable
 fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRoute, onNavigate: (WearRoute) -> Unit) {
-  val statuses by bridge.sync.statuses.statuses.collectAsStateWithLifecycle()
+  val loaded by produceState<WatchArchive?>(bridge.loaded, bridge) { value = bridge.load() }
+  val archive = loaded ?: return
+  val statuses by archive.sync.statuses.statuses.collectAsStateWithLifecycle()
+  val showGrades by archive.showGrades.collectAsStateWithLifecycle()
   val noUpdates = remember { MutableStateFlow<WatchInstallStatus?>(null) }
   val updateStatus by (installer?.status ?: noUpdates).collectAsStateWithLifecycle()
   val updateLine = WatchUpdateTexts.line(updateStatus, canRetry = installer?.canRetry == true)
   var autoUpdate by remember { mutableStateOf(installer?.autoUpdate ?: true) }
   val deliveries by bridge.sync.outbox.deliveries.collectAsStateWithLifecycle()
-  val snapshot = remember(statuses) { WearStateMapper.snapshot(statuses) }
   val ambient = LocalFluidWearAmbient.current
-  val now = rememberNowMillis(ambient)
+  val now = rememberNowMillis(ambient, route, statuses, archive)
+  val snapshot = remember(statuses, now, showGrades) { archive.snapshot(statuses, now, showGrades) }
   val scope = rememberCoroutineScope()
 
   var toast by remember { mutableStateOf<String?>(null) }
@@ -107,12 +115,23 @@ fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRout
     }
   }
 
-  LaunchedEffect(deliveries) {
+  var request by remember { mutableStateOf<WatchRefresh?>(null) }
+  var lastMessage by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(deliveries, statuses, request) {
+    request?.let { refresh ->
+      val delivery = deliveries.firstOrNull { it.event.id == refresh.event.id } ?: return@let
+      val message = if (delivery.state == FluidWearDeliveryState.Queued && refresh.reachable == false) {
+        "Telefono non raggiungibile"
+      } else WearStateMapper.refreshLabel(delivery, snapshot.sync, statuses)
+      if (message != lastMessage) toast = message
+      lastMessage = message
+    }
     for (id in awaitingReceipt.keys.toList()) {
       val delivery = deliveries.firstOrNull { it.event.id == id } ?: continue
       val message = WearStateMapper.settledToast(delivery) ?: continue
       awaitingReceipt.remove(id)
-      toast = message
+      val scopeChanged = SchoolWearCodec.decodeChange(delivery.event.payload)?.scope != snapshot.tasks?.scope
+      toast = if (scopeChanged) WearStateMapper.ScopeChanged else message
     }
   }
 
@@ -120,14 +139,10 @@ fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRout
     if (!refreshing) {
       refreshing = true
       scope.launch {
-        val event = bridge.requestSync()
+        lastMessage = null
+        request = bridge.requestSync()
         refreshing = false
-        val delivered = event?.let { bridge.sync.outbox.get(it.id)?.lastSentAtMillis != null } == true
-        toast = when {
-          event == null -> "Aggiornamento non riuscito"
-          delivered -> "Richiesta inviata al telefono"
-          else -> "Telefono non raggiungibile"
-        }
+        if (request == null) toast = "Aggiornamento non riuscito"
       }
     }
   }
@@ -136,14 +151,18 @@ fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRout
     val type = WearStateMapper.toggleEventType(currentlyDone)
     toast = WearStateMapper.enqueuedToast(markedDone = !currentlyDone)
     scope.launch {
-      val event = bridge.send(type, payload = entry.id)
+      val account = snapshot.tasks?.scope ?: return@launch
+      val event = bridge.toggle(account, entry.id, type)
       if (event == null) {
         toast = "Non salvato, riprova"
         return@launch
       }
       // La ricevuta può essere già arrivata mentre si consegnava: allora lo si dice subito.
       val settled = bridge.sync.outbox.get(event.id)?.let(WearStateMapper::settledToast)
-      if (settled != null) toast = settled else awaitingReceipt[event.id] = true
+      if (settled != null) {
+        val current = archive.snapshot(archive.sync.statuses.statuses.value, System.currentTimeMillis())
+        toast = if (current.tasks?.scope == account) settled else WearStateMapper.ScopeChanged
+      } else awaitingReceipt[event.id] = true
     }
   }
 
@@ -187,7 +206,9 @@ fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRout
             onToggle = onToggleHomework,
             onBack = { onNavigate(WearRoute.Home) },
           )
-          WearRoute.Grades -> GradesScreen(snapshot = snapshot, onBack = { onNavigate(WearRoute.Home) })
+          WearRoute.Grades -> if (showGrades) {
+            GradesScreen(snapshot = snapshot, onBack = { onNavigate(WearRoute.Home) })
+          } else LaunchedEffect(Unit) { onNavigate(WearRoute.Home) }
         }
       }
     }
@@ -195,17 +216,23 @@ fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRout
   }
 }
 
-/** L'ora per le decisioni della schermata: ogni [ClockTickMillis] fuori dall'ambient, a ogni aggiornamento in ambient. */
+/** Il timer breve vive solo nella Home visibile. L'orario si aggiorna al cambio di lezione. */
 @Composable
-private fun rememberNowMillis(ambient: FluidAmbientState): Long {
-  val tick = ambient.updateTick
+private fun rememberNowMillis(
+  ambient: FluidAmbientState, route: WearRoute, statuses: Map<String, FluidWearStatus>, archive: WatchArchive,
+): Long {
+  val owner = LocalLifecycleOwner.current
   val isAmbient = ambient.isAmbient
-  val now by produceState(System.currentTimeMillis(), tick, isAmbient) {
+  val now by produceState(System.currentTimeMillis(), ambient.updateTick, isAmbient, route, statuses, owner) {
     value = System.currentTimeMillis()
-    if (!isAmbient) {
+    if (isAmbient) return@produceState
+    owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
-        delay(ClockTickMillis)
         value = System.currentTimeMillis()
+        val boundary = if (route == WearRoute.Schedule) archive.snapshot(statuses, value).nextBoundaryMillis else null
+        val midnight = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val wait = if (route == WearRoute.Home) ClockTickMillis else minOf(boundary ?: midnight, midnight) - value
+        delay(wait.coerceAtLeast(1L))
       }
     }
   }
@@ -236,7 +263,7 @@ private fun AmbientScreen(snapshot: SchoolWearSnapshot, ambient: FluidAmbientSta
     ) {
       FluidGlassTimePill(backdrop = null)
       Spacer(Modifier.height(8.dp))
-      if (lesson != null) {
+      if (lesson != null && !lesson.isStale(nowMillis) && lesson.value != "—") {
         Text(
           text = WearStateMapper.lessonHeading(snapshot, nowMillis),
           style = MaterialTheme.typography.labelSmall,
@@ -251,7 +278,7 @@ private fun AmbientScreen(snapshot: SchoolWearSnapshot, ambient: FluidAmbientSta
           textAlign = TextAlign.Center,
         )
         Text(
-          text = if (lesson.isStale(nowMillis)) "—" else lesson.value,
+          text = lesson.value,
           style = MaterialTheme.typography.numeralSmall,
           color = Color.White,
           maxLines = 1,
@@ -289,7 +316,7 @@ private fun HomeScreen(
 ) {
   if (snapshot.isEmpty) {
     FluidWearList(title = "Classeviva") {
-      noticeItem("Apri l’app sul telefono per sincronizzare orario, compiti e voti.")
+      noticeItem(if (snapshot.signedOut) "Accedi nell’app sul telefono" else "Apri Classeviva sul telefono")
       updateItem(update, onUpdate)
       refreshItem(refreshing, onRefresh)
       autoUpdateItem(autoUpdate, onAutoUpdate)
@@ -312,12 +339,12 @@ private fun HomeScreen(
       item {
         FluidWearListRow(
           title = "Compiti e verifiche",
-          subtitle = WearStateMapper.tasksSubtitle(snapshot.tasks, snapshot.nextUp),
+          subtitle = WearStateMapper.tasksSubtitle(snapshot.tasks, snapshot.nextUp, snapshot.openTasksCount),
           onClick = { onNavigate(WearRoute.Tasks) },
           leading = { IconTile(Icons.Rounded.Checklist) },
         )
       }
-      item {
+      if (snapshot.showGrades) item {
         FluidWearListRow(
           title = "Voti e media",
           subtitle = WearStateMapper.gradesSubtitle(snapshot.grades, snapshot.average),
@@ -329,11 +356,12 @@ private fun HomeScreen(
         item {
           FluidWearListRow(
             title = board.title.ifBlank { "Bacheca" },
-            subtitle = WearStateMapper.noticeboardSubtitle(board, nowMillis),
+            subtitle = WearStateMapper.noticeboardSubtitle(board, nowMillis, snapshot.requests),
             leading = { IconTile(Icons.Rounded.Campaign) },
           )
         }
       }
+      WearStateMapper.updatedLabel(snapshot)?.let { noticeItem(it) }
       refreshItem(refreshing, onRefresh)
       autoUpdateItem(autoUpdate, onAutoUpdate)
     }
@@ -387,15 +415,14 @@ private fun HomeHeader(snapshot: SchoolWearSnapshot, nowMillis: Long) {
   ) {
     FluidGlassTimePill(backdrop = rememberEmptyGlassBackdrop())
     Spacer(Modifier.height(8.dp))
-    if (lesson == null) {
+    if (lesson == null || lesson.value == "—" || lesson.isStale(nowMillis)) {
       Text(
-        text = "Nessuna lezione",
+        text = if (snapshot.scheduleStale || lesson?.isStale(nowMillis) == true) "Orario da aggiornare" else "Nessuna lezione",
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       return@Column
     }
-    val stale = lesson.isStale(nowMillis)
     Text(
       text = WearStateMapper.lessonHeading(snapshot, nowMillis),
       style = MaterialTheme.typography.labelSmall,
@@ -410,10 +437,12 @@ private fun HomeHeader(snapshot: SchoolWearSnapshot, nowMillis: Long) {
       textAlign = TextAlign.Center,
     )
     Text(
-      text = lesson.value,
-      style = MaterialTheme.typography.numeralSmall,
-      color = if (stale) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-      maxLines = 1,
+      text = if (snapshot.schedule?.date == null) lesson.value
+        else if (WearStateMapper.lessonRing(snapshot, nowMillis)?.running == true) "Fino alle ${lesson.value}" else "Alle ${lesson.value}",
+      style = if (snapshot.schedule?.date == null) MaterialTheme.typography.numeralSmall else MaterialTheme.typography.titleMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+      textAlign = TextAlign.Center,
+      maxLines = 2,
     )
     WearStateMapper.statusDetail(lesson, nowMillis)?.let {
       Text(
@@ -464,7 +493,11 @@ private fun ScheduleScreen(snapshot: SchoolWearSnapshot, onBack: () -> Unit) {
   val lessons = schedule?.lessons.orEmpty().withIndex().toList()
   FluidWearList(title = schedule?.dayLabel ?: "Orario") {
     if (lessons.isEmpty()) {
-      noticeItem(if (schedule == null) "Orario non ancora sincronizzato" else "Nessuna lezione in programma")
+      noticeItem(when {
+        snapshot.scheduleStale -> "Orario da aggiornare"
+        schedule == null -> "Orario non ancora sincronizzato"
+        else -> "Nessuna lezione in programma"
+      })
     } else {
       items(lessons, key = { it.index }) { indexed ->
         val entry = indexed.value
@@ -490,18 +523,21 @@ private fun TasksScreen(
   onBack: () -> Unit,
 ) {
   val tasks = snapshot.tasks?.items.orEmpty()
+  val receipts = remember(deliveries, snapshot.tasks?.scope) {
+    WearStateMapper.homeworkDeliveries(deliveries, snapshot.tasks?.scope)
+  }
   FluidWearList(title = "Compiti") {
     if (tasks.isEmpty()) {
       noticeItem(if (snapshot.tasks == null) "Compiti non ancora sincronizzati" else "Niente in scadenza")
     } else {
-      items(tasks, key = { it.id }) { entry ->
-        val delivery = if (entry.canMarkDone) WearStateMapper.latestHomeworkDelivery(entry.id, deliveries) else null
+      items(tasks, key = { "${it.kind}-${it.canMarkDone}-${it.id}" }) { entry ->
+        val delivery = if (entry.canMarkDone) receipts[entry.id] else null
         val done = WearStateMapper.isHomeworkDone(entry, delivery, snapshot.tasksUpdatedAtMillis)
         val receipt = WearStateMapper.visibleReceipt(delivery, snapshot.tasksUpdatedAtMillis)
         FluidWearListRow(
           title = entry.title,
           subtitle = WearStateMapper.taskSubtitle(entry, receipt),
-          onClick = { onToggle(entry, done) }.takeIf { entry.canMarkDone },
+          onClick = { onToggle(entry, done) }.takeIf { entry.canMarkDone && snapshot.tasks?.scope != null },
           leading = { IconTile(taskIcon(entry.kind), highlighted = entry.kind != WearTaskKind.HOMEWORK) },
           trailing = {
             if (entry.canMarkDone) {
@@ -532,7 +568,7 @@ private fun taskIcon(kind: WearTaskKind): ImageVector = when (kind) {
 private fun GradesScreen(snapshot: SchoolWearSnapshot, onBack: () -> Unit) {
   val grades = snapshot.grades
   val entries = grades?.grades.orEmpty().withIndex().toList()
-  val average = WearStateMapper.formatAverage(grades?.overallAverage) ?: snapshot.average?.value
+  val average = WearStateMapper.formatAverage(grades?.overallAverage) ?: snapshot.average?.value?.takeUnless { it == "—" }
   FluidWearList(title = "Voti") {
     if (average != null) {
       item {

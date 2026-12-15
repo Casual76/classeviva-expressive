@@ -119,7 +119,9 @@ class WearStateMapperTest {
 
     val refused = delivery("e1", "hw-1", state = FluidWearDeliveryState.Refused, settledAt = 2_000)
     assertFalse(WearStateMapper.isHomeworkDone(entry, refused, payloadUpdatedAtMillis = 500))
-    assertEquals(FluidWearDeliveryState.Refused, WearStateMapper.visibleReceipt(refused, 3_000))
+    assertEquals(FluidWearDeliveryState.Refused, WearStateMapper.visibleReceipt(refused, 500))
+    assertNull(WearStateMapper.visibleReceipt(refused, 3_000))
+    assertNull(WearStateMapper.visibleReceipt(refused.copy(state = FluidWearDeliveryState.Expired), 3_000))
 
     val undo = delivery("e2", "hw-1", type = SchoolWearEvents.UndoHomeworkDone)
     assertFalse(WearStateMapper.isHomeworkDone(entry.copy(done = true), undo, payloadUpdatedAtMillis = 500))
@@ -241,7 +243,7 @@ class WearStateMapperTest {
     assertEquals("Niente in scadenza", WearStateMapper.tasksSubtitle(WearTasksPayload()))
     assertEquals("Non ancora sincronizzato", WearStateMapper.tasksSubtitle(null))
     assertEquals(
-      "Dom. · Storia",
+      "Domani · Storia",
       WearStateMapper.tasksSubtitle(null, status(SchoolWearKeys.NextUp, detail = "Storia", value = "Dom.")),
     )
     assertEquals("Non ancora sincronizzato", WearStateMapper.gradesSubtitle(null))
@@ -251,6 +253,7 @@ class WearStateMapperTest {
   @Test
   fun `la bacheca dice le non lette o Nessuna novita'`() {
     val board = status(SchoolWearKeys.Noticeboard, detail = "Uscita anticipata", value = "3")
+    assertEquals("1 non letta", WearStateMapper.noticeboardSubtitle(board.copy(value = "1", detail = null), 2_000))
     assertEquals("3 non lette · Uscita anticipata", WearStateMapper.noticeboardSubtitle(board, 2_000))
     assertEquals("Nessuna novità", WearStateMapper.noticeboardSubtitle(board.copy(value = "0", detail = null), 2_000))
     assertEquals(

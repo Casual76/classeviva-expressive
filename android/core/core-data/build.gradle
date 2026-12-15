@@ -38,6 +38,7 @@ dependencies {
   implementation project(":engine-update")
 
   implementation libs.androidx.core.ktx
+  implementation libs.room.runtime
   implementation libs.androidx.lifecycle.runtime.ktx
   implementation libs.hilt.android
   implementation libs.androidx.hilt.work

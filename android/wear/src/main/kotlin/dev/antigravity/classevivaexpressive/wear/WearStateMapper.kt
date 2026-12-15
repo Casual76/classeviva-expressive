@@ -2,7 +2,6 @@ package dev.antigravity.classevivaexpressive.wear
 
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearEvents
-import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradeEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradesPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
@@ -14,6 +13,12 @@ import dev.antigravity.fluidengine.wear.sync.FluidWearDelivery
 import dev.antigravity.fluidengine.wear.sync.FluidWearDeliveryState
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
 import java.util.Locale
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSyncPayload
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Tutto quello che il telefono ha pubblicato, letto una volta: le quattro chiavi sintetiche così come sono e le tre
@@ -29,11 +34,21 @@ data class SchoolWearSnapshot(
   /** Quando il telefono ha pubblicato [tasks] (il suo orologio): serve a capire se una ricevuta è già superata. */
   val tasksUpdatedAtMillis: Long? = null,
   val grades: WearGradesPayload? = null,
+  val signedOut: Boolean = false,
+  val showGrades: Boolean = true,
+  val requests: WearNoticeboardPayload? = null,
+  val toJustify: Int? = null,
+  val todayHomework: Int? = null,
+  val openTasksCount: Int? = null,
+  val updatedAtMillis: Long? = null,
+  val nextBoundaryMillis: Long? = null,
+  val scheduleStale: Boolean = false,
+  val sync: WearSyncPayload? = null,
 ) {
   /** Vero se il telefono non ha ancora pubblicato niente di utile. */
   val isEmpty: Boolean
     get() = lesson == null && average == null && nextUp == null && noticeboard == null &&
-      schedule == null && tasks == null && grades == null
+      schedule == null && tasks == null && grades == null && !scheduleStale && requests == null && toJustify == null
 
   companion object {
     val Empty: SchoolWearSnapshot = SchoolWearSnapshot()
@@ -58,31 +73,38 @@ data class LessonRing(
  */
 object WearStateMapper {
 
-  /** Gli eventi del polso che riguardano un compito (il `payload` è l'id del compito). */
+  /** Gli eventi del polso che riguardano un compito. */
   val HomeworkEventTypes: Set<String> = setOf(SchoolWearEvents.MarkHomeworkDone, SchoolWearEvents.UndoHomeworkDone)
 
   const val StaleText: String = "Non aggiornato"
   const val QueuedText: String = "In coda…"
 
-  fun snapshot(statuses: Map<String, FluidWearStatus>): SchoolWearSnapshot {
-    val tasksStatus = statuses[SchoolWearKeys.OpenTasks]
-    return SchoolWearSnapshot(
-      lesson = statuses[SchoolWearKeys.Lesson],
-      average = statuses[SchoolWearKeys.Average],
-      nextUp = statuses[SchoolWearKeys.NextUp],
-      noticeboard = statuses[SchoolWearKeys.Noticeboard],
-      schedule = SchoolWearCodec.decodeSchedule(statuses[SchoolWearKeys.TodaySchedule]?.detail),
-      tasks = SchoolWearCodec.decodeTasks(tasksStatus?.detail),
-      tasksUpdatedAtMillis = tasksStatus?.updatedAtMillis,
-      grades = SchoolWearCodec.decodeGrades(statuses[SchoolWearKeys.RecentGrades]?.detail),
-    )
-  }
+  fun snapshot(statuses: Map<String, FluidWearStatus>, now: Long = System.currentTimeMillis()): SchoolWearSnapshot =
+    WatchSnapshotDecoder().snapshot(statuses, now)
 
-  // --- Ricevute dei compiti ---
+  fun updatedLabel(snapshot: SchoolWearSnapshot, zone: ZoneId = ZoneId.systemDefault()): String? =
+    snapshot.updatedAtMillis?.let { "Aggiornato alle " + ClockFormat.format(Instant.ofEpochMilli(it).atZone(zone)) }
 
-  /** L'ultimo evento del polso per il compito [homeworkId] (la coda è nell'ordine in cui gli eventi sono stati salvati). */
-  fun latestHomeworkDelivery(homeworkId: String, deliveries: List<FluidWearDelivery>): FluidWearDelivery? =
-    deliveries.lastOrNull { it.event.type in HomeworkEventTypes && it.event.payload == homeworkId }
+  private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ITALIAN)
+
+  /** Indicizza la coda una volta per modifica, indipendentemente dal numero di righe visibili. */
+  fun homeworkDeliveries(deliveries: List<FluidWearDelivery>, scope: WearScope?): Map<String, FluidWearDelivery> =
+    buildMap {
+      for (delivery in deliveries) {
+        val event = delivery.event
+        if (event.type !in HomeworkEventTypes) continue
+        if (scope == null) {
+          put(event.payload, delivery)
+        } else {
+          val change = SchoolWearCodec.decodeChange(event.payload) ?: continue
+          if (change.scope == scope) put(change.homeworkId, delivery)
+        }
+      }
+    }
+
+  fun latestHomeworkDelivery(
+    homeworkId: String, deliveries: List<FluidWearDelivery>, scope: WearScope? = null,
+  ): FluidWearDelivery? = homeworkDeliveries(deliveries, scope)[homeworkId]
 
   /**
    * Lo stato di consegna dell'ultimo tocco sul compito [homeworkId]: `null` se non è mai stato toccato dal polso,
@@ -92,12 +114,12 @@ object WearStateMapper {
     latestHomeworkDelivery(homeworkId, deliveries)?.state
 
   /**
-   * La ricevuta da mostrare sotto il compito. Una «Registrato» sparisce quando il telefono ha già ripubblicato i compiti
-   * dopo averla data ([payloadUpdatedAtMillis] più nuovo della chiusura): da lì in poi parla il dato del telefono.
+   * Le ricevute chiuse spariscono quando il telefono ha già ripubblicato i compiti
+   * dopo la chiusura. Da lì in poi vale il dato del telefono.
    */
   fun visibleReceipt(delivery: FluidWearDelivery?, payloadUpdatedAtMillis: Long?): FluidWearDeliveryState? {
     delivery ?: return null
-    if (delivery.state == FluidWearDeliveryState.Registered && isSuperseded(delivery, payloadUpdatedAtMillis)) return null
+    if (delivery.state != FluidWearDeliveryState.Queued && isSuperseded(delivery, payloadUpdatedAtMillis)) return null
     return delivery.state
   }
 
@@ -137,6 +159,23 @@ object WearStateMapper {
     FluidWearDeliveryState.Expired -> "Richiesta scaduta"
   }
 
+  const val ScopeChanged = "Non applicato. Account o anno diverso sul telefono"
+
+  fun refreshLabel(delivery: FluidWearDelivery, sync: WearSyncPayload?, statuses: Map<String, FluidWearStatus>): String {
+    if (sync?.requestId == delivery.event.id) {
+      if (sync.signedOut) return "Accedi nell’app sul telefono"
+      if (sync.versions.isNotEmpty() && sync.versions.all { (key, time) ->
+          (statuses[key]?.updatedAtMillis ?: Long.MIN_VALUE) >= time
+        }) return "Dati aggiornati"
+    }
+    return when (delivery.state) {
+      FluidWearDeliveryState.Queued -> "Richiesta in coda"
+      FluidWearDeliveryState.Registered -> "Richiesta ricevuta dal telefono"
+      FluidWearDeliveryState.Refused -> "Aggiornamento non riuscito"
+      FluidWearDeliveryState.Expired -> "Richiesta scaduta"
+    }
+  }
+
   private fun isSuperseded(delivery: FluidWearDelivery, payloadUpdatedAtMillis: Long?): Boolean {
     val closedAt = delivery.settledAtMillis ?: return false
     return payloadUpdatedAtMillis != null && payloadUpdatedAtMillis > closedAt
@@ -148,7 +187,7 @@ object WearStateMapper {
   fun lessonRing(snapshot: SchoolWearSnapshot, nowMillis: Long): LessonRing? {
     val start = snapshot.schedule?.currentLessonStartMillis
     val end = snapshot.schedule?.currentLessonEndMillis
-    if (start != null && end != null && end > start && nowMillis in start..end) {
+    if (start != null && end != null && end > start && nowMillis in start until end) {
       return LessonRing(durationMs = end - start, startMillis = start)
     }
     val lesson = snapshot.lesson ?: return null
@@ -163,7 +202,7 @@ object WearStateMapper {
 
   /** «Adesso» se c'è una lezione in corso, altrimenti «Prossima». */
   fun lessonHeading(snapshot: SchoolWearSnapshot, nowMillis: Long): String =
-    if (snapshot.schedule?.lessons?.any { it.live } == true || lessonRing(snapshot, nowMillis)?.running == true) {
+    if (lessonRing(snapshot, nowMillis)?.running == true) {
       "Adesso"
     } else {
       "Prossima"
@@ -184,15 +223,17 @@ object WearStateMapper {
     return if (count == 0) "Nessuna lezione" else plural(count, "lezione", "lezioni")
   }
 
-  fun tasksSubtitle(tasks: WearTasksPayload?, nextUp: FluidWearStatus? = null): String {
+  fun tasksSubtitle(tasks: WearTasksPayload?, nextUp: FluidWearStatus? = null, count: Int? = null): String {
     if (tasks == null) {
-      return nextUp?.let { listOfNotNull(it.value.takeIf(String::isNotBlank), it.detail).joinToString(" · ") }
+      return nextUp?.let { listOfNotNull(dueValue(it.value).takeIf(String::isNotBlank), it.detail).joinToString(" · ") }
         ?.takeIf(String::isNotBlank) ?: "Non ancora sincronizzato"
     }
     val open = tasks.items.filterNot { it.done }
-    val homework = open.count { it.kind == WearTaskKind.HOMEWORK }
-    val assessments = open.count { it.kind == WearTaskKind.ASSESSMENT }
-    val events = open.count { it.kind == WearTaskKind.EVENT }
+    val totals = tasks.counts.takeIf { it.isNotEmpty() }
+    if (totals == null && count != null && count > open.size) return "$count in scadenza"
+    val homework = totals?.sumOf { it.homework } ?: open.count { it.kind == WearTaskKind.HOMEWORK }
+    val assessments = totals?.sumOf { it.assessments } ?: open.count { it.kind == WearTaskKind.ASSESSMENT }
+    val events = totals?.sumOf { it.events } ?: open.count { it.kind == WearTaskKind.EVENT }
     val parts = buildList {
       if (homework > 0) add(plural(homework, "compito", "compiti"))
       if (assessments > 0) add(plural(assessments, "verifica", "verifiche"))
@@ -202,7 +243,7 @@ object WearStateMapper {
   }
 
   fun gradesSubtitle(grades: WearGradesPayload?, average: FluidWearStatus? = null): String {
-    val avg = formatAverage(grades?.overallAverage) ?: average?.value?.takeIf(String::isNotBlank)
+    val avg = formatAverage(grades?.overallAverage) ?: average?.value?.takeIf { it.isNotBlank() && it != "—" }
     val count = grades?.grades?.size
     val parts = listOfNotNull(
       avg?.let { "Media $it" },
@@ -211,24 +252,34 @@ object WearStateMapper {
     return if (parts.isEmpty()) "Non ancora sincronizzato" else parts.joinToString(" · ")
   }
 
-  fun noticeboardSubtitle(noticeboard: FluidWearStatus, nowMillis: Long): String {
+  fun noticeboardSubtitle(
+    noticeboard: FluidWearStatus, nowMillis: Long, requests: WearNoticeboardPayload? = null,
+  ): String {
     if (noticeboard.isStale(nowMillis)) return StaleText
-    val unread = noticeboard.value.takeIf { it.isNotBlank() && it != "0" && it != "—" }?.let { "$it non lette" }
+    if (requests != null && (requests.signatures > 0 || requests.joins > 0)) {
+      return listOfNotNull(
+        requests.signatures.takeIf { it > 0 }?.let { plural(it, "firma", "firme") },
+        requests.joins.takeIf { it > 0 }?.let { plural(it, "adesione", "adesioni") },
+        requests.unread.takeIf { it > 0 }?.let { plural(it, "non letta", "non lette") },
+      ).joinToString(" · ")
+    }
+    val unread = noticeboard.value.takeIf { it.isNotBlank() && it != "0" && it != "—" }?.let { if (it == "1") "1 non letta" else "$it non lette" }
     return listOfNotNull(unread, noticeboard.detail).joinToString(" · ").ifBlank { "Nessuna novità" }
   }
 
   // --- Righe delle liste ---
 
   fun lessonSubtitle(entry: WearLessonEntry): String =
-    listOfNotNull("${entry.startTime}–${entry.endTime}", entry.room?.takeIf(String::isNotBlank)).joinToString(" · ")
+    listOfNotNull("${entry.startTime}–${entry.endTime}", entry.room?.takeIf(String::isNotBlank),
+      "Orario tipo".takeIf { entry.fromTemplate }).joinToString(" · ")
 
   fun taskSubtitle(entry: WearTaskEntry, receipt: FluidWearDeliveryState?): String {
     val lead = receiptLabel(receipt) ?: entry.subject?.takeIf(String::isNotBlank) ?: kindLabel(entry.kind)
-    return listOfNotNull(lead, entry.dueDate.takeIf(String::isNotBlank)).joinToString(" · ")
+    return listOfNotNull(lead, entry.dueDate.takeIf(String::isNotBlank)?.let { relativeDate(it) }).joinToString(" · ")
   }
 
   fun gradeSubtitle(entry: WearGradeEntry): String =
-    listOfNotNull(entry.date.takeIf(String::isNotBlank), entry.type?.takeIf(String::isNotBlank)).joinToString(" · ")
+    listOfNotNull(entry.date.takeIf(String::isNotBlank)?.let { relativeDate(it) }, entry.type?.takeIf(String::isNotBlank)).joinToString(" · ")
 
   fun kindLabel(kind: WearTaskKind): String = when (kind) {
     WearTaskKind.HOMEWORK -> "Compito"

@@ -15,13 +15,6 @@
 # Kotlinx Serialization: i payload del protocollo condiviso (core-domain, SchoolWearProtocol.kt).
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault
 -keep class dev.antigravity.classevivaexpressive.core.domain.wear.** { *; }
--keepclassmembers class dev.antigravity.classevivaexpressive.** {
-  kotlinx.serialization.KSerializer serializer(...);
-}
--keepclassmembers class dev.antigravity.classevivaexpressive.**$Companion {
-  kotlinx.serialization.KSerializer serializer(...);
-}
--keep,includedescriptorclasses class dev.antigravity.classevivaexpressive.**$$serializer { *; }
 
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**

@@ -16,6 +16,7 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearUris
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -155,6 +156,18 @@ class SchoolWearSnapshotMapperTest {
   }
 
   @Test
+  fun registerWithinTenMinutesDoesNotDuplicateTheTemplate() {
+    val signed = Lesson(id = "s", subject = "STORIA", date = thursday.toString(), time = "08:05", durationMinutes = 55)
+    val windows = SchoolWearSnapshotMapper.todayWindows(input(thursday.atTime(8, 10), lessons = listOf(signed)))
+    assertEquals(listOf("STORIA", "MATEMATICA"), windows.map { it.subject })
+  }
+
+  @Test
+  fun summerBreakDoesNotRepeatTheTemplate() {
+    assertEquals("—", SchoolWearSnapshotMapper.lesson(input(LocalDate.of(2027, 7, 1).atTime(8, 30))).value)
+  }
+
+  @Test
   fun beforeSchoolTheNextLessonTodayShowsItsStartTime() {
     val status = SchoolWearSnapshotMapper.lesson(input(thursday.atTime(7, 30)))
 
@@ -270,7 +283,7 @@ class SchoolWearSnapshotMapperTest {
     assertEquals("Voti", status.title)
     assertEquals(SchoolWearSnapshotMapper.MaxGrades, payload.grades.size)
     assertEquals("2026-11-20", payload.grades.first().date)
-    assertEquals("Trimestre", payload.periodLabel)
+    assertEquals("Anno scolastico", payload.periodLabel)
     assertEquals(overallGradeAverage(grades)!!, payload.overallAverage!!, 1e-9)
     assertEquals(SchoolWearSnapshotMapper.formatAverage(overallGradeAverage(grades)!!), status.value)
   }
@@ -333,7 +346,7 @@ class SchoolWearSnapshotMapperTest {
     val status = SchoolWearSnapshotMapper.nextUp(input(thursday.atTime(10, 0), homeworks = homeworks, agenda = agenda))
 
     assertEquals("Verifica", status.title)
-    assertEquals("Dom", status.value)
+    assertEquals("Domani", status.value)
     assertEquals("Fisica · Verifica di fisica", status.detail)
     assertEquals(SchoolWearUris.Tasks, status.openUri)
     assertEquals(millis(thursday.plusDays(2).atStartOfDay()), status.staleAfterMillis)
@@ -411,7 +424,7 @@ class SchoolWearSnapshotMapperTest {
         communications = (0 until 150).map { communication("c$it", read = false) },
       ),
     )
-    val richKeys = setOf(SchoolWearKeys.TodaySchedule, SchoolWearKeys.OpenTasks, SchoolWearKeys.RecentGrades)
+    val richKeys = setOf(SchoolWearKeys.TodaySchedule, SchoolWearKeys.OpenTasks, SchoolWearKeys.RecentGrades, SchoolWearKeys.Requests)
     for (input in inputs) {
       val statuses = SchoolWearSnapshotMapper.map(input)
       assertEquals(SchoolWearKeys.All, statuses.map { it.key })
@@ -427,7 +440,7 @@ class SchoolWearSnapshotMapperTest {
     }
     val busy = SchoolWearSnapshotMapper.map(inputs.last())
     assertEquals("99+", busy.byKey(SchoolWearKeys.Noticeboard).value)
-    assertEquals("99+", busy.byKey(SchoolWearKeys.OpenTasks).value)
+    assertEquals("200", busy.byKey(SchoolWearKeys.OpenTasks).value)
   }
 
   @Test
@@ -442,6 +455,55 @@ class SchoolWearSnapshotMapperTest {
     val long = SchoolWearSnapshotMapper.clean("x".repeat(200), 80)
     assertEquals(80, long.length)
     assertTrue(long.endsWith("…"))
+  }
+
+  @Test fun scheduleIncludesDatesSourceAndNextDayButOmitsHolidays() {
+    val now = thursday.atTime(8, 25)
+    val raw = SchoolWearSnapshotMapper.todaySchedule(input(now))
+    val day = SchoolWearCodec.decodeSchedule(raw.detail)!!
+    assertEquals("2026-12-10", day.date)
+    assertTrue(day.lessons.all { it.fromTemplate })
+    assertEquals("2026-12-11", day.following.single().date)
+    val closed = agendaItem("e", thursday, AgendaCategory.EVENT, "Sospensione delle lezioni")
+    assertTrue(SchoolWearSnapshotMapper.todayWindows(input(now, agenda = listOf(closed))).isEmpty())
+    val christmas = LocalDate.of(2026, 12, 25).atTime(8, 0)
+    assertTrue(SchoolWearSnapshotMapper.todayWindows(input(christmas)).isEmpty())
+    val ended = Period("q", 1, "", "", false, "2026-09-10", "2026-12-09")
+    assertTrue(SchoolWearSnapshotMapper.todayWindows(input(now, periods = listOf(ended))).isEmpty())
+  }
+
+  @Test fun personalAndRecategorizedHomeworkMatchTheAgenda() {
+    val work = homework("a", thursday)
+    val changed = agendaItem("homework-a", thursday, AgendaCategory.ASSESSMENT, "Interrogazione")
+    val personal = agendaItem("b", thursday, AgendaCategory.HOMEWORK, "Tema")
+    val raw = SchoolWearSnapshotMapper.openTasks(input(thursday.atTime(9, 0), homeworks = listOf(work), agenda = listOf(changed, personal)))
+    val tasks = SchoolWearCodec.decodeTasks(raw.detail)!!
+    assertEquals(listOf(WearTaskKind.ASSESSMENT, WearTaskKind.HOMEWORK), tasks.items.map { it.kind })
+    assertEquals("homework-a", tasks.nextAssessment?.id)
+    assertTrue(tasks.items.none { it.canMarkDone })
+    assertEquals(1, tasks.counts.single().totalHomework)
+  }
+
+  @Test fun mostRecentTickStaysUndoableBeyondFifteenAndTotalsAreExact() {
+    val work = (1..25).map { homework("h$it", thursday, done = it in 23..25) }
+    val raw = SchoolWearSnapshotMapper.openTasks(input(thursday.atTime(9, 0), homeworks = work).copy(lastCompletedId = "h25"))
+    val tasks = SchoolWearCodec.decodeTasks(raw.detail)!!
+    assertEquals(15, tasks.items.size)
+    assertTrue(tasks.items.last().done && tasks.items.last().canMarkDone)
+    assertEquals("h25", tasks.items.last().id)
+    assertEquals("22", raw.value)
+    assertEquals(22, tasks.counts.single().homework)
+    assertEquals(25, tasks.counts.single().totalHomework)
+  }
+
+  @Test fun readNoticeMayStillNeedSignatureAndJoin() {
+    val notice = communication("a", read = true).copy(needsAck = true, signReply = NoticeboardReply.PENDING, needsJoin = true)
+    val raw = SchoolWearSnapshotMapper.requests(input(thursday.atTime(10, 0), communications = listOf(notice)))
+    val board = SchoolWearCodec.decodeNoticeboard(raw.detail)!!
+    assertEquals(0, board.unread)
+    assertEquals(1, board.signatures)
+    assertEquals(1, board.joins)
+    assertEquals(listOf(notice.title), board.pendingTitles)
   }
 
   private fun <T : Any> assertNotNullAndGet(value: T?): T {

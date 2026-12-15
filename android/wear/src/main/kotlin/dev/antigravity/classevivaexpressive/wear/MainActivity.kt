@@ -3,7 +3,6 @@ package dev.antigravity.classevivaexpressive.wear
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -68,7 +67,6 @@ class MainActivity : ComponentActivity() {
 
   /** Le notifiche dell'aggiornamento (Wear OS 4+ le chiede): una volta sola, alla prima apertura. */
   private fun askNotificationPermissionOnce() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
     val prefs = getSharedPreferences(PrefsName, MODE_PRIVATE)
     if (prefs.getBoolean(KeyAskedNotifications, false)) return

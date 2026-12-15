@@ -1,6 +1,9 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
 import android.content.Context
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearHomeworkChange
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
+import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
 import dev.antigravity.classevivaexpressive.core.data.preview.privateAccountPathPart
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
@@ -75,6 +78,7 @@ class HomeworkCompletionRepositoryTest {
   private val overrides = mockk<AgendaCategoryOverrideDao>()
   private val attachmentCache = mockk<AttachmentCacheDao>()
   private val sync = mockk<SchoolSyncCoordinator>()
+  private val templates = mockk<TimetableTemplateStore>()
   private val timetable = mockk<PredictiveTimetableUseCase>()
 
   /** DAO in memoria con la stessa chiave primaria (studentId, schoolYearId, homeworkId) della tabella. */
@@ -139,10 +143,56 @@ class HomeworkCompletionRepositoryTest {
     homeworkCompletionDao = completions,
     absenceDao = absences, communicationDao = communications, attachmentCacheDao = attachmentCache, materialDao = mockk(),
     documentDao = documents, syncCoordinator = sync, downloadManager = mockk(), sessionStore = store,
-    schoolYearStore = schoolYears, timetableTemplateStore = mockk(), capabilityResolver = mockk(),
+    schoolYearStore = schoolYears, timetableTemplateStore = templates, capabilityResolver = mockk(),
     predictiveTimetableUseCase = timetable, externalDashboardInvalidators = invalidators, context = context,
     reminderRefresher = SchoolReminderRefresher.NoOp, userLocalSync = recorder,
   )
+
+  @Test
+  fun watchUsesCurrentYearEvenWhenBrowsingHistoryAndCountsOnlyJustifiableAbsences() = runTest {
+    every { schoolYears.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2025, 2026))
+    every { templates.observeTemplate(currentYear.id) } returns flowOf(TimetableTemplate())
+    every { absences.observeByYear("student-1", currentYear.id) } returns flowOf(
+      listOf(false to true, true to true, false to false).map { (justifiedValue, allowed) ->
+        mockk { every { justified } returns justifiedValue; every { canJustify } returns allowed }
+      },
+    )
+    val data = repository().observeWearData("student-1", currentYear).first()
+    assertEquals(homeworks, data.homeworks)
+    assertEquals(1, data.toJustify)
+    assertEquals(2, data.agenda.size)
+  }
+
+  @Test
+  fun offlineTicksCannotCrossAccountsOrYearsAndReversedDeliverySurvivesRestart() = runTest {
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    coEvery { schoolYears.selectedSchoolYear() } returns SchoolYearRef(2025, 2026)
+    val journal = mutableMapOf<String, SnapshotCacheEntity>()
+    coEvery { cache.getByKey(any()) } answers { journal[firstArg<String>()] }
+    coEvery { cache.upsert(any()) } answers {
+      val row = firstArg<SnapshotCacheEntity>()
+      journal[row.cacheKey] = row
+    }
+    val rawKey = yearScopedCacheKey("student-1", HomeworkSection, currentYear)
+    journal[rawKey] = SnapshotCacheEntity(rawKey, Json.encodeToString(homeworks), 1L)
+    val recorder = RecordingRecorder()
+    val scope = WearScope("student-1", currentYear.id)
+    val tick = WearHomeworkChange(scope, "hw-open", 101)
+    suspend fun apply(change: WearHomeworkChange, id: String, done: Boolean) =
+      repository(recorder).saveWearHomework(change, id, done) { it() }
+    assertFalse(apply(tick.copy(scope = scope.copy(studentId = "student-2")), "foreign", true))
+    assertFalse(apply(tick.copy(scope = scope.copy(schoolYearId = "2025-2026")), "old", true))
+    assertFalse(apply(tick.copy(homeworkId = "missing"), "missing", true))
+    assertTrue(completionRows.value.isEmpty())
+    assertTrue(apply(tick.copy(revision = 102), "undo", false))
+    assertFalse(apply(tick, "done", true))
+    assertTrue(apply(tick.copy(revision = 102), "undo", false))
+    assertEquals(1, recorder.saved.size)
+    val row = completionRows.value.values.single()
+    assertFalse(row.done)
+    assertEquals(currentYear.id, row.schoolYearId)
+    assertEquals("undo", journal.values.single { it.cacheKey != rawKey }.payload)
+  }
 
   // --- applyHomeworkCompletions (pura) -------------------------------------------------------------
 

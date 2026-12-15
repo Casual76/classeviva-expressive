@@ -16,8 +16,8 @@ import kotlinx.coroutines.ensureActive
  * suoi test girano sulla JVM senza Play services.
  */
 interface WearStatusTransport {
-  suspend fun publish(status: FluidWearStatus)
-  suspend fun withdraw(key: String)
+  suspend fun publish(status: FluidWearStatus): Boolean
+  suspend fun withdraw(key: String): Boolean
 }
 
 /**
@@ -30,19 +30,15 @@ interface WearStatusTransport {
 class PlayServicesWearTransport(context: Context) : WearStatusTransport {
   private val appContext = context.applicationContext
 
-  private val layer: FluidWearDataLayer? by lazy {
-    runCatching {
-      FluidWearDataLayer(Wearable.getDataClient(appContext), FluidWearSync.get(appContext, FluidWearRole.Phone))
-    }.onFailure { Log.w(Tag, "Data Layer non disponibile: ${it.javaClass.simpleName}") }.getOrNull()
+  private val layer by lazy {
+    FluidWearDataLayer(Wearable.getDataClient(appContext), FluidWearSync.get(appContext, FluidWearRole.Phone))
   }
 
-  override suspend fun publish(status: FluidWearStatus) {
-    absorbWearErrors(onError = ::logFailure) { layer?.publish(status) }
-  }
+  override suspend fun publish(status: FluidWearStatus): Boolean =
+    absorbWearErrors(onError = ::logFailure) { layer.publish(status) }
 
-  override suspend fun withdraw(key: String) {
-    absorbWearErrors(onError = ::logFailure) { layer?.withdraw(key) }
-  }
+  override suspend fun withdraw(key: String): Boolean =
+    absorbWearErrors(onError = ::logFailure) { layer.withdraw(key) }
 
   private fun logFailure(error: Throwable) {
     // Solo il tipo: il messaggio di Play services puo' contenere il percorso (e quindi la chiave).

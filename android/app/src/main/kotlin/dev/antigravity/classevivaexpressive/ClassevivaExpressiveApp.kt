@@ -166,7 +166,7 @@ open class ClassevivaExpressiveApp : Application(), Configuration.Provider, Flui
     startupEntryPoint.widgetAppearanceWatcher().start(applicationScope)
     // Ponte Wear OS: pubblica lezione, media, scadenze e bacheca per Tile e complicazioni; ritira
     // tutto all'uscita. Senza Play services o senza orologio non fa niente (errori assorbiti).
-    startupEntryPoint.schoolWearPublisher().start(applicationScope)
+    applicationScope.launch(Dispatchers.IO) { startupEntryPoint.schoolWearPublisher().start(applicationScope) }
     // Segue un download dell'orologio finito ad app chiusa e chiede all'orologio la sua versione.
     startupEntryPoint.watchDeliveryPhone().start()
     registerFeedbackDiagnosticsSection()

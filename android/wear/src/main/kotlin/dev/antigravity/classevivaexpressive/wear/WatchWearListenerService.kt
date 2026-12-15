@@ -6,7 +6,7 @@ import dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchInstallerHo
 import dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchSelfInstaller
 import dev.antigravity.fluidengine.wear.sync.FluidWearListenerService
 import dev.antigravity.fluidengine.wear.sync.FluidWearRole
-import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
+import com.google.android.gms.wearable.DataEventBuffer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,12 +28,9 @@ class WatchWearListenerService : FluidWearListenerService() {
   private val installer: WatchSelfInstaller?
     get() = (application as? WatchInstallerHost)?.watchInstaller
 
-  override suspend fun onStatusChanged(status: FluidWearStatus) {
-    WatchSurfaces.refresh(this)
-  }
-
-  override suspend fun onStatusRemoved(key: String) {
-    WatchSurfaces.refresh(this)
+  override fun onDataChanged(dataEvents: DataEventBuffer) {
+    // Un solo salvataggio e un solo ridisegno per blocco, inclusi i ritiri.
+    runBlocking { WatchBridge(this@WatchWearListenerService).accept(dataEvents) }
   }
 
   override fun onMessageReceived(event: MessageEvent) {

@@ -4,8 +4,8 @@ import android.content.ComponentName
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.tiles.RequestBuilders
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
-import dev.antigravity.fluidengine.wear.sync.FluidWearRole
-import dev.antigravity.fluidengine.wear.sync.FluidWearSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.antigravity.fluidengine.wear.tiles.FluidTileAction
 import dev.antigravity.fluidengine.wear.tiles.FluidTileContent
 import dev.antigravity.fluidengine.wear.tiles.FluidTileService
@@ -27,11 +27,42 @@ abstract class SchoolStatusTileService(
   override suspend fun content(request: RequestBuilders.TileRequest): FluidTileContent {
     val activity = ComponentName(this, MainActivity::class.java)
     val action = FluidTileAction(label = OpenLabel, launch = activity, id = "$key-open")
-    val sync = FluidWearSync.get(this, FluidWearRole.Watch)
-    val status = sync.statuses.get(key)
-      ?: return waiting.copy(action = action, onClick = launchAction(activity, route))
+    val now = System.currentTimeMillis()
+    val snapshot = withContext(Dispatchers.IO) {
+      val archive = WatchArchive.get(this@SchoolStatusTileService)
+      archive.snapshot(archive.sync.statuses.statuses.value, now)
+    }
+    val lesson = key == SchoolWearKeys.Lesson
+    val status = (if (lesson) snapshot.lesson else snapshot.nextUp)
+      ?: return waiting.copy(
+        action = action, onClick = launchAction(activity, route),
+        detail = when {
+          snapshot.signedOut -> "Accedi nell’app sul telefono"
+          lesson && snapshot.scheduleStale -> "Orario da aggiornare"
+          lesson && snapshot.schedule != null -> "Nessuna lezione"
+          !lesson && snapshot.tasks != null -> "Niente in scadenza"
+          else -> WaitingDetail
+        },
+      )
     val target = WearRoute.parse(status.openUri) ?: route
-    return FluidTileContent.of(status, sync.now(), action, onClick = launchAction(activity, target))
+    val display = if (lesson && snapshot.schedule?.date != null) {
+      val schedule = snapshot.schedule
+      val day = schedule.dayLabel.takeUnless { it == "Oggi" }
+      val label = when {
+        schedule.currentLessonEndMillis != null -> "Fino alle"
+        day != null -> "$day alle"
+        else -> "Alle"
+      }
+      // Il carattere numerale di Fluid tronca HH:mm nel disco da 192 dp. Due spazi
+      // fini attivano il carattere compatto anche per le ore con minuti diversi da zero.
+      val detail = day?.let { status.detail?.removePrefix(it)?.removePrefix(" · ") } ?: status.detail
+      status.copy(
+        title = label,
+        value = "\u2009${status.value}\u2009",
+        detail = listOfNotNull(status.title, detail?.takeIf(String::isNotEmpty)).joinToString(" · "),
+      )
+    } else status
+    return FluidTileContent.of(display, now, action, onClick = launchAction(activity, target))
   }
 
   companion object {

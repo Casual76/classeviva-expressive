@@ -10,9 +10,11 @@ import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
 import dev.antigravity.fluidengine.wear.sync.FluidWearFormat
 import dev.antigravity.fluidengine.wear.sync.FluidWearPaths
-import dev.antigravity.fluidengine.wear.sync.FluidWearRole
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
 import dev.antigravity.fluidengine.wear.sync.FluidWearSync
 import dev.antigravity.fluidengine.wear.tiles.FluidStatusComplicationService
@@ -23,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +45,7 @@ class SchoolWearComplicationsTest {
 
   private val app = RuntimeEnvironment.getApplication()
   private val resources = app.resources
-  private val sync: FluidWearSync get() = FluidWearSync.get(app, FluidWearRole.Watch)
+  private val sync: FluidWearSync get() = WatchArchive.get(app).sync
 
   @Before
   fun clearStatuses() {
@@ -143,7 +146,7 @@ class SchoolWearComplicationsTest {
     assertEquals("8,3", short.text.read())
     assertEquals("Media", short.title?.read())
     val long = service.getPreviewData(ComplicationType.LONG_TEXT) as LongTextComplicationData
-    assertEquals("8,3 · Primo periodo", long.text.read())
+    assertEquals("8,3 · 12 voti", long.text.read())
     val ranged = service.getPreviewData(ComplicationType.RANGED_VALUE) as RangedValueComplicationData
     assertEquals(0.83f, ranged.value, 0.0001f)
     assertNull(service.getPreviewData(ComplicationType.SMALL_IMAGE))
@@ -155,6 +158,47 @@ class SchoolWearComplicationsTest {
     for (type in listOf(ComplicationType.SHORT_TEXT, ComplicationType.LONG_TEXT, ComplicationType.RANGED_VALUE)) {
       assertEquals(type, service.getPreviewData(type)?.type)
     }
+  }
+
+  @Test fun datedLessonHasAnExpiryAndTheLongTextMentionsTheTimeOnlyOnce() {
+    val now = java.time.ZonedDateTime.now()
+    val start = now.toLocalTime().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+    val end = start.plusMinutes(2)
+    val date = if (end < start) now.toLocalDate().plusDays(1) else now.toLocalDate()
+    val first = if (end < start) "00:00" else start.toString()
+    val last = if (end < start) "01:00" else end.toString()
+    val payload = WearSchedulePayload("Oggi", listOf(WearLessonEntry(first, last, "Arte", "3")), date = date.toString())
+    publish(FluidWearStatus(SchoolWearKeys.TodaySchedule, "", "", SchoolWearCodec.encodeSchedule(payload),
+      updatedAtMillis = now.toInstant().toEpochMilli()))
+    val service = service(LessonComplicationService::class.java)
+    val long = service.request(ComplicationType.LONG_TEXT) as LongTextComplicationData
+    val time = if (end < start) first else last
+    assertEquals(1, Regex(time).findAll(long.text.read()).count())
+    assertEquals(date.atTime(java.time.LocalTime.parse(time)).atZone(now.zone).toInstant(), long.validTimeRange.endDateTimeMillis)
+    assertNotNull(long.tapAction)
+  }
+
+  @Test fun rangedAlwaysHasATapAndHidingGradesAlsoHidesComplication() {
+    val service = service(LessonComplicationService::class.java)
+    val empty = service.request(ComplicationType.RANGED_VALUE) as RangedValueComplicationData
+    assertNotNull(empty.tapAction)
+    assertEquals(0f, empty.value, 0f)
+    publish(lesson(System.currentTimeMillis()).copy(progress = null))
+    val upcoming = service.request(ComplicationType.RANGED_VALUE) as RangedValueComplicationData
+    assertNotNull(upcoming.tapAction)
+    assertEquals(0f, upcoming.value, 0f)
+    val archive = WatchArchive.get(app)
+    val average = service(AverageComplicationService::class.java)
+    publish(AverageComplicationService.PreviewStatus)
+    try {
+      archive.setShowGrades(false)
+      assertTrue(average.request(ComplicationType.SHORT_TEXT) is NoDataComplicationData)
+      assertNull(archive.snapshot(sync.statuses.statuses.value, sync.now()).average)
+      assertFalse(WatchArchive(dev.antigravity.fluidengine.wear.sync.FluidWearMemoryStore(), app).showGrades.value)
+    } finally {
+      archive.setShowGrades(true)
+    }
+    assertTrue(average.request(ComplicationType.SHORT_TEXT) is ShortTextComplicationData)
   }
 
   private fun assertOpens(intent: PendingIntent?, route: WearRoute) {

@@ -8,3 +8,7 @@ plugins {
   alias(libs.plugins.ksp) apply false
   alias(libs.plugins.hilt) apply false
 }
+
+// Un'unica versione. Il telefono usa il progressivo 01–49, l'orologio 51–99.
+ext.phoneVersionCode = 2026120801
+ext.phoneVersionName = "8.0.0-beta.1"

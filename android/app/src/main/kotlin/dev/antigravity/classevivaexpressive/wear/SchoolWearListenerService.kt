@@ -1,6 +1,9 @@
 package dev.antigravity.classevivaexpressive.wear
 
+import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.MessageEvent
+import dev.antigravity.fluidengine.wear.sync.FluidWearPaths
+import kotlinx.coroutines.Dispatchers
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -16,6 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface WearListenerEntryPoint {
+  fun publisher(): SchoolWearPublisher
   fun schoolWearEventHandler(): SchoolWearEventHandler
   fun watchDeliveryPhone(): WatchDeliveryPhone
 }
@@ -36,9 +40,22 @@ class SchoolWearListenerService : FluidWearListenerService() {
     EntryPointAccessors.fromApplication(applicationContext, WearListenerEntryPoint::class.java).schoolWearEventHandler()
   }
 
+  private fun rememberNode(node: String) = runBlocking(Dispatchers.IO) {
+    absorbWearErrors {
+      EntryPointAccessors.fromApplication(applicationContext, WearListenerEntryPoint::class.java).publisher().seen(node)
+    }
+  }
+
+  override fun onDataChanged(dataEvents: DataEventBuffer) {
+    dataEvents.firstOrNull { it.dataItem.uri.path?.startsWith(FluidWearPaths.EventPrefix) == true }
+      ?.dataItem?.uri?.host?.let(::rememberNode)
+    super.onDataChanged(dataEvents)
+  }
+
   override suspend fun onEvent(event: FluidWearEvent): Boolean = handler.handle(event)
 
   override fun onMessageReceived(event: MessageEvent) {
+    rememberNode(event.sourceNodeId)
     val delivery = EntryPointAccessors.fromApplication(applicationContext, WearListenerEntryPoint::class.java).watchDeliveryPhone()
     val job = delivery.dispatch(event.sourceNodeId, event.path, event.data ?: ByteArray(0))
       ?: return super.onMessageReceived(event)

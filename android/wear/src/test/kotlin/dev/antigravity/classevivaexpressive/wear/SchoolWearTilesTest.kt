@@ -1,6 +1,10 @@
 package dev.antigravity.classevivaexpressive.wear
 
+import android.app.AlarmManager
 import android.os.Looper
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.DeviceParametersBuilders
 import androidx.wear.protolayout.LayoutElementBuilders
@@ -12,7 +16,6 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearUris
 import dev.antigravity.fluidengine.wear.sync.FluidWearFormat
 import dev.antigravity.fluidengine.wear.sync.FluidWearPaths
-import dev.antigravity.fluidengine.wear.sync.FluidWearRole
 import dev.antigravity.fluidengine.wear.sync.FluidWearRouted
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
 import dev.antigravity.fluidengine.wear.sync.FluidWearSync
@@ -38,7 +41,7 @@ import org.robolectric.annotation.Config
 class SchoolWearTilesTest {
 
   private val app = RuntimeEnvironment.getApplication()
-  private val sync: FluidWearSync get() = FluidWearSync.get(app, FluidWearRole.Watch)
+  private val sync: FluidWearSync get() = WatchArchive.get(app).sync
 
   /** Il ponte è uno per processo e sopravvive fra le prove: si parte sempre senza stati. */
   @Before
@@ -122,8 +125,29 @@ class SchoolWearTilesTest {
       ),
     )
     val walk = render(OverviewTileService())
-    assertTrue("testi: ${walk.texts}", "Verifica" in walk.texts && "Dom." in walk.texts && "Storia · cap. 4" in walk.texts)
+    assertTrue("testi: ${walk.texts}", "Verifica" in walk.texts && "Domani" in walk.texts && "Storia · cap. 4" in walk.texts)
     assertTrue(walk.launches.all { it.className == MainActivity::class.java.name })
+  }
+
+  @Test fun datedTileAndSingleNonWakingAlarmUseTheNextBoundary() {
+    val tomorrow = java.time.LocalDate.now().plusDays(1)
+    val next = tomorrow.atTime(8, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val schedule = WearSchedulePayload("Ieri", listOf(WearLessonEntry("08:00", "09:00", "Arte")), date = tomorrow.toString())
+    publish(FluidWearStatus(SchoolWearKeys.TodaySchedule, "", "", SchoolWearCodec.encodeSchedule(schedule),
+      updatedAtMillis = System.currentTimeMillis()))
+    val tile = render(LessonTileService())
+    assertTrue("Arte" in tile.texts)
+    assertTrue(tile.texts.any { it.trim() == "08:00" })
+    assertTrue("Domani alle" in tile.texts)
+    val alarm = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
+    val archive = WatchArchive.get(app)
+    repeat(2) { WatchSurfaces.schedule(app, archive) }
+    val scheduled = alarm.scheduledAlarms.single { it.triggerAtMs == next }
+    assertEquals(AlarmManager.RTC, scheduled.getType())
+    assertTrue(scheduled.windowLengthMs != 0L)
+    sync.statuses.remove(SchoolWearKeys.TodaySchedule)
+    WatchSurfaces.schedule(app, archive)
+    assertTrue(alarm.scheduledAlarms.none { it.triggerAtMs == next })
   }
 
   // --- Il servizio della Tile, chiesto come lo chiede il sistema ---
