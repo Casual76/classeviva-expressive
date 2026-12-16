@@ -2,11 +2,28 @@ package dev.antigravity.classevivaexpressive.wear
 
 import android.content.ComponentName
 import androidx.wear.protolayout.ActionBuilders
+import androidx.wear.protolayout.DimensionBuilders.expand
+import androidx.wear.protolayout.LayoutElementBuilders.TEXT_ALIGN_CENTER
+import androidx.wear.protolayout.ModifiersBuilders
+import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.layout.box
+import androidx.wear.protolayout.material3.MaterialScope
+import androidx.wear.protolayout.material3.Typography
+import androidx.wear.protolayout.material3.primaryLayout
+import androidx.wear.protolayout.material3.text
+import androidx.wear.protolayout.material3.textEdgeButton
+import androidx.wear.protolayout.modifiers.LayoutModifier
+import androidx.wear.protolayout.modifiers.contentDescription
+import androidx.wear.protolayout.types.layoutString
+import androidx.wear.tiles.Material3TileService
 import androidx.wear.tiles.RequestBuilders
+import androidx.wear.tiles.TileBuilders
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.fluidengine.wear.tiles.FluidTileAction
 import dev.antigravity.fluidengine.wear.tiles.FluidTileContent
 import dev.antigravity.fluidengine.wear.tiles.FluidTileService
+import dev.antigravity.fluidengine.wear.tiles.fluidTile
+import dev.antigravity.fluidengine.wear.tiles.fluidTileColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -21,10 +38,39 @@ import kotlinx.coroutines.withContext
 abstract class SchoolStatusTileService(
   private val key: String,
   private val route: WearRoute,
-  private val waiting: FluidTileContent,
-) : FluidTileService(ClassevivaWearBrand) {
+  private val section: String,
+) : Material3TileService(allowDynamicTheme = false, defaultColorScheme = fluidTileColors(ClassevivaWearBrand).scheme) {
 
-  override suspend fun content(request: RequestBuilders.TileRequest): FluidTileContent {
+  override suspend fun MaterialScope.tileResponse(requestParams: RequestBuilders.TileRequest): TileBuilders.Tile {
+    val content = schoolContent()
+    val colors = fluidTileColors(ClassevivaWearBrand)
+    // Il disco R38 è per orari e date. Senza un valore mostriamo la frase a tutta larghezza.
+    val layout = if (content.value.isNotEmpty()) fluidTile(content, colors) else {
+      val action = requireNotNull(content.action)
+      val message = requireNotNull(content.detail)
+      val page = primaryLayout(
+        titleSlot = { text(section.layoutString, typography = Typography.TITLE_SMALL, color = colors.secondary) },
+        mainSlot = {
+          text(message.layoutString, typography = Typography.TITLE_MEDIUM, color = colors.onDisc,
+            maxLines = 3, alignment = TEXT_ALIGN_CENTER)
+        },
+        bottomSlot = {
+          textEdgeButton(
+            onClick = ModifiersBuilders.Clickable.Builder().setId(action.id).setOnClick(action.toAction()).build(),
+            labelContent = { text(action.label.layoutString) },
+          )
+        },
+        onClick = ModifiersBuilders.Clickable.Builder().setId(key).setOnClick(requireNotNull(content.onClick)).build(),
+      )
+      box(page, width = expand(), height = expand(), modifier = LayoutModifier.contentDescription("$section. $message"))
+    }
+    return TileBuilders.Tile.Builder()
+      .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout))
+      .setFreshnessIntervalMillis(FluidTileService.DefaultFreshnessMillis)
+      .build()
+  }
+
+  private suspend fun schoolContent(): FluidTileContent {
     val activity = ComponentName(this, MainActivity::class.java)
     val action = FluidTileAction(label = OpenLabel, launch = tileTarget(activity, route), id = "$key-open")
     val now = System.currentTimeMillis()
@@ -33,15 +79,15 @@ abstract class SchoolStatusTileService(
       archive.snapshot(archive.sync.statuses.statuses.value, now)
     }
     val lesson = key == SchoolWearKeys.Lesson
-    val fallback = waiting.copy(action = action, onClick = launchAction(activity, route))
-    if (lesson && snapshot.staleSchedule(now)) return fallback.expired()
+    val fallback = FluidTileContent(section, "", action = action, onClick = launchAction(activity, route))
+    if (lesson && snapshot.staleSchedule(now)) return fallback.copy(detail = StaleSchedule)
     val status = (if (lesson) snapshot.lesson else snapshot.nextUp)
       ?.takeUnless { it.value == "—" || (!lesson && it.value == "0") }
       ?: return fallback.copy(
         detail = when {
           snapshot.signedOut -> "Accedi sul telefono"
-          lesson && snapshot.schedule != null -> "Nessuna lezione"
-          !lesson && snapshot.tasks != null -> "Niente in scadenza"
+          lesson && (snapshot.schedule != null || snapshot.lesson != null) -> "Nessuna lezione"
+          !lesson && (snapshot.tasks != null || snapshot.nextUp != null) -> "Niente in scadenza"
           else -> WaitingDetail
         },
       )
@@ -62,7 +108,7 @@ abstract class SchoolStatusTileService(
         value = "\u2009${status.value}\u2009",
         detail = listOfNotNull(status.title, detail?.takeIf(String::isNotEmpty)).joinToString(" · "),
       )
-    } else if (!lesson && snapshot.tasks?.scope != null) {
+    } else if (!lesson && snapshot.tasks != null) {
       val task = snapshot.tasks.items.firstOrNull { !it.done }
       val date = task?.dueDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
       val value = when {
@@ -71,7 +117,8 @@ abstract class SchoolStatusTileService(
       }
       status.copy(
         value = if (value.length < 6) "\u2009$value\u2009" else value,
-        detail = task?.subject?.takeIf(String::isNotBlank) ?: task?.title ?: status.detail,
+        title = task?.subject?.takeIf(String::isNotBlank) ?: status.title,
+        detail = task?.title?.takeIf(String::isNotBlank) ?: status.detail,
       )
     } else status
     return FluidTileContent.of(display, now, action, onClick = launchAction(activity, target))
@@ -81,7 +128,7 @@ abstract class SchoolStatusTileService(
   companion object {
     private val ShortDate = java.time.format.DateTimeFormatter.ofPattern("dd/MM", java.util.Locale.ITALIAN)
     const val OpenLabel: String = "Apri"
-    const val WaitingDetail: String = "Apri sull’orologio"
+    const val WaitingDetail: String = "Tocca per aggiornare"
 
     /** L'azione di ProtoLayout che apre [activity] sulla schermata [route] (l'extra [MainActivity.ExtraRoute]). */
     fun launchAction(activity: ComponentName, route: WearRoute): ActionBuilders.Action =
@@ -104,12 +151,12 @@ abstract class SchoolStatusTileService(
 class LessonTileService : SchoolStatusTileService(
   key = SchoolWearKeys.Lesson,
   route = WearRoute.Schedule,
-  waiting = FluidTileContent(title = "Lezione", value = "—", detail = SchoolStatusTileService.WaitingDetail),
+  section = "Lezione",
 )
 
 /** La Tile «Prossimo impegno»: il prossimo compito o la prossima verifica in scadenza. */
 class OverviewTileService : SchoolStatusTileService(
   key = SchoolWearKeys.NextUp,
   route = WearRoute.Tasks,
-  waiting = FluidTileContent(title = "Compiti", value = "—", detail = SchoolStatusTileService.WaitingDetail),
+  section = "Compiti",
 )

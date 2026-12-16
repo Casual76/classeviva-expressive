@@ -29,7 +29,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.wear.components.FluidWearPill
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
-import dev.antigravity.fluidengine.wear.tiles.FluidTileContent
 
 // R39: FluidWearDimens — spazio per il bordo tondo e per centrare l'ultima riga.
 internal val watchDiameter @Composable get() = LocalConfiguration.current.screenWidthDp.dp
@@ -39,15 +38,17 @@ internal fun ListEnd() = Spacer(Modifier.height(watchDiameter * .28f))
 
 // R39: FluidWearList — finché la testata è visibile l'anello sostituisce l'indicatore.
 // La R38 tiene lo stato privato. Copriamo la sola pista, senza cambiare la misura della lista.
-internal fun Modifier.roundEdges(hasRing: Boolean = false) = drawWithCache {
+internal fun Modifier.roundEdges(hasRing: Boolean = false, clearClock: Boolean = false) = drawWithCache {
   val band = size.height * .13f
-  val top = Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent, endY = band)
+  val topBand = maxOf(band, (if (clearClock) 28.dp else 24.dp).toPx() * fontScale)
+  val opaque = if (clearClock) .82f else .7f
+  val top = Brush.verticalGradient(opaque to Color.Black, 1f to Color.Transparent, endY = topBand)
   val bottom = Brush.verticalGradient(0f to Color.Transparent, .78f to Color.Black, startY = size.height - band)
   val bounds = Size(size.width, band)
   val track = FluidWearDimens.EdgeRingStroke.toPx() * 3
   onDrawWithContent {
     drawContent()
-    drawRect(top, size = bounds)
+    drawRect(top, size = Size(size.width, topBand))
     drawRect(bottom, topLeft = Offset(0f, size.height - band), size = bounds)
     if (hasRing) drawCircle(Color.Black, radius = (size.minDimension - track) / 2f, style = Stroke(track))
   }
@@ -62,8 +63,9 @@ private fun Modifier.roundRow(scope: TransformingLazyColumnItemScope) = graphics
     val height = bottom - top
     val margin = minOf(top - .05f, 1f - bottom)
     if (height < .58f) {
-      alpha = ((margin + .02f) / .11f).coerceIn(0f, 1f)
-      scaleX = .67f + .33f * (margin / .20f).coerceIn(0f, 1f)
+      // R38 applica già una dissolvenza. Attenua ancora solo la parte che esce dal disco.
+      alpha = (1f + margin * 3f).coerceIn(.45f, 1f)
+      scaleX = .76f + .24f * (margin / .20f).coerceIn(0f, 1f)
       scaleY = scaleX
     }
   }
@@ -123,9 +125,12 @@ internal fun TransformingLazyColumnItemScope.GradesSwitch(checked: Boolean, onCh
 
 // R39: FluidWearPill — il minimo precede l'altezza interna di 44 dp.
 @Composable
-internal fun ListPill(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+internal fun TransformingLazyColumnItemScope.ListPill(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
   FluidWearPill(
-    onClick, modifier = Modifier.heightIn(min = FluidWearDimens.MinTouchTarget),
+    onClick, modifier = Modifier.graphicsLayer {
+      val progress = scrollProgress
+      if (progress.isSpecified) alpha = (progress.topOffsetFraction / .15f).coerceIn(.45f, 1f)
+    }.heightIn(min = FluidWearDimens.MinTouchTarget),
     label = label, grip = FluidPressGrip.YieldsToScroll, icon = icon,
   )
 }
@@ -139,9 +144,6 @@ internal fun TonalTile(tint: Color, modifier: Modifier = Modifier, content: @Com
     contentAlignment = Alignment.Center,
   ) { content() }
 }
-
-// R39: FluidTileContent — non lasciare né il valore vecchio né il suo avanzamento.
-internal fun FluidTileContent.expired() = copy(value = "—", progress = null, stale = true, detail = null)
 
 // R39: FluidTileAction — in R38 il tasto accetta solo un ComponentName. Gli alias puntano alla stessa attività.
 internal fun tileTarget(activity: ComponentName, route: WearRoute) =

@@ -16,6 +16,7 @@ import dev.antigravity.fluidengine.wear.sync.FluidWearDelivery
 import dev.antigravity.fluidengine.wear.sync.FluidWearDeliveryState
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -82,8 +83,18 @@ object WearStateMapper {
   fun snapshot(statuses: Map<String, FluidWearStatus>, now: Long = System.currentTimeMillis()): SchoolWearSnapshot =
     WatchSnapshotDecoder().snapshot(statuses, now)
 
-  fun updatedLabel(snapshot: SchoolWearSnapshot, zone: ZoneId = ZoneId.systemDefault()): String? =
-    snapshot.updatedAtMillis?.let { "Aggiornato alle " + ClockFormat.format(Instant.ofEpochMilli(it).atZone(zone)) }
+  fun updatedLabel(
+    snapshot: SchoolWearSnapshot, zone: ZoneId = ZoneId.systemDefault(), now: Long = System.currentTimeMillis(),
+  ): String? {
+    val update = snapshot.updatedAtMillis?.let { Instant.ofEpochMilli(it).atZone(zone) } ?: return null
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val day = when (update.toLocalDate()) {
+      today -> ""
+      today.minusDays(1) -> " ieri"
+      else -> " il " + update.format(shortDate).replace(".", "")
+    }
+    return "Aggiornato$day alle ${update.format(ClockFormat)}"
+  }
 
   private val ClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ITALIAN)
 
@@ -261,9 +272,8 @@ object WearStateMapper {
     noticeboard: FluidWearStatus, nowMillis: Long, requests: WearNoticeboardPayload? = null,
   ): String {
     if (noticeboard.isStale(nowMillis)) return StaleText
-    if (requests != null && (requests.signatures > 0 || requests.joins > 0)) {
-      return requestCounts(requests)
-    }
+    if (requests != null) return requestCounts(requests, noticeboard)
+    unreadDetail(noticeboard)?.let { return it }
     val unread = noticeboard.value.takeIf { it.isNotBlank() && it != "0" && it != "—" }?.let { if (it == "1") "1 non letta" else "$it non lette" }
     return listOfNotNull(unread, noticeboard.detail).joinToString(" · ").ifBlank { "Nessuna novità" }
   }
@@ -281,10 +291,10 @@ object WearStateMapper {
 
   fun gradeSubtitle(entry: WearGradeEntry): String =
     listOfNotNull(entry.date.takeIf(String::isNotBlank)?.let { raw ->
-      runCatching { java.time.LocalDate.parse(raw.take(10)).format(gradeDate).replace(".", "") }.getOrDefault(raw)
+      runCatching { LocalDate.parse(raw.take(10)).format(shortDate).replace(".", "") }.getOrDefault(raw)
     }, entry.type?.takeIf(String::isNotBlank)).joinToString(" · ")
 
-  private val gradeDate = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
+  private val shortDate = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
 
   fun averageLabel(period: String?) = when (period?.trim()?.lowercase(Locale.ITALIAN)) {
     "anno scolastico" -> "Media annua"
@@ -302,12 +312,16 @@ object WearStateMapper {
   fun assessmentLabel(entry: WearTaskEntry): String =
     if (entry.title.contains("interrogazion", ignoreCase = true)) "Interrogazione" else "Prossima verifica"
 
-  fun tasksSummary(snapshot: SchoolWearSnapshot): String {
+  fun tasksSummary(snapshot: SchoolWearSnapshot, date: LocalDate = LocalDate.now()): String {
     val today = snapshot.todayHomework
     val count = snapshot.openTasksCount
     if (today == null || count == null) return tasksSubtitle(snapshot.tasks, snapshot.nextUp, count)
     if (count == 0) return snapshot.tasks?.let { tasksSubtitle(it) } ?: "Niente in scadenza"
-    val due = if (today == 0) "Nessuno per oggi" else "$today per oggi"
+    val due = if (today > 0) "$today per oggi" else {
+      val isoDay = date.toString()
+      val next = snapshot.tasks?.counts?.asSequence()?.filter { it.homework > 0 && it.date > isoDay }?.minByOrNull { it.date }
+      if (next == null) "Nessuno per oggi" else "${next.homework} per ${relativeDate(next.date, date).lowercase(Locale.ITALIAN)}"
+    }
     return plural(count, "compito", "compiti") + " da fare\n$due"
   }
 
@@ -315,21 +329,33 @@ object WearStateMapper {
 
   fun boardSummary(snapshot: SchoolWearSnapshot, now: Long): String {
     val requests = snapshot.requests
-    if (requests == null) return snapshot.noticeboard?.let { noticeboardSubtitle(it, now) } ?: "Apri ClasseViva sul telefono"
-    return requestCounts(requests)
+    if (requests == null) return snapshot.noticeboard?.let { noticeboardSubtitle(it, now) } ?: FirstRun
+    return requestCounts(requests, snapshot.noticeboard?.takeUnless { it.isStale(now) })
   }
 
-  private fun requestCounts(requests: WearNoticeboardPayload): String =
+  // Anche i telefoni precedenti distinguono note e circolari nella chiave breve.
+  // Se le due chiavi non sono ancora allineate, il totale resta generico.
+  private fun unreadDetail(board: FluidWearStatus): String? {
+    val parts = board.detail?.split(" · ") ?: return null
+    if (!parts.all { unreadPart.matches(it) }) return null
+    return parts.joinToString("\n") { "$it da leggere" }
+  }
+
+  private val unreadPart = Regex("""\d+ (circolare|circolari|nota|note)""")
+
+  private fun requestCounts(requests: WearNoticeboardPayload, board: FluidWearStatus?): String =
     listOfNotNull(
-      requests.signatures.takeIf { it > 0 }?.let { plural(it, "firma", "firme") },
+      requests.signatures.takeIf { it > 0 }?.let { "$it da firmare" },
       requests.joins.takeIf { it > 0 }?.let { plural(it, "adesione", "adesioni") },
-      requests.unread.takeIf { it > 0 }?.let { plural(it, "non letta", "non lette") },
-    ).joinToString(" · ").ifBlank { "Tutto letto" }
+      requests.unread.takeIf { it > 0 }?.let { total ->
+        board?.takeIf { it.value == total.toString() }?.let(::unreadDetail) ?: "$total da leggere"
+      },
+    ).joinToString("\n").ifBlank { "Tutto letto" }
 
   fun lessonDetail(entry: WearLessonEntry): String =
     listOfNotNull(
       entry.room?.takeIf(String::isNotBlank)?.let { if (it.first().isDigit()) "Aula $it" else it },
-      "fino alle ${entry.endTime.removeSuffix(":00")}",
+      "fino alle ${entry.endTime.removeSuffix(":00").toIntOrNull() ?: entry.endTime}",
       entry.predictionLabel(),
     ).joinToString(" · ")
 
@@ -345,9 +371,6 @@ object WearStateMapper {
     if (value.isNaN() || value.isInfinite()) return null
     return String.format(Locale.ITALY, "%.2f", value).trimEnd('0').trimEnd(',')
   }
-
-  /** Un voto è sufficiente da 6 in su (stessa soglia di `GradePill` sul telefono); `null` se non è un numero. */
-  fun isPassing(entry: WearGradeEntry): Boolean? = entry.numericValue?.let { it >= 6.0 }
 
   private fun plural(count: Int, one: String, many: String): String = if (count == 1) "1 $one" else "$count $many"
 

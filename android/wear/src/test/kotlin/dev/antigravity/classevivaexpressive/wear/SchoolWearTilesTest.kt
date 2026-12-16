@@ -39,8 +39,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Le Tile di Classeviva servite davvero da `Material3TileService` (col client di prova di Tiles): prima «Apri
- * sull’orologio», poi lo stato che il ponte ha tenuto (materia, orario, aula), «Non aggiornato» quando è vecchio, e il tocco
+ * Le Tile di Classeviva servite davvero da `Material3TileService` (col client di prova di Tiles): prima «Tocca
+ * per aggiornare», poi lo stato che il ponte ha tenuto (materia, orario, aula), «Orario da aggiornare» quando è vecchio, e il tocco
  * e il tasto «Apri» che lanciano [MainActivity].
  */
 @RunWith(RobolectricTestRunner::class)
@@ -76,6 +76,8 @@ class SchoolWearTilesTest {
     val walk = render(LessonTileService())
     render(OverviewTileService())
     assertEquals(1, sync.outbox.deliveries.value.count { it.event.type == SchoolWearEvents.RequestSync })
+    assertEquals("Tocca per aggiornare", SchoolStatusTileService.WaitingDetail)
+    assertFalse("—" in walk.texts)
     assertTrue("testi: ${walk.texts}", "Lezione" in walk.texts)
     assertTrue("testi: ${walk.texts}", SchoolStatusTileService.WaitingDetail in walk.texts)
     assertTrue("il tasto: ${walk.texts}", SchoolStatusTileService.OpenLabel in walk.texts)
@@ -92,14 +94,14 @@ class SchoolWearTilesTest {
   }
 
   @Test
-  fun `uno stato scaduto dice Non aggiornato e non mostra il dettaglio`() {
+  fun `uno stato scaduto dice Orario da aggiornare e non mostra il dettaglio`() {
     val now = System.currentTimeMillis()
     publish(lessonStatus(now = now - 60_000, staleAfter = now - 1_000))
     val walk = render(LessonTileService())
-    assertTrue("testi: ${walk.texts}", WearStateMapper.StaleText in walk.texts)
+    assertTrue("testi: ${walk.texts}", StaleSchedule in walk.texts)
     assertFalse("Aula 3" in walk.texts)
     assertFalse("10:00" in walk.texts)
-    assertTrue("—" in walk.texts)
+    assertFalse("—" in walk.texts)
     checkRoutes(walk, WearRoute.Schedule)
   }
 
@@ -173,6 +175,15 @@ class SchoolWearTilesTest {
     assertEquals(body.uri, walk.launches.single { it.className == main }.route)
   }
 
+  @Test fun statiVuotiSenzaTrattino() {
+    publish(FluidWearStatus(SchoolWearKeys.OpenTasks, "", "0", SchoolWearCodec.encodeTasks(WearTasksPayload()),
+      updatedAtMillis = System.currentTimeMillis()))
+    val tile = render(OverviewTileService())
+    assertTrue("Niente in scadenza" in tile.texts)
+    assertFalse("—" in tile.texts)
+    assertEquals("Classeviva Expressive", app.getString(R.string.app_name))
+  }
+
   @Test fun ancheSenzaDatiApriPortaAllaSezioneDellaTile() {
     checkRoutes(render(LessonTileService()), WearRoute.Schedule)
     checkRoutes(render(OverviewTileService()), WearRoute.Tasks)
@@ -204,6 +215,8 @@ class SchoolWearTilesTest {
     val expected = date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"))
     assertTrue(tile.texts.any { it.trim() == expected })
     assertTrue("Italiano" in tile.texts)
+    assertTrue(task.title in tile.texts)
+    assertTrue(tile.descriptions.any { it.contains("Italiano") && it.contains(expected) && it.contains(task.title) })
     checkRoutes(tile, WearRoute.Tasks)
   }
 
@@ -235,6 +248,7 @@ class SchoolWearTilesTest {
   private data class Launch(val packageName: String?, val className: String?, val route: String?)
 
   private class Walk {
+    val descriptions = ArrayList<String>()
     val texts = ArrayList<String>()
     val launches = ArrayList<Launch>()
 
@@ -252,6 +266,7 @@ class SchoolWearTilesTest {
     }
 
     private fun modifiers(m: ModifiersBuilders.Modifiers?) {
+      m?.semantics?.contentDescription?.value?.let { descriptions += it }
       val action = m?.clickable?.onClick as? ActionBuilders.LaunchAction ?: return
       val activity = action.androidActivity ?: return
       val route = (activity.keyToExtraMapping[MainActivity.ExtraRoute] as? ActionBuilders.AndroidStringExtra)?.value

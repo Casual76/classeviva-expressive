@@ -25,3 +25,10 @@ val ClassevivaWearBrand: AccentPreset = AccentPreset(
     tertiaryBlend = 0.40f,
   ),
 )
+
+internal fun gradeColor(value: Double?): Color = when {
+  value == null || !value.isFinite() -> Color.LightGray
+  value >= 6 -> Color(0xFF76E6A0)
+  value >= 5 -> Color(0xFFFFB45C)
+  else -> Color(0xFFFF8585)
+}

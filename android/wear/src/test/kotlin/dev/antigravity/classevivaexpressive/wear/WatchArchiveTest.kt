@@ -72,7 +72,7 @@ class WatchArchiveTest {
     assertEquals(21, first.todayHomework)
     assertEquals("21 compiti da fare\n21 per oggi", WearStateMapper.tasksSummary(first))
     assertEquals("21 compiti · 1 verifica", WearStateMapper.tasksSubtitle(first.tasks))
-    assertEquals("Aggiornato alle 07:00", WearStateMapper.updatedLabel(first, zone))
+    assertEquals("Aggiornato alle 07:00", WearStateMapper.updatedLabel(first, zone, at(8)))
     val next = decoder.snapshot(data, at(0, days = 1), zone)
     assertEquals(0, next.todayHomework)
     assertEquals("1 verifica", WearStateMapper.tasksSubtitle(next.tasks))
@@ -205,7 +205,7 @@ class WatchArchiveTest {
     val snapshot = WearStateMapper.snapshot(mapOf(raw.key to raw))
     assertEquals("29 in scadenza", WearStateMapper.tasksSubtitle(snapshot.tasks, count = snapshot.openTasksCount))
     val board = status(SchoolWearKeys.Noticeboard, "Tutto letto")
-    assertEquals("1 firma · 2 adesioni", WearStateMapper.noticeboardSubtitle(
+    assertEquals("1 da firmare\n2 adesioni", WearStateMapper.noticeboardSubtitle(
       board, at(7), WearNoticeboardPayload(signatures = 1, joins = 2),
     ))
   }

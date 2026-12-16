@@ -15,6 +15,7 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearUris
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
+import dev.antigravity.fluidengine.wear.sync.FluidWearFormat
 import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import java.time.LocalDate
@@ -334,9 +335,54 @@ class SchoolWearSnapshotMapperTest {
     val payload = assertNotNullAndGet(SchoolWearCodec.decodeTasks(status.detail))
 
     assertEquals(SchoolWearSnapshotMapper.MaxTasks, payload.items.size)
-    assertTrue(payload.items.all { it.title.length <= SchoolWearSnapshotMapper.MaxTextLength })
+    assertTrue(payload.items.all { it.title == "Esercizio ".repeat(40).trim() })
     assertEquals("30", status.value)
-    assertTrue(status.detail!!.toByteArray(Charsets.UTF_8).size < 8 * 1024)
+  }
+
+  @Test fun onlyHomeworkAssessmentsAndPendingTitlesGetMoreSpace() {
+    val long = "è".repeat(450)
+    val raw = input(thursday.atTime(8, 0), homeworks = listOf(homework("h", thursday, description = long)),
+      agenda = listOf(agendaItem("a", thursday, AgendaCategory.ASSESSMENT, long),
+        agendaItem("e", thursday, AgendaCategory.EVENT, long), agendaItem("c", thursday, AgendaCategory.HOMEWORK, long)),
+      communications = listOf(communication("1", false).copy(title = long, needsJoin = true)))
+    val tasks = SchoolWearCodec.decodeTasks(SchoolWearSnapshotMapper.openTasks(raw).detail)!!
+    assertEquals(4, tasks.items.size)
+    for (task in tasks.items) {
+      val limit = if (task.kind == WearTaskKind.EVENT) 80 else 400
+      assertEquals(long.take(limit - 1) + "…", task.title)
+    }
+    assertEquals(80, SchoolWearSnapshotMapper.nextUp(raw).detail!!.length)
+    val requests = SchoolWearCodec.decodeNoticeboard(SchoolWearSnapshotMapper.requests(raw).detail)!!
+    assertEquals(long.take(199) + "…", requests.pendingTitles.single())
+  }
+
+  @Test fun fullListsFitTheDataLayerIncludingUtf8JsonEscapesAndWireEnvelope() {
+    // Sei byte JSON per carattere, più di qualunque testo UTF-8 normale.
+    val text = "\u0001".repeat(450)
+    val fullWeek = TimetableTemplate(slots = (4..5).flatMap { day ->
+      List(12) { TemplateSlot(day, "%02d:00".format(it + 7), durationMinutes = 60, subject = text, teacher = text, room = text) }
+    })
+    val raw = input(thursday.atTime(8, 0), timetable = fullWeek,
+      homeworks = List(365) { homework("h$it", thursday.plusDays(it.toLong()), description = text).copy(subject = text) },
+      agenda = listOf(agendaItem("a", thursday, AgendaCategory.ASSESSMENT, text)),
+      grades = List(12) { grade("$it", text, 7.5).copy(type = text, valueLabel = text) },
+      communications = List(30) { communication("$it", false).copy(title = text, needsJoin = true) })
+    val statuses = SchoolWearSnapshotMapper.map(raw)
+    val board = SchoolWearCodec.decodeNoticeboard(statuses.byKey(SchoolWearKeys.Requests).detail)!!
+    assertEquals(30, board.pendingTitles.size)
+    assertTrue(board.pendingTitles.all { it.length == 200 })
+    val day = SchoolWearCodec.decodeSchedule(statuses.byKey(SchoolWearKeys.TodaySchedule).detail)!!
+    assertEquals(12, day.lessons.size)
+    assertEquals(12, day.following.single().lessons.size)
+    assertEquals(12, SchoolWearCodec.decodeGrades(statuses.byKey(SchoolWearKeys.RecentGrades).detail)!!.grades.size)
+    val tasks = SchoolWearCodec.decodeTasks(statuses.byKey(SchoolWearKeys.OpenTasks).detail)!!
+    assertEquals(15, tasks.items.size)
+    assertEquals(400, tasks.nextAssessment!!.title.length)
+    assertEquals(thursday.toString(), tasks.counts.first().date)
+    for (status in statuses) {
+      val bytes = FluidWearFormat.encode(status).size
+      assertTrue("${status.key}: $bytes byte", bytes < 64 * 1024)
+    }
   }
 
   @Test

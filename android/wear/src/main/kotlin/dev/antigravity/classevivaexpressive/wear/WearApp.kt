@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Refresh
@@ -23,11 +22,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -88,12 +92,16 @@ private const val ClockTickMillis = 15_000L
  * l'avviso. In ambient mostra solo l'essenziale ([AmbientScreen]).
  */
 @Composable
-fun WearApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRoute, onNavigate: (WearRoute) -> Unit) {
-  FluidMotionPolicyProvider { SchoolApp(bridge, installer, route, onNavigate) }
+fun WearApp(
+  bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRoute, opening: Long = 0L, onNavigate: (WearRoute) -> Unit,
+) {
+  FluidMotionPolicyProvider { SchoolApp(bridge, installer, route, opening, onNavigate) }
 }
 
 @Composable
-private fun SchoolApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRoute, onNavigate: (WearRoute) -> Unit) {
+private fun SchoolApp(
+  bridge: WatchBridge, installer: WatchSelfInstaller?, route: WearRoute, opening: Long, onNavigate: (WearRoute) -> Unit,
+) {
   val loaded by produceState<WatchArchive?>(bridge.loaded, bridge) { value = bridge.load() }
   val archive = loaded ?: return
   val statuses by archive.sync.statuses.statuses.collectAsStateWithLifecycle()
@@ -104,7 +112,8 @@ private fun SchoolApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route
   var autoUpdate by remember { mutableStateOf(installer?.autoUpdate ?: true) }
   val deliveries by archive.deliveries.collectAsStateWithLifecycle(initialValue = emptyList())
   val ambient = LocalFluidWearAmbient.current
-  val now = rememberNowMillis(ambient, route, statuses, archive)
+  // Il primo posizionamento di Orario richiede già l’ora della nuova apertura.
+  val now = key(opening) { rememberNowMillis(ambient, route, statuses, archive) }
   val snapshot = remember(statuses, now, showGrades) { archive.snapshot(statuses, now, showGrades) }
   val scope = rememberCoroutineScope()
 
@@ -171,6 +180,9 @@ private fun SchoolApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route
     }
   }
 
+  // Sopravvive all’ambient. La sessione limita il ripristino delle liste senza interrompere gli invii.
+  val screens = rememberSaveableStateHolder()
+  val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
   Box(Modifier.fillMaxSize().background(Color.Black)) {
     if (ambient.isAmbient) {
       AmbientScreen(snapshot = snapshot, ambient = ambient, nowMillis = now)
@@ -187,31 +199,35 @@ private fun SchoolApp(bridge: WatchBridge, installer: WatchSelfInstaller?, route
           userSwipeEnabled = current != WearRoute.Home,
         ) { isBackground ->
           val shown = if (isBackground) WearRoute.Home else current
-          Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !isBackground)) {
-            when (shown) {
-              WearRoute.Home -> HomeScreen(
-                snapshot = snapshot,
-                nowMillis = now,
-                refreshing = refreshing,
-                onNavigate = onNavigate,
-                onRefresh = onRefresh,
-                onShowGrades = { visible -> scope.launch { bridge.setShowGrades(visible) } },
-                update = updateLine,
-                onUpdate = { installer?.confirmOrRetry() },
-                autoUpdate = if (installer != null) autoUpdate else null,
-                onAutoUpdate = {
-                  installer?.let { updates ->
-                    autoUpdate = !autoUpdate
-                    updates.autoUpdate = autoUpdate
-                    // Il telefono lo legge dal saluto: glielo si dice subito.
-                    scope.launch { updates.announce() }
-                  }
-                },
-              )
-              WearRoute.Schedule -> ScheduleScreen(snapshot, now, onRefresh)
-              WearRoute.Tasks -> TasksScreen(snapshot, deliveries, onToggleHomework)
-              WearRoute.Grades -> GradesScreen(snapshot) { visible -> scope.launch { bridge.setShowGrades(visible) } }
-              WearRoute.Noticeboard -> NoticeboardScreen(snapshot, now)
+          screens.SaveableStateProvider(shown.name) {
+            key(opening, today, snapshot.sync?.sinceMillis, if (shown == WearRoute.Schedule) snapshot.schedule?.date else null) {
+              Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !isBackground)) {
+                when (shown) {
+                  WearRoute.Home -> HomeScreen(
+                    snapshot = snapshot,
+                    nowMillis = now,
+                    refreshing = refreshing,
+                    onNavigate = onNavigate,
+                    onRefresh = onRefresh,
+                    onShowGrades = { visible -> scope.launch { bridge.setShowGrades(visible) } },
+                    update = updateLine,
+                    onUpdate = { installer?.confirmOrRetry() },
+                    autoUpdate = if (installer != null) autoUpdate else null,
+                    onAutoUpdate = {
+                      installer?.let { updates ->
+                        autoUpdate = !autoUpdate
+                        updates.autoUpdate = autoUpdate
+                        // Il telefono lo legge dal saluto: glielo si dice subito.
+                        scope.launch { updates.announce() }
+                      }
+                    },
+                  )
+                  WearRoute.Schedule -> ScheduleScreen(snapshot, now, onRefresh)
+                  WearRoute.Tasks -> TasksScreen(snapshot, deliveries, onToggleHomework)
+                  WearRoute.Grades -> GradesScreen(snapshot) { visible -> scope.launch { bridge.setShowGrades(visible) } }
+                  WearRoute.Noticeboard -> NoticeboardScreen(snapshot, now)
+                }
+              }
             }
           }
         }
@@ -285,7 +301,7 @@ private fun IconTile(icon: ImageVector, highlighted: Boolean = true) {
   }
 }
 
-private const val FirstRun = "Apri ClasseViva sul telefono"
+internal const val FirstRun = "Apri Classeviva Expressive sul telefono"
 private const val SignedOut = "Accedi nell’app sul telefono"
 internal const val StaleSchedule = "Orario da aggiornare"
 
@@ -340,16 +356,19 @@ private fun HomeScreen(
   val empty = snapshot.signedOut || (snapshot.isEmpty && snapshot.updatedAtMillis == null)
   val stale = snapshot.staleSchedule(nowMillis)
   val ring = WearStateMapper.lessonRing(snapshot, nowMillis)?.takeIf { snapshot.lessonTime() != null }
-  var headerVisible by remember { mutableStateOf(true) }
+  var headerVisible by rememberSaveable { mutableStateOf(true) }
   val colors = MaterialTheme.colorScheme
   val lessons = lerp(colors.primary, colors.secondary, .5f)
   val board = lerp(colors.secondary, colors.tertiary, .5f)
   val refresh = if (refreshing) "Aggiorno…" else "Aggiorna"
   Box(Modifier.fillMaxSize()) {
-    FluidWearList(title = null, modifier = Modifier.roundEdges(hasRing = ring != null && headerVisible)) {
+    FluidWearList(
+      title = null,
+      modifier = Modifier.roundEdges(hasRing = ring != null && headerVisible, clearClock = !headerVisible),
+    ) {
       if (empty) {
-        item { SectionTitle("ClasseViva", colors.primary) }
-        noticeItem(if (snapshot.signedOut) SignedOut else FirstRun)
+        item { SectionTitle(stringResource(R.string.app_name).replace(" ", "\n"), colors.primary) }
+        noticeItem(if (snapshot.signedOut) SignedOut else "Apri l’app sul telefono")
       } else {
         when {
           stale -> {
@@ -393,9 +412,9 @@ private fun HomeScreen(
           }
         }
         snapshot.toJustify?.takeIf { it > 0 }?.let { count ->
-          item { MenuRow(WearStateMapper.absenceLabel(count), "Sul telefono", Icons.Rounded.EventBusy, colors.error) }
+          noticeItem("${WearStateMapper.absenceLabel(count)}\nGiustifica dal telefono")
         }
-        WearStateMapper.updatedLabel(snapshot)?.let { noticeItem(it) }
+        WearStateMapper.updatedLabel(snapshot, now = nowMillis)?.let { noticeItem(it) }
       }
       if (!stale) item { CenteredPill(refresh, Icons.Rounded.Refresh, colors.primary, onRefresh) }
       if (!empty) item(key = "privacy") { GradesSwitch(snapshot.showGrades, onShowGrades) }
@@ -419,13 +438,15 @@ private fun HomeScreen(
 @Composable
 private fun HomeHeader(snapshot: SchoolWearSnapshot, modifier: Modifier) {
   val lesson = snapshot.lesson ?: return
+  val large = LocalDensity.current.fontScale > 1.15f
   val day = snapshot.schedule?.dayLabel?.takeUnless { it == "Oggi" }
   val detail = lesson.roomDetail()?.let { if (day == null) it else it.removePrefix(day).removePrefix(" · ") }
   Column(
-    modifier.fillMaxWidth(.94f).heightIn(min = watchDiameter * .52f)
+    modifier.fillMaxWidth(.94f).heightIn(min = watchDiameter * .39f)
+      .padding(top = if (large) 4.dp else 0.dp)
       .semantics(mergeDescendants = true) { heading() },
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(FluidWearDimens.TimePillPaddingVertical, Alignment.CenterVertically),
+    verticalArrangement = Arrangement.spacedBy(if (large) 1.dp else FluidWearDimens.TimePillPaddingVertical, Alignment.CenterVertically),
   ) {
     if (day != null) Text(day, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
     Text(lesson.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
@@ -439,7 +460,7 @@ private fun HomeHeader(snapshot: SchoolWearSnapshot, modifier: Modifier) {
 }
 
 @Composable
-private fun CenteredPill(label: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
+private fun TransformingLazyColumnItemScope.CenteredPill(label: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
   Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     ListPill(label, onClick) {
       Icon(icon, contentDescription = null, Modifier.size(FluidWearDimens.IconSmall), tint = tint)
@@ -448,7 +469,7 @@ private fun CenteredPill(label: String, icon: ImageVector, tint: Color, onClick:
 }
 
 @Composable
-private fun TransformingLazyColumnItemScope.MenuRow(title: String, subtitle: String, icon: ImageVector, tint: Color, onClick: (() -> Unit)? = null) {
+private fun TransformingLazyColumnItemScope.MenuRow(title: String, subtitle: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
   SchoolRow(onClick = onClick) {
     TonalTile(tint) { Icon(icon, null, Modifier.size(FluidWearDimens.IconMedium), tint = tint) }
     Column(Modifier.weight(1f)) {

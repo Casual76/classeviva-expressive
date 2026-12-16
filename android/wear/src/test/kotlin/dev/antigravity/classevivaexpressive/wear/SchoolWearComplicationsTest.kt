@@ -114,7 +114,7 @@ class SchoolWearComplicationsTest {
       assertOpens(empty.tapAction, WearRoute.Schedule)
     }
     val text = lesson.request(ComplicationType.LONG_TEXT) as LongTextComplicationData
-    assertEquals("Apri sull’orologio", text.title?.read())
+    assertEquals("Tocca per aggiornare", text.title?.read())
     assertEquals("Se mancano i dati, apri sul telefono", text.text.read())
     val average = service(AverageComplicationService::class.java)
     assertTrue(average.request(ComplicationType.LONG_TEXT) is NoDataComplicationData)

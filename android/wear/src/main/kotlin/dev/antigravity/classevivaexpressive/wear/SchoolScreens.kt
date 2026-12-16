@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -50,7 +51,7 @@ internal fun ScheduleScreen(snapshot: SchoolWearSnapshot, now: Long, onRefresh: 
     FluidWearList(title = null, modifier = Modifier.roundEdges()) {
       item { SectionTitle("Orario", accent, empty = !snapshot.staleSchedule(now)) }
       if (snapshot.staleSchedule(now)) staleItem(StaleSchedule, "Riprova", onRefresh)
-      else noticeItem(if (day == null) "Apri ClasseViva sul telefono" else "Nessuna lezione in programma")
+      else noticeItem(if (day == null) FirstRun else "Nessuna lezione in programma")
       item { ListEnd() }
     }
     return
@@ -63,8 +64,10 @@ internal fun ScheduleScreen(snapshot: SchoolWearSnapshot, now: Long, onRefresh: 
       val entry = lessons[index - 1]
       val tint = if (entry.live) accent else colors.onSurfaceVariant
       SchoolRow(Modifier.semantics(mergeDescendants = true) {
-        selected = entry.live
-        if (entry.live) stateDescription = if (entry.uncertain) "Lezione da confermare" else "Lezione in corso"
+        if (entry.live) {
+          selected = true
+          stateDescription = if (entry.uncertain) "Lezione da confermare" else "Lezione in corso"
+        }
       }) {
         val large = LocalDensity.current.fontScale > 1.15f
         if (!large) {
@@ -98,7 +101,7 @@ internal fun TasksScreen(
   val accent = MaterialTheme.colorScheme.secondary
   FluidWearList(title = null, modifier = Modifier.roundEdges()) {
     item { SectionTitle("Compiti", accent, empty = tasks.isEmpty()) }
-    if (tasks.isEmpty()) noticeItem(if (work == null) "Apri ClasseViva sul telefono" else "Niente in scadenza")
+    if (tasks.isEmpty()) noticeItem(if (work == null) FirstRun else "Niente in scadenza")
     items(tasks, key = { "${it.kind}-${it.canMarkDone}-${it.id}" }) { entry ->
       val delivery = if (entry.canMarkDone) receipts[entry.id] else null
       val done = WearStateMapper.isHomeworkDone(entry, delivery, snapshot.tasksUpdatedAtMillis)
@@ -124,7 +127,7 @@ internal fun TasksScreen(
             }
           }
           Text(entry.title, style = MaterialTheme.typography.bodyMedium, color = if (done) colors.onSurfaceVariant else colors.onSurface,
-            textAlign = if (LocalDensity.current.fontScale > 1.15f) TextAlign.Center else TextAlign.Start, modifier = Modifier.fillMaxWidth())
+            textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth(), maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
           WearStateMapper.receiptLabel(receipt)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
         }
       }
@@ -150,7 +153,9 @@ internal fun GradesScreen(snapshot: SchoolWearSnapshot, onShowGrades: (Boolean) 
     } else {
       if (average == null) item { SectionTitle("Voti", accent, empty = entries.isEmpty()) }
       else item {
-        Box(Modifier.fillMaxWidth().padding(vertical = FluidWearDimens.ArcEdgeClearance), contentAlignment = Alignment.Center) {
+        val gap = FluidWearDimens.ArcEdgeClearance
+        val top = if (LocalDensity.current.fontScale > 1.15f) gap * 2 else gap
+        Box(Modifier.fillMaxWidth().padding(top = top, bottom = gap), contentAlignment = Alignment.Center) {
           FluidGlassCapsule(
             backdrop = rememberEmptyGlassBackdrop(), tint = FluidWearGlass.pageTint(),
             modifier = Modifier.widthIn(max = watchDiameter * .76f).semantics(mergeDescendants = true) { heading() },
@@ -158,12 +163,13 @@ internal fun GradesScreen(snapshot: SchoolWearSnapshot, onShowGrades: (Boolean) 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
               Text(WearStateMapper.averageLabel(grades?.periodLabel), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-              Text(average, style = MaterialTheme.typography.numeralSmall, color = accent)
+              Text(average, style = MaterialTheme.typography.numeralSmall,
+                color = gradeColor(grades?.overallAverage ?: average.replace(',', '.').toDoubleOrNull()))
             }
           }
         }
       }
-      if (entries.isEmpty()) noticeItem(if (grades == null) "Apri ClasseViva sul telefono" else "Nessun voto recente")
+      if (entries.isEmpty()) noticeItem(if (grades == null) FirstRun else "Nessun voto recente")
       items(entries) { GradeRow(it) }
     }
     item { ListEnd() }
@@ -173,11 +179,7 @@ internal fun GradesScreen(snapshot: SchoolWearSnapshot, onShowGrades: (Boolean) 
 @Composable
 private fun TransformingLazyColumnItemScope.GradeRow(entry: WearGradeEntry) {
   val colors = MaterialTheme.colorScheme
-  val tint = when (WearStateMapper.isPassing(entry)) {
-    true -> colors.tertiary
-    false -> colors.error
-    null -> colors.onSurfaceVariant
-  }
+  val tint = gradeColor(entry.numericValue)
   if (entry.displayValue.length > 4 && LocalDensity.current.fontScale > 1.15f) {
     SchoolRow {
       Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -211,7 +213,13 @@ internal fun NoticeboardScreen(snapshot: SchoolWearSnapshot, now: Long) {
     item { SectionTitle("Bacheca", accent, empty = titles.isEmpty()) }
     if (titles.isEmpty()) {
       val clear = requests != null && requests.signatures + requests.joins + requests.unread == 0
-      noticeItem(if (clear) "Nessuna richiesta" else WearStateMapper.boardSummary(snapshot, now))
+      val summary = WearStateMapper.boardSummary(snapshot, now)
+      val unread = requests?.unread ?: snapshot.noticeboard?.value?.toIntOrNull() ?: 0
+      noticeItem(when {
+        clear -> "Nessuna richiesta"
+        unread > 0 -> "$summary\nAprila sul telefono"
+        else -> summary
+      })
     } else {
       item {
         Text("Rispondi sul telefono", Modifier.fillMaxWidth(), textAlign = TextAlign.Center,

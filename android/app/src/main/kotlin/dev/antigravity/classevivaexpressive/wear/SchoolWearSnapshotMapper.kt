@@ -92,8 +92,11 @@ object SchoolWearSnapshotMapper {
   /** Il valore grande di Tile e complicazioni: oltre questi caratteri non si legge piu'. */
   const val MaxValueLength: Int = 7
 
-  /** Il tetto di ogni testo libero (titoli, descrizioni, righe di dettaglio). */
+  /** Le chiavi sintetiche restano brevi anche quando la lista porta il testo esteso. */
   const val MaxTextLength: Int = 80
+  private const val MaxTaskLength = 400
+  private const val MaxNoticeLength = 200
+  private const val MaxTasksBytes = 63 * 1024
 
   const val MaxScheduleLessons: Int = 12
   const val MaxTasks: Int = 15
@@ -375,12 +378,28 @@ object SchoolWearSnapshotMapper {
       key = SchoolWearKeys.OpenTasks,
       title = "Compiti",
       value = open.size.toString(),
-      detail = SchoolWearCodec.encodeTasks(payload),
+      detail = encodeTasks(payload),
       progress = null,
       staleAfterMillis = null,
       openUri = SchoolWearUris.Tasks,
       rich = true,
     )
+  }
+
+  // Le date dei conteggi non hanno un limite nel registro. Solo per dati anomali riduciamo
+  // l’orizzonte, partendo dalle scadenze più lontane. Gli identificativi non vanno mai troncati.
+  private fun encodeTasks(payload: WearTasksPayload): String {
+    var work = payload
+    while (true) {
+      val json = SchoolWearCodec.encodeTasks(work)
+      // Ogni unità UTF-16 occupa al massimo tre byte. Di norma non serve una seconda copia.
+      if (json.length <= MaxTasksBytes / 3 || json.toByteArray().size <= MaxTasksBytes) return json
+      work = when {
+        work.counts.isNotEmpty() -> work.copy(counts = work.counts.take(work.counts.size / 2))
+        work.items.isNotEmpty() -> work.copy(items = work.items.dropLast(1))
+        else -> WearTasksPayload()
+      }
+    }
   }
 
   private data class TaskCandidate(val entry: WearTaskEntry, val due: LocalDate, val time: String)
@@ -412,7 +431,7 @@ object SchoolWearSnapshotMapper {
         TaskCandidate(
           entry = WearTaskEntry(
             id = item.id,
-            title = clean(item.title.ifBlank { item.subtitle }, MaxTextLength),
+            title = clean(item.title.ifBlank { item.subtitle }, if (kind == WearTaskKind.EVENT) MaxTextLength else MaxTaskLength),
             subject = item.subject?.let(::readableSubject)?.let { clean(it, 40) },
             dueDate = due.toString(),
             kind = kind,
@@ -440,7 +459,7 @@ object SchoolWearSnapshotMapper {
 
   private fun Homework.toEntry(due: LocalDate): WearTaskEntry = WearTaskEntry(
     id = id,
-    title = clean(description, MaxTextLength),
+    title = clean(description, MaxTaskLength),
     subject = (readableSubject(subject) ?: subject).let { clean(it, 40) }.takeIf(String::isNotEmpty),
     dueDate = due.toString(),
     kind = WearTaskKind.HOMEWORK,
@@ -465,7 +484,7 @@ object SchoolWearSnapshotMapper {
       unread = input.communications.count { !it.read } + input.notes.count { !it.read },
       signatures = pending.count { it.signPending() },
       joins = pending.count { it.joinPending() },
-      pendingTitles = pending.take(30).map { clean(it.title, MaxTextLength) },
+      pendingTitles = pending.take(30).map { clean(it.title, MaxNoticeLength) },
     )
     return status(input, SchoolWearKeys.Requests, "Richieste", pending.size.toString(),
       SchoolWearCodec.encodeNoticeboard(payload), null, null, SchoolWearUris.Home, rich = true)
@@ -637,7 +656,7 @@ object SchoolWearSnapshotMapper {
   internal fun clean(text: String, max: Int): String {
     val collapsed = text.replace(Whitespace, " ").trim()
     if (collapsed.length <= max) return collapsed
-    return collapsed.take(max - 1).trimEnd() + "…"
+    return collapsed.take(max - 1).dropLastWhile { it.isHighSurrogate() }.trimEnd() + "…"
   }
 
   private fun status(

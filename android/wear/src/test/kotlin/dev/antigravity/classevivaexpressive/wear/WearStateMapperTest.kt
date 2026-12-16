@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.wear
 
+import androidx.compose.ui.graphics.luminance
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearDueCounts
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearEvents
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
@@ -228,8 +230,6 @@ class WearStateMapperTest {
     assertEquals("Media 7,86 · 2 voti", WearStateMapper.gradesSubtitle(snapshot.grades))
     assertEquals("08:00–09:00 · Aula 3", WearStateMapper.lessonSubtitle(schedule.lessons[0]))
     assertEquals("01/12 · Scritto", WearStateMapper.gradeSubtitle(grades.grades[1]))
-    assertEquals(true, WearStateMapper.isPassing(grades.grades[0]))
-    assertEquals(false, WearStateMapper.isPassing(grades.grades[1]))
   }
 
   @Test
@@ -317,6 +317,7 @@ class WearStateMapperTest {
     assertNull(snapshot.copy(lesson = lesson.copy(value = "—")).lessonTime())
     assertEquals("Aula 3 · fino alle 11 · Orario tipo",
       WearStateMapper.lessonDetail(WearLessonEntry("10:00", "11:00", "Arte", "3", fromTemplate = true)))
+    assertEquals("fino alle 9", WearStateMapper.lessonDetail(WearLessonEntry("08:00", "09:00", "Arte")))
     assertEquals("fino alle 12:45", WearStateMapper.lessonDetail(WearLessonEntry("11:45", "12:45", "Arte")))
     val stale = snapshot.copy(scheduleStale = true, schedule = WearSchedulePayload("Oggi",
       currentLessonStartMillis = 1, currentLessonEndMillis = 100))
@@ -338,13 +339,58 @@ class WearStateMapperTest {
 
   @Test fun bachecaEAssenzeRispettanoSingolareEPlurale() {
     val requests = WearNoticeboardPayload(1, 1, 2)
-    val snapshot = SchoolWearSnapshot(requests = requests)
-    assertEquals("1 firma · 2 adesioni · 1 non letta", WearStateMapper.boardSummary(snapshot, 0))
-    assertEquals("2 firme · 1 adesione · 3 non lette",
+    val snapshot = SchoolWearSnapshot(requests = requests,
+      noticeboard = status(SchoolWearKeys.Noticeboard, "1 circolare", "1"))
+    assertEquals("1 da firmare\n2 adesioni\n1 circolare da leggere", WearStateMapper.boardSummary(snapshot, 0))
+    assertEquals("2 da firmare\n1 adesione\n3 da leggere",
       WearStateMapper.boardSummary(snapshot.copy(requests = WearNoticeboardPayload(3, 2, 1)), 0))
     assertEquals("Tutto letto", WearStateMapper.boardSummary(snapshot.copy(requests = WearNoticeboardPayload()), 0))
     assertEquals("1 assenza da giustificare", WearStateMapper.absenceLabel(1))
     assertEquals("3 assenze da giustificare", WearStateMapper.absenceLabel(3))
+  }
+
+  @Test fun bachecaDistingueNoteECircolariAncheSenzaRichieste() {
+    val board = status(SchoolWearKeys.Noticeboard, "2 circolari · 1 nota", "3")
+    val snapshot = SchoolWearSnapshot(requests = WearNoticeboardPayload(3), noticeboard = board)
+    assertEquals("2 circolari da leggere\n1 nota da leggere", WearStateMapper.boardSummary(snapshot, 0))
+    assertEquals("2 circolari da leggere\n1 nota da leggere", WearStateMapper.boardSummary(snapshot.copy(requests = null), 0))
+    assertEquals("3 da leggere", WearStateMapper.boardSummary(snapshot.copy(noticeboard = null), 0))
+  }
+
+  @Test fun riepilogoCercaIlPrimoGiornoConCompitiAperti() {
+    val today = java.time.LocalDate.of(2026, 12, 16)
+    val dates = listOf(WearDueCounts(today.toString(), totalHomework = 1),
+      WearDueCounts(today.plusDays(1).toString(), assessments = 1),
+      WearDueCounts(today.plusDays(3).toString(), homework = 2))
+    fun summary(counts: List<WearDueCounts>) = WearStateMapper.tasksSummary(SchoolWearSnapshot(
+      todayHomework = 0, openTasksCount = counts.sumOf { it.homework }, tasks = WearTasksPayload(counts = counts)), today)
+    assertEquals("2 compiti da fare\n2 per sab 19 dic", summary(dates))
+    assertEquals("3 compiti da fare\n1 per domani", summary(dates + dates[1].copy(homework = 1)))
+  }
+
+  @Test fun ultimoAggiornamentoNelFusoDelPolso() {
+    val zone = java.time.ZoneId.of("Pacific/Kiritimati")
+    val today = java.time.LocalDate.of(2026, 12, 16)
+    fun label(days: Long) = WearStateMapper.updatedLabel(SchoolWearSnapshot(updatedAtMillis =
+      today.minusDays(days).atTime(18, 2).atZone(zone).toInstant().toEpochMilli()), zone, today.atTime(19, 0).atZone(zone).toInstant().toEpochMilli())
+    assertEquals("Aggiornato alle 18:02", label(0))
+    assertEquals("Aggiornato ieri alle 18:02", label(1))
+    assertEquals("Aggiornato il 14 dic alle 18:02", label(2))
+  }
+
+  @Test fun coloriDeiVotiPerFasciaEContrastoSulNero() {
+    val green = gradeColor(6.0)
+    val orange = gradeColor(5.0)
+    val red = gradeColor(4.99)
+    val neutral = gradeColor(null)
+    assertEquals(green, gradeColor(8.5))
+    assertEquals(orange, gradeColor(5.5))
+    assertEquals(neutral, gradeColor(Double.NaN))
+    assertTrue(green.green > green.red && green.green > green.blue)
+    assertTrue(orange.red > orange.green && orange.green > orange.blue)
+    assertTrue(red.red > red.green && red.green <= red.blue)
+    assertTrue(neutral.red == neutral.green && neutral.green == neutral.blue)
+    for (color in listOf(green, orange, red, neutral)) assertTrue((color.luminance() + .05f) / .05f >= 4.5f)
   }
 
   @Test fun dateBreviEPeriodoDellaMedia() {

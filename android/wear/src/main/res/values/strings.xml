@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="app_name">Classeviva</string>
+  <string name="app_name">Classeviva Expressive</string>
 
   <string name="tile_lesson_label">Lezione</string>
   <string name="tile_lesson_description">Lezione attuale o prossima con aula e orario</string>

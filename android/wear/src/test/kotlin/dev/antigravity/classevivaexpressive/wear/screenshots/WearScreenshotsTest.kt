@@ -131,7 +131,7 @@ class WearScreenshotsTest {
       color = Color.WHITE
       textSize = 31f
     }
-    canvas.drawText("ClasseViva", 26f, 64f, paint)
+    canvas.drawText("Classeviva", 26f, 64f, paint)
     paint.textSize = 23f
     for ((column, width) in listOf(192, 192, 227, 227).withIndex()) {
       val x = 196 + column * 280
@@ -222,6 +222,7 @@ class WearScreenshotsTest {
     runBlocking { installer.launch {}.join() }
     val updates = ReflectionHelpers.getField<MutableStateFlow<WatchInstallStatus?>>(installer, "_status")
     var screen by mutableStateOf<Screen?>(null)
+    var opening by mutableStateOf(0L)
     WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false)
     compose.setContent {
       screen?.let { scene ->
@@ -231,7 +232,7 @@ class WearScreenshotsTest {
             LocalFluidWearAmbient provides FluidAmbientState.preview(scene.ambient, scene.ambient, scene.lowBit),
           ) {
             FluidWearTheme(brand = ClassevivaWearBrand) {
-              WearApp(bridge, installer, scene.route, onNavigate = {})
+              WearApp(bridge, installer, scene.route, opening, onNavigate = {})
             }
           }
         }
@@ -265,10 +266,34 @@ class WearScreenshotsTest {
     shot("home")
     compose.onNode(hasText("Fino alle 11:00") and hasText("Matematica") and hasText("Aula 12")).assertIsDisplayed()
     compose.onNodeWithText("Orario").assertHeightIsAtLeast(48.dp)
+    // Stessa composizione, senza ricreare l’app fra navigazione, ambient e ritorno.
+    fun move(route: WearRoute, ambient: Boolean = false) {
+      compose.runOnIdle { screen = screen!!.copy(route = route, ambient = ambient) }
+      compose.waitForIdle()
+      compose.mainClock.advanceTimeBy(600)
+    }
+    scroll(5)
+    compose.onNodeWithText("Bacheca").assertIsDisplayed()
+    move(WearRoute.Tasks)
+    scroll(4)
+    move(WearRoute.Tasks, ambient = true)
+    move(WearRoute.Tasks)
+    compose.onNodeWithText("Leggere il capitolo 6").assertIsDisplayed()
+    move(WearRoute.Home)
+    compose.onNodeWithText("Bacheca").assertIsDisplayed()
+    save("home-ritorno", captureWindow())
     shot("home-130", scale = 1.3f)
     shot("ambient", ambient = true)
     shot("ambient-pochi-colori", ambient = true, lowBit = true, scale = 1.3f)
     shot("orario", WearRoute.Schedule)
+    compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and hasText("Matematica")).assertIsDisplayed()
+    compose.onNode(hasText("Storia dell’arte") and SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).assertExists()
+    scroll(0)
+    move(WearRoute.Schedule, ambient = true)
+    move(WearRoute.Schedule)
+    compose.onNodeWithText("Oggi").assertIsDisplayed()
+    compose.runOnIdle { opening++ }
+    compose.waitForIdle()
     compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true) and hasText("Matematica")).assertIsDisplayed()
     shot("orario-130", WearRoute.Schedule, 1.3f)
     shot("compiti", WearRoute.Tasks)
@@ -278,6 +303,12 @@ class WearScreenshotsTest {
     } and hasText("Domani · Matematica") and
       hasText("Sistemi lineari, es. 14–18 a pag. 127") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
     compose.onNode(homework).assertIsDisplayed().assertIsOff().assertHeightIsAtLeast(48.dp)
+    shot("compiti-lungo", WearRoute.Tasks, index = 5)
+    shot("compiti-lungo-130", WearRoute.Tasks, 1.3f, index = 5)
+    compose.onNodeWithText("Porta in classe anche la mappa dei personaggi.", substring = true).assertExists()
+    scroll(6)
+    compose.mainClock.advanceTimeBy(600)
+    save("compiti-fine-130", captureWindow())
     shot("bacheca", WearRoute.Noticeboard)
     compose.onNodeWithText("Rispondi sul telefono").assertIsDisplayed()
     compose.onNodeWithText("Autorizzazione per la gita a Firenze").assertIsDisplayed()
@@ -349,6 +380,13 @@ class WearScreenshotsTest {
     shot("compiti-vuoti", WearRoute.Tasks)
     shot("voti-vuoti", WearRoute.Grades)
     shot("bacheca-vuota", WearRoute.Noticeboard)
+    reset()
+    store.put(FluidWearStatus(SchoolWearKeys.Noticeboard, "Bacheca", "1", "1 circolare", updatedAtMillis = now))
+    store.put(FluidWearStatus(SchoolWearKeys.Requests, "Richieste", "0",
+      SchoolWearCodec.encodeNoticeboard(WearNoticeboardPayload(unread = 1)), updatedAtMillis = now))
+    shot("bacheca-lettura", WearRoute.Noticeboard)
+    compose.onNodeWithText("1 circolare da leggere", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("Aprila sul telefono", substring = true).assertIsDisplayed()
     // Il telefono ritira tutte le chiavi al logout.
     reset()
     store.put(FluidWearStatus(SchoolWearKeys.Sync, "", "", SchoolWearCodec.encodeSync(WearSyncPayload(signedOut = true)), updatedAtMillis = now))
@@ -433,6 +471,9 @@ class WearScreenshotsTest {
         WearTaskEntry("2", "Verifica sul Risorgimento", "Storia", date.plusDays(2).toString(), WearTaskKind.ASSESSMENT),
         WearTaskEntry("3", "Uscita al museo", null, date.plusDays(3).toString(), WearTaskKind.EVENT),
         WearTaskEntry("4", "Leggere il capitolo 6", "Italiano", date.plusDays(3).toString(), done = true, canMarkDone = true),
+        WearTaskEntry("5", "Leggi le pagine 120–128 e completa gli esercizi 4, 5 e 6 sul quaderno. " +
+          "Per ogni risposta riporta una frase del testo e indica la pagina. Porta in classe anche la mappa dei personaggi.",
+          "Italiano", date.plusDays(4).toString(), canMarkDone = true),
       ),
       scope = WearScope("demo", "2026-2027"),
       counts = listOf(
@@ -440,6 +481,7 @@ class WearScreenshotsTest {
         WearDueCounts(date.plusDays(1).toString(), homework = 1, totalHomework = 1),
         WearDueCounts(date.plusDays(2).toString(), assessments = 1),
         WearDueCounts(date.plusDays(3).toString(), events = 1),
+        WearDueCounts(date.plusDays(4).toString(), homework = 1, totalHomework = 1),
       ),
     )
     val grades = if (empty) WearGradesPayload() else WearGradesPayload(
@@ -491,6 +533,7 @@ class WearScreenshotsTest {
     schoolDay(now).forEach(store::put)
     tile("tile-lezione", LessonTileService())
     tile("tile-compiti", OverviewTileService())
+    tile("tile-compiti-130", OverviewTileService(), scale = 1.3f)
     if (size == 192) {
       tile("tile-lezione", LessonTileService(), round = false)
       tile("tile-compiti", OverviewTileService(), round = false)
@@ -512,9 +555,9 @@ class WearScreenshotsTest {
     tile("tile-logout", LessonTileService())
   }
 
-  private fun tile(name: String, service: TileService, round: Boolean = true) {
+  private fun tile(name: String, service: TileService, round: Boolean = true, scale: Float = 1f) {
     val device = DeviceParametersBuilders.DeviceParameters.Builder()
-      .setScreenWidthDp(size).setScreenHeightDp(size).setScreenDensity(2f).setFontScale(1f)
+      .setScreenWidthDp(size).setScreenHeightDp(size).setScreenDensity(2f).setFontScale(scale)
       .setScreenShape(if (round) DeviceParametersBuilders.SCREEN_SHAPE_ROUND else DeviceParametersBuilders.SCREEN_SHAPE_RECT)
       .setDevicePlatform(DeviceParametersBuilders.DEVICE_PLATFORM_WEAR_OS)
       .setRendererSchemaVersion(VersionBuilders.VersionInfo.Builder().setMajor(1).setMinor(500).build())

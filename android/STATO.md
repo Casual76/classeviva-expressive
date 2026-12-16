@@ -65,14 +65,18 @@
 - La versione è in `ext.phoneVersionName` e `ext.phoneVersionCode` di `android/build.gradle`. Passare `--version` con il nome della versione a `publisher.py`.
 - La prima build dell’orologio con questo protocollo deve avere una versione più alta di `8.0.0-beta.1`. Telefono e orologio vanno aggiornati insieme.
 
-### Schermate dell’orologio (2026-12-15)
+### Schermate dell’orologio (2026-12-16)
 
-La Home mostra la materia, l’aula e quando finisce la lezione o inizia la prossima. Scorrendo trovi i compiti di
-oggi, la prossima verifica, le richieste in Bacheca, le assenze da giustificare e l’ora dell’ultimo aggiornamento.
+La Home mostra la materia, l’aula e quando finisce la lezione o inizia la prossima. Scorrendo trovi la prima
+scadenza dei compiti, la prossima verifica, le richieste in Bacheca e le assenze da giustificare.
+Se i dati risalgono a ieri o prima, accanto all’ora di aggiornamento compare anche il giorno.
 Se l’orario è scaduto puoi riprovare. In modalità sempre attiva restano l’ora, la lezione e un arco sottile.
 
-Orario si apre sulla lezione in corso. In Compiti tocchi la consegna per spuntarla o annullare la spunta.
-In Bacheca leggi i titoli in attesa. Per rispondere o giustificare un’assenza usi il telefono.
+Al ritorno in Home e dopo la modalità sempre attiva ritrovi la posizione della lista. Alla riapertura
+o al cambio di giorno Orario riparte dalla lezione in corso. La Tile Compiti mostra materia, giorno e un estratto.
+Nella lista leggi fino a 400 caratteri per compito o verifica. Tocchi il compito per spuntarlo o annullare la spunta.
+In Bacheca leggi fino a 200 caratteri per titolo. Per rispondere o giustificare un’assenza usi il telefono.
+Voti e media sono verdi da 6, arancioni da 5, rossi sotto il 5 e neutri senza valore numerico.
 In fondo alla Home puoi disattivare «Mostra i voti sull’orologio» per nascondere anche la media sul quadrante.
 Le due Tile aprono direttamente Orario e Compiti. Per tornare alla Home scorri verso destra.
 
@@ -136,6 +140,8 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
   anche la catena degli allarmi e l'avanzamento sul quadrante con il valutatore di Wear OS su API 33.
 - `cv-wear-rcheck-screens2` verde con le quattro prove grafiche aggiuntive e 122 schermate controllate a 192 e 227 dp.
   Nel riepilogo Compiti la scadenza di oggi ha una riga dedicata.
+- `cv-wear-ux-verified` verde con 314 test, APK debug e release Wear, release telefono e lint Wear
+  con zero errori e cinque avvisi. `cv-wear-ux-visual` aggiunge quattro prove grafiche e 134 PNG a 192 e 227 dp.
 - Restano da verificare su dispositivi abbinati la riconnessione dopo un'uscita e il ritardo degli allarmi
   non esatti con il quadrante in risparmio energetico.
 
