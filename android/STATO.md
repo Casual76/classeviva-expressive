@@ -72,8 +72,9 @@ scadenza dei compiti, la prossima verifica, le richieste in Bacheca e le assenze
 Se i dati risalgono a ieri o prima, accanto all’ora di aggiornamento compare anche il giorno.
 Se l’orario è scaduto puoi riprovare. In modalità sempre attiva restano l’ora, la lezione e un arco sottile.
 
-Al ritorno in Home e dopo la modalità sempre attiva ritrovi la posizione della lista. Alla riapertura
-o al cambio di giorno Orario riparte dalla lezione in corso. La Tile Compiti mostra materia, giorno e un estratto.
+Al ritorno in Home, dopo la modalità sempre attiva e se lo schermo si spegne per meno di due minuti ritrovi
+la posizione della lista. Alla riapertura o al cambio di giorno Orario riparte dalla lezione in corso.
+La Tile Compiti mostra materia, giorno e un estratto.
 Nella lista leggi fino a 400 caratteri per compito o verifica. Tocchi il compito per spuntarlo o annullare la spunta.
 In Bacheca leggi fino a 200 caratteri per titolo. Per rispondere o giustificare un’assenza usi il telefono.
 Voti e media sono verdi da 6, arancioni da 5, rossi sotto il 5 e neutri senza valore numerico.
@@ -142,6 +143,11 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
   Nel riepilogo Compiti la scadenza di oggi ha una riga dedicata.
 - `cv-wear-ux-verified` verde con 314 test, APK debug e release Wear, release telefono e lint Wear
   con zero errori e cinque avvisi. `cv-wear-ux-visual` aggiunge quattro prove grafiche e 134 PNG a 192 e 227 dp.
+- `cv-wear-opening-verify` verde dopo la regola dei due minuti: 82 test Wear con le schermate e 157 dell'app, APK release
+  di telefono e orologio allineati a 16 KB, lint senza errori.
+- Prima prova su dispositivi veri il 2026-12-16 con `060878f` firmata, Galaxy S25 e Galaxy Watch 7: prima installazione,
+  sincronizzazione in meno di un minuto, Orario, ghiera, Voti, spunta, voti nascosti e Tile Compiti a posto, nessun crash.
+  Non visti, perché servono lezioni in corso: Lezione sulla Tile e sul quadrante, modalità sempre attiva con l'arco.
 - Restano da verificare su dispositivi abbinati la riconnessione dopo un'uscita e il ritardo degli allarmi
   non esatti con il quadrante in risparmio energetico.
 

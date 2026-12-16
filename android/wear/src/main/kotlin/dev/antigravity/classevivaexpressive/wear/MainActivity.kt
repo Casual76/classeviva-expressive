@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -32,7 +31,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
   private lateinit var bridge: WatchBridge
-  private var opening by mutableLongStateOf(System.nanoTime())
+  private val opening = WearOpening()
   private var route by mutableStateOf(WearRoute.Home)
   private val installer get() = (application as? WatchInstallerHost)?.watchInstaller
 
@@ -44,7 +43,7 @@ class MainActivity : ComponentActivity() {
       val ambient = rememberFluidAmbientState(this@MainActivity)
       CompositionLocalProvider(LocalFluidWearAmbient provides ambient) {
         FluidWearTheme(brand = ClassevivaWearBrand) {
-          WearApp(bridge, installer, route, opening = opening, onNavigate = { route = it })
+          WearApp(bridge, installer, route, opening = opening.id, onNavigate = { route = it })
         }
       }
     }
@@ -54,13 +53,18 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     // singleTask può riaprire la stessa attività da una Tile, anche sulla stessa schermata.
-    opening = System.nanoTime()
+    opening.renew()
     route = routeOf(intent)
   }
 
   override fun onRestart() {
     super.onRestart()
-    opening = System.nanoTime()
+    opening.restarted()
+  }
+
+  override fun onStop() {
+    opening.stopped()
+    super.onStop()
   }
 
   override fun onStart() {
