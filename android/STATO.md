@@ -73,8 +73,10 @@ Se i dati risalgono a ieri o prima, accanto all’ora di aggiornamento compare a
 Se l’orario è scaduto puoi riprovare. In modalità sempre attiva restano l’ora, la lezione e un arco sottile.
 
 Al ritorno in Home, dopo la modalità sempre attiva e se lo schermo si spegne per meno di due minuti ritrovi
-la posizione della lista. Alla riapertura o al cambio di giorno Orario riparte dalla lezione in corso.
-La Tile Compiti mostra materia, giorno e un estratto.
+la posizione della lista. Alla riapertura, al cambio di giorno e quando lo schermo si riaccende su una lezione diversa,
+Orario riparte dalla lezione in corso o, in un’ora buca, dalla prossima. Mentre leggi non si sposta.
+Se il sistema chiude l’app, riaprendola torni nella stessa sezione.
+La Tile Compiti mostra materia, giorno e un estratto, preceduto da «Verifica» quando il testo non lo dice già.
 Nella lista leggi fino a 400 caratteri per compito o verifica. Tocchi il compito per spuntarlo o annullare la spunta.
 In Bacheca leggi fino a 200 caratteri per titolo. Per rispondere o giustificare un’assenza usi il telefono.
 Voti e media sono verdi da 6, arancioni da 5, rossi sotto il 5 e neutri senza valore numerico.
@@ -151,6 +153,12 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
 - Seconda prova la stessa sera con `c2fdf50` firmata: consegne intere e «fino alle 9» a posto. Il ritorno alla Home con lo
   scorrimento ripartiva ancora dall'alto, perché la Home dietro e quella davanti erano due copie. Ora è una sola
   (`movableContentOf` in `WearApp.kt`), con il gesto vero riprodotto in `WearNavigationTest`. `cv-wear-swipe-verify` verde con 84 test. Da rivedere sul polso.
+- Revisione critica di `060878f..747c813` (Opus 5.5, agente nuovo): «approvato con correzioni», nessun difetto grave.
+  Corretti Orario fermo sulla lezione vecchia dopo ore in modalità sempre attiva, sezione persa se il sistema chiude l'app,
+  posizioni vecchie che si accumulavano, scadenze senza testo e verifiche non più distinte sulla Tile. Le regole dei due
+  minuti ora hanno prove sull'attività vera (`MainActivityTest`). Due rilievi lasciati: se arriva una riga nuova in Home
+  mentre sei in una sezione, al ritorno la lista è spostata di una riga (la lista di R38 ricorda l'indice e non la riga;
+  si corregge con la `FluidWearList` di R39), e i dati senza studente e anno, che solo le build di prova prima del 15/12 mandavano.
 - Restano da verificare su dispositivi abbinati la riconnessione dopo un'uscita e il ritardo degli allarmi
   non esatti con il quadrante in risparmio energetico.
 

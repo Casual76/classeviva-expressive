@@ -93,7 +93,7 @@ internal class WatchSnapshotDecoder {
     val next = work.items.firstOrNull { !it.done }
     return local.copy(nextUp = next?.let {
       FluidWearStatus(SchoolWearKeys.NextUp, WearStateMapper.kindLabel(it.kind),
-        relativeDate(it.dueDate, today), listOfNotNull(it.subject, it.title).joinToString(" · "),
+        relativeDate(it.dueDate, today), listOfNotNull(it.subject, it.title).filter(String::isNotBlank).joinToString(" · "),
         updatedAtMillis = tasksStatus.updatedAtMillis, openUri = SchoolWearUris.Tasks)
     } ?: local.nextUp?.takeIf { it.value == "0" })
   }

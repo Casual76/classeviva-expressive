@@ -386,7 +386,7 @@ class WearScreenshotsTest {
       SchoolWearCodec.encodeNoticeboard(WearNoticeboardPayload(unread = 1)), updatedAtMillis = now))
     shot("bacheca-lettura", WearRoute.Noticeboard)
     compose.onNodeWithText("1 circolare da leggere", substring = true).assertIsDisplayed()
-    compose.onNodeWithText("Aprila sul telefono", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("Apri sul telefono", substring = true).assertIsDisplayed()
     // Il telefono ritira tutte le chiavi al logout.
     reset()
     store.put(FluidWearStatus(SchoolWearKeys.Sync, "", "", SchoolWearCodec.encodeSync(WearSyncPayload(signedOut = true)), updatedAtMillis = now))

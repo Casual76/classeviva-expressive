@@ -20,6 +20,7 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTasksPayload
 import dev.antigravity.fluidengine.wear.sync.FluidWearFormat
 import dev.antigravity.fluidengine.wear.sync.FluidWearPaths
@@ -182,6 +183,25 @@ class SchoolWearTilesTest {
     assertTrue("Niente in scadenza" in tile.texts)
     assertFalse("—" in tile.texts)
     assertEquals("Classeviva Expressive", app.getString(R.string.app_name))
+  }
+
+  private fun tasksTile(task: WearTaskEntry): List<String> {
+    publish(FluidWearStatus(SchoolWearKeys.OpenTasks, "", "1",
+      SchoolWearCodec.encodeTasks(WearTasksPayload(listOf(task), WearScope("s", "y"))), updatedAtMillis = System.currentTimeMillis()))
+    return render(OverviewTileService()).texts
+  }
+
+  @Test fun laTileCompitiDiceSeEUnaVerificaESeMancaIlTesto() {
+    val task = WearTaskEntry("1", "", "Matematica", java.time.LocalDate.now().plusDays(1).toString())
+    val blank = tasksTile(task)
+    assertTrue("$blank", "Matematica" in blank && "Compito" in blank)
+    assertFalse("$blank", blank.any { "·" in it })
+    val test = tasksTile(task.copy(title = "Sistemi lineari", kind = WearTaskKind.ASSESSMENT))
+    assertTrue("$test", "Matematica" in test && "Verifica: Sistemi lineari" in test)
+    val said = tasksTile(task.copy(title = "Verifica sui sistemi", kind = WearTaskKind.ASSESSMENT))
+    assertTrue("$said", "Verifica sui sistemi" in said)
+    val homework = tasksTile(task.copy(title = "Esercizi a pagina 12"))
+    assertTrue("$homework", "Esercizi a pagina 12" in homework)
   }
 
   @Test fun ancheSenzaDatiApriPortaAllaSezioneDellaTile() {

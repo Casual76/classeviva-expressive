@@ -118,7 +118,7 @@ abstract class SchoolStatusTileService(
       status.copy(
         value = if (value.length < 6) "\u2009$value\u2009" else value,
         title = task?.subject?.takeIf(String::isNotBlank) ?: status.title,
-        detail = task?.title?.takeIf(String::isNotBlank) ?: status.detail,
+        detail = task?.let(WearStateMapper::tileTaskText) ?: status.detail,
       )
     } else status
     return FluidTileContent.of(display, now, action, onClick = launchAction(activity, target))

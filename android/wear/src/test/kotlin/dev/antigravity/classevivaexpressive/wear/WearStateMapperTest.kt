@@ -337,6 +337,32 @@ class WearStateMapperTest {
     assertEquals("Domani · Verifica", WearStateMapper.taskHeading(task.copy(subject = null, kind = WearTaskKind.ASSESSMENT)))
   }
 
+  @Test fun orarioParteDallaLezioneInCorsoODallaProssima() {
+    val day = WearSchedulePayload("Oggi", date = "2026-12-16", lessons = listOf(
+      WearLessonEntry("08:00", "09:00", "Arte"), WearLessonEntry("09:00", "10:00", "Storia"), WearLessonEntry("11:00", "12:00", "Fisica")))
+    fun start(next: String, live: Int? = null, date: String? = day.date) = WearStateMapper.scheduleStart(SchoolWearSnapshot(
+      lesson = status(SchoolWearKeys.Lesson, null, next),
+      schedule = day.copy(date = date, lessons = day.lessons.mapIndexed { index, entry -> entry.copy(live = index == live) })))
+    assertEquals("prima di scuola", 0, start("08:00"))
+    assertEquals("in corso", 1, start("09:00", live = 0))
+    assertEquals("ora buca", 3, start("11:00"))
+    assertEquals("giornata senza data", 0, start("11:00", date = null))
+    assertEquals(0, WearStateMapper.scheduleStart(SchoolWearSnapshot()))
+  }
+
+  @Test fun testoDelleScadenzeVuoteEDelleVerifiche() {
+    val test = WearTaskEntry("1", "Sistemi lineari", "Matematica", "2026-12-17", WearTaskKind.ASSESSMENT)
+    assertEquals("Verifica: Sistemi lineari", WearStateMapper.tileTaskText(test))
+    for (text in listOf("Verifica sui sistemi", "INTERROGAZIONI programmate")) {
+      assertEquals(text, WearStateMapper.tileTaskText(test.copy(title = text)))
+    }
+    assertEquals("Verifica: Verificare i calcoli", WearStateMapper.tileTaskText(test.copy(title = "Verificare i calcoli")))
+    assertEquals("Sistemi lineari", WearStateMapper.tileTaskText(test.copy(subject = null)))
+    assertEquals("Sistemi lineari", WearStateMapper.tileTaskText(test.copy(kind = WearTaskKind.HOMEWORK)))
+    assertEquals("Verifica", WearStateMapper.tileTaskText(test.copy(title = " ")))
+    assertEquals("Compito", WearStateMapper.taskText(WearTaskEntry("2", "", "Arte", "2026-12-17")))
+  }
+
   @Test fun bachecaEAssenzeRispettanoSingolareEPlurale() {
     val requests = WearNoticeboardPayload(1, 1, 2)
     val snapshot = SchoolWearSnapshot(requests = requests,

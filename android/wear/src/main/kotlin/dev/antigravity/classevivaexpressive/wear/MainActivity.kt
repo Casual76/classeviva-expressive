@@ -38,7 +38,8 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     bridge = WatchBridge(this)
-    route = routeOf(intent)
+    // Se il sistema ha chiuso l'attività, si torna nella sezione lasciata e non in quella dell'intent di allora.
+    route = WearRoute.parse(savedInstanceState?.getString(ExtraRoute)) ?: routeOf(intent)
     setContent {
       val ambient = rememberFluidAmbientState(this@MainActivity)
       CompositionLocalProvider(LocalFluidWearAmbient provides ambient) {
@@ -47,6 +48,11 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putString(ExtraRoute, route.uri)
   }
 
   override fun onNewIntent(intent: Intent) {

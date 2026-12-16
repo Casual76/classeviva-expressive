@@ -503,6 +503,15 @@ class SchoolWearSnapshotMapperTest {
     assertTrue(long.endsWith("…"))
   }
 
+  @Test
+  fun cleanNeverSplitsAnEmoji() {
+    for (pad in 0..3) for (max in listOf(1, 2, 8, 80, 200, 400)) {
+      val text = SchoolWearSnapshotMapper.clean("a".repeat(pad) + "\uD83D\uDE00".repeat(400), max)
+      assertTrue("$pad, $max: ${text.length}", text.length <= max)
+      assertEquals("$pad, $max", text, String(text.toByteArray(), Charsets.UTF_8))
+    }
+  }
+
   @Test fun scheduleIncludesDatesSourceAndNextDayButOmitsHolidays() {
     val now = thursday.atTime(8, 25)
     val raw = SchoolWearSnapshotMapper.todaySchedule(input(now))

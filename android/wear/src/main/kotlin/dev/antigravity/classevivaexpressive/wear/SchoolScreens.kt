@@ -56,8 +56,7 @@ internal fun ScheduleScreen(snapshot: SchoolWearSnapshot, now: Long, onRefresh: 
     }
     return
   }
-  val current = lessons.indexOfFirst { it.live }
-  PositionedList(lessons.size + 1, first = current + 1) { index ->
+  PositionedList(lessons.size + 1, first = WearStateMapper.scheduleStart(snapshot)) { index ->
     if (index == 0) {
       SectionTitle(day?.dayLabel ?: "Orario", accent)
     } else {
@@ -126,7 +125,7 @@ internal fun TasksScreen(
               )
             }
           }
-          Text(entry.title, style = MaterialTheme.typography.bodyMedium, color = if (done) colors.onSurfaceVariant else colors.onSurface,
+          Text(WearStateMapper.taskText(entry), style = MaterialTheme.typography.bodyMedium, color = if (done) colors.onSurfaceVariant else colors.onSurface,
             textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth(), maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
           WearStateMapper.receiptLabel(receipt)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
         }
@@ -134,7 +133,7 @@ internal fun TasksScreen(
     }
     // La prossima verifica può essere oltre le 15 righe inviate dal telefono.
     work?.nextAssessment?.takeUnless { test -> tasks.any { it.id == test.id && it.kind == WearTaskKind.ASSESSMENT } }
-      ?.let { test -> noticeItem("${WearStateMapper.assessmentLabel(test)} · ${WearStateMapper.taskHeading(test)}\n${test.title}") }
+      ?.let { test -> noticeItem("${WearStateMapper.assessmentLabel(test)} · ${WearStateMapper.taskHeading(test)}\n${WearStateMapper.taskText(test)}") }
     item { ListEnd() }
   }
 }
@@ -217,7 +216,7 @@ internal fun NoticeboardScreen(snapshot: SchoolWearSnapshot, now: Long) {
       val unread = requests?.unread ?: snapshot.noticeboard?.value?.toIntOrNull() ?: 0
       noticeItem(when {
         clear -> "Nessuna richiesta"
-        unread > 0 -> "$summary\nAprila sul telefono"
+        unread > 0 -> "$summary\nApri sul telefono"
         else -> summary
       })
     } else {

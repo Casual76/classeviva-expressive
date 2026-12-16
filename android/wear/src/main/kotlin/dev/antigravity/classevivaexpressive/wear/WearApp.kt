@@ -114,8 +114,8 @@ private fun SchoolApp(
   var autoUpdate by remember { mutableStateOf(installer?.autoUpdate ?: true) }
   val deliveries by archive.deliveries.collectAsStateWithLifecycle(initialValue = emptyList())
   val ambient = LocalFluidWearAmbient.current
-  // Il primo posizionamento di Orario richiede già l’ora della nuova apertura.
-  val now = key(opening) { rememberNowMillis(ambient, route, statuses, archive) }
+  // Il primo posizionamento di Orario richiede già l’ora della nuova apertura, o di quando lo schermo si riaccende.
+  val now = key(opening, ambient.isAmbient) { rememberNowMillis(ambient, route, statuses, archive) }
   val snapshot = remember(statuses, now, showGrades) { archive.snapshot(statuses, now, showGrades) }
   val scope = rememberCoroutineScope()
 
@@ -182,31 +182,34 @@ private fun SchoolApp(
     }
   }
 
-  // Sopravvive all’ambient. La sessione limita il ripristino delle liste senza interrompere gli invii.
-  val screens = rememberSaveableStateHolder()
   val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+  // Le posizioni delle liste. Sopravvivono all’ambient; una nuova apertura, un altro giorno o un altro account
+  // ripartono da capo e buttano quelle vecchie.
+  val screens = key(opening, today, snapshot.sync?.sinceMillis) { rememberSaveableStateHolder() }
+  // Orario riparte dalla lezione in corso se nel frattempo è cambiata, ma non sotto gli occhi di chi legge:
+  // si guarda solo all’apertura e quando lo schermo si accende o si spegne.
+  val scheduleDate = snapshot.schedule?.date
+  val scheduleStart = remember(opening, ambient.isAmbient, scheduleDate) { WearStateMapper.scheduleStart(snapshot) }
   val homeScreen by rememberUpdatedState<@Composable () -> Unit> {
-    key(opening, today, snapshot.sync?.sinceMillis) {
-      HomeScreen(
-        snapshot = snapshot,
-        nowMillis = now,
-        refreshing = refreshing,
-        onNavigate = onNavigate,
-        onRefresh = onRefresh,
-        onShowGrades = { visible -> scope.launch { bridge.setShowGrades(visible) } },
-        update = updateLine,
-        onUpdate = { installer?.confirmOrRetry() },
-        autoUpdate = if (installer != null) autoUpdate else null,
-        onAutoUpdate = {
-          installer?.let { updates ->
-            autoUpdate = !autoUpdate
-            updates.autoUpdate = autoUpdate
-            // Il telefono lo legge dal saluto: glielo si dice subito.
-            scope.launch { updates.announce() }
-          }
-        },
-      )
-    }
+    HomeScreen(
+      snapshot = snapshot,
+      nowMillis = now,
+      refreshing = refreshing,
+      onNavigate = onNavigate,
+      onRefresh = onRefresh,
+      onShowGrades = { visible -> scope.launch { bridge.setShowGrades(visible) } },
+      update = updateLine,
+      onUpdate = { installer?.confirmOrRetry() },
+      autoUpdate = if (installer != null) autoUpdate else null,
+      onAutoUpdate = {
+        installer?.let { updates ->
+          autoUpdate = !autoUpdate
+          updates.autoUpdate = autoUpdate
+          // Il telefono lo legge dal saluto: glielo si dice subito.
+          scope.launch { updates.announce() }
+        }
+      },
+    )
   }
   // Una Home sola. Durante lo scorrimento sta dietro, a gesto finito passa davanti: con due copie quella davanti
   // leggerebbe la posizione prima che l'altra l'abbia salvata, e la lista ripartirebbe dall'alto.
@@ -233,12 +236,12 @@ private fun SchoolApp(
           userSwipeEnabled = current != WearRoute.Home,
         ) { isBackground ->
           val shown = if (isBackground) WearRoute.Home else current
-          if (shown == WearRoute.Home) home(!isBackground) else screens.SaveableStateProvider(shown.name) {
-            key(opening, today, snapshot.sync?.sinceMillis, if (shown == WearRoute.Schedule) snapshot.schedule?.date else null) {
+          if (shown == WearRoute.Home) home(!isBackground) else key(screens) {
+            screens.SaveableStateProvider(shown.name) {
               Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = true)) {
                 when (shown) {
                   WearRoute.Home -> Unit
-                  WearRoute.Schedule -> ScheduleScreen(snapshot, now, onRefresh)
+                  WearRoute.Schedule -> key(scheduleDate, scheduleStart) { ScheduleScreen(snapshot, now, onRefresh) }
                   WearRoute.Tasks -> TasksScreen(snapshot, deliveries, onToggleHomework)
                   WearRoute.Grades -> GradesScreen(snapshot) { visible -> scope.launch { bridge.setShowGrades(visible) } }
                   WearRoute.Noticeboard -> NoticeboardScreen(snapshot, now)

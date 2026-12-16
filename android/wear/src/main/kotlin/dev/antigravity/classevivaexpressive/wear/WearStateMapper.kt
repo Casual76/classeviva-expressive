@@ -280,6 +280,19 @@ object WearStateMapper {
 
   // --- Righe delle liste ---
 
+  /**
+   * La riga da cui parte Orario, contando il titolo come riga 0: la lezione in corso o, in un'ora buca, la prossima.
+   * Prima della prima lezione si parte dal titolo.
+   */
+  fun scheduleStart(snapshot: SchoolWearSnapshot): Int {
+    val schedule = snapshot.schedule ?: return 0
+    val live = schedule.lessons.indexOfFirst { it.live }
+    if (live >= 0) return live + 1
+    if (schedule.date == null) return 0
+    val next = schedule.lessons.indexOfFirst { it.startTime == snapshot.lesson?.value }
+    return if (next > 0) next + 1 else 0
+  }
+
   fun lessonSubtitle(entry: WearLessonEntry): String =
     listOfNotNull("${entry.startTime}–${entry.endTime}", entry.room?.takeIf(String::isNotBlank),
       entry.predictionLabel()).joinToString(" · ")
@@ -308,6 +321,18 @@ object WearStateMapper {
     entry.dueDate.takeIf(String::isNotBlank)?.let { relativeDate(it) },
     entry.subject?.takeIf(String::isNotBlank) ?: kindLabel(entry.kind),
   ).joinToString(" · ")
+
+  /** Il testo della scadenza. Il registro può lasciarlo vuoto: allora resta almeno il tipo. */
+  fun taskText(entry: WearTaskEntry): String = entry.title.ifBlank { kindLabel(entry.kind) }
+
+  /** Sulla Tile la materia prende il posto di «Verifica»: lo dice la riga sotto, se il testo non lo dice già da solo. */
+  fun tileTaskText(entry: WearTaskEntry): String {
+    val text = taskText(entry)
+    val told = entry.kind != WearTaskKind.ASSESSMENT || entry.subject.isNullOrBlank() || AssessmentWord.containsMatchIn(text)
+    return if (told) text else "${kindLabel(entry.kind)}: $text"
+  }
+
+  private val AssessmentWord = Regex("""\b(verific(a|he)|interrogazion[ei])\b""", RegexOption.IGNORE_CASE)
 
   fun assessmentLabel(entry: WearTaskEntry): String =
     if (entry.title.contains("interrogazion", ignoreCase = true)) "Interrogazione" else "Prossima verifica"
