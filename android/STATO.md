@@ -148,6 +148,9 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
 - Prima prova su dispositivi veri il 2026-12-16 con `060878f` firmata, Galaxy S25 e Galaxy Watch 7: prima installazione,
   sincronizzazione in meno di un minuto, Orario, ghiera, Voti, spunta, voti nascosti e Tile Compiti a posto, nessun crash.
   Non visti, perché servono lezioni in corso: Lezione sulla Tile e sul quadrante, modalità sempre attiva con l'arco.
+- Seconda prova la stessa sera con `c2fdf50` firmata: consegne intere e «fino alle 9» a posto. Il ritorno alla Home con lo
+  scorrimento ripartiva ancora dall'alto, perché la Home dietro e quella davanti erano due copie. Ora è una sola
+  (`movableContentOf` in `WearApp.kt`), con il gesto vero riprodotto in `WearNavigationTest`. `cv-wear-swipe-verify` verde con 84 test. Da rivedere sul polso.
 - Restano da verificare su dispositivi abbinati la riconnessione dopo un'uscita e il ritardo degli allarmi
   non esatti con il quadrante in risparmio energetico.
 

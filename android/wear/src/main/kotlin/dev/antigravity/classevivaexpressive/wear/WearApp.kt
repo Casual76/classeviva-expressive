@@ -23,11 +23,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -183,6 +185,38 @@ private fun SchoolApp(
   // Sopravvive all’ambient. La sessione limita il ripristino delle liste senza interrompere gli invii.
   val screens = rememberSaveableStateHolder()
   val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+  val homeScreen by rememberUpdatedState<@Composable () -> Unit> {
+    key(opening, today, snapshot.sync?.sinceMillis) {
+      HomeScreen(
+        snapshot = snapshot,
+        nowMillis = now,
+        refreshing = refreshing,
+        onNavigate = onNavigate,
+        onRefresh = onRefresh,
+        onShowGrades = { visible -> scope.launch { bridge.setShowGrades(visible) } },
+        update = updateLine,
+        onUpdate = { installer?.confirmOrRetry() },
+        autoUpdate = if (installer != null) autoUpdate else null,
+        onAutoUpdate = {
+          installer?.let { updates ->
+            autoUpdate = !autoUpdate
+            updates.autoUpdate = autoUpdate
+            // Il telefono lo legge dal saluto: glielo si dice subito.
+            scope.launch { updates.announce() }
+          }
+        },
+      )
+    }
+  }
+  // Una Home sola. Durante lo scorrimento sta dietro, a gesto finito passa davanti: con due copie quella davanti
+  // leggerebbe la posizione prima che l'altra l'abbia salvata, e la lista ripartirebbe dall'alto.
+  val home = remember(screens) {
+    movableContentOf<Boolean> { active ->
+      screens.SaveableStateProvider(WearRoute.Home.name) {
+        Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = active)) { homeScreen() }
+      }
+    }
+  }
   Box(Modifier.fillMaxSize().background(Color.Black)) {
     if (ambient.isAmbient) {
       AmbientScreen(snapshot = snapshot, ambient = ambient, nowMillis = now)
@@ -199,29 +233,11 @@ private fun SchoolApp(
           userSwipeEnabled = current != WearRoute.Home,
         ) { isBackground ->
           val shown = if (isBackground) WearRoute.Home else current
-          screens.SaveableStateProvider(shown.name) {
+          if (shown == WearRoute.Home) home(!isBackground) else screens.SaveableStateProvider(shown.name) {
             key(opening, today, snapshot.sync?.sinceMillis, if (shown == WearRoute.Schedule) snapshot.schedule?.date else null) {
-              Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !isBackground)) {
+              Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = true)) {
                 when (shown) {
-                  WearRoute.Home -> HomeScreen(
-                    snapshot = snapshot,
-                    nowMillis = now,
-                    refreshing = refreshing,
-                    onNavigate = onNavigate,
-                    onRefresh = onRefresh,
-                    onShowGrades = { visible -> scope.launch { bridge.setShowGrades(visible) } },
-                    update = updateLine,
-                    onUpdate = { installer?.confirmOrRetry() },
-                    autoUpdate = if (installer != null) autoUpdate else null,
-                    onAutoUpdate = {
-                      installer?.let { updates ->
-                        autoUpdate = !autoUpdate
-                        updates.autoUpdate = autoUpdate
-                        // Il telefono lo legge dal saluto: glielo si dice subito.
-                        scope.launch { updates.announce() }
-                      }
-                    },
-                  )
+                  WearRoute.Home -> Unit
                   WearRoute.Schedule -> ScheduleScreen(snapshot, now, onRefresh)
                   WearRoute.Tasks -> TasksScreen(snapshot, deliveries, onToggleHomework)
                   WearRoute.Grades -> GradesScreen(snapshot) { visible -> scope.launch { bridge.setShowGrades(visible) } }
