@@ -1198,20 +1198,21 @@ class SchoolDataRepository @Inject constructor(
         // fra commit e ricevuta conserva l'ordine e riconosce la riconsegna.
         val key = yearScopedCacheKey(student, "wear-event:$id", year)
         val previous = snapshotCacheDao.getByKey(key)
+        val revision = change.revision.coerceAtMost(System.currentTimeMillis() + WearClockToleranceMillis)
         when {
           previous?.payload == eventId -> WearWrite.Repeated
-          previous != null && previous.updatedAtEpochMillis >= change.revision -> WearWrite.Refused
+          previous != null && previous.updatedAtEpochMillis >= revision -> WearWrite.Refused
           else -> {
             val local = homeworkCompletionDao.getOne(student, year.id, id)
-            if (local != null && change.revision < local.updatedAtEpochMillis - WearClockToleranceMillis) {
+            if (local != null && revision < local.updatedAtEpochMillis - WearClockToleranceMillis) {
               return@transaction WearWrite.Refused
             }
             val raw = snapshotCacheDao.getByKey(yearScopedCacheKey(student, HomeworkSection, year))
             val exists = raw != null && json.decodeFromString<List<Homework>>(raw.payload).any { it.id == id }
             if (!exists) return@transaction WearWrite.Refused
             // L'ora della riconnessione falserebbe il confronto con le altre scelte ancora in coda.
-            homeworkCompletionDao.upsert(HomeworkCompletionEntity(student, year.id, id, done, change.revision))
-            snapshotCacheDao.upsert(SnapshotCacheEntity(key, eventId, change.revision))
+            homeworkCompletionDao.upsert(HomeworkCompletionEntity(student, year.id, id, done, revision))
+            snapshotCacheDao.upsert(SnapshotCacheEntity(key, eventId, revision))
             WearWrite.Applied
           }
         }

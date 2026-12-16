@@ -29,7 +29,7 @@ abstract class SchoolStatusTileService(
     val action = FluidTileAction(label = OpenLabel, launch = tileTarget(activity, route), id = "$key-open")
     val now = System.currentTimeMillis()
     val snapshot = withContext(Dispatchers.IO) {
-      val archive = WatchArchive.get(this@SchoolStatusTileService)
+      val archive = WatchBridge(this@SchoolStatusTileService).archiveForSurface()
       archive.snapshot(archive.sync.statuses.statuses.value, now)
     }
     val lesson = key == SchoolWearKeys.Lesson
@@ -81,7 +81,7 @@ abstract class SchoolStatusTileService(
   companion object {
     private val ShortDate = java.time.format.DateTimeFormatter.ofPattern("dd/MM", java.util.Locale.ITALIAN)
     const val OpenLabel: String = "Apri"
-    const val WaitingDetail: String = "Apri sul telefono"
+    const val WaitingDetail: String = "Apri sull’orologio"
 
     /** L'azione di ProtoLayout che apre [activity] sulla schermata [route] (l'extra [MainActivity.ExtraRoute]). */
     fun launchAction(activity: ComponentName, route: WearRoute): ActionBuilders.Action =

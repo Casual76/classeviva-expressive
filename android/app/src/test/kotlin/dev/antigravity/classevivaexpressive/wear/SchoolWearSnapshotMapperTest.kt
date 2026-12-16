@@ -511,6 +511,56 @@ class SchoolWearSnapshotMapperTest {
     return value!!
   }
 
+  private fun event(date: String, title: String) =
+    agendaItem(date, LocalDate.parse(date), AgendaCategory.EVENT, title)
+
+  private fun windows(date: String, agenda: List<AgendaItem>) =
+    SchoolWearSnapshotMapper.todayWindows(input(LocalDate.parse(date).atTime(8, 15), agenda = agenda))
+
+  @Test fun returnAfterHolidaysIsNeitherAClosureNorANewBreak() {
+    val start = event("2026-12-23", "Vacanze di Natale")
+    for (title in listOf("Ripresa delle lezioni dopo le vacanze di Natale", "Rientro dalle vacanze",
+      "Riprendono le lezioni dopo le vacanze", "Ripresa", "Rientro")) {
+      val back = event("2027-01-07", title)
+      for (events in listOf(listOf(start, back), listOf(back, start))) {
+        assertTrue(title, windows("2027-01-04", events).isEmpty())
+        for (day in listOf("2027-01-07", "2027-01-08", "2027-01-14", "2027-01-21")) {
+          val slots = windows(day, events)
+          assertTrue("$title $day", slots.isNotEmpty() && slots.none { it.uncertain })
+        }
+      }
+    }
+  }
+
+  @Test fun firstReturnEndsOnlyThePreviousBreakRegardlessOfEventOrder() {
+    val events = listOf(event("2026-12-23", "Vacanze di Natale"), event("2027-01-04", "Ripresa delle lezioni"),
+      event("2027-01-14", "Rientro a scuola"))
+    for (agenda in listOf(events, events.reversed())) {
+      val slots = windows("2027-01-04", agenda)
+      assertTrue(slots.isNotEmpty() && slots.none { it.uncertain })
+    }
+    val anotherBreak = events.take(2) + event("2027-01-07", "Vacanze invernali")
+    for (agenda in listOf(anotherBreak, anotherBreak.reversed())) {
+      val slots = windows("2027-01-08", agenda)
+      assertTrue(slots.isNotEmpty() && slots.all { it.uncertain })
+    }
+  }
+
+  @Test fun isolatedSuspensionDoesNotExtendToAnUnrelatedReturn() {
+    val election = event("2026-12-10", "Sospensione delle lezioni per elezioni")
+    val back = event("2027-01-07", "Ripresa delle lezioni")
+    for (agenda in listOf(listOf(election, back), listOf(back, election))) {
+      assertTrue(windows("2026-12-10", agenda).isEmpty())
+      val slots = windows("2026-12-11", agenda)
+      assertTrue(slots.isNotEmpty() && slots.none { it.uncertain })
+    }
+    for (dates in listOf("dal 10/12 al 14/12", "dal 10 al 14 dicembre")) {
+      val range = event("2026-12-10", "Sospensione delle lezioni $dates")
+      assertTrue(windows("2026-12-14", listOf(range, back)).isEmpty())
+      assertTrue(windows("2026-12-17", listOf(range, back)).isNotEmpty())
+    }
+  }
+
   @Test fun christmasBreakUntilSchoolReturnsAndSignedLessonsStillWin() {
     val closed = agendaItem("c", LocalDate.parse("2026-12-23"), AgendaCategory.EVENT, "Vacanze di Natale")
     val back = agendaItem("r", LocalDate.parse("2027-01-07"), AgendaCategory.EVENT, "Ripresa delle lezioni")

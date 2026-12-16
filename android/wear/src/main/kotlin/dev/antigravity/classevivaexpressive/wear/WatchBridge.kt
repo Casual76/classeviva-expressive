@@ -50,6 +50,26 @@ class WatchBridge(context: Context) {
 
   suspend fun setShowGrades(show: Boolean) = withContext(Dispatchers.IO) { archive.setShowGrades(show) }
 
+  /** Su IO come load(). Tile e quadrante condividono il limite dell'app senza rileggere il Data Layer. */
+  internal suspend fun archiveForSurface(): WatchArchive {
+    fun empty() = sync.statuses.statuses.value.keys.none { it in SchoolWearKeys.All }
+    if (!empty()) return archive
+    // Un'apertura in corso può già occupare il mutex. Non ritardare la risposta al quadrante.
+    withTimeoutOrNull(1_500) {
+      archive.mutex.withLock {
+        if (!empty()) return@withLock
+        safely {
+          val event = archive.syncOnOpen() ?: return@safely
+          val outgoing = archive.due().firstOrNull { it.event.id == event.id } ?: return@safely
+          val request = FluidWearDataLayer.requestFor(outgoing.path, outgoing.bytes())
+          Tasks.await(client.putDataItem(request), 1, TimeUnit.SECONDS)
+          sync.outbox.markSent(event.id)
+        }
+      }
+    }
+    return archive
+  }
+
   /** Un solo buffer, chiuso anche se un elemento non è leggibile. Una lettura fallita lascia intatta la copia offline. */
   suspend fun refreshFromPhone(): Int = withContext(Dispatchers.IO) {
     archive.mutex.withLock {

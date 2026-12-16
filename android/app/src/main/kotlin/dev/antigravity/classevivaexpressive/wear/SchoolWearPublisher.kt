@@ -126,16 +126,13 @@ class SchoolWearPublisher internal constructor(
         }
         .retryWhen { cause, _ ->
           if (cause is CancellationException) throw cause
-          // Dopo tre tentativi chiudiamo i flussi Room fino a un contatto o cambio di account.
+          // Fra i tentativi i flussi Room restano chiusi. Un nuovo contatto anticipa il risveglio.
           val before = contacts.value
           val resume = combine(session, contacts) { _, count -> count != before || current() != observed }
-          val wait = RetryDelays.getOrNull(retries)
-          if (wait == null) {
-            resume.first { it }
+          val wait = RetryDelays.getOrNull(retries) ?: HourlyRetryMillis
+          if (withTimeoutOrNull(wait) { resume.first { it } } == true) {
             retries = 0
-          } else if (withTimeoutOrNull(wait) { resume.first { it } } == true) {
-            retries = 0
-          } else {
+          } else if (retries < RetryDelays.size) {
             retries++
           }
           true
@@ -255,6 +252,7 @@ class SchoolWearPublisher internal constructor(
   }
 
   private companion object {
+    const val HourlyRetryMillis = 60 * 60_000L
     val RetryDelays = listOf(60_000L, 120_000L, 240_000L)
     fun hash(bytes: ByteArray): String =
       Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))

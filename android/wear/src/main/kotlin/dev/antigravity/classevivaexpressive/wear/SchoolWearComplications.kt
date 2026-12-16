@@ -31,7 +31,7 @@ class LessonComplicationService : ComplicationDataSourceService() {
 
   override fun onComplicationRequest(request: ComplicationRequest, listener: ComplicationRequestListener) {
     scope.launch {
-      val archive = WatchArchive.get(this@LessonComplicationService)
+      val archive = WatchBridge(this@LessonComplicationService).archiveForSurface()
       val timeline = timeline(request.complicationType, archive, archive.sync.now())
       try {
         listener.onComplicationDataTimeline(timeline)
@@ -51,23 +51,33 @@ class LessonComplicationService : ComplicationDataSourceService() {
     val tap = mainActivityPendingIntent(this, WearRoute.Schedule)
     val entries = mutableListOf<TimelineEntry>()
     val zone = ZoneId.systemDefault()
-    var at = now
+    fun snapshotAt(at: Long) =
+      if (statuses.isEmpty()) archive.snapshot(all, at) else decoder.snapshot(statuses, at, zone)
+
+    fun nextBoundary(snapshot: SchoolWearSnapshot, at: Long): Long? {
+      val boundary = listOfNotNull(snapshot.nextBoundaryMillis, snapshot.lesson?.staleAfterMillis,
+        snapshot.schedule?.currentLessonEndMillis, expiry).filter { it > at }.minOrNull() ?: return null
+      // Anche «Domani» può cambiare prima della prossima lezione.
+      if (snapshot.schedule?.date == null || snapshot.lesson == null) return boundary
+      val midnight = Instant.ofEpochMilli(at).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
+      return minOf(boundary, midnight.toEpochMilli())
+    }
+
+    // I quadranti senza timeline leggono solo il valore predefinito.
+    val current = snapshotAt(now)
+    val default = lessonData(type, current, now, tap)
+    var at = nextBoundary(current, now) ?: return ComplicationDataTimeline(default, entries)
     // Due giornate da dodici ore con gli intervalli e fino a sette cambi di data.
     repeat(64) {
-      val snapshot = if (statuses.isEmpty()) archive.snapshot(all, at) else decoder.snapshot(statuses, at, zone)
-      val data = lessonData(type, snapshot, at, tap)
-      val boundary = listOfNotNull(snapshot.nextBoundaryMillis, snapshot.lesson?.staleAfterMillis,
-        snapshot.schedule?.currentLessonEndMillis, expiry).filter { it > at }.minOrNull()
-      if (boundary == null) return ComplicationDataTimeline(data, entries)
-      // Anche «Domani» può cambiare prima della prossima lezione.
-      val start = Instant.ofEpochMilli(at)
-      val midnight = start.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
-      val next = if (snapshot.schedule?.date != null && snapshot.lesson != null)
-        minOf(boundary, midnight.toEpochMilli()) else boundary
-      entries += TimelineEntry(TimeInterval(start, Instant.ofEpochMilli(next)), data)
-      at = next
+      val snapshot = snapshotAt(at)
+      val next = nextBoundary(snapshot, at)
+      val interval = TimeInterval(Instant.ofEpochMilli(at), next?.let(Instant::ofEpochMilli) ?: Instant.MAX)
+      entries += TimelineEntry(interval, lessonData(type, snapshot, at, tap))
+      at = next ?: return ComplicationDataTimeline(default, entries)
     }
-    return ComplicationDataTimeline(lessonData(type, SchoolWearSnapshot(scheduleStale = true), at, tap), entries)
+    val expired = lessonData(type, SchoolWearSnapshot(scheduleStale = true), at, tap)
+    entries += TimelineEntry(TimeInterval(Instant.ofEpochMilli(at), Instant.MAX), expired)
+    return ComplicationDataTimeline(default, entries)
   }
 
   private fun lessonData(
@@ -78,7 +88,7 @@ class LessonComplicationService : ComplicationDataSourceService() {
     val title = when {
       snapshot.signedOut -> "Accedi sul telefono"
       stale -> StaleSchedule
-      snapshot.isEmpty -> "Apri sul telefono"
+      snapshot.isEmpty -> SchoolStatusTileService.WaitingDetail
       else -> status?.title ?: "Nessuna lezione"
     }
     val end = snapshot.schedule?.currentLessonEndMillis
@@ -86,6 +96,7 @@ class LessonComplicationService : ComplicationDataSourceService() {
     val time = if (stale) "—" else status?.value ?: "—"
     val line = when {
       stale -> WearStateMapper.StaleText
+      snapshot.isEmpty && !snapshot.signedOut -> "Se mancano i dati, apri sul telefono"
       local && end != null -> "Fino alle $time"
       local && status != null -> "Alle $time"
       else -> time
@@ -107,10 +118,10 @@ class LessonComplicationService : ComplicationDataSourceService() {
         val ring = WearStateMapper.lessonRing(snapshot, now)
         val start = ring?.startMillis
         val fallback = ring?.let { it.positionAt(now).toFloat() / it.durationMs } ?: 0f
-        val builder = if (start != null && ring.durationMs >= 1_000) {
+        val builder = if (start != null && ring.durationMs >= 60_000) {
           val elapsed = DynamicInstant.withSecondsPrecision(Instant.ofEpochMilli(start))
-            .durationUntil(DynamicInstant.platformTimeWithSecondsPrecision()).toIntSeconds()
-          RangedValueComplicationData.Builder(elapsed.div(ring.durationMs / 1_000f), fallback, 0f, 1f, spoken)
+            .durationUntil(DynamicInstant.platformTimeWithSecondsPrecision()).toIntMinutes()
+          RangedValueComplicationData.Builder(elapsed.div(ring.durationMs / 60_000f), fallback, 0f, 1f, spoken)
         } else RangedValueComplicationData.Builder(fallback, 0f, 1f, spoken)
         builder.setText(short).setTitle(text(title)).setTapAction(tap)
           .setColorRamp(FluidComplications.accentRamp(fluidTileColors(ClassevivaWearBrand))).build()
@@ -136,7 +147,7 @@ class AverageComplicationService : FluidStatusComplicationService(
   public override fun tapAction(): PendingIntent? = mainActivityPendingIntent(this, WearRoute.Grades)
 
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData = withContext(Dispatchers.IO) {
-    val archive = WatchArchive.get(this@AverageComplicationService)
+    val archive = WatchBridge(this@AverageComplicationService).archiveForSurface()
     val now = archive.sync.now()
     val status = archive.snapshot(archive.sync.statuses.statuses.value, now).average
       ?: return@withContext NoDataComplicationData()

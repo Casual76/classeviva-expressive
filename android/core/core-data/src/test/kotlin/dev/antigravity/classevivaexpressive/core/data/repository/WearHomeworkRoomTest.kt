@@ -71,6 +71,21 @@ class WearHomeworkRoomTest {
     }
   }
 
+  @Test fun futureRevisionIsBoundedInBothRowsAndDoesNotBlockLaterChoices() = runBlocking {
+    Room.inMemoryDatabaseBuilder(app, SchoolDatabase::class.java).build().useDatabase { db ->
+      seed(db)
+      val writer = writer(db)
+      val before = System.currentTimeMillis()
+      assertTrue(writer.save(tick.copy(revision = Long.MAX_VALUE), "ahead", true))
+      val saved = db.homeworkCompletionDao().getAll().single().updatedAtEpochMillis
+      assertTrue(saved in (before + 5_000)..(System.currentTimeMillis() + 5_000))
+      assertEquals(saved, db.snapshotCacheDao().getByKey(eventKey)?.updatedAtEpochMillis)
+      db.homeworkCompletionDao().upsert(HomeworkCompletionEntity(student, year.id, "hw", false, saved + 60_000))
+      assertFalse(writer.save(tick.copy(revision = Long.MAX_VALUE), "ahead-again", true))
+      assertFalse(db.homeworkCompletionDao().getAll().single().done)
+    }
+  }
+
   @Test fun journalFailureRollsBackTickAndTwoOfflineChoicesKeepTheirOriginalTimes() = runBlocking {
     Room.inMemoryDatabaseBuilder(app, SchoolDatabase::class.java).build().useDatabase { db ->
       seed(db)

@@ -13,6 +13,7 @@ import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileService
 import androidx.wear.tiles.testing.TestTileClient
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearEvents
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearUris
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
@@ -38,8 +39,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Le Tile di Classeviva servite davvero da `Material3TileService` (col client di prova di Tiles): prima «Apri sul
- * telefono», poi lo stato che il ponte ha tenuto (materia, orario, aula), «Non aggiornato» quando è vecchio, e il tocco
+ * Le Tile di Classeviva servite davvero da `Material3TileService` (col client di prova di Tiles): prima «Apri
+ * sull’orologio», poi lo stato che il ponte ha tenuto (materia, orario, aula), «Non aggiornato» quando è vecchio, e il tocco
  * e il tasto «Apri» che lanciano [MainActivity].
  */
 @RunWith(RobolectricTestRunner::class)
@@ -71,8 +72,10 @@ class SchoolWearTilesTest {
   )
 
   @Test
-  fun `la Tile Lezione dice Apri sul telefono prima del primo stato`() {
+  fun `le Tile chiedono i dati una sola volta prima del primo stato`() {
     val walk = render(LessonTileService())
+    render(OverviewTileService())
+    assertEquals(1, sync.outbox.deliveries.value.count { it.event.type == SchoolWearEvents.RequestSync })
     assertTrue("testi: ${walk.texts}", "Lezione" in walk.texts)
     assertTrue("testi: ${walk.texts}", SchoolStatusTileService.WaitingDetail in walk.texts)
     assertTrue("il tasto: ${walk.texts}", SchoolStatusTileService.OpenLabel in walk.texts)

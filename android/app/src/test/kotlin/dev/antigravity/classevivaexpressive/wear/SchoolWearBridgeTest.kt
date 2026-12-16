@@ -224,7 +224,23 @@ class SchoolWearBridgeTest {
     assertEquals(5, reads)
   }
 
-  @Test fun unavailableWearableBacksOffStopsReadingAndResumesOnNewContact() = runTest {
+  @Test fun hourlyRetryRecoversWithoutOpeningWatchOrChangingAccount() = runTest {
+    val publisher = publisher()
+    assertTrue(publisher.publishNow())
+    data.value = WearSchoolData(toJustify = 2)
+    failPublish = true
+    publisher.start(backgroundScope)
+    advanceTimeBy(3_600_000)
+    assertEquals(5, reads)
+    failPublish = false
+    advanceTimeBy(8 * 60_000)
+    assertEquals(6, reads)
+    assertEquals("2", published.last { it.key == SchoolWearKeys.Absences }.value)
+    advanceTimeBy(3_600_000)
+    assertEquals(6, reads)
+  }
+
+  @Test fun unavailableWearableBacksOffToHourlyAndResumesOnNewContact() = runTest {
     val publisher = publisher()
     assertTrue(publisher.publishNow())
     data.value = WearSchoolData(toJustify = 1)
@@ -237,11 +253,11 @@ class SchoolWearBridgeTest {
     advanceTimeBy(3_600_000)
     assertEquals(5, reads)
     advanceTimeBy(3_600_000)
-    assertEquals(5, reads)
+    assertEquals(6, reads)
     failPublish = false
     publisher.seen("watch")
     advanceTimeBy(600)
-    assertEquals(6, reads)
+    assertEquals(7, reads)
     assertEquals("1", published.last { it.key == SchoolWearKeys.Absences }.value)
   }
 }

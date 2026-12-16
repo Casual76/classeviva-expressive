@@ -15,6 +15,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationDataSourceSe
 import androidx.wear.watchface.complications.datasource.ComplicationDataTimeline
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
+import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearEvents
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
@@ -112,8 +113,18 @@ class SchoolWearComplicationsTest {
       assertEquals(type, empty.type)
       assertOpens(empty.tapAction, WearRoute.Schedule)
     }
+    val text = lesson.request(ComplicationType.LONG_TEXT) as LongTextComplicationData
+    assertEquals("Apri sull’orologio", text.title?.read())
+    assertEquals("Se mancano i dati, apri sul telefono", text.text.read())
     val average = service(AverageComplicationService::class.java)
     assertTrue(average.request(ComplicationType.LONG_TEXT) is NoDataComplicationData)
+    assertEquals(1, sync.outbox.deliveries.value.count { it.event.type == SchoolWearEvents.RequestSync })
+  }
+
+  @Test fun averageAloneCanDiscoverPhone() {
+    val average = service(AverageComplicationService::class.java)
+    assertTrue(average.request(ComplicationType.SHORT_TEXT) is NoDataComplicationData)
+    assertEquals(SchoolWearEvents.RequestSync, sync.outbox.deliveries.value.single().event.type)
   }
 
   @Test
@@ -122,6 +133,7 @@ class SchoolWearComplicationsTest {
     val service = service(LessonComplicationService::class.java)
 
     val short = service.request(ComplicationType.SHORT_TEXT) as ShortTextComplicationData
+    assertTrue(sync.outbox.deliveries.value.none { it.event.type == SchoolWearEvents.RequestSync })
     assertEquals("10:00", short.text.read())
     assertEquals("Matematica", short.title?.read())
     assertNotNull(short.tapAction)
@@ -227,7 +239,7 @@ class SchoolWearComplicationsTest {
     val time = if (end < start) first else last
     if (end >= start) assertNotNull((service.request(ComplicationType.RANGED_VALUE) as RangedValueComplicationData).dynamicValue)
     assertEquals(1, Regex(time).findAll(long.text.read()).count())
-    assertEquals(date.atTime(java.time.LocalTime.parse(time)).atZone(now.zone).toInstant(), timeline.timelineEntries.first().validity.end)
+    assertEquals(date.atTime(java.time.LocalTime.parse(time)).atZone(now.zone).toInstant(), timeline.timelineEntries.first().validity.start)
     assertNotNull(long.tapAction)
   }
 
@@ -252,6 +264,22 @@ class SchoolWearComplicationsTest {
       archive.setShowGrades(true)
     }
     assertTrue(average.request(ComplicationType.SHORT_TEXT) is ShortTextComplicationData)
+  }
+
+  @Test fun defaultIsCurrentLessonWithCurrentProgressAndOnlyFutureIntervalsFollow() {
+    val date = LocalDate.of(2026, 12, 10)
+    fun at(hour: Int, minute: Int = 0) = date.atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant()
+    val schedule = WearSchedulePayload("Oggi", listOf(WearLessonEntry("08:00", "09:00", "Arte")), date = date.toString())
+    publish(FluidWearStatus(SchoolWearKeys.TodaySchedule, "", "", SchoolWearCodec.encodeSchedule(schedule),
+      updatedAtMillis = at(7).toEpochMilli(), staleAfterMillis = at(12).toEpochMilli()))
+    val timeline = service(LessonComplicationService::class.java)
+      .timeline(ComplicationType.RANGED_VALUE, WatchArchive.get(app), at(8, 30).toEpochMilli())
+    val current = timeline.defaultComplicationData as RangedValueComplicationData
+    assertEquals("Arte", current.title?.read())
+    assertEquals(.5f, current.value, .001f)
+    assertEquals(at(9), timeline.timelineEntries.first().validity.start)
+    assertEquals(at(12), timeline.timelineEntries.last().validity.start)
+    assertEquals(StaleSchedule, (timeline.at(at(12).plusSeconds(86_400)) as RangedValueComplicationData).title?.read())
   }
 
   @Test @Config(sdk = [33])
@@ -287,6 +315,7 @@ class SchoolWearComplicationsTest {
       return checkNotNull(result)
     }
     assertEquals(.25f, evaluate(at(8, 15)), .001f)
+    assertEquals(.25f, evaluate(at(8, 15).plusSeconds(59)), .001f)
     assertEquals(.75f, evaluate(at(8, 45)), .001f)
     assertEquals("Storia", read(at(9)).title?.read())
     assertEquals("Latino", read(at(10)).title?.read())

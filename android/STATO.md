@@ -63,7 +63,7 @@
 ### Rilascio su Pampa Store
 
 - La versione è in `ext.phoneVersionName` e `ext.phoneVersionCode` di `android/build.gradle`. Passare `--version` con il nome della versione a `publisher.py`.
-- telefono e orologio si aggiornano insieme; un orologio 8.0.0-beta.1 con un telefono nuovo mostra la lezione ferma
+- La prima build dell’orologio con questo protocollo deve avere una versione più alta di `8.0.0-beta.1`. Telefono e orologio vanno aggiornati insieme.
 
 ### Schermate dell’orologio (2026-12-15)
 
@@ -79,21 +79,25 @@ Le due Tile aprono direttamente Orario e Compiti. Per tornare alla Home scorri v
 ### Dati sul polso (2026-12-15)
 
 Alla prima apertura l'orologio accoda `request_sync` sul Data Layer, indipendentemente dalla consegna dell'APK.
-Lo rifà all'apertura con archivio vuoto, dati scaduti o dopo sei ore di silenzio, al massimo una volta ogni 15 minuti.
+Lo rifà all'apertura con archivio vuoto, dati scaduti o dopo sei ore di silenzio. Anche Tile e complicazioni
+avviano il primo contatto se l'archivio è vuoto. Il limite comune è una richiesta ogni 15 minuti.
 Il telefono apre i flussi del registro dopo il primo contatto con l'orologio. Se il Data Layer fallisce, riprova dopo
-1, 2 e 4 minuti, poi attende un nuovo contatto o un cambio di account. Legge lo studente attivo e l'anno
-corrente anche mentre sul telefono si consulta un altro anno. Conserva l'ultimo nodo e le impronte delle chiavi
-già inviate. A mezzanotte cambia giorno. Durante le lezioni non rilegge tutto ogni minuto.
+1, 2 e 4 minuti, poi ogni ora. Un nuovo contatto o un cambio di account anticipano il tentativo.
+Il telefono legge lo studente attivo e l'anno corrente anche mentre si consulta un altro anno.
+Conserva l'ultimo nodo e le impronte delle chiavi già inviate. A mezzanotte cambia giorno.
+Durante le lezioni non rilegge tutto ogni minuto.
 
 Il ponte usa ancora il formato 1 di Fluid e gli indirizzi `/fluid-wear/status/…`. Le vecchie chiavi restano leggibili.
 I campi aggiunti hanno valori predefiniti e si possono ignorare.
 
 - `orario-oggi` porta la data, le ore e, se disponibile, la prossima giornata. L'orologio calcola da sé la lezione,
-  l'avanzamento e «Oggi» o «Domani». Il quadrante riceve tutti gli intervalli e calcola l'arco con l'ora di sistema.
-  Alla scadenza conserva il tocco per aprire Orario. La Tile resta apribile anche mentre attende l'allarme RTC,
+  l'avanzamento e «Oggi» o «Domani». Il quadrante riceve lo stato attuale e gli intervalli futuri.
+  L'arco avanza al minuto sui quadranti compatibili. Gli altri mostrano il valore all'ultima richiesta.
+  Anche dopo la scadenza si può toccare la complicazione per aprire Orario. La Tile resta apribile anche mentre attende l'allarme RTC,
   con finestra di dieci minuti e senza risveglio. Riavvio, cambio di ora o fuso e aggiornamento ripristinano l'allarme.
 - Le date dei periodi, le festività fisse e le chiusure in agenda limitano l'orario tipo. L'agenda conserva solo
-  il giorno iniziale. Se c'è una ripresa esplicita entro 30 giorni si escludono le previsioni fino al rientro.
+  il giorno iniziale. Le vacanze durano fino al primo rientro esplicito entro 30 giorni. Una sospensione
+  vale per un solo giorno se il titolo non indica un intervallo.
   Senza date certe, dal 23 dicembre al 6 gennaio e nelle due settimane dopo un avviso di vacanze le previsioni
   dicono «Da confermare». Le lezioni del registro prevalgono sempre.
 - `compiti-aperti` porta studente e anno, i conteggi per giorno, la prossima verifica e fino a 15 righe. Il totale
@@ -124,8 +128,8 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
 - `cv-a1-phone` e `cv-a1-release` verdi. 84 test in `:core:core-domain`, 305 in `:core:core-data`, 147 in `:app`
   e 53 in `:wear`. Entrambi gli APK release generati. Lint debug senza errori su telefono e orologio.
 - `cv-a1-screens` verde con le quattro prove aggiuntive e 64 immagini a 192 e 227 dp, comprese le Tile.
-- La prova `cv-a1-dex` usava la compressione del DEX. Per Pampa Store si torna al DEX senza compressione,
-  con risorse in italiano e inglese. L'APK Wear release non firmato pesa 6.102.948 byte e il debug 102.347.989 byte.
+- L'APK Wear di debug pesa circa 36 MB con il DEX compresso. La release non firmata per Pampa Store
+  pesa circa 6,1 MB con DEX senza compressione e risorse in italiano e inglese.
 - `cv-wear-rcheck-final` verde sul ricontrollo. 609 test distinti (84 dominio, 308 dati, 151 telefono e 66 orologio),
   le quattro build debug e release e lint debug con zero errori su entrambi i dispositivi. Le prove Room verificano
   il rollback, la riconsegna dopo il riavvio e la scelta più recente fra telefono e polso. Robolectric verifica
