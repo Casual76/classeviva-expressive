@@ -34,7 +34,9 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearSyncPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTasksPayload
 import dev.antigravity.fluidengine.wear.ambient.FluidAmbientState
 import dev.antigravity.fluidengine.wear.ambient.LocalFluidWearAmbient
@@ -92,7 +94,8 @@ class WearNavigationTest {
     offset(if (offset > 12 * 3_600_000) offset - 86_400_000 else offset)
   }
 
-  private fun passHours(hours: Int) = offset(TimeZone.getDefault().rawOffset + hours * 3_600_000)
+  private fun passHours(hours: Int) = passMinutes(hours * 60)
+  private fun passMinutes(minutes: Int) = offset(TimeZone.getDefault().rawOffset + minutes * 60_000)
 
   private fun offset(millis: Int) = TimeZone.setDefault(SimpleTimeZone(millis, ZoneOffset.ofTotalSeconds(millis / 1000).id))
 
@@ -106,7 +109,15 @@ class WearNavigationTest {
     )))
   }
 
-  private fun sleepAndWake(meanwhile: () -> Unit) {
+  /** «Compito0»…«Compito7», dal giorno dopo domani in poi. */
+  private val manyTasks = WearTasksPayload((0..7).map {
+    WearTaskEntry("$it", "Compito$it", "Materia$it", LocalDate.now().plusDays(2L + it).toString(), canMarkDone = true)
+  })
+  private val oneTask = WearTasksPayload(
+    listOf(WearTaskEntry("1", "Sistemi lineari", "Matematica", LocalDate.now().plusDays(1).toString(), canMarkDone = true)),
+  )
+
+  private fun sleepAndWake(meanwhile: () -> Unit = {}) {
     compose.runOnIdle { ambient = true }
     settle()
     meanwhile()
@@ -114,12 +125,10 @@ class WearNavigationTest {
     settle()
   }
 
-  private fun open(start: WearRoute = WearRoute.Home) {
+  private fun open(start: WearRoute = WearRoute.Home, tasks: WearTasksPayload = oneTask) {
     route = start
     put(SchoolWearKeys.NextUp, "Domani", "Matematica")
-    put(SchoolWearKeys.OpenTasks, "1", SchoolWearCodec.encodeTasks(WearTasksPayload(
-      listOf(WearTaskEntry("1", "Sistemi lineari", "Matematica", LocalDate.now().plusDays(1).toString(), canMarkDone = true)),
-    )))
+    put(SchoolWearKeys.OpenTasks, "${tasks.items.size}", SchoolWearCodec.encodeTasks(tasks))
     put(SchoolWearKeys.Average, "7,25", "4 voti")
     put(SchoolWearKeys.RecentGrades, "7,25", SchoolWearCodec.encodeGrades(
       WearGradesPayload(overallAverage = 7.25, grades = listOf(WearGradeEntry("Italiano", "8½", 8.5, "2026-12-14", "Orale"))),
@@ -153,6 +162,31 @@ class WearNavigationTest {
     if (compose.onAllNodes(list).fetchSemanticsNodes().isNotEmpty()) compose.onNode(list).performScrollToIndex(4)
     else compose.onRoot().performTouchInput { swipeUp(startY = height * .8f, endY = height * .25f, durationMillis = 600) }
     settle()
+  }
+
+  private fun go(next: WearRoute) {
+    compose.runOnIdle { route = next }
+    settle()
+  }
+
+  private fun reopen() {
+    compose.runOnIdle { opening++ }
+    settle()
+  }
+
+  private fun swipeUp() {
+    compose.onRoot().performTouchInput { swipeUp(startY = height * .8f, endY = height * .2f, durationMillis = 600) }
+    settle()
+  }
+
+  private fun rowTop(text: String) = compose.onNodeWithText(text).assertIsDisplayed().getUnclippedBoundsInRoot().top.value
+
+  /** Scorre Compiti finché la prima riga è uscita dallo schermo. */
+  private fun openTasksScrolledDown() {
+    open(WearRoute.Tasks, manyTasks)
+    compose.onNodeWithText("Compito0").assertIsDisplayed()
+    repeat(2) { swipeUp() }
+    compose.onNodeWithText("Compito0").assertDoesNotExist()
   }
 
   private val board get() = compose.onNode(hasText("Bacheca") and hasClickAction())
@@ -234,8 +268,7 @@ class WearNavigationTest {
     open(WearRoute.Schedule)
     sleepAndWake { passHours(4) }
     compose.onNodeWithText("Ora6").assertIsDisplayed()
-    compose.runOnIdle { opening++ }
-    settle()
+    reopen()
     compose.onNodeWithText("Ora6").assertIsDisplayed()
   }
 
@@ -244,13 +277,12 @@ class WearNavigationTest {
     localTime(9, 24)
     schedule()
     open(WearRoute.Schedule)
-    val row = { compose.onNodeWithText("Ora1").getUnclippedBoundsInRoot().top.value }
-    val before = row()
+    val before = rowTop("Ora1")
     passHours(1)
     compose.runOnIdle { put(SchoolWearKeys.Absences, "2", "") }
     settle()
     compose.onNode(hasStateDescription("Lezione in corso")).assert(hasText("Ora2"))
-    assertEquals(before, row(), 2f)
+    assertEquals(before, rowTop("Ora1"), 2f)
   }
 
   @Test
@@ -258,12 +290,10 @@ class WearNavigationTest {
     localTime(9, 24)
     schedule()
     open(WearRoute.Schedule)
-    compose.onRoot().performTouchInput { swipeUp(startY = height * .8f, endY = height * .2f, durationMillis = 600) }
-    settle()
-    val row = { compose.onNodeWithText("Ora4").assertIsDisplayed().getUnclippedBoundsInRoot().top.value }
-    val before = row()
-    sleepAndWake { }
-    assertEquals(before, row(), 2f)
+    swipeUp()
+    val before = rowTop("Ora4")
+    sleepAndWake()
+    assertEquals(before, rowTop("Ora4"), 2f)
   }
 
   @Test
@@ -281,17 +311,12 @@ class WearNavigationTest {
     localTime(9, 24)
     schedule()
     open(WearRoute.Schedule)
-    compose.runOnIdle { opening++ }
-    settle()
-    compose.onRoot().performTouchInput { swipeUp(startY = height * .8f, endY = height * .2f, durationMillis = 600) }
-    settle()
-    val row = { compose.onNodeWithText("Ora4").assertIsDisplayed().getUnclippedBoundsInRoot().top.value }
-    val before = row()
-    compose.runOnIdle { route = WearRoute.Home }
-    settle()
-    compose.runOnIdle { route = WearRoute.Schedule }
-    settle()
-    assertEquals(before, row(), 2f)
+    reopen()
+    swipeUp()
+    val before = rowTop("Ora4")
+    go(WearRoute.Home)
+    go(WearRoute.Schedule)
+    assertEquals(before, rowTop("Ora4"), 2f)
   }
 
   @Test
@@ -302,10 +327,7 @@ class WearNavigationTest {
       else -> 1
     }
     fun visitAll(): Int {
-      for (next in listOf(WearRoute.Tasks, WearRoute.Grades, WearRoute.Home)) {
-        compose.runOnIdle { route = next }
-        settle()
-      }
+      listOf(WearRoute.Tasks, WearRoute.Grades, WearRoute.Home).forEach(::go)
       return compose.runOnIdle { weight(registry.performSave()) }
     }
     open()
@@ -316,5 +338,91 @@ class WearNavigationTest {
       last = visitAll()
     }
     assertTrue("stato salvato: $first, dopo cinque aperture $last", last <= first)
+  }
+
+  @Test
+  fun `aperto dopo la campanella Orario resta dov era anche dopo lo schermo spento`() {
+    localTime(9, 59)
+    schedule()
+    open()
+    passMinutes(2)
+    compose.runOnIdle { put(SchoolWearKeys.Absences, "2", "") }
+    settle()
+    go(WearRoute.Schedule)
+    compose.onNodeWithText("Ora2").assertIsDisplayed()
+    swipeUp()
+    val before = rowTop("Ora5")
+    sleepAndWake()
+    assertEquals(before, rowTop("Ora5"), 2f)
+  }
+
+  @Test
+  fun `toccato appena suona la campanella Orario parte dalla lezione nuova`() {
+    localTime(9, 59)
+    schedule()
+    open()
+    // La Home rilegge l'ora ogni 15 secondi: qui non l'ha ancora fatto.
+    passMinutes(2)
+    go(WearRoute.Schedule)
+    compose.onNode(hasStateDescription("Lezione in corso")).assert(hasText("Ora2"))
+    val tapped = rowTop("Ora2")
+    reopen()
+    assertEquals(rowTop("Ora2"), tapped, 2f)
+  }
+
+  @Test
+  fun `una nuova apertura fa ripartire Compiti e Home dall'inizio`() {
+    openTasksScrolledDown()
+    reopen()
+    compose.onNodeWithText("Compito0").assertIsDisplayed()
+    go(WearRoute.Home)
+    compose.onNodeWithText("Oggi").assertIsDisplayed()
+    repeat(2) { swipeUp() }
+    compose.onNodeWithText("Oggi").assertDoesNotExist()
+    reopen()
+    compose.onNodeWithText("Oggi").assertIsDisplayed()
+  }
+
+  @Test
+  fun `una nuova apertura riporta Orario alla lezione in corso`() {
+    localTime(9, 24)
+    schedule()
+    open(WearRoute.Schedule)
+    repeat(2) { swipeUp() }
+    compose.onNodeWithText("Ora1").assertDoesNotExist()
+    reopen()
+    compose.onNodeWithText("Ora1").assertIsDisplayed()
+    passHours(4)
+    reopen()
+    compose.onNodeWithText("Ora5").assertIsDisplayed()
+  }
+
+  @Test
+  fun `a mezzanotte le liste ripartono dall'inizio`() {
+    localTime(23, 50)
+    openTasksScrolledDown()
+    sleepAndWake { passMinutes(20) }
+    compose.onNodeWithText("Compito0").assertIsDisplayed()
+  }
+
+  @Test
+  fun `con un altro account le liste ripartono dall'inizio`() {
+    openTasksScrolledDown()
+    compose.runOnIdle {
+      put(SchoolWearKeys.Sync, "", SchoolWearCodec.encodeSync(WearSyncPayload(sinceMillis = bridge.sync.now() - 100_000)))
+    }
+    settle()
+    compose.onNodeWithText("Compito0").assertIsDisplayed()
+  }
+
+  @Test
+  fun `una scadenza senza testo dice almeno che cos'e`() {
+    val day = LocalDate.now().plusDays(3).toString()
+    open(WearRoute.Tasks, WearTasksPayload(
+      items = listOf(WearTaskEntry("1", "", "Arte", day, canMarkDone = true)),
+      nextAssessment = WearTaskEntry("2", "", "Fisica", day, WearTaskKind.ASSESSMENT),
+    ))
+    compose.onNodeWithText("Compito").assertIsDisplayed()
+    compose.onNode(hasText("Fisica\nVerifica", substring = true)).assertIsDisplayed()
   }
 }

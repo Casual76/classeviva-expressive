@@ -73,9 +73,10 @@ Se i dati risalgono a ieri o prima, accanto all’ora di aggiornamento compare a
 Se l’orario è scaduto puoi riprovare. In modalità sempre attiva restano l’ora, la lezione e un arco sottile.
 
 Al ritorno in Home, dopo la modalità sempre attiva e se lo schermo si spegne per meno di due minuti ritrovi
-la posizione della lista. Alla riapertura, al cambio di giorno e quando lo schermo si riaccende su una lezione diversa,
-Orario riparte dalla lezione in corso o, in un’ora buca, dalla prossima. Mentre leggi non si sposta.
-Se il sistema chiude l’app, riaprendola torni nella stessa sezione.
+la posizione della lista. Alla riapertura e al cambio di giorno Orario riparte dalla lezione in corso o, in un’ora
+buca, dalla prossima. Lo fa anche se la lezione è cambiata mentre eri in un’altra sezione o in modalità sempre attiva.
+Mentre leggi non si sposta. Senza schermo sempre attivo, sotto i due minuti resta dov’era.
+Se il sistema chiude l’app e ci torni dalle app recenti ritrovi la stessa sezione. Dal menu delle app si apre la Home.
 La Tile Compiti mostra materia, giorno e un estratto, preceduto da «Verifica» quando il testo non lo dice già.
 Nella lista leggi fino a 400 caratteri per compito o verifica. Tocchi il compito per spuntarlo o annullare la spunta.
 In Bacheca leggi fino a 200 caratteri per titolo. Per rispondere o giustificare un’assenza usi il telefono.
@@ -159,6 +160,9 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
   minuti ora hanno prove sull'attività vera (`MainActivityTest`). Due rilievi lasciati: se arriva una riga nuova in Home
   mentre sei in una sezione, al ritorno la lista è spostata di una riga (la lista di R38 ricorda l'indice e non la riga;
   si corregge con la `FluidWearList` di R39), e i dati senza studente e anno, che solo le build di prova prima del 15/12 mandavano.
+  Il ricontrollo di `f27bcf0` (secondo agente nuovo) ha trovato che Orario, aperto dopo un cambio di lezione visto dalla Home,
+  perdeva la posizione al primo spegnimento dello schermo. Corretto, con prove anche su nuova apertura, mezzanotte e cambio account.
+  `cv-wear-recheck-verify` verde: 106 test Wear con le schermate, APK debug e release, 16 KB ok, lint con zero errori.
 - Restano da verificare su dispositivi abbinati la riconnessione dopo un'uscita e il ritardo degli allarmi
   non esatti con il quadrante in risparmio energetico.
 

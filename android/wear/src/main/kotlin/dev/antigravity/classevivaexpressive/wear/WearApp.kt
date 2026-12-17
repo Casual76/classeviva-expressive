@@ -114,8 +114,9 @@ private fun SchoolApp(
   var autoUpdate by remember { mutableStateOf(installer?.autoUpdate ?: true) }
   val deliveries by archive.deliveries.collectAsStateWithLifecycle(initialValue = emptyList())
   val ambient = LocalFluidWearAmbient.current
-  // Il primo posizionamento di Orario richiede già l’ora della nuova apertura, o di quando lo schermo si riaccende.
-  val now = key(opening, ambient.isAmbient) { rememberNowMillis(ambient, route, statuses, archive) }
+  // Orario si posiziona al primo fotogramma: l’ora si rilegge prima, quando l’app si apre, lo schermo si riaccende o
+  // si cambia sezione.
+  val now = key(opening, ambient.isAmbient, route) { rememberNowMillis(ambient, route, statuses, archive) }
   val snapshot = remember(statuses, now, showGrades) { archive.snapshot(statuses, now, showGrades) }
   val scope = rememberCoroutineScope()
 
@@ -187,9 +188,11 @@ private fun SchoolApp(
   // ripartono da capo e buttano quelle vecchie.
   val screens = key(opening, today, snapshot.sync?.sinceMillis) { rememberSaveableStateHolder() }
   // Orario riparte dalla lezione in corso se nel frattempo è cambiata, ma non sotto gli occhi di chi legge:
-  // si guarda solo all’apertura e quando lo schermo si accende o si spegne.
+  // si guarda solo all’apertura, entrando in Orario e quando lo schermo si accende o si spegne.
   val scheduleDate = snapshot.schedule?.date
-  val scheduleStart = remember(opening, ambient.isAmbient, scheduleDate) { WearStateMapper.scheduleStart(snapshot) }
+  val scheduleStart = remember(opening, ambient.isAmbient, scheduleDate, route == WearRoute.Schedule) {
+    WearStateMapper.scheduleStart(snapshot)
+  }
   val homeScreen by rememberUpdatedState<@Composable () -> Unit> {
     HomeScreen(
       snapshot = snapshot,

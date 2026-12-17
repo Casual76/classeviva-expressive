@@ -11,6 +11,7 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradesPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearLessonEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchedulePayload
+import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskEntry
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearTasksPayload
@@ -360,7 +361,13 @@ class WearStateMapperTest {
     assertEquals("Sistemi lineari", WearStateMapper.tileTaskText(test.copy(subject = null)))
     assertEquals("Sistemi lineari", WearStateMapper.tileTaskText(test.copy(kind = WearTaskKind.HOMEWORK)))
     assertEquals("Verifica", WearStateMapper.tileTaskText(test.copy(title = " ")))
-    assertEquals("Compito", WearStateMapper.taskText(WearTaskEntry("2", "", "Arte", "2026-12-17")))
+    val blank = WearTaskEntry("2", "", "Arte", "2026-12-17")
+    assertEquals("Compito", WearStateMapper.taskText(blank))
+    assertEquals("Da fare", WearStateMapper.taskText(blank.copy(subject = null)))
+    val now = java.time.LocalDate.parse("2026-12-16").atTime(8, 0).atZone(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+    val next = WatchSnapshotDecoder().snapshot(mapOf(SchoolWearKeys.OpenTasks to
+      status(SchoolWearKeys.OpenTasks, SchoolWearCodec.encodeTasks(WearTasksPayload(listOf(blank), WearScope("s", "y"))))), now, java.time.ZoneOffset.UTC)
+    assertEquals("Arte", next.nextUp?.detail)
   }
 
   @Test fun bachecaEAssenzeRispettanoSingolareEPlurale() {

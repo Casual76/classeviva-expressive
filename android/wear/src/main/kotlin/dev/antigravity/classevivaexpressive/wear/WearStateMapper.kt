@@ -322,8 +322,9 @@ object WearStateMapper {
     entry.subject?.takeIf(String::isNotBlank) ?: kindLabel(entry.kind),
   ).joinToString(" · ")
 
-  /** Il testo della scadenza. Il registro può lasciarlo vuoto: allora resta almeno il tipo. */
-  fun taskText(entry: WearTaskEntry): String = entry.title.ifBlank { kindLabel(entry.kind) }
+  /** Il testo della scadenza. Se il registro lo lascia vuoto resta il tipo, o «Da fare» quando il tipo è già nel titolo. */
+  fun taskText(entry: WearTaskEntry): String =
+    entry.title.ifBlank { if (entry.subject.isNullOrBlank()) "Da fare" else kindLabel(entry.kind) }
 
   /** Sulla Tile la materia prende il posto di «Verifica»: lo dice la riga sotto, se il testo non lo dice già da solo. */
   fun tileTaskText(entry: WearTaskEntry): String {
