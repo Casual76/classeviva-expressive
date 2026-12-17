@@ -1,0 +1,143 @@
+package dev.antigravity.classevivaexpressive.core.designsystem.theme
+
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerDiagnostics
+import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** La fila accanto a qualcosa che le lascia il posto, come i filtri dell'Agenda accanto al tasto del mese. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+class MorphActionRowTest {
+  @get:Rule
+  val compose = createAndroidComposeRule<ComponentActivity>()
+
+  private var diagnosticsWere = false
+  private var extra by mutableStateOf(false)
+  private var besideTaps = 0
+
+  @Before
+  fun start() {
+    FluidGlassDiagnostics.resetForTesting()
+    FluidGlassProbeDiagnostics.resetForTesting()
+    FluidGlassContainerDiagnostics.resetForTesting()
+    diagnosticsWere = FluidGlassDiagnostics.enabled
+    FluidGlassDiagnostics.enabled = true
+    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
+  }
+
+  @After
+  fun stop() {
+    FluidGlassDiagnostics.enabled = diagnosticsWere
+    FluidGlassDiagnostics.resetForTesting()
+    FluidGlassProbeDiagnostics.resetForTesting()
+    FluidGlassContainerDiagnostics.resetForTesting()
+  }
+
+  private fun advance(ms: Long) {
+    Snapshot.sendApplyNotifications()
+    repeat((ms / 16).toInt()) {
+      compose.mainClock.advanceTimeBy(16)
+      shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+    }
+  }
+
+  private fun show(direction: LayoutDirection = LayoutDirection.Ltr) {
+    compose.mainClock.autoAdvance = false
+    compose.setContent {
+      ClassevivaExpressiveTheme(AppSettings()) {
+        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+          Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(48.dp).testTag("beside").clickable { besideTaps++ })
+            MorphActionRow(Modifier.padding(start = 8.dp)) {
+              if (extra) FluidGlassButton("Nuovo", onClick = {}, modifier = Modifier.morphId("extra"))
+              FluidGlassButton("Fisso", onClick = {}, modifier = Modifier.morphId("still"))
+            }
+          }
+        }
+      }
+    }
+    advance(1_000)
+  }
+
+  private fun still(): Rect = FluidGlassContainerDiagnostics.lastRest.single { it.id == "still" }.bounds
+
+  private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+  private fun assertTheNeighbourStaysStill() {
+    val glass = still()
+    val screen = compose.onNodeWithText("Fisso").fetchSemanticsNode().boundsInRoot
+    extra = true
+    advance(64)
+    val born = FluidGlassContainerDiagnostics.lastJourney.single { it.toId == "extra" }
+    assertEquals("BornFromNeighbour", born.change)
+    assertEquals("still", born.bornFromId)
+    advance(2_000)
+    assertEquals("nel vetro", glass, still())
+    assertEquals("sullo schermo", screen, compose.onNodeWithText("Fisso").fetchSemanticsNode().boundsInRoot)
+    extra = false
+    advance(2_000)
+    assertEquals("nel vetro, tornando", glass, still())
+  }
+
+  @Test
+  fun theNeighbourStaysStillWhileAButtonIsBorn() {
+    show()
+    assertTheNeighbourStaysStill()
+  }
+
+  @Test
+  fun theNeighbourStaysStillInRightToLeft() {
+    show(LayoutDirection.Rtl)
+    assertTheNeighbourStaysStill()
+  }
+
+  /** Il contenitore e' largo quanto la riga, ma occupa solo il posto dei tasti e non copre chi gli sta accanto. */
+  @Test
+  fun whatIsBesideKeepsItsPlaceAndItsTaps() {
+    show()
+    val fixed = compose.onNodeWithText("Fisso").fetchSemanticsNode().boundsInRoot
+    assertTrue("${bounds("beside")} $fixed", bounds("beside").right <= fixed.left)
+    assertTrue("quasi tutta la riga", bounds("beside").width > 2 * fixed.width)
+    compose.onNodeWithTag("beside").performClick()
+    assertEquals(1, besideTaps)
+  }
+}

@@ -194,6 +194,43 @@ class PeriodNavigatorTest {
     assertTheArrowsStayUnderTheFinger(LayoutDirection.Rtl)
   }
 
+  /** Il posto delle frecce dentro il contenitore di vetro: e' quello che l'engine usa per il viaggio. */
+  private fun arrowsInTheGlass(): Rect =
+    FluidGlassContainerDiagnostics.lastRest.single { it.id == PeriodNavigatorIds.Arrows }.bounds
+
+  /**
+   * Sullo schermo le frecce erano ferme, ma nel contenitore no: cresceva verso l'inizio e per l'engine si spostavano di
+   * tutta la larghezza di «Oggi». Il vetro partiva da li' e tornava al suo posto, sotto il dito (Alessio, S25, 17/12).
+   */
+  private fun assertTheArrowsDoNotTravel() {
+    val before = arrowsInTheGlass()
+    for (toCurrent in listOf(false, true)) {
+      go(toCurrent)
+      advance(2_000)
+      assertEquals("le frecce non viaggiano", before, arrowsInTheGlass())
+    }
+  }
+
+  @Test
+  fun theArrowsDoNotTravelWhileTodayIsBorn() {
+    show()
+    assertTheArrowsDoNotTravel()
+  }
+
+  @Test
+  fun theArrowsDoNotTravelInRightToLeft() {
+    show(direction = LayoutDirection.Rtl)
+    assertTheArrowsDoNotTravel()
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp-h800dp-xhdpi")
+  fun theArrowsDoNotTravelUnderTheDate() {
+    width = 288
+    show(fontScale = 2f)
+    assertTheArrowsDoNotTravel()
+  }
+
   /** Le larghezze utili dei telefoni da 360 a 430 dp, e quella piu' stretta. */
   private val phones = listOf(288, 320, 340, 353, 371, 372, 390, 398)
 
