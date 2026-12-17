@@ -543,6 +543,9 @@ private val DashboardRefreshSections = setOf(
   NotesSection,
 )
 
+/** Ogni riquadro e ogni riga di «Altro» ha qui la sua sezione: un numero che resta vecchio sotto «completata» e' una bugia. */
+private val MoreHubRefreshSections = DashboardRefreshSections + setOf(AbsencesSection, MaterialsSection, DocumentsSection)
+
 private val GradesRefreshSections = setOf(GradesSection, PeriodsSection, SubjectsSection)
 private val StatsRefreshSections = setOf(GradesSection, AgendaSection, HomeworkSection)
 private val AgendaRefreshSections = setOf(AgendaSection, HomeworkSection)
@@ -787,12 +790,18 @@ class SchoolDataRepository @Inject constructor(
     }
   }
 
-  override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> = runCatching {
+  override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> =
+    refreshDashboardSections(force, DashboardRefreshSections)
+
+  override suspend fun refreshMoreHub(force: Boolean): Result<DashboardSnapshot> =
+    refreshDashboardSections(force, MoreHubRefreshSections)
+
+  private suspend fun refreshDashboardSections(force: Boolean, sections: Set<String>): Result<DashboardSnapshot> = runCatching {
     val work = sessionStore.captureAccountWork()
     withAccountWork(work) {
     syncCoordinator.refreshSections(
       force = force,
-      sections = DashboardRefreshSections,
+      sections = sections,
       refreshProfile = true,
     )
       sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }

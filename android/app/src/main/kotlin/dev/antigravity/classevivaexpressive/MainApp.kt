@@ -4,6 +4,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdent
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.StudentAvatar
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbientSurface
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.fluidReadingWidth
@@ -613,6 +614,7 @@ fun MainApp(
                       studentName = uiState.session?.profile?.identity()?.takeIf { it.hasName }?.displayName,
                       schoolClass = uiState.session?.profile?.schoolClass?.takeIf(String::isNotBlank),
                       tabBadges = tabBadges,
+                      syncStatus = viewModel.syncStatus,
                       moreHubSummary = viewModel.moreHubSummary,
                       moreHubRefreshing = viewModel.isMoreHubRefreshing,
                       onRefreshMoreHub = viewModel::refreshMoreHub,
@@ -1197,6 +1199,9 @@ private fun TopLevelNavigationSuitePreview() {
           onOpenProfessors = {},
           onOpenStudentScore = {},
           onOpenAnalytics = {},
+          syncStatus = SyncStatus(),
+          isRefreshing = false,
+          onRefresh = {},
           summary = MoreHubSummary(
             pendingAbsencesCount = 2,
             totalAbsencesCount = 9,
@@ -1291,10 +1296,11 @@ private fun AuthenticatedApp(
   studentName: String? = null,
   schoolClass: String? = null,
   tabBadges: MainTabBadges = MainTabBadges(),
+  syncStatus: StateFlow<SyncStatus>,
   /** I numeri vivi dell'hub «Altro»: raccolti solo mentre la pagina e' aperta. */
-  moreHubSummary: StateFlow<MoreHubSummary>? = null,
-  moreHubRefreshing: StateFlow<Boolean>? = null,
-  onRefreshMoreHub: () -> Unit = {},
+  moreHubSummary: StateFlow<MoreHubSummary>,
+  moreHubRefreshing: StateFlow<Boolean>,
+  onRefreshMoreHub: () -> Unit,
   /** Vero quando qualcosa di globale copre la shell (modale, visore, accesso): vedi Ctrl+1…5. */
   isShellObscured: () -> Boolean = { false },
   /** Il cambio d'anno chiesto da un collegamento, dal [MainViewModel]. */
@@ -1310,6 +1316,8 @@ private fun AuthenticatedApp(
   onLogout: () -> Unit = {},
   onDismissViewer: () -> Unit = {},
 ) {
+  // Raccolto qui e letto solo da «Altro»: alla prima apertura e' gia' quello vero.
+  val currentSyncStatus = syncStatus.collectAsStateWithLifecycle()
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentDestination = navBackStackEntry?.destination
@@ -1770,9 +1778,13 @@ private fun AuthenticatedApp(
           LaunchedEffect(Unit) { navigateTopLevelRoute(NotesRoute) }
         }
         composable("more") { entry ->
-          val summary = moreHubSummary?.collectAsStateWithLifecycle()?.value ?: MoreHubSummary()
+          val summary by moreHubSummary.collectAsStateWithLifecycle()
+          val refreshing by moreHubRefreshing.collectAsStateWithLifecycle()
           MoreHubScreen(
             summary = summary,
+            syncStatus = currentSyncStatus.value,
+            isRefreshing = refreshing,
+            onRefresh = onRefreshMoreHub,
             onOpenBugReport = { feedback?.open() },
             onOpenNotes = { navigateTopLevelRoute(NotesRoute) },
             onOpenLessons = { navigateRoute("lessons") },
@@ -1786,8 +1798,6 @@ private fun AuthenticatedApp(
             onOpenAnalytics = { navigateRoute(AnalyticsRouteName) },
             // La Perla di Aria sta gia' su questa pagina: una riga che fa la stessa cosa e' un doppione.
             onOpenAssistant = if (showAriaHome) null else { { ariaState.onHome() } },
-            isRefreshing = moreHubRefreshing?.collectAsStateWithLifecycle()?.value ?: false,
-            onRefresh = onRefreshMoreHub,
           )
         }
         composable(
@@ -2263,14 +2273,15 @@ internal fun MoreHubScreen(
   onOpenProfessors: () -> Unit,
   onOpenStudentScore: () -> Unit,
   onOpenAnalytics: () -> Unit,
+  syncStatus: SyncStatus,
+  isRefreshing: Boolean,
+  onRefresh: () -> Unit,
   summary: MoreHubSummary = MoreHubSummary(),
   /**
    * Aria dalla pagina; null quando la Perla e' gia' sulla pagina (la shell la mostra quasi ovunque)
    * o l'assistente e' spento, e allora la riga non c'e'.
    */
   onOpenAssistant: (() -> Unit)? = null,
-  isRefreshing: Boolean = false,
-  onRefresh: () -> Unit = {},
 ) {
   val metrics = rememberFluidScreenMetrics()
   // Su tablet due riquadri equilibrati: Bento e profilo a sinistra, l'archivio a destra. Le
@@ -2317,7 +2328,7 @@ internal fun MoreHubScreen(
     // Gli stessi due tasti delle altre schede e delle pagine che si aprono da qui: era l'unica scheda con la barra vuota,
     // e «Aggiorna» spariva arrivando da Home e ricompariva dal niente aprendo l'Orario.
     toolbar = {
-      sync(status = summary.syncStatus.toFluid(), onRetry = onRefresh)
+      sync(status = syncStatus.toFluid(), onRetry = onRefresh)
       button("refresh", FluidIcons.Refresh, "Aggiorna", onClick = onRefresh)
     },
     isRefreshing = isRefreshing,

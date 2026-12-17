@@ -767,12 +767,42 @@ class MainViewModelTest {
     viewModel.refreshMoreHub()
     viewModel.refreshMoreHub()
     testScheduler.advanceUntilIdle()
-    assertEquals("come da Home, anche se i dati sono recenti", listOf(true), dashboard.refreshes)
+    assertEquals("tutto «Altro», anche se i dati sono recenti", listOf(true), dashboard.hubRefreshes)
+    assertEquals("non il solo quadro della Home", emptyList<Boolean>(), dashboard.refreshes)
     assertEquals(true, viewModel.isMoreHubRefreshing.value)
 
     dashboard.refreshGate?.complete(Unit)
     testScheduler.advanceUntilIdle()
     assertEquals(false, viewModel.isMoreHubRefreshing.value)
+  }
+
+  @Test
+  fun theSyncStatusOfAltroIsReadyBeforeThePageOpens() = runTest(testDispatcher) {
+    val dashboard = FakeDashboardRepository()
+    val done = SyncStatus(state = SyncState.IDLE, lastSuccessfulSyncEpochMillis = 1_000L)
+    dashboard.publish(done)
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+    )
+    // La shell lo raccoglie da quando e' sullo schermo; «Altro» lo legge e basta.
+    val shell = backgroundScope.launch { viewModel.syncStatus.collect {} }
+    testScheduler.advanceUntilIdle()
+    assertEquals(done, viewModel.syncStatus.value)
+
+    // Aprire, lasciare e riaprire la pagina non lo fa ripartire da «mai completata».
+    val seen = mutableListOf<SyncStatus>()
+    val status = backgroundScope.launch { viewModel.syncStatus.collect { seen += it } }
+    repeat(2) {
+      val page = backgroundScope.launch { viewModel.moreHubSummary.collect {} }
+      testScheduler.advanceUntilIdle()
+      page.cancel()
+      testScheduler.advanceTimeBy(6_000)
+      testScheduler.runCurrent()
+    }
+    assertEquals(listOf(done), seen)
+    status.cancel()
+    shell.cancel()
   }
 
   @Test
@@ -871,7 +901,6 @@ class MainViewModelTest {
     dashboard.publish(SyncStatus(state = SyncState.ERROR, message = "offline"))
     testScheduler.advanceUntilIdle()
     assertEquals(false, viewModel.moreHubSummary.value.isSyncHealthy)
-    assertEquals("la barra mostra lo stesso stato", SyncState.ERROR, viewModel.moreHubSummary.value.syncStatus.state)
     assertEquals(1, viewModel.moreHubSummary.value.unreadNotesCount)
     observer.cancel()
   }
@@ -1048,6 +1077,14 @@ private class FakeDashboardRepository : DashboardRepository {
 
   override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> {
     refreshes += force
+    refreshGate?.await()
+    return Result.success(snapshots.value)
+  }
+
+  val hubRefreshes = mutableListOf<Boolean>()
+
+  override suspend fun refreshMoreHub(force: Boolean): Result<DashboardSnapshot> {
+    hubRefreshes += force
     refreshGate?.await()
     return Result.success(snapshots.value)
   }

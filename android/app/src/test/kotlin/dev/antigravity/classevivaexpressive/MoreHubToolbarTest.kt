@@ -1,12 +1,20 @@
 package dev.antigravity.classevivaexpressive
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.feature.lessons.LessonsRoute
 import dev.antigravity.classevivaexpressive.feature.lessons.LessonsViewModel
@@ -38,6 +46,8 @@ class MoreHubToolbarTest : PageTest() {
   private var diagnosticsWere = false
   private lateinit var nav: NavHostController
   private var refreshed = 0
+  private var refreshing by mutableStateOf(false)
+  private var syncStatus by mutableStateOf(SyncStatus(state = SyncState.IDLE, lastSuccessfulSyncEpochMillis = 1_000L))
 
   @Before
   fun start() {
@@ -80,7 +90,13 @@ class MoreHubToolbarTest : PageTest() {
   private fun More() = MoreHubScreen(
     onOpenBugReport = {}, onOpenLessons = { nav.navigate("lessons") }, onOpenAbsences = {}, onOpenMaterials = {},
     onOpenSettings = {}, onOpenNotes = {}, onOpenHomework = {}, onOpenDocuments = {}, onOpenProfessors = {},
-    onOpenStudentScore = {}, onOpenAnalytics = {}, onRefresh = { refreshed++ },
+    onOpenStudentScore = {}, onOpenAnalytics = {},
+    syncStatus = syncStatus,
+    isRefreshing = refreshing,
+    onRefresh = {
+      refreshed++
+      refreshing = true
+    },
   )
 
   private val lessons = LessonsViewModel(
@@ -120,6 +136,31 @@ class MoreHubToolbarTest : PageTest() {
     show { More() }
     tap("Aggiorna")
     assertEquals(1, refreshed)
+  }
+
+  private fun pull() {
+    compose.onRoot().performTouchInput { swipeDown(startY = 300f, endY = 1_500f, durationMillis = 400) }
+    advance(1_500)
+  }
+
+  @Test
+  fun altroRefreshesWhenPulledAndIsReadyForTheNextPull() {
+    show { More() }
+    pull()
+    assertEquals(1, refreshed)
+    refreshing = false
+    advance(1_500)
+    pull()
+    assertEquals("finito il primo se ne puo' chiedere un altro", 2, refreshed)
+  }
+
+  @Test
+  fun theBarOfAltroSaysHowTheSyncWent() {
+    show { More() }
+    assertShown("Sincronizzazione completata")
+    syncStatus = SyncStatus(state = SyncState.ERROR, message = "offline")
+    advance(1_000)
+    assertShown("Sincronizzazione non riuscita")
   }
 
   @Test

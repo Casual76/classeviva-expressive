@@ -1042,6 +1042,9 @@ interface DashboardRepository {
   fun latestDashboard(): DashboardSnapshot? = null
 
   suspend fun refreshDashboard(force: Boolean = false): Result<DashboardSnapshot>
+
+  /** [refreshDashboard] con in piu' quello che mostra solo la scheda «Altro»: assenze, materiali e documenti. */
+  suspend fun refreshMoreHub(force: Boolean = false): Result<DashboardSnapshot>
 }
 
 /** Lo stato della sincronizzazione da cui parte una pagina che si apre: vedi [DashboardRepository.latestDashboard]. */

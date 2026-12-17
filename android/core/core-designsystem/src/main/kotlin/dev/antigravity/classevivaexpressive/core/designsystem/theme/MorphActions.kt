@@ -10,8 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainer
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
@@ -44,11 +46,15 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
  * fermo partiva dal posto del nuovo e tornava indietro sotto il dito. A chi sta accanto la fila prende solo il posto dei
  * tasti ([asWideAsTheButtons]).
  *
+ * [gap] e' la distanza da chi sta accanto, presa solo quando c'e' almeno un tasto. Non va data come margine da fuori se
+ * cambia insieme ai tasti: accorcerebbe la riga, e con lei il punto da cui parte il contenitore.
+ *
  * Il vetro campiona il canvas della pagina e non il suo corpo, che conterrebbe questi stessi tasti.
  */
 @Composable
 fun MorphActionRow(
   modifier: Modifier = Modifier,
+  gap: Dp = 0.dp,
   content: @Composable MorphActionScope.() -> Unit,
 ) {
   val namespace = rememberFluidGlassNamespace()
@@ -57,7 +63,7 @@ fun MorphActionRow(
   CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
     FluidGlassContainer(modifier.asWideAsTheButtons()) {
       Row(
-        modifier = Modifier.atTheEndOfTheLine(),
+        modifier = Modifier.atTheEndOfTheLine(gap),
         horizontalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing),
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -89,14 +95,17 @@ private fun Modifier.asWideAsTheButtons(): Modifier = layout { measurable, const
 }
 
 /** I tasti in fondo alla riga, nel contenitore di [asWideAsTheButtons]. */
-private fun Modifier.atTheEndOfTheLine(): Modifier = layout { measurable, constraints ->
+private fun Modifier.atTheEndOfTheLine(gap: Dp): Modifier = layout { measurable, constraints ->
+  val room = gap.roundToPx()
   if (!constraints.hasBoundedWidth) {
     val placeable = measurable.measure(constraints)
-    return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    val before = if (placeable.width > 0) room else 0
+    return@layout layout(before + placeable.width, placeable.height) { placeable.placeRelative(before, 0) }
   }
   val line = constraints.maxWidth / 2
-  val row = measurable.measure(constraints.copy(minWidth = 0, maxWidth = line))
-  layout(line + row.width, row.height) {
+  val row = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (line - room).coerceAtLeast(0)))
+  val buttons = if (row.width > 0) row.width + room else 0
+  layout(line + buttons, row.height) {
     row.place(if (layoutDirection == LayoutDirection.Ltr) line - row.width else 0, 0)
   }
 }

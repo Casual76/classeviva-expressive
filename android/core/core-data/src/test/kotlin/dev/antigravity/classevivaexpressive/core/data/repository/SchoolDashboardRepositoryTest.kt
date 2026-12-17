@@ -11,6 +11,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -105,6 +107,29 @@ class SchoolDashboardRepositoryTest {
     } finally {
       unmockkStatic(clock)
     }
+  }
+
+  /** Le voci di «Altro» e la sezione da cui ognuna prende il numero: [MoreHubSources] in `app`. */
+  @Test
+  fun refreshingAltroAsksForEverySectionItShows() = runTest {
+    val asked = mutableListOf<Set<String>>()
+    coEvery { sync.refreshSections(any(), any(), any()) } answers {
+      asked += secondArg<Set<String>>()
+      SyncStatus()
+    }
+    val repository = repository()
+
+    assertTrue(repository.refreshMoreHub(force = true).isSuccess)
+    val shown = setOf(
+      AbsencesSection, HomeworkSection, AgendaSection, LessonsSection, NotesSection, MaterialsSection, DocumentsSection, GradesSection,
+    )
+    assertEquals("una richiesta sola, cosi' «completata» vale per tutte", 1, asked.size)
+    assertEquals("mancano", emptySet<String>(), shown - asked.single())
+    coVerify { sync.refreshSections(force = true, sections = any(), refreshProfile = true) }
+
+    // Home resta leggera com'era: la chiedono anche i widget, piu' volte al giorno.
+    assertTrue(repository.refreshDashboard(force = true).isSuccess)
+    assertEquals(setOf(AbsencesSection, MaterialsSection, DocumentsSection), asked[0] - asked[1])
   }
 
   @Test

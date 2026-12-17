@@ -53,6 +53,9 @@ class MorphActionRowTest {
 
   private var diagnosticsWere = false
   private var extra by mutableStateOf(false)
+  private var any by mutableStateOf(true)
+  private var gap by mutableStateOf(8.dp)
+  private var newLabel by mutableStateOf("Nuovo")
   private var besideTaps = 0
 
   @Before
@@ -88,9 +91,9 @@ class MorphActionRowTest {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
           Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("line"), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(48.dp).testTag("beside").clickable { besideTaps++ })
-            MorphActionRow(Modifier.padding(start = 8.dp)) {
-              if (extra) FluidGlassButton("Nuovo", onClick = {}, modifier = Modifier.morphId("extra"))
-              FluidGlassButton("Fisso", onClick = {}, modifier = Modifier.morphId("still"))
+            MorphActionRow(gap = gap) {
+              if (extra) FluidGlassButton(newLabel, onClick = {}, modifier = Modifier.morphId("extra"))
+              if (any) FluidGlassButton("Fisso", onClick = {}, modifier = Modifier.morphId("still"))
             }
           }
         }
@@ -161,6 +164,45 @@ class MorphActionRowTest {
     assertEquals(wrong.take(6).joinToString("\n"), 0, wrong.size)
     assertEquals("tornato com'era", alone, bounds("beside"))
     assertEquals("i tocchi arrivano a chi sta accanto", 4, besideTaps)
+  }
+
+  /** La distanza dal vicino c'e' solo coi tasti, e non sposta il punto da cui parte il contenitore. */
+  private fun assertTheGapBelongsToTheButtons(direction: LayoutDirection = LayoutDirection.Ltr) {
+    show(direction)
+    val glass = still()
+    val beside = bounds("beside")
+    val button = button("Fisso")!!
+    val room = if (direction == LayoutDirection.Ltr) button.left - beside.right else beside.left - button.right
+    assertEquals("8 dp", with(compose.density) { 8.dp.toPx() }, room, 1f)
+    gap = 0.dp
+    advance(1_000)
+    assertEquals("nel vetro", glass, still())
+    assertEquals("sullo schermo", button, button("Fisso"))
+    any = false
+    advance(16)
+    val line = bounds("line")
+    assertEquals("senza tasti chi sta accanto ha tutta la riga", line.width, bounds("beside").width, 1f)
+    gap = 8.dp
+    advance(1_000)
+    assertEquals("nemmeno la distanza", line.width, bounds("beside").width, 1f)
+  }
+
+  @Test
+  fun theGapBelongsToTheButtons() = assertTheGapBelongsToTheButtons()
+
+  @Test
+  fun theGapBelongsToTheButtonsInRightToLeft() = assertTheGapBelongsToTheButtons(LayoutDirection.Rtl)
+
+  /** Un nome troppo lungo (o il testo al 200%): si stringe il tasto, la fila non esce dalla riga. */
+  @Test
+  fun aButtonTooWideNeverLeavesTheLine() {
+    newLabel = "Un tasto con un nome lungo che da solo riempirebbe gia' tutta la riga e anche di piu'"
+    extra = true
+    any = false
+    show()
+    val line = bounds("line")
+    val button = button(newLabel)!!
+    assertTrue("$button dentro $line", button.width > 0f && button.left >= line.left && button.right <= line.right)
   }
 
   @Test

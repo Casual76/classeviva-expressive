@@ -1160,7 +1160,7 @@ private fun AgendaControls(
         label = "Vista",
       )
       // La fila c'e' sempre, anche vuota: cosi' il tasto del mese si forma nel vetro invece di comparire.
-      MorphActionRow(Modifier.padding(start = if (view == AgendaView.Calendar) 8.dp else 0.dp)) {
+      MorphActionRow(gap = 8.dp) {
         if (view == AgendaView.Calendar) {
           if (showToday) {
             FluidGlassButton(

@@ -272,6 +272,15 @@ class MainViewModel private constructor(
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainTabBadges())
 
   /**
+   * Lo stato della sincronizzazione per la barra di «Altro». La shell lo tiene sempre raccolto, come [tabBadges]: letto
+   * solo dalla pagina, il primo fotogramma direbbe «mai completata» ogni volta che la si apre.
+   */
+  val syncStatus: StateFlow<SyncStatus> = sharedDashboard
+    .map { it.syncStatus }
+    .distinctUntilChanged()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatus())
+
+  /**
    * I numeri dell'hub «Altro» (Wave 3-C): assenze, compiti, prossima lezione, note, archivio.
    *
    * Pigro per costruzione: `WhileSubscribed`, e lo raccoglie solo la pagina «Altro», quindi l'avvio
@@ -340,12 +349,12 @@ class MainViewModel private constructor(
   /** Se «Altro» sta aggiornando perche' lo ha chiesto chi guarda la pagina. */
   val isMoreHubRefreshing: StateFlow<Boolean> = moreHubRefreshing.asStateFlow()
 
-  /** «Aggiorna» su «Altro»: lo stesso aggiornamento di Home, perche' i numeri dell'hub vengono da tutte le sezioni. */
+  /** «Aggiorna» su «Altro»: tutte le sezioni di cui la pagina mostra un numero, che sono piu' di quelle di Home. */
   fun refreshMoreHub() {
     if (!moreHubRefreshing.compareAndSet(expect = false, update = true)) return
     viewModelScope.launch {
       try {
-        dashboardRepository.refreshDashboard(force = true)
+        dashboardRepository.refreshMoreHub(force = true)
       } finally {
         moreHubRefreshing.value = false
       }
