@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -85,7 +86,7 @@ class MorphActionRowTest {
     compose.setContent {
       ClassevivaExpressiveTheme(AppSettings()) {
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
-          Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+          Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("line"), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(48.dp).testTag("beside").clickable { besideTaps++ })
             MorphActionRow(Modifier.padding(start = 8.dp)) {
               if (extra) FluidGlassButton("Nuovo", onClick = {}, modifier = Modifier.morphId("extra"))
@@ -130,14 +131,51 @@ class MorphActionRowTest {
     assertTheNeighbourStaysStill()
   }
 
-  /** Il contenitore e' largo quanto la riga, ma occupa solo il posto dei tasti e non copre chi gli sta accanto. */
-  @Test
-  fun whatIsBesideKeepsItsPlaceAndItsTaps() {
-    show()
-    val fixed = compose.onNodeWithText("Fisso").fetchSemanticsNode().boundsInRoot
-    assertTrue("${bounds("beside")} $fixed", bounds("beside").right <= fixed.left)
-    assertTrue("quasi tutta la riga", bounds("beside").width > 2 * fixed.width)
-    compose.onNodeWithTag("beside").performClick()
-    assertEquals(1, besideTaps)
+  private fun button(text: String): Rect? =
+    compose.onAllNodesWithText(text).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+
+  /** Chi sta accanto si stringe e si allarga **nello stesso fotogramma** dei tasti, ne' prima ne' dopo. */
+  private fun assertWhatIsBesideGivesWay(direction: LayoutDirection = LayoutDirection.Ltr) {
+    show(direction)
+    val alone = bounds("beside")
+    val height = bounds("line").height
+    val wrong = mutableListOf<String>()
+    fun gap(): Float {
+      val buttons = listOfNotNull(button("Nuovo"), button("Fisso"))
+      val beside = bounds("beside")
+      return if (direction == LayoutDirection.Ltr) buttons.minOf { it.left } - beside.right else beside.left - buttons.maxOf { it.right }
+    }
+    val room = gap()
+    assertTrue("c'e' aria fra i due: $room", room >= 0f)
+    for (born in listOf(true, false, true, false)) {
+      extra = born
+      repeat(30) { frame ->
+        advance(16)
+        val buttonThere = button("Nuovo") != null
+        if (buttonThere != born) wrong += "$born, fotogramma $frame: tasto $buttonThere"
+        if (gap() != room) wrong += "$born, fotogramma $frame: distanza ${gap()} invece di $room"
+        if (bounds("line").height != height) wrong += "$born, fotogramma $frame: altezza ${bounds("line").height}"
+      }
+      compose.onNodeWithTag("beside").performClick()
+    }
+    assertEquals(wrong.take(6).joinToString("\n"), 0, wrong.size)
+    assertEquals("tornato com'era", alone, bounds("beside"))
+    assertEquals("i tocchi arrivano a chi sta accanto", 4, besideTaps)
   }
+
+  @Test
+  fun whatIsBesideGivesWayAtOnce() = assertWhatIsBesideGivesWay()
+
+  @Test
+  fun whatIsBesideGivesWayAtOnceInRightToLeft() = assertWhatIsBesideGivesWay(LayoutDirection.Rtl)
+
+  @Test
+  fun whatIsBesideGivesWayAtOnceWithTheOldGlass() {
+    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = false)
+    assertWhatIsBesideGivesWay()
+  }
+
+  @Test
+  @Config(sdk = [31])
+  fun whatIsBesideGivesWayAtOnceBeforeAndroid13() = assertWhatIsBesideGivesWay()
 }
