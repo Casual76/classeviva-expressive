@@ -34,12 +34,14 @@
 
 - **Tasti che nascono dal vicino (2026-12-17)** — regola di Alessio per tutte le app: un tasto nuovo, contestuale o messo in risalto **nasce da quello accanto** col morph del vetro dell'engine e ci rientra, non compare dal niente. La pagina si disegna pensando a questo.
   - **Come si fa qui.** Nella barra in alto: `FluidScreen(toolbar = …)` con `id` stabili. Nel corpo di una pagina: `MorphActionRow { if (…) Tasto(Modifier.morphId("…")) }` (`core-designsystem`). Dentro un vetro già aperto (fogli, capsule): la capsula che si allarga e si stringe, non un secondo vetro.
-  - **Orario e Agenda.** `PeriodNavigator`: «Oggi» nasce dalle frecce quando si lascia la settimana (o il mese) di oggi e ci rientra; le frecce non si spostano mai sotto il dito e la data non va a capo. Sul calendario «Oggi» nasce dal tasto che lo apre.
+  - **Orario e Agenda.** `PeriodNavigator`: «Oggi» nasce dalle frecce quando si lascia la settimana di oggi e ci rientra; le frecce non si spostano mai sotto il dito, qualunque settimana si guardi (a cavallo di due mesi la data si accorcia: «30 nov – 6 dic», per intero a TalkBack). Sul calendario «Oggi» nasce dal tasto che lo apre.
   - **Bacheca.** La selezione è quella dell'engine: «Seleziona» diventa «Fine», la barra delle schede diventa la capsula «Segna lette» e poi torna. Una circolare arrivata dopo «Seleziona tutte» non si sceglie da sola. Nel dettaglio, segnata la lettura, la capsula si stringe.
   - **Dettagli** (agenda, materiali, documenti). «Condividi», «Modifica» ed «Elimina» stanno nella barra in alto, non più in fondo alla pagina. Sul tablet la «X» del pannello accanto fa parte della stessa barra: era disegnata sopra e avrebbe coperto «Condividi».
-  - **Pagine che si aprono** già con i dati noti (`DashboardRepository.latestDashboard()`): niente «Ciao, Studente» e «Mai aggiornato» per un istante. Il quadro vale solo per lo studente collegato.
+  - **Pagine che si aprono** già con i dati noti (`DashboardRepository.latestDashboard()`): niente «Ciao, Studente» e «Mai aggiornato» per un istante. Il quadro vale solo per lo studente collegato e per l'anno scelto.
   - **Lasciati com'erano:** «Azzera» nel simulatore dei voti e «Segna come fatto» nei compiti (non compaiono accanto a niente da cui nascere), i filtri del calendario (scorrono: un contenitore di vetro toglierebbe loro il menu).
-  - **Chiesto all'engine:** la barra in `FluidContainerScaffold` (per ora `DetailScreen.kt` la rifà qui) e la settimana visibile in `FluidCalendarState` (nella striscia settimanale «Oggi» è quindi sempre offerto).
+  - **Chiesto all'engine, in arrivo con la R40:** la barra in `FluidContainerScaffold` (**CV-17**; per ora `DetailScreen.kt` la rifà qui, poi si toglie) e la settimana visibile in `FluidCalendarState` (**CV-18**; per ora nella striscia settimanale «Oggi» è sempre offerto).
+  - **Difetti dell'engine, da non aggirare nell'app:** entrando in una pagina con la ricerca in alto (Bacheca, Voti) la riga in alto compare di colpo (**R40-M1**); un tasto che si sposta resta nitido, la sfocatura in movimento arriva con la R39 (**R39-AF**).
+  - **Revisione critica di `7a89592`** (Opus 5.5, agente nuovo): non passato. Le frecce cambiavano riga con le date lunghe, e quasi nessun test cadeva togliendo un tasto da una pagina. Corretto; `PageActionsTest` e `BoardSelectionUiTest` provano le pagine vere su telefono e tablet, testo al 200%, RTL, scuro e telefono in inglese. In più «Never updated» sotto il titolo, su un telefono in inglese, ora è in italiano.
   - **Da guardare su un dispositivo:** il movimento vero. Le prove automatiche dicono da chi nasce ogni tasto, non se è bello.
 - **Prova di Alessio (2026-12-17):** il resto delle funzioni su telefono e tablet funziona. Non ancora provate quelle dell'Account Pampa.
 
@@ -164,7 +166,11 @@ Per le schermate di prova si aggiunge `-Pwear.screens=true` a `:wear:testDebugUn
   Non visti, perché servono lezioni in corso: Lezione sulla Tile e sul quadrante, modalità sempre attiva con l'arco.
 - Seconda prova la stessa sera con `c2fdf50` firmata: consegne intere e «fino alle 9» a posto. Il ritorno alla Home con lo
   scorrimento ripartiva ancora dall'alto, perché la Home dietro e quella davanti erano due copie. Ora è una sola
-  (`movableContentOf` in `WearApp.kt`), con il gesto vero riprodotto in `WearNavigationTest`. `cv-wear-swipe-verify` verde con 84 test. Da rivedere sul polso.
+  (`movableContentOf` in `WearApp.kt`), con il gesto vero riprodotto in `WearNavigationTest`. `cv-wear-swipe-verify` verde con 84 test.
+- Terza prova il 17/12 con `47b0a984` firmata, installata alle 16:48 sopra la precedente: nessun errore nei log e il
+  ritorno alla Home con lo scorrimento è a posto. Alessio: «rimane lì, correttamente».
+- Con le lezioni in corso, la mattina del 17/12: Alessio ha visto gli orari della lezione corretti sull'orologio. Non ha detto
+  se li ha guardati nell'app, sulla Tile o sul quadrante, né se ha visto l'arco con lo schermo sempre attivo.
 - Revisione critica di `060878f..747c813` (Opus 5.5, agente nuovo): «approvato con correzioni», nessun difetto grave.
   Corretti Orario fermo sulla lezione vecchia dopo ore in modalità sempre attiva, sezione persa se il sistema chiude l'app,
   posizioni vecchie che si accumulavano, scadenze senza testo e verifiche non più distinte sulla Tile. Le regole dei due

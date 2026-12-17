@@ -89,7 +89,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinu
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberTimeGridMinuteHeight
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekRangeLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekLabel
 import dev.antigravity.classevivaexpressive.core.domain.change.ChangeEntry
 import dev.antigravity.classevivaexpressive.core.domain.change.agendaChangeTimeline
 import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
@@ -840,7 +840,7 @@ fun AgendaRoute(
                 AgendaView.Week -> {
                   item(key = "agenda:week-header") {
                     PeriodNavigator(
-                      label = weekRangeLabel(weekDays.first(), weekDays.last(), today),
+                      label = weekLabel(weekDays.first(), weekDays.last()),
                       previousLabel = "Settimana precedente",
                       nextLabel = "Settimana successiva",
                       isCurrent = today in weekDays,

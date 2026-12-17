@@ -646,8 +646,11 @@ class SchoolDataRepository @Inject constructor(
   @Volatile private var heldDashboard: HeldDashboard? = null
 
   override fun latestDashboard(): DashboardSnapshot? {
-    val studentId = sessionStore.session.value?.studentId ?: return null
-    return heldDashboard?.takeIf { it.scope.studentId == studentId }?.snapshot
+    val scope = DashboardScope(
+      studentId = sessionStore.session.value?.studentId ?: return null,
+      schoolYear = schoolYearStore.lastSelectedSchoolYear ?: return null,
+    )
+    return heldDashboard?.takeIf { it.scope == scope }?.snapshot
   }
 
   override fun observeDashboard(): Flow<DashboardSnapshot> = combine(

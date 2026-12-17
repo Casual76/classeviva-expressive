@@ -1405,7 +1405,9 @@ private fun GroupReveal(visible: Boolean, content: @Composable RowScope.() -> Un
     exit = if (still) ExitTransition.None else
       shrinkHorizontally(FluidMotion.snappy(), shrinkTowards = Alignment.Start) + fadeOut(FluidMotion.snappy()),
   ) {
+    // Anche lo spazio dalla voce di prima sta qui dentro: fuori resterebbe fino alla fine e sparirebbe di colpo.
     Row(
+      modifier = Modifier.padding(start = FluidGlassButtonGroupDefaults.ItemSpacing),
       horizontalArrangement = Arrangement.spacedBy(FluidGlassButtonGroupDefaults.ItemSpacing),
       verticalAlignment = Alignment.CenterVertically,
       content = content,
@@ -1433,21 +1435,23 @@ private fun CommunicationQuickActions(
       style = if (inPane) FluidGlassButtonStyle.Glass else
         FluidGlassButtonStyle.Filled(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-      FluidGlassButtonGroupItem(
-        icon = FluidIcons.Share,
-        contentDescription = "Condividi",
-        onClick = onShare,
-      )
-      // Segnata come letta, la capsula si stringe fino al solo «Condividi»: il vetro e' uno e cambia forma, e
-      // «Aggiungi all'agenda» lo segue. Niente tasti che spariscono di colpo.
-      GroupReveal(visible = !communication.read) {
-        FluidGlassButtonGroupSeparator()
+      Row(verticalAlignment = Alignment.CenterVertically) {
         FluidGlassButtonGroupItem(
-          icon = FluidIcons.MarkEmailRead,
-          contentDescription = "Segna come letta",
-          onClick = onMarkRead,
-          enabled = !isSubmitting && !communication.read,
+          icon = FluidIcons.Share,
+          contentDescription = "Condividi",
+          onClick = onShare,
         )
+        // Segnata come letta, la capsula si stringe fino al solo «Condividi»: il vetro e' uno e cambia forma, e
+        // «Aggiungi all'agenda» lo segue. Niente tasti che spariscono di colpo.
+        GroupReveal(visible = !communication.read) {
+          FluidGlassButtonGroupSeparator()
+          FluidGlassButtonGroupItem(
+            icon = FluidIcons.MarkEmailRead,
+            contentDescription = "Segna come letta",
+            onClick = onMarkRead,
+            enabled = !isSubmitting && !communication.read,
+          )
+        }
       }
     }
     val added = agenda as? AgendaShortcutState.Added

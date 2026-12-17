@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -50,6 +51,7 @@ class SchoolDashboardRepositoryTest {
 
   init {
     every { schoolYears.observeSelectedSchoolYear() } returns flowOf(currentYear)
+    every { schoolYears.lastSelectedSchoolYear } returns currentYear
     every { cache.observeByKey(any()) } returns flowOf(null)
     every { grades.observeByYear(any(), any()) } returns flowOf(emptyList())
     every { agenda.observeByYear(any(), any()) } returns flowOf(emptyList())
@@ -121,6 +123,32 @@ class SchoolDashboardRepositoryTest {
     previousYearRead.await()
     assertNull(repository.latestDashboard())
     collecting.cancel()
+  }
+
+  @Test
+  fun aSnapshotOfThePreviousYearIsNotShownEvenIfNobodyWasWatching() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(grade("grade-1")))
+    val repository = repository()
+    repository.observeDashboard().first()
+    assertNotNull(repository.latestDashboard())
+
+    every { schoolYears.lastSelectedSchoolYear } returns SchoolYearRef(2025, 2026)
+    assertNull(repository.latestDashboard())
+  }
+
+  @Test
+  fun aSnapshotFinishedAfterTheAccountChangedIsNotKept() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(grade("grade-1")))
+    val student = checkNotNull(store.session.value)
+    val repository = repository()
+    // L'altro account entra mentre il quadro del primo si sta ancora calcolando.
+    every { timetable.getScheduleForDate(any(), any()) } answers {
+      runBlocking { store.writeSession(UserSession("token-2", "student-2", "student-2", StudentProfile(id = "student-2"))) }
+      emptyList()
+    }
+    repository.observeDashboard().first()
+    store.writeSession(student)
+    assertNull(repository.latestDashboard())
   }
 
   @Test

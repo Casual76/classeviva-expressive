@@ -66,6 +66,28 @@ class SchoolYearStoreTest {
   }
 
   @Test
+  fun theLastSelectedYearFollowsEveryChangeWithoutWaiting() = runTest {
+    val store = SchoolYearStore(
+      dataStore = PreferenceDataStoreFactory.create(
+        scope = backgroundScope,
+        produceFile = { File(temporaryFolder.root, "last-selected.preferences_pb") },
+      ),
+      todayProvider = { LocalDate.of(2026, 9, 1) },
+      nowEpochMillisProvider = { 1L },
+    )
+    assertNull("nessuno lo ha ancora letto", store.lastSelectedSchoolYear)
+
+    store.observeSelectedSchoolYear().first()
+    assertEquals(SchoolYearRef(2026, 2027), store.lastSelectedSchoolYear)
+
+    store.selectAutomaticFallback(SchoolYearRef(2026, 2027))
+    assertEquals(SchoolYearRef(2025, 2026), store.lastSelectedSchoolYear)
+
+    store.selectSchoolYear(SchoolYearRef(2026, 2027))
+    assertEquals(SchoolYearRef(2026, 2027), store.lastSelectedSchoolYear)
+  }
+
+  @Test
   fun automaticFallback_isAtomicDurableAcknowledgedAndCannotRepeatFromTarget() = runTest {
     val requested = SchoolYearRef(2026, 2027)
     val fallback = SchoolYearRef(2025, 2026)

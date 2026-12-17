@@ -214,9 +214,14 @@ class SchoolYearStore internal constructor(
 
   private val json = Json { ignoreUnknownKeys = true }
 
+  /** L'anno scelto l'ultima volta che si e' letto o cambiato, senza aspettare; null finche' nessuno lo ha letto. */
+  @Volatile
+  var lastSelectedSchoolYear: SchoolYearRef? = null
+    private set
+
   override fun observeSelectedSchoolYear(): Flow<SchoolYearRef> {
     return dataStore.data.map { prefs ->
-      selectedSchoolYear(prefs, todayProvider())
+      selectedSchoolYear(prefs, todayProvider()).also { lastSelectedSchoolYear = it }
     }.distinctUntilChanged()
   }
 
@@ -238,6 +243,7 @@ class SchoolYearStore internal constructor(
     dataStore.edit { prefs ->
       prefs[SelectedSchoolYearKey] = year.id
     }
+    lastSelectedSchoolYear = year
   }
 
   override suspend fun selectAutomaticFallback(requested: SchoolYearRef): SchoolYearFallbackEvent? {
@@ -261,6 +267,7 @@ class SchoolYearStore internal constructor(
       prefs[SchoolYearFallbackEventsKey] = json.encodeToString((pending + event).takeLast(MaxPendingFallbackEvents))
       applied = event
     }
+    applied?.let { lastSelectedSchoolYear = it.selected }
     return applied
   }
 

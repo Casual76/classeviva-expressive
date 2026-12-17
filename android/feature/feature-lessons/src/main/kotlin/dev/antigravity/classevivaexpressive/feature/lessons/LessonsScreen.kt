@@ -75,7 +75,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinu
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberTimeGridMinuteHeight
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekRangeLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
@@ -670,7 +670,7 @@ fun LessonsRoute(
         weekAtOnce -> {
           item(key = "lessons:history:week", contentType = LessonsContentType.WeekNavigator) {
             PeriodNavigator(
-              label = weekRangeLabel(historyDays.first(), historyDays.last(), today),
+              label = weekLabel(historyDays.first(), historyDays.last()),
               previousLabel = "Settimana precedente",
               nextLabel = "Settimana successiva",
               isCurrent = weekOffset == 0,
@@ -689,7 +689,7 @@ fun LessonsRoute(
         else -> {
           item(key = "lessons:history:week", contentType = LessonsContentType.WeekNavigator) {
             PeriodNavigator(
-              label = weekRangeLabel(historyDays.first(), historyDays.last(), today),
+              label = weekLabel(historyDays.first(), historyDays.last()),
               previousLabel = "Settimana precedente",
               nextLabel = "Settimana successiva",
               isCurrent = weekOffset == 0,

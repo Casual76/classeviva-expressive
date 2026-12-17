@@ -2,8 +2,8 @@ package dev.antigravity.classevivaexpressive.core.designsystem.theme
 
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +27,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
 import java.time.Duration
+import java.time.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,7 +54,9 @@ class PeriodNavigatorTest {
 
   private var diagnosticsWere = false
   private var current by mutableStateOf(true)
-  private var label by mutableStateOf("14 – 20 dicembre")
+  private var label by mutableStateOf(WeekLabel("14 – 20 dicembre"))
+  private var width by mutableStateOf(368)
+  private var scale by mutableStateOf(1f)
   private var today = 0
   private var previous = 0
 
@@ -89,12 +92,13 @@ class PeriodNavigatorTest {
     direction: LayoutDirection = LayoutDirection.Ltr,
     canGoNext: Boolean = true,
   ) {
+    scale = fontScale
     compose.mainClock.autoAdvance = false
     compose.setContent {
       ClassevivaExpressiveTheme(AppSettings()) {
         val density = LocalDensity.current
         CompositionLocalProvider(
-          LocalDensity provides Density(density.density, fontScale),
+          LocalDensity provides Density(density.density, scale),
           LocalLayoutDirection provides direction,
         ) {
           PeriodNavigator(
@@ -106,7 +110,7 @@ class PeriodNavigatorTest {
             onNext = {},
             onToday = { today++ },
             canGoNext = canGoNext,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp).width(width.dp),
           )
         }
       }
@@ -123,7 +127,7 @@ class PeriodNavigatorTest {
   private fun arrow(description: String): Rect =
     compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
 
-  private fun labelBounds(): Rect = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
+  private fun labelBounds(): Rect = compose.onNodeWithText(label.text).fetchSemanticsNode().boundsInRoot
 
   private fun todayBounds(): Rect = compose.onNodeWithText("Oggi").fetchSemanticsNode().boundsInRoot
 
@@ -177,6 +181,7 @@ class PeriodNavigatorTest {
   @Test
   @Config(qualifiers = "w320dp-h800dp-xhdpi")
   fun theArrowsDoNotMoveOnANarrowPhoneWithTheTextAtTwoHundredPercent() {
+    width = 288
     show(fontScale = 2f)
     assertTheArrowsStayUnderTheFinger()
     val date = labelBounds()
@@ -187,6 +192,72 @@ class PeriodNavigatorTest {
   fun theArrowsDoNotMoveInRightToLeft() {
     show(direction = LayoutDirection.Rtl)
     assertTheArrowsStayUnderTheFinger(LayoutDirection.Rtl)
+  }
+
+  /** Le larghezze utili dei telefoni da 360 a 430 dp, e quella piu' stretta. */
+  private val phones = listOf(288, 320, 340, 353, 371, 372, 390, 398)
+
+  @Test
+  @Config(qualifiers = "w900dp-h900dp-xhdpi")
+  fun theArrowsDoNotMoveWhileWalkingAWholeSchoolYear() {
+    show()
+    val moved = mutableListOf<String>()
+    for (size in listOf(1f, 1.3f, 2f)) {
+      scale = size
+      for (wide in phones) {
+        width = wide
+        var last: Rect? = null
+        repeat(52) { back ->
+          val monday = LocalDate.of(2026, 12, 14).minusWeeks(back.toLong())
+          label = weekLabel(monday, monday.plusDays(6))
+          current = back == 0
+          Snapshot.sendApplyNotifications()
+          advance(32)
+          val now = arrow("Settimana precedente")
+          if (last != null && last != now) moved += "testo $size, $wide dp, «${label.text}»: $last -> $now"
+          last = now
+        }
+      }
+    }
+    assertEquals(moved.joinToString("\n"), 0, moved.size)
+  }
+
+  @Test
+  @Config(qualifiers = "w900dp-h900dp-xhdpi")
+  fun theArrowsDoNotMoveWhenTodayAppearsAtAnyWidth() {
+    show()
+    val moved = mutableListOf<String>()
+    for (size in listOf(1f, 1.3f, 1.5f, 2f)) {
+      scale = size
+      for (wide in 270..560 step 5) {
+        width = wide
+        current = true
+        Snapshot.sendApplyNotifications()
+        advance(32)
+        val before = arrow("Settimana precedente")
+        current = false
+        Snapshot.sendApplyNotifications()
+        advance(32)
+        val after = arrow("Settimana precedente")
+        if (before != after) moved += "testo $size, $wide dp: $before -> $after"
+      }
+    }
+    assertEquals(moved.joinToString("\n"), 0, moved.size)
+  }
+
+  @Test
+  fun onACommonPhoneTheDateAndTheButtonsShareTheRow() {
+    show()
+    val date = labelBounds()
+    val arrow = arrow("Settimana precedente")
+    assertTrue("$date $arrow", arrow.top < date.bottom && date.right < arrow.left)
+  }
+
+  @Test
+  fun talkBackSaysTheShortMonthsInFull() {
+    label = weekLabel(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6))
+    show()
+    compose.onNodeWithContentDescription("30 novembre – 6 dicembre").assertExists()
   }
 
   @Test

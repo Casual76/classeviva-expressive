@@ -3,34 +3,54 @@ package dev.antigravity.classevivaexpressive.core.designsystem.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
-import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 
 private val dayMonthFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale.ITALIAN)
-private val dayMonthYearFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN)
+private val dayShortMonthFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
 
-/** «14 – 20 dicembre», «28 dicembre – 3 gennaio»; con l'anno quando non e' quello di [today]. */
-fun weekRangeLabel(start: LocalDate, end: LocalDate, today: LocalDate): String {
-  val last = end.format(if (end.year == today.year) dayMonthFormatter else dayMonthYearFormatter)
-  return if (start.month == end.month) "${start.dayOfMonth} – $last" else "${start.format(dayMonthFormatter)} – $last"
-}
+/** Il nome di una settimana: [text] si legge, [spoken] lo dice TalkBack. */
+@Immutable
+data class WeekLabel(val text: String, val spoken: String = text)
+
+/**
+ * «14 – 20 dicembre»; a cavallo di due mesi i mesi si accorciano, «30 nov – 6 dic», e TalkBack li dice per intero. Cosi'
+ * tutte le settimane sono lunghe piu' o meno uguale, e i tasti accanto possono stare fermi (vedi [PeriodNavigator]).
+ */
+fun weekLabel(start: LocalDate, end: LocalDate): WeekLabel =
+  if (start.month == end.month) {
+    WeekLabel("${start.dayOfMonth} – ${end.format(dayMonthFormatter)}")
+  } else {
+    WeekLabel(
+      text = "${start.format(dayShortMonthFormatter)} – ${end.format(dayShortMonthFormatter)}",
+      spoken = "${start.format(dayMonthFormatter)} – ${end.format(dayMonthFormatter)}",
+    )
+  }
+
+/** Le settimane piu' lunghe da scrivere: su queste si decide se data e tasti stanno in una riga. */
+private val LongestWeeks = listOf("20 – 26 settembre", "22 – 28 novembre", "20 – 26 dicembre", "28 nov – 24 dic")
 
 /** I nomi dei due vetri di [PeriodNavigator]. */
 internal object PeriodNavigatorIds {
@@ -49,19 +69,31 @@ private val LabelGap = 12.dp
 /** Fra la data e i tasti quando stanno uno sotto l'altra. */
 private val StackedGap = 8.dp
 
+/** Una larghezza letta durante la misura e usata nella stessa misura: non e' uno stato, non ricompone niente. */
+private class MeasuredWidth {
+  var px = 0
+}
+
+private fun Modifier.recordWidth(into: MeasuredWidth): Modifier = layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints)
+  into.px = placeable.width
+  layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
 /**
- * Il periodo che si guarda (una settimana, un mese) e i tasti per cambiarlo.
+ * La settimana che si guarda e i tasti per cambiarla.
  *
- * «Oggi» c'e' solo quando serve: **nasce dalle frecce** appena si lascia il periodo di oggi e ci rientra quando ci si
- * torna. Le frecce stanno ferme in fondo alla riga, perche' chi le tocca piu' volte di fila non se le deve vedere
- * scappare da sotto il dito, e il posto di «Oggi» resta libero anche quando lui non c'e': la data non va a capo.
+ * «Oggi» c'e' solo quando serve: **nasce dalle frecce** appena si lascia la settimana di oggi e ci rientra quando ci si
+ * torna. Le frecce stanno ferme, perche' chi le tocca piu' volte di fila non se le deve vedere scappare da sotto il
+ * dito, e il posto di «Oggi» resta libero anche quando lui non c'e': la data non va a capo.
  *
- * Con poco posto (telefono stretto, testo grande) i tasti passano sotto la data. Lo decide la data con «Oggi» gia'
- * contato, cosi' la disposizione non cambia quando il tasto compare.
+ * Con poco posto (telefono stretto, testo grande) i tasti passano sotto la data. Lo decide lo spazio, contando la
+ * settimana piu' lunga da scrivere e «Oggi»: mai la settimana mostrata, altrimenti le frecce salirebbero e scenderebbero
+ * passando da una all'altra.
  */
 @Composable
 fun PeriodNavigator(
-  label: String,
+  label: WeekLabel,
   previousLabel: String,
   nextLabel: String,
   isCurrent: Boolean,
@@ -73,19 +105,26 @@ fun PeriodNavigator(
 ) {
   val density = LocalDensity.current
   val labelStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-  val todayStyle = MaterialTheme.typography.bodyLarge
+  // Lo stesso peso con cui il tasto di vetro scrive: in peso normale il posto tenuto libero era piu' stretto del tasto.
+  val todayStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
   val measurer = rememberTextMeasurer()
   val todayWidth = remember(measurer, todayStyle, density) {
     measurer.measure(TodayLabel, todayStyle, maxLines = 1).size.width + with(density) { (TodayLabelPadding * 2).roundToPx() }
   }
-  val labelWidth = remember(measurer, label, labelStyle, density) {
-    measurer.measure(label, labelStyle, maxLines = 1).size.width
+  val longest = remember(measurer, labelStyle, density) {
+    LongestWeeks.map { it to measurer.measure(it, labelStyle, maxLines = 1).size.width }.maxBy { it.second }
   }
+  val arrows = remember { MeasuredWidth() }
 
   Layout(
     modifier = modifier,
     content = {
-      Text(text = label, style = labelStyle, color = MaterialTheme.colorScheme.onBackground)
+      Text(
+        text = label.text,
+        modifier = if (label.spoken == label.text) Modifier else Modifier.semantics { contentDescription = label.spoken },
+        style = labelStyle,
+        color = MaterialTheme.colorScheme.onBackground,
+      )
       MorphActionRow {
         if (!isCurrent) {
           FluidGlassButton(
@@ -95,7 +134,7 @@ fun PeriodNavigator(
             maxLines = 1,
           )
         }
-        FluidGlassButtonGroup(modifier = Modifier.morphId(PeriodNavigatorIds.Arrows)) {
+        FluidGlassButtonGroup(modifier = Modifier.recordWidth(arrows).morphId(PeriodNavigatorIds.Arrows)) {
           FluidGlassButtonGroupItem(FluidIcons.ChevronLeft, previousLabel, onClick = onPrevious)
           FluidGlassButtonGroupSeparator()
           FluidGlassButtonGroupItem(FluidIcons.ChevronRight, nextLabel, onClick = onNext, enabled = canGoNext)
@@ -105,14 +144,11 @@ fun PeriodNavigator(
   ) { (text, actions), constraints ->
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     val buttons = actions.measure(loose)
-    val spacing = FluidMetrics.GlassSpacing.roundToPx()
-    val reserved = if (isCurrent) buttons.width + spacing + todayWidth else buttons.width
-    val gap = LabelGap.roundToPx()
-    val inline = !constraints.hasBoundedWidth || labelWidth + gap + reserved <= constraints.maxWidth
+    val taken = LabelGap.roundToPx() + todayWidth + FluidMetrics.GlassSpacing.roundToPx() + arrows.px
 
-    if (inline) {
-      val date = text.measure(loose)
-      val width = if (constraints.hasBoundedWidth) constraints.maxWidth else date.width + gap + reserved
+    if (!constraints.hasBoundedWidth || longest.second + taken <= constraints.maxWidth) {
+      val date = text.measure(if (constraints.hasBoundedWidth) loose.copy(maxWidth = constraints.maxWidth - taken) else loose)
+      val width = if (constraints.hasBoundedWidth) constraints.maxWidth else date.width + taken
       val height = max(date.height, buttons.height)
       layout(width, height) {
         date.placeRelative(0, (height - date.height) / 2)
@@ -121,7 +157,9 @@ fun PeriodNavigator(
     } else {
       val width = constraints.maxWidth
       val date = text.measure(loose)
-      val top = date.height + StackedGap.roundToPx()
+      // Col testo molto grande la settimana piu' lunga puo' andare a capo: il suo posto c'e' anche per le altre.
+      val reserved = measurer.measure(longest.first, labelStyle, constraints = Constraints(maxWidth = width)).size.height
+      val top = max(date.height, reserved) + StackedGap.roundToPx()
       layout(width, top + buttons.height) {
         date.placeRelative(0, 0)
         buttons.placeRelative(width - buttons.width, top)

@@ -1,11 +1,14 @@
 package dev.antigravity.classevivaexpressive.core.designsystem.theme
 
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.SyncState as EngineSyncState
 import dev.antigravity.fluidengine.foundation.SyncStatus as FluidSyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState as AppSyncState
+import dev.antigravity.fluidengine.ui.fluid.FluidSyncStrings
 import dev.antigravity.fluidengine.ui.theme.lastSyncLabel as fluidLastSyncLabel
 import dev.antigravity.fluidengine.ui.theme.noticeMessage as fluidNoticeMessage
+import java.util.Locale
 
 /**
  * Il messaggio per l'unico "non e' un errore" che ClasseViva conosce.
@@ -41,8 +44,12 @@ fun SyncStatus.toFluid(): FluidSyncStatus = FluidSyncStatus(
   notice = if (schoolYearNotStarted) SchoolYearNotStartedNotice else null,
 )
 
-/** Quanto tempo fa e' andata a buon fine l'ultima sincronizzazione, in parole. */
-fun SyncStatus.lastSyncLabel(): String = toFluid().fluidLastSyncLabel()
+/**
+ * Quanto tempo fa e' andata a buon fine l'ultima sincronizzazione, in parole. In italiano anche su un telefono in
+ * un'altra lingua, come il resto dell'app: di suo l'engine seguirebbe quella del telefono.
+ */
+fun SyncStatus.lastSyncLabel(): String =
+  toFluid().fluidLastSyncLabel(strings = FluidSyncStrings.of(FluidLanguage.Italian), locale = Locale.ITALY)
 
 /**
  * Cosa c'e' da dire su questo aggiornamento, o `null` se non c'e' niente.
