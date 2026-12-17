@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaP
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.VividBadge
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeVividColors
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.paneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
@@ -49,7 +52,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolbookCourse
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidDetailPlaceholder
 import dev.antigravity.fluidengine.ui.fluid.FluidFileStatus
@@ -799,7 +801,14 @@ fun DocumentDetailRoute(
   }
 
   if (document == null) {
-    FluidScreen(title = "Dettaglio documento", ambient = FeatureIdentity.Documents.ambient(), modifier = modifier, onBack = onBack) {
+    val pane = LocalDetailPaneClose.current
+    FluidScreen(
+      title = "Dettaglio documento",
+      ambient = FeatureIdentity.Documents.ambient(),
+      modifier = modifier,
+      onBack = onBack,
+      toolbar = { paneClose(pane) },
+    ) {
       item(key = "document-detail-missing") {
         FluidEmptyState(
           title = "Documento non disponibile",
@@ -827,11 +836,22 @@ fun DocumentDetailRoute(
   )
 
   // Info una volta sola nella testata, le azioni subito sotto: nessun foglio sopra la pagina.
-  FluidContainerScaffold(
+  val share: () -> Unit = {
+    viewModel.openDirect(document) { asset ->
+      val content = asset.contentUri
+      val link = asset.externalUrl
+      when {
+        !content.isNullOrBlank() -> context.shareContentUri(content, asset.mimeType, document.title, allowLeaving)
+        !link.isNullOrBlank() -> context.shareText("${document.title}\n$link", "Condividi", allowLeaving)
+      }
+    }
+  }
+  DetailScreen(
     ambient = FeatureIdentity.Documents.ambient(),
     title = "Dettaglio documento",
     modifier = modifier,
     onBack = onBack,
+    toolbar = { button("share", FluidIcons.Share, "Condividi", onClick = share) },
     hero = {
       FluidListRow(
         title = document.title,
@@ -861,22 +881,6 @@ fun DocumentDetailRoute(
         loading = state.isDownloadingDocument,
         fillWidth = true,
         leading = { FluidIcon(FluidIcons.Download, contentDescription = null) },
-      )
-      FluidButton(
-        text = "Condividi",
-        onClick = {
-          viewModel.openDirect(document) { asset ->
-            val content = asset.contentUri
-            val link = asset.externalUrl
-            when {
-              !content.isNullOrBlank() -> context.shareContentUri(content, asset.mimeType, document.title, allowLeaving)
-              !link.isNullOrBlank() -> context.shareText("${document.title}\n$link", "Condividi", allowLeaving)
-            }
-          }
-        },
-        style = FluidButtonStyle.Plain,
-        fillWidth = true,
-        leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
       )
       document.confirmLink()?.let { link ->
         FluidButton(

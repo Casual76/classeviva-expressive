@@ -212,7 +212,11 @@ class DashboardViewModel @Inject constructor(
       .catch { emit(TimetableTemplate()) },
   ) { snapshot, refreshing, timetable ->
     DashboardUiState(snapshot = snapshot, isRefreshing = refreshing, timetable = timetable)
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
+  }.stateIn(
+    viewModelScope,
+    SharingStarted.WhileSubscribed(5_000),
+    DashboardUiState(snapshot = dashboardRepository.latestDashboard() ?: DashboardSnapshot()),
+  )
 
   init {
     requestRefresh(force = false, showIndicator = false)

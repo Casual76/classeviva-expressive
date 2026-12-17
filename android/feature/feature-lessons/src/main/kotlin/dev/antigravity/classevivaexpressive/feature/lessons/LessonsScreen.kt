@@ -60,6 +60,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.MinuteSpan
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PeriodNavigator
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectBlock
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectRowIcon
@@ -74,6 +75,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinu
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberTimeGridMinuteHeight
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekRangeLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
@@ -86,7 +88,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
@@ -109,7 +110,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidVividCard
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
-import dev.antigravity.fluidengine.ui.fluid.currentCanvasBackdrop
 import dev.antigravity.fluidengine.ui.fluid.fluidAccessibilityActions
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
@@ -117,13 +117,10 @@ import dev.antigravity.fluidengine.ui.fluid.fluidSwipeActions
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
-import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
-import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Save
 import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
-import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidSwipeState
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
@@ -156,7 +153,6 @@ private val italianLocale: Locale = Locale.forLanguageTag("it-IT")
 private val weekdayShortFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", italianLocale)
 private val weekdayLongFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", italianLocale)
 private val searchDayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", italianLocale)
-private val weekHeaderFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", italianLocale)
 private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 private enum class LessonsContentType {
@@ -673,12 +669,16 @@ fun LessonsRoute(
 
         weekAtOnce -> {
           item(key = "lessons:history:week", contentType = LessonsContentType.WeekNavigator) {
-            WeekNavigator(
-              weekStart = currentWeekStart,
-              weekOffset = weekOffset,
+            PeriodNavigator(
+              label = weekRangeLabel(historyDays.first(), historyDays.last(), today),
+              previousLabel = "Settimana precedente",
+              nextLabel = "Settimana successiva",
+              isCurrent = weekOffset == 0,
+              canGoNext = weekOffset < 0,
               onPrevious = { changeWeek(weekOffset - 1) },
               onNext = { if (weekOffset < 0) changeWeek(weekOffset + 1) },
               onToday = { changeWeek(0, selectToday = true) },
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           item(key = "lessons:history:week-grid", contentType = LessonsContentType.TimetableRow) {
@@ -688,12 +688,16 @@ fun LessonsRoute(
 
         else -> {
           item(key = "lessons:history:week", contentType = LessonsContentType.WeekNavigator) {
-            WeekNavigator(
-              weekStart = currentWeekStart,
-              weekOffset = weekOffset,
+            PeriodNavigator(
+              label = weekRangeLabel(historyDays.first(), historyDays.last(), today),
+              previousLabel = "Settimana precedente",
+              nextLabel = "Settimana successiva",
+              isCurrent = weekOffset == 0,
+              canGoNext = weekOffset < 0,
               onPrevious = { changeWeek(weekOffset - 1) },
               onNext = { if (weekOffset < 0) changeWeek(weekOffset + 1) },
               onToday = { changeWeek(0, selectToday = true) },
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           item(key = "lessons:history:selector", contentType = LessonsContentType.DaySelector) {
@@ -1488,56 +1492,6 @@ private fun HistoryLessonRow(
 }
 
 internal fun Lesson.topicOrNull(): String? = topic?.trim()?.takeIf(String::isNotBlank)
-
-@Composable
-private fun WeekNavigator(
-  weekStart: LocalDate,
-  weekOffset: Int,
-  onPrevious: () -> Unit,
-  onNext: () -> Unit,
-  onToday: () -> Unit,
-) {
-  // Lenti di vetro, non IconButton Material: sopra il fondale colorato della pagina il cerchio
-  // grigio del ripple era l'unico controllo rimasto del vecchio vocabolario. Il fondale campionato
-  // e' il canvas ambientale — il corpo conterrebbe queste stesse frecce.
-  val emptyBackdrop = rememberEmptyGlassBackdrop()
-  val backdrop = currentCanvasBackdrop() ?: emptyBackdrop
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      FluidGlassIconButton(onClick = onPrevious, backdrop = backdrop) {
-        FluidIcon(
-          imageVector = FluidIcons.ChevronLeft,
-          contentDescription = "Settimana precedente",
-          tint = MaterialTheme.colorScheme.primary,
-        )
-      }
-      Text(
-        text = "Settimana del ${weekStart.format(weekHeaderFormatter)}",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-      )
-      FluidGlassIconButton(onClick = onNext, backdrop = backdrop, enabled = weekOffset < 0) {
-        FluidIcon(
-          imageVector = FluidIcons.ChevronRight,
-          contentDescription = "Settimana successiva",
-          tint = MaterialTheme.colorScheme.primary,
-        )
-      }
-    }
-    if (weekOffset != 0) {
-      FluidButton(
-        text = "Oggi",
-        onClick = onToday,
-        modifier = Modifier.align(Alignment.End),
-        style = FluidButtonStyle.Filled,
-      )
-    }
-  }
-}
 
 private fun DayOfWeek.shortLabel(): String {
   return when (this) {

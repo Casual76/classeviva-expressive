@@ -6,18 +6,26 @@ import dev.antigravity.classevivaexpressive.core.database.database.*
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import io.mockk.every
 import io.mockk.mockk
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,6 +78,50 @@ class SchoolDashboardRepositoryTest {
     predictiveTimetableUseCase = timetable, externalDashboardInvalidators = emptySet(), context = mockk(),
     reminderRefresher = reminderRefresher,
   )
+
+  @Test
+  fun theLatestDashboardIsReadyForTheNextPage() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf((1..3).map { grade("grade-$it") })
+    val repository = repository()
+    assertNull("prima del primo calcolo non c'e' niente da mostrare", repository.latestDashboard())
+    val snapshot = repository.observeDashboard().first()
+    assertEquals(snapshot, repository.latestDashboard())
+  }
+
+  @Test
+  fun theLatestDashboardNeverCrossesAccounts() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(grade("grade-1")))
+    val repository = repository()
+    repository.observeDashboard().first()
+
+    store.clear()
+    assertNull("uscito dall'account", repository.latestDashboard())
+
+    store.writeSession(UserSession("token-2", "student-2", "student-2", StudentProfile(id = "student-2")))
+    assertNull("un altro studente", repository.latestDashboard())
+  }
+
+  @Test
+  fun theLatestDashboardIsForgottenWhenTheSchoolYearChanges() = runTest {
+    val selected = MutableStateFlow(currentYear)
+    val previousYearRead = CompletableDeferred<Unit>()
+    every { schoolYears.observeSelectedSchoolYear() } returns selected
+    every { grades.observeByYear(any(), currentYear.id) } returns flowOf(listOf(grade("grade-1")))
+    // I voti dell'anno nuovo non arrivano ancora: quello che si vede non deve essere il quadro dell'anno prima.
+    every { grades.observeByYear(any(), SchoolYearRef(2025, 2026).id) } returns flow {
+      previousYearRead.complete(Unit)
+      awaitCancellation()
+    }
+    val repository = repository()
+    val collecting = launch { repository.observeDashboard().collect {} }
+    repository.observeDashboard().first()
+    assertNotNull(repository.latestDashboard())
+
+    selected.value = SchoolYearRef(2025, 2026)
+    previousYearRead.await()
+    assertNull(repository.latestDashboard())
+    collecting.cancel()
+  }
 
   @Test
   fun snapshotKeepsEveryUnseenGradeForHomeAndWidgetCounters() = runTest {

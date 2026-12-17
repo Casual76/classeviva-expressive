@@ -9,6 +9,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 import java.util.Locale
 
 /*
@@ -19,6 +20,19 @@ import java.util.Locale
 
 /** Le tre viste dell'agenda. La settimana esiste solo quando lo schermo le da' sette colonne leggibili. */
 internal enum class AgendaView { Upcoming, Calendar, Week }
+
+/**
+ * Se nel calendario serve «Oggi»: quando il giorno scelto o il mese mostrato non sono quelli di oggi.
+ *
+ * Nella striscia della settimana c'e' sempre: un dito di lato la porta su un'altra settimana dello stesso mese, e il
+ * calendario dell'engine non dice quale sta mostrando.
+ */
+internal fun calendarTodayOffered(
+  selected: LocalDate,
+  today: LocalDate,
+  shownMonth: YearMonth,
+  weekStrip: Boolean,
+): Boolean = weekStrip || selected != today || shownMonth != YearMonth.from(today)
 
 /** Quanti giorni guarda avanti la vista «Prossimi», oggi compreso. */
 internal const val AgendaUpcomingDays = 14L

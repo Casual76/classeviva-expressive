@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeCard
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeDetailContent
@@ -56,6 +57,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearReposito
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
+import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
@@ -63,7 +65,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
@@ -223,7 +224,11 @@ class GradesViewModel @Inject constructor(
       selectedSchoolYear = content.selectedSchoolYear,
       availableSchoolYears = content.availableSchoolYears,
     )
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GradesUiState())
+  }.stateIn(
+    viewModelScope,
+    SharingStarted.WhileSubscribed(5_000),
+    GradesUiState(syncStatus = dashboardRepository.latestSyncStatus()),
+  )
 
   init {
     requestRefresh(force = false, showIndicator = false)
@@ -991,7 +996,7 @@ fun GradeDetailRoute(
     gradeDetailFacts(grade, state.grades, state.periods, selectCurrentPeriodCode(state.periods, null))
   }
 
-  FluidContainerScaffold(
+  DetailScreen(
     ambient = FeatureIdentity.Grades.ambient(),
     title = "Dettaglio voto",
     modifier = modifier,

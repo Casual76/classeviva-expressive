@@ -47,6 +47,7 @@ class CommunicationsInteractionStateTest {
     every { communications.observeCommunications() } returns flowOf(listOf(communication("c1"), communication("c2")))
     every { communications.observeNotes() } returns flowOf(emptyList())
     every { dashboard.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboard.latestDashboard() } returns null
     coEvery { communications.refreshCommunications(any()) } returns Result.success(emptyList())
   }
 

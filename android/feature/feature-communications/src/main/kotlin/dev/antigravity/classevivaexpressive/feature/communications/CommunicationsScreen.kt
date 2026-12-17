@@ -1,5 +1,12 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.content.Intent
@@ -13,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -73,7 +81,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidCheckbox
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
@@ -88,6 +95,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFilterMode
 import dev.antigravity.fluidengine.ui.fluid.FluidFilterSelection
 import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
@@ -98,6 +106,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
@@ -110,6 +119,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidWebContent
 import dev.antigravity.fluidengine.ui.fluid.FluidWebResponse
 import dev.antigravity.fluidengine.ui.fluid.FluidWebSizing
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
@@ -134,8 +144,14 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidConfirmationState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidSelectionState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidSwipeState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidWebContentState
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidSelectionLabels
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidSelectionLeading
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
+import dev.antigravity.fluidengine.ui.fluid.toolbar.selectButton
+import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -143,6 +159,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 import kotlinx.coroutines.launch
 import org.jsoup.Jsoup
 import org.jsoup.safety.Safelist
@@ -151,6 +168,18 @@ import org.jsoup.safety.Safelist
 // nome mostrato («Circolari»).
 private const val TAB_BOARD = "Comunicazioni"
 private const val TAB_NOTES = "Note"
+
+/** Le parole della selezione, al femminile: si scelgono circolari. */
+private val boardSelectionLabels = FluidSelectionLabels(
+  none = "0 selezionate",
+  count = { if (it == 1) "1 selezionata" else "$it selezionate" },
+  all = "Tutte selezionate",
+  allBut = { "Tutte tranne $it" },
+  allShort = "Tutte",
+  allButShort = { "Tutte −$it" },
+  selectAll = "Seleziona tutte",
+  deselectAll = "Deseleziona tutte",
+)
 
 private val boardFilterIds = listOf(FILTER_ALL, FILTER_UNREAD, FILTER_TODO, FILTER_ATTACHMENTS)
 
@@ -175,8 +204,7 @@ fun CommunicationsRoute(
   var boardQuery by rememberSaveable { mutableStateOf("") }
   var noteQuery by rememberSaveable { mutableStateOf("") }
   var selecting by rememberSaveable { mutableStateOf(false) }
-  var selectedIdList by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-  val selectedIds = selectedIdList.toSet()
+  val selection = rememberFluidSelectionState<String>()
   val rootConfirmation = LocalFluidConfirmationState.current
   val localConfirmation = rememberFluidConfirmationState()
   val confirmation = rootConfirmation ?: localConfirmation
@@ -185,7 +213,7 @@ fun CommunicationsRoute(
   }
   fun stopSelecting() {
     selecting = false
-    selectedIdList = emptyList()
+    selection.clear()
   }
   var pendingUploadDetail by remember { mutableStateOf<CommunicationDetail?>(null) }
   // Il rettangolo della riga toccata, in coordinate radice: e' da li' che il pop-up si espande.
@@ -357,10 +385,9 @@ fun CommunicationsRoute(
   val visibleUnreadIds = remember(filteredCommunications) {
     filteredCommunications.filterNot(Communication::read).mapTo(mutableSetOf(), Communication::id)
   }
-  val eligibleSelection = selectedIds.intersect(visibleUnreadIds)
-  LaunchedEffect(visibleUnreadIds, selectedIds) {
-    if (selectedIds.isNotEmpty() && eligibleSelection.isEmpty()) stopSelecting()
-    else if (selectedIds != eligibleSelection) selectedIdList = eligibleSelection.toList()
+  val chosenIds = selection.chosenAmong(visibleUnreadIds)
+  LaunchedEffect(visibleUnreadIds, selection.mode) {
+    if (selection.settleOn(visibleUnreadIds)) stopSelecting()
   }
   val totalUnreadCount = boardCounts.unread
   val boardSections = remember(filteredCommunications) {
@@ -419,7 +446,6 @@ fun CommunicationsRoute(
     enabled = twoPane && (state.selectedCommunication != null || state.selectedNote != null),
     onBack = viewModel::dismissDetail,
   )
-  BackHandler(enabled = selecting, onBack = ::stopSelecting)
   Box(modifier = modifier.fillMaxSize()) {
     FluidListDetailScaffold(
       ambient = FeatureIdentity.Communications.ambient(),
@@ -432,16 +458,28 @@ fun CommunicationsRoute(
           ambient = FeatureIdentity.Communications.ambient(),
           subtitle = state.syncStatus.lastSyncLabel(),
           titleFacets = titleFacets,
-          onBack = onBack.takeUnless { selecting },
+          onBack = onBack,
           toolbar = {
+            // «Seleziona» e «Fine» sono lo stesso vetro, e la barra delle schede diventa la capsula dell'azione:
+            // niente compare dal niente. Uscire con indietro lo fa gia' la selezione.
             if (selecting) {
-              text("stop-selecting", "Fine", ::stopSelecting)
-              text(
-                id = "mark-selection-read",
-                text = if (eligibleSelection.isEmpty()) "Segna lette" else "Segna lette (${eligibleSelection.size})",
-                onClick = { viewModel.markSelectedAsRead(eligibleSelection) },
-                enabled = eligibleSelection.isNotEmpty() && !state.isSubmittingAction,
-              )
+              selection(
+                state = selection,
+                count = chosenIds.size,
+                onSelectAll = if (visibleUnreadIds.isEmpty()) null else ({ selection.selectAllOf(visibleUnreadIds) }),
+                onDone = ::stopSelecting,
+                labels = boardSelectionLabels,
+              ) {
+                button(
+                  id = "mark-selection-read",
+                  icon = FluidIcons.MarkEmailRead,
+                  label = "Segna lette",
+                  onClick = { viewModel.markSelectedAsRead(chosenIds) },
+                  placement = FluidToolbarPlacement.BottomBar,
+                  enabled = chosenIds.isNotEmpty() && !state.isSubmittingAction,
+                  caption = "Segna lette",
+                )
+              }
             } else {
               sync(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
               button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
@@ -455,10 +493,15 @@ fun CommunicationsRoute(
                   onClick = viewModel::markAllAsRead,
                   enabled = !state.isSubmittingAction,
                 )
-                text("select", "Seleziona", onClick = {
-                  viewModel.dismissDetail()
-                  selecting = true
-                }, enabled = !state.isSubmittingAction)
+                selectButton(
+                  onClick = {
+                    viewModel.dismissDetail()
+                    selecting = true
+                  },
+                  // Senza, la parola segue la lingua del telefono: l'app e' in italiano.
+                  label = boardSelectionLabels.select,
+                  enabled = !state.isSubmittingAction,
+                )
               }
             }
           },
@@ -574,18 +617,12 @@ fun CommunicationsRoute(
                     communication = communication,
                     commonSender = commonSender,
                     selecting = selecting,
-                    checked = communication.id in eligibleSelection,
+                    checked = communication.id in chosenIds,
                     isSubmitting = state.isSubmittingAction,
                     shownAside = twoPane && state.selectedCommunication?.communication?.id == communication.id,
                     twoPane = twoPane,
                     attachmentTransfers = state.attachmentTransfers,
-                    onToggle = { checked ->
-                      selectedIdList = if (checked) {
-                        (selectedIds + communication.id).toList()
-                      } else {
-                        selectedIdList - communication.id
-                      }
-                    },
+                    onToggle = { selection.toggle(communication.id) },
                     onOpen = { bounds ->
                       detailOrigin = bounds
                       viewModel.openCommunication(communication.pubId, communication.evtCode)
@@ -772,7 +809,7 @@ private fun CommunicationRow(
   shownAside: Boolean,
   twoPane: Boolean,
   attachmentTransfers: Map<String, AttachmentTransfer>,
-  onToggle: (Boolean) -> Unit,
+  onToggle: () -> Unit,
   onOpen: (Rect?) -> Unit,
   onAcknowledge: () -> Unit,
   onMarkRead: () -> Unit,
@@ -832,15 +869,10 @@ private fun CommunicationRow(
     eyebrow = communicationEyebrow(communication, commonSender).takeIf(String::isNotBlank),
     tone = communicationTone(communication),
     leading = {
-      if (selectable) {
-        FluidCheckbox(
-          checked = checked,
-          onCheckedChange = onToggle,
-          enabled = !isSubmitting,
-          contentDescription = "Seleziona ${communication.title}",
-        )
-      } else {
-        FluidIcon(FluidIcons.Campaign, contentDescription = null)
+      FluidSelectionLeading(selecting = selectable, selected = checked) {
+        FluidToneTile(communicationTone(communication)) {
+          FluidIcon(FluidIcons.Campaign, contentDescription = null)
+        }
       }
     },
     labels = if (unread || actionLabel != null || attachments.isNotEmpty()) {
@@ -856,7 +888,7 @@ private fun CommunicationRow(
             mimeType = attachmentMimeType(pillTarget),
             onClick = {
               when {
-                selectable && !isSubmitting -> onToggle(!checked)
+                selectable && !isSubmitting -> onToggle()
                 selecting -> Unit
                 firstOpenable != null -> onOpenAttachment(firstOpenable)
                 else -> onOpen(rowBounds)
@@ -869,13 +901,13 @@ private fun CommunicationRow(
       null
     },
     onClick = if (selecting) {
-      if (!selectable || isSubmitting) null else ({ onToggle(!checked) })
+      if (!selectable || isSubmitting) null else onToggle
     } else {
       { onOpen(rowBounds) }
     },
     selected = if (selecting) checked else shownAside,
     disclosure = !twoPane && !selecting,
-    leadingTile = !selectable,
+    leadingTile = false,
     // La pressione lunga dice cosa sa fare. In testa le stesse azioni dello scorrimento, con lo stesso
     // nome e la stessa icona (due strade per lo stesso verbo); poi aprire e gli allegati, uno per voce.
     contextActions = if (selecting) null else ({
@@ -1362,6 +1394,25 @@ private fun CommunicationAttachmentStrip(
   }
 }
 
+/** Le voci in fondo a una capsula di vetro che vanno e vengono: la capsula si allarga e si stringe con loro. */
+@Composable
+private fun GroupReveal(visible: Boolean, content: @Composable RowScope.() -> Unit) {
+  val still = LocalFluidMotionPolicy.current.reducedMotion
+  AnimatedVisibility(
+    visible = visible,
+    enter = if (still) EnterTransition.None else
+      expandHorizontally(FluidMotion.snappy(), expandFrom = Alignment.Start) + fadeIn(FluidMotion.snappy()),
+    exit = if (still) ExitTransition.None else
+      shrinkHorizontally(FluidMotion.snappy(), shrinkTowards = Alignment.Start) + fadeOut(FluidMotion.snappy()),
+  ) {
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(FluidGlassButtonGroupDefaults.ItemSpacing),
+      verticalAlignment = Alignment.CenterVertically,
+      content = content,
+    )
+  }
+}
+
 /** Condividi, segna letta e «Aggiungi all'agenda», in una fila compatta. */
 @Composable
 private fun CommunicationQuickActions(
@@ -1387,13 +1438,15 @@ private fun CommunicationQuickActions(
         contentDescription = "Condividi",
         onClick = onShare,
       )
-      if (!communication.read) {
+      // Segnata come letta, la capsula si stringe fino al solo «Condividi»: il vetro e' uno e cambia forma, e
+      // «Aggiungi all'agenda» lo segue. Niente tasti che spariscono di colpo.
+      GroupReveal(visible = !communication.read) {
         FluidGlassButtonGroupSeparator()
         FluidGlassButtonGroupItem(
           icon = FluidIcons.MarkEmailRead,
           contentDescription = "Segna come letta",
           onClick = onMarkRead,
-          enabled = !isSubmitting,
+          enabled = !isSubmitting && !communication.read,
         )
       }
     }

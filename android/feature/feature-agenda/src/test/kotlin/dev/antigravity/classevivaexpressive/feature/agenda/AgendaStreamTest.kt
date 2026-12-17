@@ -5,6 +5,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -248,5 +249,14 @@ class AgendaStreamTest {
     assertEquals(b, resolveUpcomingDetailEntry("b", grouped) { it.id })
     assertEquals(a, resolveUpcomingDetailEntry("missing", grouped) { it.id })
     assertNull(resolveUpcomingDetailEntry("a", emptyList<AgendaDayGroup<Row>>()) { it.id })
+  }
+
+  @Test
+  fun calendarToday_isOfferedOnlyWhenLookingElsewhere() {
+    val month = YearMonth.from(today)
+    assertFalse(calendarTodayOffered(today, today, month, weekStrip = false))
+    assertTrue("un altro giorno scelto", calendarTodayOffered(today.minusDays(1), today, month, weekStrip = false))
+    assertTrue("un altro mese mostrato", calendarTodayOffered(today, today, month.plusMonths(1), weekStrip = false))
+    assertTrue("la striscia puo' stare su un'altra settimana", calendarTodayOffered(today, today, month, weekStrip = true))
   }
 }

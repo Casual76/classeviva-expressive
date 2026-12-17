@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.net.Uri
@@ -51,6 +53,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.annotatedCha
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeHighlight
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeMetaLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.paneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectIcon
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.domain.change.ChangeEntry
@@ -66,7 +69,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSubmission
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidFileChip
 import dev.antigravity.fluidengine.ui.fluid.FluidFileStatus
@@ -666,7 +668,14 @@ fun HomeworkDetailRoute(
   }
 
   if (homework == null) {
-    FluidScreen(title = "Dettaglio compito", ambient = FeatureIdentity.Homework.ambient(), modifier = modifier, onBack = onBack) {
+    val pane = LocalDetailPaneClose.current
+    FluidScreen(
+      title = "Dettaglio compito",
+      ambient = FeatureIdentity.Homework.ambient(),
+      modifier = modifier,
+      onBack = onBack,
+      toolbar = { paneClose(pane) },
+    ) {
       item(key = "homework-detail-missing") {
         FluidEmptyState(
           title = "Compito non disponibile",
@@ -698,7 +707,7 @@ fun HomeworkDetailRoute(
       )
     },
   )
-  FluidContainerScaffold(
+  DetailScreen(
     ambient = FeatureIdentity.Homework.ambient(),
     title = "Dettaglio compito",
     modifier = modifier,

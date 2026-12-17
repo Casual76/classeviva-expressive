@@ -86,6 +86,13 @@ android {
     }
   }
 
+  testOptions {
+    unitTests {
+      // Le prove della shell (la barra delle schede che diventa l'azione di una selezione) girano in Robolectric.
+      includeAndroidResources = true
+    }
+  }
+
   lint {
     // The app uses a date-based versionCode that stays monotonic for upgrades.
     warning "HighAppVersionCode"
@@ -153,6 +160,8 @@ dependencies {
   testImplementation libs.mockk
   testImplementation libs.kotlinx.coroutines.test
   testImplementation libs.turbine
+  testImplementation platform(libs.compose.bom)
+  testImplementation libs.compose.ui.test.junit4
   androidTestImplementation platform(libs.compose.bom)
   androidTestImplementation libs.androidx.test.ext.junit
   androidTestImplementation libs.espresso.core

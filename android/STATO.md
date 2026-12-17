@@ -1,6 +1,6 @@
 # Stato Migrazione Fluid Engine 4.0 (R35) — Classeviva Expressive
 
-> Aggiornato: 2026-12-14 · Branch: `t3/fluid-engine-r35-migration` · Perimetro: solo `android/`
+> Aggiornato: 2026-12-17 · Branch: `t3/fluid-engine-r35-migration` · Perimetro: solo `android/`
 
 ## Riepilogo Rapido
 - **Submodule `android/engine`:** aggiornato alla R38 **`2f13ea06`** (`origin/t3/liquid-glass-engine`, con dentro R37 e CV-04; prima R36 `9ef28de4`, partito da R35 `5616b73c2`) — 2026-12-14 ✅
@@ -31,6 +31,17 @@
   - **Verifica** (`cv-r38-full-verify`, `cv-r38-swipe-fix`): **1.533/1.533** unit test su 20 moduli, `assembleDebug`/`assembleRelease` di `:app` e `:wear`, `lintDebug` 0 errori, `lintVitalRelease` «No issues found», `zipalign -P 16` ok. `OUTSIDE_ANDROID=0`, `ENGINE_DIRTY=0`, `SECRET_HITS=0`.
   - **Revisione indipendente:** GPT-6.3 Astra si è fermato per i crediti Codex esauriti (fino al 19/12); su scelta di Alessio l'ha fatta **Gemini 4 Neon `xhigh`**: «approvato con correzioni», 6 rilievi importanti, tutti corretti. Una circolare letta (aperta, «Segna letta», «Segna tutte lette», aperta offline) non spegne più una firma o un'adesione aperta: `markRead` la lascia `PENDING` e la lettura dal server porta la risposta vera. La Home tiene nel «Da fare» le lette con una richiesta aperta. Niente più ripiego sul portale per le risposte: poteva mandare una firma al posto di un'adesione. Il «no» all'adesione vuole il `false` scritto. Le risposte si riuniscono dentro una transazione della sincronizzazione, con il filtro dell'anno anche nel giro breve, e si scrivono solo sulla riga dello studente. Il dettaglio aperto prende le risposte date altrove e aspetta la lettura vera prima di offrire i tasti. Aria usa le stesse regole e dice «firma». La migrazione 15 toglie anche le vecchie righe dei colloqui.
   - **Da provare su un dispositivo vero:** una circolare con adesione e una con firma (rispondere sì, no, cambiare); che il protocollo sia quello giusto si vede solo lì.
+
+- **Tasti che nascono dal vicino (2026-12-17)** — regola di Alessio per tutte le app: un tasto nuovo, contestuale o messo in risalto **nasce da quello accanto** col morph del vetro dell'engine e ci rientra, non compare dal niente. La pagina si disegna pensando a questo.
+  - **Come si fa qui.** Nella barra in alto: `FluidScreen(toolbar = …)` con `id` stabili. Nel corpo di una pagina: `MorphActionRow { if (…) Tasto(Modifier.morphId("…")) }` (`core-designsystem`). Dentro un vetro già aperto (fogli, capsule): la capsula che si allarga e si stringe, non un secondo vetro.
+  - **Orario e Agenda.** `PeriodNavigator`: «Oggi» nasce dalle frecce quando si lascia la settimana (o il mese) di oggi e ci rientra; le frecce non si spostano mai sotto il dito e la data non va a capo. Sul calendario «Oggi» nasce dal tasto che lo apre.
+  - **Bacheca.** La selezione è quella dell'engine: «Seleziona» diventa «Fine», la barra delle schede diventa la capsula «Segna lette» e poi torna. Una circolare arrivata dopo «Seleziona tutte» non si sceglie da sola. Nel dettaglio, segnata la lettura, la capsula si stringe.
+  - **Dettagli** (agenda, materiali, documenti). «Condividi», «Modifica» ed «Elimina» stanno nella barra in alto, non più in fondo alla pagina. Sul tablet la «X» del pannello accanto fa parte della stessa barra: era disegnata sopra e avrebbe coperto «Condividi».
+  - **Pagine che si aprono** già con i dati noti (`DashboardRepository.latestDashboard()`): niente «Ciao, Studente» e «Mai aggiornato» per un istante. Il quadro vale solo per lo studente collegato.
+  - **Lasciati com'erano:** «Azzera» nel simulatore dei voti e «Segna come fatto» nei compiti (non compaiono accanto a niente da cui nascere), i filtri del calendario (scorrono: un contenitore di vetro toglierebbe loro il menu).
+  - **Chiesto all'engine:** la barra in `FluidContainerScaffold` (per ora `DetailScreen.kt` la rifà qui) e la settimana visibile in `FluidCalendarState` (nella striscia settimanale «Oggi» è quindi sempre offerto).
+  - **Da guardare su un dispositivo:** il movimento vero. Le prove automatiche dicono da chi nasce ogni tasto, non se è bello.
+- **Prova di Alessio (2026-12-17):** il resto delle funzioni su telefono e tablet funziona. Non ancora provate quelle dell'Account Pampa.
 
 ---
 

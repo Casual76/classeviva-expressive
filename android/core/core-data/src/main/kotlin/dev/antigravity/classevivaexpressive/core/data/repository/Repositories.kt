@@ -171,11 +171,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -636,7 +638,37 @@ class SchoolDataRepository @Inject constructor(
     externalDashboardInvalidators.notifySafely()
   }
 
-  override fun observeDashboard(): Flow<DashboardSnapshot> {
+  /** Di chi e' un quadro della home: lo studente e l'anno scolastico. */
+  private data class DashboardScope(val studentId: String?, val schoolYear: SchoolYearRef)
+
+  private class HeldDashboard(val scope: DashboardScope, val snapshot: DashboardSnapshot)
+
+  @Volatile private var heldDashboard: HeldDashboard? = null
+
+  override fun latestDashboard(): DashboardSnapshot? {
+    val studentId = sessionStore.session.value?.studentId ?: return null
+    return heldDashboard?.takeIf { it.scope.studentId == studentId }?.snapshot
+  }
+
+  override fun observeDashboard(): Flow<DashboardSnapshot> = combine(
+    sessionStore.session.map { it?.studentId },
+    schoolYearStore.observeSelectedSchoolYear(),
+    ::DashboardScope,
+  )
+    .distinctUntilChanged()
+    .flatMapLatest { scope ->
+      // Cambiato studente o anno, il quadro di prima non e' piu' di nessuno.
+      if (heldDashboard?.scope != scope) heldDashboard = null
+      dashboardSnapshots().onEach { snapshot ->
+        // Un cambio di account puo' arrivare mentre questo quadro si calcola: allora non si sa di chi sia.
+        if (scope.studentId != null && sessionStore.session.value?.studentId == scope.studentId) {
+          heldDashboard = HeldDashboard(scope, snapshot)
+        }
+      }
+    }
+    .flowOn(Dispatchers.Default)
+
+  private fun dashboardSnapshots(): Flow<DashboardSnapshot> {
     val syncStatusFlow = combine(
       sessionStore.session,
       schoolYearStore.observeSelectedSchoolYear(),
@@ -743,7 +775,7 @@ class SchoolDataRepository @Inject constructor(
         schoolDocuments = school.documents.take(2),
         syncStatus = syncStatus,
       )
-    }.flowOn(Dispatchers.Default)
+    }
   }
 
   override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> = runCatching {

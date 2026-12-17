@@ -1034,8 +1034,18 @@ interface AuthRepository {
 
 interface DashboardRepository {
   fun observeDashboard(): Flow<DashboardSnapshot>
+
+  /**
+   * L'ultimo quadro gia' calcolato per lo studente collegato adesso, o null. E' il primo fotogramma di una pagina che
+   * si apre: senza, la testata ripartirebbe ogni volta da «Ciao, Studente» e «Mai aggiornato» per un istante.
+   */
+  fun latestDashboard(): DashboardSnapshot? = null
+
   suspend fun refreshDashboard(force: Boolean = false): Result<DashboardSnapshot>
 }
+
+/** Lo stato della sincronizzazione da cui parte una pagina che si apre: vedi [DashboardRepository.latestDashboard]. */
+fun DashboardRepository.latestSyncStatus(): SyncStatus = latestDashboard()?.syncStatus ?: SyncStatus()
 
 interface GradesRepository {
   fun observeGrades(): Flow<List<Grade>>

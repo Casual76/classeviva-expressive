@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.lessons
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.content.Intent
@@ -48,6 +49,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.countLabel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.nearDayLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.paneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
@@ -661,11 +663,13 @@ fun ProfessorDetailRoute(
   val professor = state.professors.firstOrNull { it.teacherName == teacherName }
   val opener = rememberProfessorMaterialOpener(viewModel)
 
+  val pane = LocalDetailPaneClose.current
   FluidScreen(
     title = "Dettaglio docente",
     ambient = FeatureIdentity.People.ambient(),
     modifier = modifier,
     onBack = onBack,
+    toolbar = { paneClose(pane) },
   ) {
     if (professor == null) {
       item(key = "professor-detail-missing") {

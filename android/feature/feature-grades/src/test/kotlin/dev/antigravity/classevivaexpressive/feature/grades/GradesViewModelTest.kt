@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.grades
 
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
@@ -41,12 +43,23 @@ class GradesViewModelTest {
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
     every { dashboardRepository.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboardRepository.latestDashboard() } returns null
     every { schoolYearRepository.observeSelectedSchoolYear() } returns flowOf(currentYear)
     every { schoolYearRepository.observeAvailableSchoolYears() } returns flowOf(listOf(currentYear, previousYear))
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
   private fun buildViewModel() = GradesViewModel(gradesRepository, dashboardRepository, schoolYearRepository)
+
+  @Test
+  fun aPageThatOpensStartsFromTheLastKnownSync() {
+    stubEmptyGrades()
+    val last = SyncStatus(state = SyncState.PARTIAL, lastSuccessfulSyncEpochMillis = 1_797_500_000_000)
+    every { dashboardRepository.latestDashboard() } returns DashboardSnapshot(syncStatus = last)
+    every { dashboardRepository.observeDashboard() } returns emptyFlow()
+
+    assertEquals(last, buildViewModel().state.value.syncStatus)
+  }
 
   private fun stubEmptyGrades() {
     every { gradesRepository.observeGrades() } returns flowOf(emptyList())

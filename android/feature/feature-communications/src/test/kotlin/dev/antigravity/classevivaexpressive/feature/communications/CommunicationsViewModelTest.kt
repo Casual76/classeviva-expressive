@@ -1,5 +1,8 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import kotlinx.coroutines.flow.emptyFlow
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
@@ -49,10 +52,21 @@ class CommunicationsViewModelTest {
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
     every { dashboardRepository.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboardRepository.latestDashboard() } returns null
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
   private fun buildViewModel() = CommunicationsViewModel(communicationsRepository, dashboardRepository, agendaRepository)
+
+  @Test
+  fun aPageThatOpensStartsFromTheLastKnownSync() {
+    stubBase()
+    val last = SyncStatus(state = SyncState.PARTIAL, lastSuccessfulSyncEpochMillis = 1_797_500_000_000)
+    every { dashboardRepository.latestDashboard() } returns DashboardSnapshot(syncStatus = last)
+    every { dashboardRepository.observeDashboard() } returns emptyFlow()
+
+    assertEquals(last, buildViewModel().state.value.syncStatus)
+  }
 
   private fun stubBase() {
     every { communicationsRepository.observeCommunications() } returns flowOf(emptyList())

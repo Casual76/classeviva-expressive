@@ -1,5 +1,8 @@
 package dev.antigravity.classevivaexpressive.feature.agenda
 
+import kotlinx.coroutines.flow.emptyFlow
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
@@ -46,11 +49,21 @@ class AgendaViewModelTest {
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
     every { dashboardRepository.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboardRepository.latestDashboard() } returns null
     every { viewPreferences.observeAgendaViewMode() } returns flowOf(AgendaViewMode.MONTH)
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
   private fun buildViewModel() = AgendaViewModel(agendaRepository, dashboardRepository, viewPreferences, lessonsRepository, gradesRepository)
+
+  @Test
+  fun aPageThatOpensStartsFromTheLastKnownSync() {
+    val last = SyncStatus(state = SyncState.PARTIAL, lastSuccessfulSyncEpochMillis = 1_797_500_000_000)
+    every { dashboardRepository.latestDashboard() } returns DashboardSnapshot(syncStatus = last)
+    every { dashboardRepository.observeDashboard() } returns emptyFlow()
+
+    assertEquals(last, buildViewModel().state.value.syncStatus)
+  }
 
   // ─── Caricamento voci agenda ──────────────────────────────────────────────
 

@@ -4,6 +4,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdent
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.StudentAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbientSurface
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.fluidReadingWidth
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
@@ -1103,15 +1104,19 @@ internal fun TopLevelNavigationSuite(
           vertical = FluidFloatingTabBarDefaults.BottomMargin,
         ),
     ) {
-      FluidFloatingTabBar(
-        items = tabItems,
-        selectedRoute = currentRoute,
-        onSelect = onSelect,
-        onReselect = onReselect,
-        scrollConnection = barScroll,
-        backdrop = backdrop,
-        foldAlignment = Alignment.CenterHorizontally,
-      )
+      // La barra vede la chrome della pagina: in una selezione la pillola delle schede diventa la capsula
+      // delle azioni, nello stesso vetro, e poi torna com'era.
+      CompositionLocalProvider(LocalFluidChromeController provides chromeController) {
+        FluidFloatingTabBar(
+          items = tabItems,
+          selectedRoute = currentRoute,
+          onSelect = onSelect,
+          onReselect = onReselect,
+          scrollConnection = barScroll,
+          backdrop = backdrop,
+          foldAlignment = Alignment.CenterHorizontally,
+        )
+      }
     }
 
     if (ariaState != null && showAriaHome) {

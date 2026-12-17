@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
@@ -67,6 +68,8 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishe
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradePill
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAriaOpener
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.MorphActionRow
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PeriodNavigator
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectBlock
@@ -86,6 +89,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinu
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberTimeGridMinuteHeight
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekRangeLabel
 import dev.antigravity.classevivaexpressive.core.domain.change.ChangeEntry
 import dev.antigravity.classevivaexpressive.core.domain.change.agendaChangeTimeline
 import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
@@ -103,6 +107,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.ViewPreferencesRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
@@ -120,14 +125,12 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFilterMode
 import dev.antigravity.fluidengine.ui.fluid.FluidFilterSelection
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidDetailContent
 import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroup
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupItem
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonGroupSeparator
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
@@ -161,7 +164,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.CalendarMonth
 import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
-import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
 import dev.antigravity.fluidengine.ui.fluid.icons.EditCalendar
 import dev.antigravity.fluidengine.ui.fluid.icons.ExpandLess
@@ -178,7 +180,9 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidToolbarTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidCalendarState
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidButtonRole
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPriority
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarScope
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
@@ -339,7 +343,11 @@ class AgendaViewModel @Inject constructor(
       syncStatus = dashboard.syncStatus,
       weekMode = viewMode == AgendaViewMode.WEEK,
     )
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AgendaUiState())
+  }.stateIn(
+    viewModelScope,
+    SharingStarted.WhileSubscribed(5_000),
+    AgendaUiState(syncStatus = dashboardRepository.latestSyncStatus()),
+  )
 
   /**
    * L'orario della settimana, sotto gli impegni nella vista Settimana. Raccolto solo dalla
@@ -797,6 +805,12 @@ fun AgendaRoute(
                   onToggleCalendar = {
                     scope.launch { if (calendarState.isWeekStrip) calendarState.expand() else calendarState.collapse() }
                   },
+                  showToday = calendarTodayOffered(
+                    selected = selectedDate,
+                    today = today,
+                    shownMonth = calendarState.month,
+                    weekStrip = calendarState.isWeekStrip,
+                  ),
                   onToday = goToToday,
                 )
               }
@@ -825,13 +839,15 @@ fun AgendaRoute(
                 }
                 AgendaView.Week -> {
                   item(key = "agenda:week-header") {
-                    PeriodHeader(
-                      label = weekRangeLabel(weekDays.first(), weekDays.last()),
+                    PeriodNavigator(
+                      label = weekRangeLabel(weekDays.first(), weekDays.last(), today),
                       previousLabel = "Settimana precedente",
                       nextLabel = "Settimana successiva",
-                      onToday = goToToday,
+                      isCurrent = today in weekDays,
                       onPrevious = { selectedDateText = selectedDate.minusWeeks(1).toString() },
                       onNext = { selectedDateText = selectedDate.plusWeeks(1).toString() },
+                      onToday = goToToday,
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     )
                   }
                   item(key = "agenda:week-grid") {
@@ -903,14 +919,18 @@ fun AgendaRoute(
                     subtitle = entry.eventDateLabel(),
                     ambient = FeatureIdentity.Agenda.ambient(),
                     itemSpacing = 16.dp,
+                    toolbar = {
+                      agendaDetailActions(
+                        onShare = { allowLeaving(); shareEntry(context, entry) },
+                        onEdit = customEvent?.let { event -> { startEditing(event) } },
+                        onDelete = customEvent?.let { event -> { askDelete(event) } },
+                      )
+                    },
                   ) {
                     agendaDetailItems(
                       entry = entry,
                       review = review,
                       onChangeCategory = { changeCategory(entry) },
-                      onShare = { allowLeaving(); shareEntry(context, entry) },
-                      onEdit = customEvent?.let { event -> { startEditing(event) } },
-                      onDelete = customEvent?.let { event -> { askDelete(event) } },
                       onOpenAria = openAria,
                     )
                   }
@@ -1104,8 +1124,9 @@ private fun NextAssessmentBand(
 
 /**
  * La testata compatta dell'agenda: la vista (Prossimi, Calendario, Settimana quando c'e' posto) e i
- * filtri per genere. Nel calendario, accanto, il tasto che apre o chiude il mese e «Oggi»: il nome
- * del mese lo dice una volta sola la testata del calendario, subito sotto.
+ * filtri per genere. Nel calendario, accanto, il tasto che apre o chiude il mese: il nome del mese lo
+ * dice una volta sola la testata del calendario, subito sotto. «Oggi» nasce da quel tasto quando si
+ * guarda altrove e ci rientra quando si torna a oggi.
  */
 @Composable
 private fun AgendaControls(
@@ -1117,6 +1138,7 @@ private fun AgendaControls(
   onFilter: (AgendaFilter) -> Unit,
   calendarExpanded: Boolean,
   onToggleCalendar: () -> Unit,
+  showToday: Boolean,
   onToday: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -1127,7 +1149,6 @@ private fun AgendaControls(
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       FluidFilterChips(
@@ -1138,15 +1159,23 @@ private fun AgendaControls(
         modifier = Modifier.weight(1f),
         label = "Vista",
       )
-      if (view == AgendaView.Calendar) {
-        FluidGlassButtonGroup {
-          FluidGlassButtonGroupItem(
-            icon = if (calendarExpanded) FluidIcons.ExpandLess else FluidIcons.ExpandMore,
-            contentDescription = if (calendarExpanded) "Mostra solo la settimana" else "Mostra il mese intero",
-            onClick = onToggleCalendar,
-          )
-          FluidGlassButtonGroupSeparator()
-          FluidGlassButtonGroupItem("Oggi", onClick = onToday)
+      // La fila c'e' sempre, anche vuota: cosi' il tasto del mese si forma nel vetro invece di comparire.
+      MorphActionRow(Modifier.padding(start = if (view == AgendaView.Calendar) 8.dp else 0.dp)) {
+        if (view == AgendaView.Calendar) {
+          if (showToday) {
+            FluidGlassButton(
+              text = "Oggi",
+              onClick = onToday,
+              modifier = Modifier.morphId("calendar-today"),
+              maxLines = 1,
+            )
+          }
+          FluidGlassIconButton(onClick = onToggleCalendar, modifier = Modifier.morphId("calendar-size")) {
+            FluidIcon(
+              if (calendarExpanded) FluidIcons.ExpandLess else FluidIcons.ExpandMore,
+              contentDescription = if (calendarExpanded) "Mostra solo la settimana" else "Mostra il mese intero",
+            )
+          }
         }
       }
     }
@@ -1275,40 +1304,6 @@ internal fun agendaMarkDescription(categories: List<AgendaCategory>): String {
     families.count { it == AgendaCategory.HOMEWORK }.takeIf { it > 0 }?.let { add(if (it == 1) "1 compito" else "$it compiti") }
     families.count { it == AgendaCategory.EVENT }.takeIf { it > 0 }?.let { add(if (it == 1) "1 evento" else "$it eventi") }
   }.joinToString(", ")
-}
-
-/** I controlli del calendario si dispongono sotto la data quando manca spazio. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PeriodHeader(
-  label: String,
-  previousLabel: String,
-  nextLabel: String,
-  onToday: () -> Unit,
-  onPrevious: () -> Unit,
-  onNext: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  FlowRow(
-    modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
-    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-    itemVerticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      text = label,
-      style = MaterialTheme.typography.titleMedium,
-      color = MaterialTheme.colorScheme.onBackground,
-      fontWeight = FontWeight.SemiBold,
-    )
-    FluidGlassButtonGroup {
-      FluidGlassButtonGroupItem(FluidIcons.ChevronLeft, previousLabel, onClick = onPrevious)
-      FluidGlassButtonGroupSeparator()
-      FluidGlassButtonGroupItem("Oggi", onClick = onToday)
-      FluidGlassButtonGroupSeparator()
-      FluidGlassButtonGroupItem(FluidIcons.ChevronRight, nextLabel, onClick = onNext)
-    }
-  }
 }
 
 /**
@@ -1491,14 +1486,6 @@ private fun categoryMarkColor(category: AgendaCategory): Color =
   (LocalAgendaInks.current ?: agendaCategoryInks(homework = null)).of(category)
 
 /** "21 – 27 settembre", o "28 settembre – 4 ottobre" quando la settimana scavalca il mese. */
-private fun weekRangeLabel(start: LocalDate, end: LocalDate): String =
-  if (start.month == end.month) {
-    "${start.dayOfMonth} – ${end.format(dayMonthFormatter)}"
-  } else {
-    "${start.format(dayMonthFormatter)} – ${end.format(dayMonthFormatter)}"
-  }
-
-private val dayMonthFormatter = DateTimeFormatter.ofPattern("d MMMM", italianLocale)
 private val weekdayShortFormatter = DateTimeFormatter.ofPattern("EEE", italianLocale)
 
 /**
@@ -1724,11 +1711,28 @@ private fun AgendaDetailContent(
   }
 }
 
+/**
+ * I tasti di un impegno aperto, nella barra in alto: «Condividi» nasce da «Aggiorna» dell'elenco, «Modifica» gli sta
+ * accanto solo per gli eventi scritti da te, ed «Elimina» sta nel menu, lontano dal dito di chi vuole condividere.
+ */
+private fun FluidToolbarScope.agendaDetailActions(
+  onShare: () -> Unit,
+  onEdit: (() -> Unit)?,
+  onDelete: (() -> Unit)?,
+) {
+  onEdit?.let { button("edit", FluidIcons.Edit, "Modifica", onClick = it) }
+  button("share", FluidIcons.Share, "Condividi", onClick = onShare)
+  onDelete?.let {
+    overflow { button("delete", FluidIcons.Delete, "Elimina", onClick = it, role = FluidButtonRole.Destructive) }
+  }
+}
+
 private fun LazyListScope.agendaDetailItems(
   entry: AgendaEntry,
   review: AssessmentReview?,
   onChangeCategory: () -> Unit,
-  onShare: () -> Unit,
+  /** Null dove le azioni stanno gia' nella barra in alto; nel pop-up, che non ne ha una, sono tasti in fondo. */
+  onShare: (() -> Unit)? = null,
   onEdit: (() -> Unit)? = null,
   onDelete: (() -> Unit)? = null,
   onOpenAria: (() -> Unit)? = null,
@@ -1755,6 +1759,7 @@ private fun LazyListScope.agendaDetailItems(
     item { FluidListDivider() }
     item { AgendaDetailText(detail) }
   }
+  if (onShare == null && onEdit == null && onDelete == null && onOpenAria == null) return
   item {
     Column(
       modifier = Modifier.fillMaxWidth(),
@@ -1770,12 +1775,14 @@ private fun LazyListScope.agendaDetailItems(
           leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
         )
       }
-      FluidButton(
-        text = "Condividi",
-        onClick = onShare,
-        modifier = Modifier.fillMaxWidth(),
-        style = FluidButtonStyle.Tinted,
-      )
+      if (onShare != null) {
+        FluidButton(
+          text = "Condividi",
+          onClick = onShare,
+          modifier = Modifier.fillMaxWidth(),
+          style = FluidButtonStyle.Tinted,
+        )
+      }
       if (onOpenAria != null) {
         FluidButton(
           text = "Chiedi ad Aria",
@@ -2337,10 +2344,21 @@ fun AgendaDetailRoute(
   // Lo stesso ordine del pop-up [AgendaDetailContent], e ogni fatto una volta sola.
   val headerSubtitle = entry.subject?.takeIf(String::isNotBlank)?.asReadableSubject() ?: entry.subtitle
   Box(modifier = modifier.fillMaxSize()) {
-    FluidContainerScaffold(
+    val edit: () -> Unit = {
+      viewModel.resetEventSaveState()
+      editing = true
+    }
+    DetailScreen(
       ambient = FeatureIdentity.Agenda.ambient(),
       title = "Dettaglio agenda",
       onBack = onBack,
+      toolbar = {
+        agendaDetailActions(
+          onShare = { allowLeaving(); shareEntry(context, entry) },
+          onEdit = edit.takeIf { customEvent != null },
+          onDelete = { confirmDelete = true }.takeIf { customEvent != null },
+        )
+      },
       hero = {
         AgendaDetailHeader(entry = entry, subtitle = headerSubtitle, onChangeCategory = changeCategory)
       },
@@ -2355,33 +2373,6 @@ fun AgendaDetailRoute(
         entry.detail?.takeIf { it.isNotBlank() && it != entry.title }?.let { detail ->
           FluidListDivider()
           AgendaDetailText(detail)
-        }
-        if (customEvent != null) {
-          FluidButton(
-            text = "Modifica",
-            onClick = {
-              viewModel.resetEventSaveState()
-              editing = true
-            },
-            style = FluidButtonStyle.Tinted,
-            fillWidth = true,
-            leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
-          )
-        }
-        FluidButton(
-          text = "Condividi",
-          onClick = { allowLeaving(); shareEntry(context, entry) },
-          style = FluidButtonStyle.Tinted,
-          fillWidth = true,
-        )
-        if (customEvent != null) {
-          FluidButton(
-            text = "Elimina",
-            onClick = { confirmDelete = true },
-            style = FluidButtonStyle.Plain,
-            fillWidth = true,
-            leading = { FluidIcon(FluidIcons.Delete, contentDescription = null) },
-          )
         }
       },
     )

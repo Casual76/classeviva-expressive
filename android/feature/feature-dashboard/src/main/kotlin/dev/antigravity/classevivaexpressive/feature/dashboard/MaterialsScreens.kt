@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,12 +32,12 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalSchoolF
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PublishAriaPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeDateLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.paneClose
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidContainerScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidFileStatus
@@ -532,6 +534,7 @@ fun MaterialsRoute(
           item = item,
           transfer = state.transfers[item.id],
           actions = actions,
+          share = true,
         )
       },
     )
@@ -550,6 +553,8 @@ private fun MaterialDirectActions(
   item: MaterialItem,
   transfer: MaterialTransfer?,
   actions: MaterialActions,
+  /** Nel foglio, che non ha una barra in alto, «Condividi» sta qui; nella pagina sta nella barra. */
+  share: Boolean = false,
 ) {
   val busy = transfer == MaterialTransfer.Downloading
   FluidButton(
@@ -571,14 +576,16 @@ private fun MaterialDirectActions(
       leading = { FluidIcon(FluidIcons.Download, contentDescription = null) },
     )
   }
-  FluidButton(
-    text = "Condividi",
-    onClick = { actions.share(item) },
-    style = FluidButtonStyle.Plain,
-    enabled = !busy,
-    fillWidth = true,
-    leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
-  )
+  if (share) {
+    FluidButton(
+      text = "Condividi",
+      onClick = { actions.share(item) },
+      style = FluidButtonStyle.Plain,
+      enabled = !busy,
+      fillWidth = true,
+      leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
+    )
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -605,7 +612,14 @@ fun MaterialDetailRoute(
   )
 
   if (item == null) {
-    FluidScreen(title = "Dettaglio materiale", ambient = FeatureIdentity.Materials.ambient(), modifier = modifier, onBack = onBack) {
+    val pane = LocalDetailPaneClose.current
+    FluidScreen(
+      title = "Dettaglio materiale",
+      ambient = FeatureIdentity.Materials.ambient(),
+      modifier = modifier,
+      onBack = onBack,
+      toolbar = { paneClose(pane) },
+    ) {
       item(key = "material-detail-missing") {
         FluidEmptyState(
           title = "Materiale non disponibile",
@@ -635,11 +649,15 @@ fun MaterialDetailRoute(
   )
 
   // Tutto qui, senza un foglio sopra la pagina: info una volta sola, poi le azioni.
-  FluidContainerScaffold(
+  val busy = state.transfers[item.id] == MaterialTransfer.Downloading
+  DetailScreen(
     ambient = FeatureIdentity.Materials.ambient(),
     title = "Dettaglio materiale",
     modifier = modifier,
     onBack = onBack,
+    toolbar = {
+      button("share", FluidIcons.Share, "Condividi", onClick = { actions.share(item) }, enabled = !busy)
+    },
     hero = {
       FluidListRow(
         title = item.title,

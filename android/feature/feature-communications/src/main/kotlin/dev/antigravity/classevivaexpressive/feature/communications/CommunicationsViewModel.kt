@@ -16,6 +16,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -220,7 +221,11 @@ class CommunicationsViewModel @Inject constructor(
       syncStatus = runtime.syncStatus,
       isLoadingDetail = runtime.isLoadingDetail,
     )
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CommunicationsUiState())
+  }.stateIn(
+    viewModelScope,
+    SharingStarted.WhileSubscribed(5_000),
+    CommunicationsUiState(syncStatus = dashboardRepository.latestSyncStatus()),
+  )
 
   init {
     requestRefresh(force = false, showIndicator = false)

@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import kotlinx.coroutines.flow.emptyFlow
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
@@ -39,10 +40,20 @@ class DashboardViewModelTest {
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
     every { lessonsRepository.observeTimetableTemplate() } returns flowOf(TimetableTemplate())
+    every { dashboardRepository.latestDashboard() } returns null
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
   private fun buildViewModel() = DashboardViewModel(dashboardRepository, lessonsRepository)
+
+  @Test
+  fun theHomeStartsFromTheLastKnownSnapshot() {
+    val last = DashboardSnapshot(profile = StudentProfile(id = "55", name = "Ada", surname = "Lovelace"))
+    every { dashboardRepository.latestDashboard() } returns last
+    every { dashboardRepository.observeDashboard() } returns emptyFlow()
+
+    assertEquals(last, buildViewModel().state.value.snapshot)
+  }
 
   // ─── Caricamento snapshot dashboard ──────────────────────────────────────
 

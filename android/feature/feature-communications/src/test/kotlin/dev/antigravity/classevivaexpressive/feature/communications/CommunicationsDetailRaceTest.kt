@@ -45,6 +45,7 @@ class CommunicationsDetailRaceTest {
     every { communications.observeCommunications() } returns flowOf(emptyList())
     every { communications.observeNotes() } returns flowOf(emptyList())
     every { dashboard.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboard.latestDashboard() } returns null
     coEvery { communications.refreshCommunications(any()) } returns Result.success(emptyList())
   }
 
