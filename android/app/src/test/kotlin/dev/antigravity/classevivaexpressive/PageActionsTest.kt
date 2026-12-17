@@ -322,15 +322,45 @@ class PageActionsTest : PageTest() {
   @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
   fun onATabletTheTimetableOffersTodayOnlyElsewhere() = assertTheTimetableOffersTodayOnlyElsewhere()
 
+  private fun lessons() = LessonsViewModel(
+    mockk<LessonsRepository>(relaxed = true).also {
+      every { it.observeLessons() } returns flowOf(
+        (0L..20L).map { Lesson(id = "l$it", subject = "Storia", date = today.minusDays(it).toString(), time = "08:00", durationMinutes = 60) },
+      )
+      every { it.observeTimetableTemplate() } returns flowOf(TimetableTemplate())
+    },
+  )
+
+  /** Piu' di un anno indietro: la settimana e' sempre di un altro anno scolastico, e nel nome c'e' l'anno («nov ’25»). */
+  private fun assertTheWeekOfAnotherYearSaysTheYear() {
+    assertGone(" ’")
+    repeat(53) { tap("Settimana precedente", settle = 64) }
+    advance(800)
+    assertShown(" ’")
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
+  fun theAgendaWeekOfAnotherYearSaysTheYear() {
+    val viewModel = agenda(AgendaViewMode.WEEK)
+    show { AgendaRoute(viewModel = viewModel) }
+    assertTheWeekOfAnotherYearSaysTheYear()
+  }
+
+  @Test
+  fun theTimetableWeekOfAnotherYearSaysTheYear() {
+    val viewModel = lessons()
+    show { LessonsRoute(onBack = {}, viewModel = viewModel) }
+    tap("Lezioni svolte")
+    assertTheWeekOfAnotherYearSaysTheYear()
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
+  fun onATabletTheTimetableWeekOfAnotherYearSaysTheYear() = theTimetableWeekOfAnotherYearSaysTheYear()
+
   private fun assertTheTimetableOffersTodayOnlyElsewhere() {
-    val viewModel = LessonsViewModel(
-      mockk<LessonsRepository>(relaxed = true).also {
-        every { it.observeLessons() } returns flowOf(
-          (0L..20L).map { Lesson(id = "l$it", subject = "Storia", date = today.minusDays(it).toString(), time = "08:00", durationMinutes = 60) },
-        )
-        every { it.observeTimetableTemplate() } returns flowOf(TimetableTemplate())
-      },
-    )
+    val viewModel = lessons()
     show { LessonsRoute(onBack = {}, viewModel = viewModel) }
     tap("Lezioni svolte")
     assertGone("Oggi")

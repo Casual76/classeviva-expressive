@@ -240,10 +240,11 @@ class SchoolYearStore internal constructor(
   }
 
   override suspend fun selectSchoolYear(year: SchoolYearRef) {
-    dataStore.edit { prefs ->
+    val stored = dataStore.edit { prefs ->
       prefs[SelectedSchoolYearKey] = year.id
     }
-    lastSelectedSchoolYear = year
+    // Come in lettura: un anno non piu' offerto, per esempio da un vecchio backup, vale come quello corrente.
+    lastSelectedSchoolYear = selectedSchoolYear(stored, todayProvider())
   }
 
   override suspend fun selectAutomaticFallback(requested: SchoolYearRef): SchoolYearFallbackEvent? {

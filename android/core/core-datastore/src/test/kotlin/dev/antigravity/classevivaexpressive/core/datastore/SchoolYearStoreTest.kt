@@ -114,4 +114,18 @@ class SchoolYearStoreTest {
 
     assertNull(withTimeoutOrNull(100) { store.observeFallbackEvents().first() })
   }
+
+  @Test
+  fun aYearNoLongerOfferedIsNeverTheLastSelectedOne() = runTest {
+    val store = SchoolYearStore(
+      dataStore = PreferenceDataStoreFactory.create(
+        scope = backgroundScope,
+        produceFile = { File(temporaryFolder.root, "not-offered.preferences_pb") },
+      ),
+      todayProvider = { LocalDate.of(2026, 12, 17) },
+      nowEpochMillisProvider = { 1L },
+    )
+    store.selectSchoolYear(SchoolYearRef(2023, 2024))
+    assertEquals(SchoolYearRef(2026, 2027), store.lastSelectedSchoolYear)
+  }
 }

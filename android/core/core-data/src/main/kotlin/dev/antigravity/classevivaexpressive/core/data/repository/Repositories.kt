@@ -177,7 +177,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -641,13 +640,16 @@ class SchoolDataRepository @Inject constructor(
   /** Di chi e' un quadro della home: lo studente e l'anno scolastico. */
   private data class DashboardScope(val studentId: String?, val schoolYear: SchoolYearRef)
 
-  private class HeldDashboard(val scope: DashboardScope, val snapshot: DashboardSnapshot)
+  /** Un quadro e il giorno che racconta: lezioni di oggi e scadenze valgono solo per quello. */
+  private class DatedDashboard(val day: LocalDate, val snapshot: DashboardSnapshot)
+
+  private class HeldDashboard(val scope: DashboardScope, val dashboard: DatedDashboard)
 
   @Volatile private var heldDashboard: HeldDashboard? = null
 
   override fun latestDashboard(): DashboardSnapshot? {
     val scope = currentDashboardScope() ?: return null
-    return heldDashboard?.takeIf { it.scope == scope }?.snapshot
+    return heldDashboard?.takeIf { it.scope == scope && it.dashboard.day == LocalDate.now() }?.dashboard?.snapshot
   }
 
   /** Lo studente collegato e l'anno scelto in questo istante; null senza accesso o prima di aver letto l'anno. */
@@ -666,14 +668,15 @@ class SchoolDataRepository @Inject constructor(
     .flatMapLatest { scope ->
       // Cambiato studente o anno, il quadro di prima non e' piu' di nessuno.
       if (heldDashboard?.scope != scope) heldDashboard = null
-      dashboardSnapshots().onEach { snapshot ->
+      dashboardSnapshots().map { dashboard ->
         // Account o anno possono cambiare mentre questo quadro si calcola: allora non si sa di chi sia.
-        if (currentDashboardScope() == scope) heldDashboard = HeldDashboard(scope, snapshot)
+        if (currentDashboardScope() == scope) heldDashboard = HeldDashboard(scope, dashboard)
+        dashboard.snapshot
       }
     }
     .flowOn(Dispatchers.Default)
 
-  private fun dashboardSnapshots(): Flow<DashboardSnapshot> {
+  private fun dashboardSnapshots(): Flow<DatedDashboard> {
     val syncStatusFlow = combine(
       sessionStore.session,
       schoolYearStore.observeSelectedSchoolYear(),
@@ -755,7 +758,7 @@ class SchoolDataRepository @Inject constructor(
         .filter { it.read && (it.signReply == NoticeboardReply.PENDING || it.joinReply == NoticeboardReply.PENDING) }
         .sortedByDescending { it.date }
       val upcoming = upcomingOpenAgendaItems(academic.agenda, today.toString())
-      DashboardSnapshot(
+      val snapshot = DashboardSnapshot(
         profile = profile,
         headline = "",
         subheadline = "Lezioni, voti da aprire e comunicazioni da leggere restano al centro.",
@@ -780,6 +783,7 @@ class SchoolDataRepository @Inject constructor(
         schoolDocuments = school.documents.take(2),
         syncStatus = syncStatus,
       )
+      DatedDashboard(today, snapshot)
     }
   }
 

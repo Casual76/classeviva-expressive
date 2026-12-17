@@ -46,7 +46,8 @@ private fun schoolYearOf(day: LocalDate): Int = if (day.monthValue >= 9) day.yea
  * cifre, perche' per intero non stava accanto ai tasti sui telefoni comuni e li mandava a capo tutto l'anno.
  */
 fun weekLabel(start: LocalDate, end: LocalDate, today: LocalDate): WeekLabel {
-  val otherYear = schoolYearOf(end) != schoolYearOf(today)
+  // La settimana di oggi non e' mai «di un altro anno», neanche quella a cavallo fra agosto e settembre.
+  val otherYear = today !in start..end && schoolYearOf(end) != schoolYearOf(today)
   val oneMonth = start.month == end.month
   fun range(month: DateTimeFormatter): String =
     "${if (oneMonth) start.dayOfMonth.toString() else start.format(month)} – ${end.format(month)}"

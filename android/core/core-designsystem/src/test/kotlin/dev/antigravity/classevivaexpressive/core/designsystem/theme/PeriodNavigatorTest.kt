@@ -258,6 +258,30 @@ class PeriodNavigatorTest {
     assertEquals(moved.joinToString("\n"), 0, moved.size)
   }
 
+  /** Con un altro carattere una settimana puo' venire un po' piu' lunga di quelle previste: le frecce non lo sentono. */
+  @Test
+  @Config(qualifiers = "w900dp-h900dp-xhdpi")
+  fun aWeekALittleLongerThanExpectedDoesNotMoveTheArrows() {
+    show()
+    val usual = WeekLabel("14 – 20 dicembre")
+    val longer = WeekLabel("30 apr – 6 mag ’29.")
+    val moved = mutableListOf<String>()
+    for (size in listOf(1f, 2f)) {
+      scale = size
+      for (wide in 140..640 step 3) {
+        width = wide
+        val places = listOf(usual, longer).map { week ->
+          label = week
+          Snapshot.sendApplyNotifications()
+          advance(32)
+          arrow("Settimana precedente")
+        }
+        if (places.distinct().size > 1) moved += "testo $size, $wide dp: $places"
+      }
+    }
+    assertEquals(moved.joinToString("\n"), 0, moved.size)
+  }
+
   @Test
   @Config(qualifiers = "w900dp-h900dp-xhdpi")
   fun theArrowsDoNotMoveWhenTodayAppearsAtAnyWidth() {

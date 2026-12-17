@@ -39,5 +39,18 @@ class WeekLabelTest {
     )
     assertEquals("l'estate prima di questo anno", "1 – 7 giu ’26", label(LocalDate.of(2026, 6, 1)).text)
     assertEquals("gennaio e' dello stesso anno scolastico", "11 – 17 gennaio", label(LocalDate.of(2027, 1, 11)).text)
+    assertEquals("a Capodanno l'anno e' quello in cui finisce", "29 dic – 4 gen ’26", label(LocalDate.of(2025, 12, 29)).text)
+  }
+
+  @Test
+  fun theSchoolYearOpensWithTheWeekThatReachesSeptember() {
+    assertEquals("31 ago – 6 set", label(LocalDate.of(2026, 8, 31)).text)
+    assertEquals("24 – 30 ago ’26", label(LocalDate.of(2026, 8, 24)).text)
+  }
+
+  @Test
+  fun theWeekOfTodayIsNeverOfAnotherYear() {
+    val monday = LocalDate.of(2026, 8, 31)
+    assertEquals("31 ago – 6 set", weekLabel(monday, monday.plusDays(6), monday).text)
   }
 }

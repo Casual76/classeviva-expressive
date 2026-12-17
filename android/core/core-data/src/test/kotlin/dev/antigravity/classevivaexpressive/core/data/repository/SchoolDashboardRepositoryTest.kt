@@ -13,6 +13,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -88,6 +90,21 @@ class SchoolDashboardRepositoryTest {
     assertNull("prima del primo calcolo non c'e' niente da mostrare", repository.latestDashboard())
     val snapshot = repository.observeDashboard().first()
     assertEquals(snapshot, repository.latestDashboard())
+  }
+
+  @Test
+  fun theLatestDashboardIsOnlyOfToday() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(grade("grade-1")))
+    val repository = repository()
+    val clock = "dev.antigravity.classevivaexpressive.core.data.repository.SchoolDateClockKt"
+    mockkStatic(clock)
+    try {
+      every { observeSchoolDate(any(), any()) } returns flowOf(LocalDate.now().minusDays(1))
+      repository.observeDashboard().first()
+      assertNull("le lezioni di ieri non sono quelle di oggi", repository.latestDashboard())
+    } finally {
+      unmockkStatic(clock)
+    }
   }
 
   @Test
