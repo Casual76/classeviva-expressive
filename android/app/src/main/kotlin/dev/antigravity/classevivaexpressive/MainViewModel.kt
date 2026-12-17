@@ -37,6 +37,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -170,7 +171,7 @@ class MainViewModel private constructor(
   /** L'aggiornamento dall'app (engine-update): il controllore dell'interfaccia lo prende da qui. */
   val updater: AppUpdater,
   private val schoolYearRepository: SchoolYearRepository,
-  dashboardRepository: DashboardRepository,
+  private val dashboardRepository: DashboardRepository,
   private val accountSyncScheduler: AccountSyncScheduler,
   private val userLocalSyncController: UserLocalSyncController?,
   private val appContext: Context?,
@@ -332,6 +333,23 @@ class MainViewModel private constructor(
       // Un riepilogo e' un di piu': se il calcolo stesso fallisce resta l'ultimo valore buono.
       .catch { }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MoreHubSummary())
+  }
+
+  private val moreHubRefreshing = MutableStateFlow(false)
+
+  /** Se «Altro» sta aggiornando perche' lo ha chiesto chi guarda la pagina. */
+  val isMoreHubRefreshing: StateFlow<Boolean> = moreHubRefreshing.asStateFlow()
+
+  /** «Aggiorna» su «Altro»: lo stesso aggiornamento di Home, perche' i numeri dell'hub vengono da tutte le sezioni. */
+  fun refreshMoreHub() {
+    if (!moreHubRefreshing.compareAndSet(expect = false, update = true)) return
+    viewModelScope.launch {
+      try {
+        dashboardRepository.refreshDashboard(force = true)
+      } finally {
+        moreHubRefreshing.value = false
+      }
+    }
   }
 
   private val baseState = combine(

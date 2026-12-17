@@ -68,6 +68,8 @@ data class MoreHubSummary(
   val schoolClass: String = "",
   val schoolYearLabel: String? = null,
   val isSyncHealthy: Boolean = true,
+  /** Lo stato della sincronizzazione com'e', per l'indicatore nella barra: lo stesso delle altre schede. */
+  val syncStatus: SyncStatus = SyncStatus(),
 )
 
 /**
@@ -196,6 +198,7 @@ internal fun buildMoreHubSummary(inputs: MoreHubInputs): MoreHubSummary {
     schoolClass = inputs.schoolClass,
     schoolYearLabel = inputs.schoolYearLabel,
     isSyncHealthy = inputs.syncStatus.isHealthy(),
+    syncStatus = inputs.syncStatus,
   )
 }
 

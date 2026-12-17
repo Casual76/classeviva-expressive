@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.StudentAvatar
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbientSurface
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.fluidReadingWidth
@@ -240,6 +241,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Home
 import dev.antigravity.fluidengine.ui.fluid.icons.Insights
 import dev.antigravity.fluidengine.ui.fluid.icons.Leaderboard
 import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
 import dev.antigravity.fluidengine.ui.fluid.icons.Shield
@@ -612,6 +614,8 @@ fun MainApp(
                       schoolClass = uiState.session?.profile?.schoolClass?.takeIf(String::isNotBlank),
                       tabBadges = tabBadges,
                       moreHubSummary = viewModel.moreHubSummary,
+                      moreHubRefreshing = viewModel.isMoreHubRefreshing,
+                      onRefreshMoreHub = viewModel::refreshMoreHub,
                       // Le stesse cose che coprono la barra: un modale, il visore, l'accesso, un avviso.
                       // Ctrl+1…5 non deve cambiare sezione sotto qualcosa che la nasconde.
                       isShellObscured = {
@@ -1289,6 +1293,8 @@ private fun AuthenticatedApp(
   tabBadges: MainTabBadges = MainTabBadges(),
   /** I numeri vivi dell'hub «Altro»: raccolti solo mentre la pagina e' aperta. */
   moreHubSummary: StateFlow<MoreHubSummary>? = null,
+  moreHubRefreshing: StateFlow<Boolean>? = null,
+  onRefreshMoreHub: () -> Unit = {},
   /** Vero quando qualcosa di globale copre la shell (modale, visore, accesso): vedi Ctrl+1…5. */
   isShellObscured: () -> Boolean = { false },
   /** Il cambio d'anno chiesto da un collegamento, dal [MainViewModel]. */
@@ -1780,6 +1786,8 @@ private fun AuthenticatedApp(
             onOpenAnalytics = { navigateRoute(AnalyticsRouteName) },
             // La Perla di Aria sta gia' su questa pagina: una riga che fa la stessa cosa e' un doppione.
             onOpenAssistant = if (showAriaHome) null else { { ariaState.onHome() } },
+            isRefreshing = moreHubRefreshing?.collectAsStateWithLifecycle()?.value ?: false,
+            onRefresh = onRefreshMoreHub,
           )
         }
         composable(
@@ -2243,7 +2251,7 @@ private val MoreHubTileMinHeight = 128.dp
  * toccare, non a descrivere la voce.
  */
 @Composable
-private fun MoreHubScreen(
+internal fun MoreHubScreen(
   onOpenBugReport: () -> Unit,
   onOpenLessons: () -> Unit,
   onOpenAbsences: () -> Unit,
@@ -2261,6 +2269,8 @@ private fun MoreHubScreen(
    * o l'assistente e' spento, e allora la riga non c'e'.
    */
   onOpenAssistant: (() -> Unit)? = null,
+  isRefreshing: Boolean = false,
+  onRefresh: () -> Unit = {},
 ) {
   val metrics = rememberFluidScreenMetrics()
   // Su tablet due riquadri equilibrati: Bento e profilo a sinistra, l'archivio a destra. Le
@@ -2304,6 +2314,14 @@ private fun MoreHubScreen(
     ambient = FeatureIdentity.Settings.ambient(),
     contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
     metrics = metrics,
+    // Gli stessi due tasti delle altre schede e delle pagine che si aprono da qui: era l'unica scheda con la barra vuota,
+    // e «Aggiorna» spariva arrivando da Home e ricompariva dal niente aprendo l'Orario.
+    toolbar = {
+      sync(status = summary.syncStatus.toFluid(), onRetry = onRefresh)
+      button("refresh", FluidIcons.Refresh, "Aggiorna", onClick = onRefresh)
+    },
+    isRefreshing = isRefreshing,
+    onRefresh = onRefresh,
   ) {
     if (twoPane) {
       item(key = "more:panes", contentType = "more:panes") {

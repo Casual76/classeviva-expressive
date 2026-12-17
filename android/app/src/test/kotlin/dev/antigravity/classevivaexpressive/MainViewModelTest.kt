@@ -755,6 +755,27 @@ class MainViewModelTest {
   }
 
   @Test
+  fun refreshingAltroAsksTheRegisterOnceAtATime() = runTest(testDispatcher) {
+    val dashboard = FakeDashboardRepository().also { it.refreshGate = CompletableDeferred() }
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+    )
+    testScheduler.advanceUntilIdle()
+    dashboard.refreshes.clear()
+
+    viewModel.refreshMoreHub()
+    viewModel.refreshMoreHub()
+    testScheduler.advanceUntilIdle()
+    assertEquals("come da Home, anche se i dati sono recenti", listOf(true), dashboard.refreshes)
+    assertEquals(true, viewModel.isMoreHubRefreshing.value)
+
+    dashboard.refreshGate?.complete(Unit)
+    testScheduler.advanceUntilIdle()
+    assertEquals(false, viewModel.isMoreHubRefreshing.value)
+  }
+
+  @Test
   fun moreHubSummary_collectsLiveCountsFromEverySectionOnlyWhileObserved() = runTest(testDispatcher) {
     // Giovedi' 10 dicembre 2026, 9:30: Matematica e' in corso.
     val now = java.time.LocalDateTime.of(2026, 12, 10, 9, 30)
@@ -850,6 +871,7 @@ class MainViewModelTest {
     dashboard.publish(SyncStatus(state = SyncState.ERROR, message = "offline"))
     testScheduler.advanceUntilIdle()
     assertEquals(false, viewModel.moreHubSummary.value.isSyncHealthy)
+    assertEquals("la barra mostra lo stesso stato", SyncState.ERROR, viewModel.moreHubSummary.value.syncStatus.state)
     assertEquals(1, viewModel.moreHubSummary.value.unreadNotesCount)
     observer.cancel()
   }
@@ -1021,8 +1043,14 @@ private class FakeDashboardRepository : DashboardRepository {
 
   override fun observeDashboard(): Flow<DashboardSnapshot> = snapshots
 
-  override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> =
-    Result.success(snapshots.value)
+  val refreshes = mutableListOf<Boolean>()
+  var refreshGate: CompletableDeferred<Unit>? = null
+
+  override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> {
+    refreshes += force
+    refreshGate?.await()
+    return Result.success(snapshots.value)
+  }
 }
 
 private class RecordingAppUpdater : AppUpdater {
