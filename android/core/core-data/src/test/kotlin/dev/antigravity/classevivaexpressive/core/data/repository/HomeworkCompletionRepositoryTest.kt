@@ -117,6 +117,7 @@ class HomeworkCompletionRepositoryTest {
 
   init {
     every { schoolYears.observeSelectedSchoolYear() } returns flowOf(currentYear)
+    every { schoolYears.lastSelectedSchoolYear } returns currentYear
     coEvery { schoolYears.selectedSchoolYear() } returns currentYear
     every { cache.observeByKey(any()) } returns flowOf(null)
     every { cache.observeByKey(yearScopedCacheKey("student-1", HomeworkSection, currentYear)) } returns
@@ -154,6 +155,7 @@ class HomeworkCompletionRepositoryTest {
   @Test
   fun watchUsesCurrentYearEvenWhenBrowsingHistoryAndCountsOnlyJustifiableAbsences() = runTest {
     every { schoolYears.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2025, 2026))
+    every { schoolYears.lastSelectedSchoolYear } returns SchoolYearRef(2025, 2026)
     every { templates.observeTemplate(currentYear.id) } returns flowOf(TimetableTemplate())
     every { absences.observeByYear("student-1", currentYear.id) } returns flowOf(
       listOf(false to true, true to true, false to false).map { (justifiedValue, allowed) ->

@@ -108,6 +108,7 @@ class SchoolDashboardRepositoryTest {
     val selected = MutableStateFlow(currentYear)
     val previousYearRead = CompletableDeferred<Unit>()
     every { schoolYears.observeSelectedSchoolYear() } returns selected
+    every { schoolYears.lastSelectedSchoolYear } answers { selected.value }
     every { grades.observeByYear(any(), currentYear.id) } returns flowOf(listOf(grade("grade-1")))
     // I voti dell'anno nuovo non arrivano ancora: quello che si vede non deve essere il quadro dell'anno prima.
     every { grades.observeByYear(any(), SchoolYearRef(2025, 2026).id) } returns flow {
@@ -148,6 +149,21 @@ class SchoolDashboardRepositoryTest {
     }
     repository.observeDashboard().first()
     store.writeSession(student)
+    assertNull(repository.latestDashboard())
+  }
+
+  @Test
+  fun aSnapshotFinishedAfterTheYearChangedIsNotKept() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(grade("grade-1")))
+    var selected = currentYear
+    every { schoolYears.lastSelectedSchoolYear } answers { selected }
+    val repository = repository()
+    every { timetable.getScheduleForDate(any(), any()) } answers {
+      selected = SchoolYearRef(2025, 2026)
+      emptyList()
+    }
+    repository.observeDashboard().first()
+    selected = currentYear
     assertNull(repository.latestDashboard())
   }
 

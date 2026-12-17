@@ -2,8 +2,10 @@ package dev.antigravity.classevivaexpressive
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
@@ -55,6 +57,8 @@ import io.mockk.mockk
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -255,6 +259,53 @@ class PageActionsTest : PageTest() {
   }
 
   @Test
+  @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
+  fun onATabletTheEventBesideTheListKeepsEveryAction() {
+    val viewModel = agenda()
+    show { AgendaRoute(viewModel = viewModel) }
+    button("Modifica").assertExists()
+    button("Condividi").assertExists()
+    // Anche l'elenco ha il suo menu: quello del dettaglio e' l'ultimo.
+    val menus = compose.onAllNodes(hasClickAction() and hasContentDescription("Altro"))
+    val before = buttons("Elimina")
+    menus[menus.fetchSemanticsNodes().lastIndex].performClick()
+    advance(1_500)
+    assertEquals("«Elimina» nel menu", before + 1, buttons("Elimina"))
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
+  fun onATabletTheCalendarPopUpKeepsEveryAction() {
+    val viewModel = agenda()
+    show { AgendaRoute(viewModel = viewModel) }
+    tap("Calendario")
+    compose.onNode(hasClickAction() and hasText("Ripetizioni", substring = true)).performClick()
+    advance(1_500)
+    listOf("Modifica", "Condividi", "Elimina").forEach { button(it).assertExists() }
+  }
+
+  private fun assertTheDetailBarFits(direction: LayoutDirection) {
+    val viewModel = agenda()
+    show(fontScale = 2f, direction = direction) { AgendaDetailRoute(entryId = "e1", onBack = {}, viewModel = viewModel) }
+    val inTheBar = listOf("Modifica", "Condividi").filter { buttons(it) == 1 }
+    val screen = compose.activity.window.decorView.width
+    inTheBar.forEach { name ->
+      val place = button(name).fetchSemanticsNode().boundsInRoot
+      assertTrue("$name $place", place.left >= 0 && place.right <= screen && place.width > 40)
+    }
+    tap("Altro")
+    (listOf("Modifica", "Condividi", "Elimina") - inTheBar.toSet()).forEach { button(it).assertExists() }
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w320dp-h700dp-xhdpi")
+  fun onASmallPhoneAtTwoHundredPercentEveryActionIsReachable() = assertTheDetailBarFits(LayoutDirection.Ltr)
+
+  @Test
+  @Config(qualifiers = "en-rUS-w320dp-h700dp-night-xhdpi")
+  fun inRightToLeftEveryActionIsReachable() = assertTheDetailBarFits(LayoutDirection.Rtl)
+
+  @Test
   fun theCalendarBringsYouBackToToday() {
     val viewModel = agenda()
     show { AgendaRoute(viewModel = viewModel) }
@@ -265,7 +316,13 @@ class PageActionsTest : PageTest() {
   }
 
   @Test
-  fun theTimetableOffersTodayOnlyElsewhere() {
+  fun theTimetableOffersTodayOnlyElsewhere() = assertTheTimetableOffersTodayOnlyElsewhere()
+
+  @Test
+  @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
+  fun onATabletTheTimetableOffersTodayOnlyElsewhere() = assertTheTimetableOffersTodayOnlyElsewhere()
+
+  private fun assertTheTimetableOffersTodayOnlyElsewhere() {
     val viewModel = LessonsViewModel(
       mockk<LessonsRepository>(relaxed = true).also {
         every { it.observeLessons() } returns flowOf(
@@ -304,7 +361,18 @@ class PageActionsTest : PageTest() {
     compose.onNode(hasText("Sciopero", substring = true) and hasClickAction()).performClick()
     advance(1_500)
     button("Condividi").assertExists()
-    tap("Segna come letta")
+
+    // La capsula si stringe un po' alla volta, e «Aggiungi all'agenda» la segue: nessuno scatto, nemmeno l'ultimo.
+    fun follower(): Float = button("Aggiungi all'agenda").fetchSemanticsNode().boundsInRoot.left
+    val path = mutableListOf(follower())
+    button("Segna come letta").performClick()
+    repeat(120) {
+      advance(16)
+      path += follower()
+    }
+    val steps = path.zipWithNext { before, after -> before - after }.filter { it != 0f }
+    assertTrue("si stringe: $path", path.last() < path.first() - 80)
+    assertTrue("l'ultimo passo e' di un pixel o due: $steps", steps.last() < 3f)
     assertGone("Segna come letta")
     button("Condividi").assertExists()
   }

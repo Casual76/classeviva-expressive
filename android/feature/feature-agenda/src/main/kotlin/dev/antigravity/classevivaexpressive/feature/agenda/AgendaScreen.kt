@@ -840,7 +840,7 @@ fun AgendaRoute(
                 AgendaView.Week -> {
                   item(key = "agenda:week-header") {
                     PeriodNavigator(
-                      label = weekLabel(weekDays.first(), weekDays.last()),
+                      label = weekLabel(weekDays.first(), weekDays.last(), today),
                       previousLabel = "Settimana precedente",
                       nextLabel = "Settimana successiva",
                       isCurrent = today in weekDays,

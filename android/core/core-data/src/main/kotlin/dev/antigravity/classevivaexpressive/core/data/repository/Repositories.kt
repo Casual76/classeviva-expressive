@@ -646,11 +646,15 @@ class SchoolDataRepository @Inject constructor(
   @Volatile private var heldDashboard: HeldDashboard? = null
 
   override fun latestDashboard(): DashboardSnapshot? {
-    val scope = DashboardScope(
-      studentId = sessionStore.session.value?.studentId ?: return null,
-      schoolYear = schoolYearStore.lastSelectedSchoolYear ?: return null,
-    )
+    val scope = currentDashboardScope() ?: return null
     return heldDashboard?.takeIf { it.scope == scope }?.snapshot
+  }
+
+  /** Lo studente collegato e l'anno scelto in questo istante; null senza accesso o prima di aver letto l'anno. */
+  private fun currentDashboardScope(): DashboardScope? {
+    val studentId = sessionStore.session.value?.studentId ?: return null
+    val schoolYear = schoolYearStore.lastSelectedSchoolYear ?: return null
+    return DashboardScope(studentId, schoolYear)
   }
 
   override fun observeDashboard(): Flow<DashboardSnapshot> = combine(
@@ -663,10 +667,8 @@ class SchoolDataRepository @Inject constructor(
       // Cambiato studente o anno, il quadro di prima non e' piu' di nessuno.
       if (heldDashboard?.scope != scope) heldDashboard = null
       dashboardSnapshots().onEach { snapshot ->
-        // Un cambio di account puo' arrivare mentre questo quadro si calcola: allora non si sa di chi sia.
-        if (scope.studentId != null && sessionStore.session.value?.studentId == scope.studentId) {
-          heldDashboard = HeldDashboard(scope, snapshot)
-        }
+        // Account o anno possono cambiare mentre questo quadro si calcola: allora non si sa di chi sia.
+        if (currentDashboardScope() == scope) heldDashboard = HeldDashboard(scope, snapshot)
       }
     }
     .flowOn(Dispatchers.Default)

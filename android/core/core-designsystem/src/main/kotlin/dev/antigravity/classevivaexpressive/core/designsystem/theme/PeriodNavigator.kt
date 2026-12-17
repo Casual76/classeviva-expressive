@@ -35,22 +35,37 @@ private val dayShortMonthFormatter = DateTimeFormatter.ofPattern("d MMM", Locale
 @Immutable
 data class WeekLabel(val text: String, val spoken: String = text)
 
+/** L'anno scolastico di un giorno, dal suo settembre. */
+private fun schoolYearOf(day: LocalDate): Int = if (day.monthValue >= 9) day.year else day.year - 1
+
 /**
  * «14 – 20 dicembre»; a cavallo di due mesi i mesi si accorciano, «30 nov – 6 dic», e TalkBack li dice per intero. Cosi'
  * tutte le settimane sono lunghe piu' o meno uguale, e i tasti accanto possono stare fermi (vedi [PeriodNavigator]).
+ *
+ * Fuori dall'anno scolastico di [today] c'e' anche l'anno, «17 – 23 nov ’25»: dentro, il mese basta a capirsi. A due
+ * cifre, perche' per intero non stava accanto ai tasti sui telefoni comuni e li mandava a capo tutto l'anno.
  */
-fun weekLabel(start: LocalDate, end: LocalDate): WeekLabel =
-  if (start.month == end.month) {
-    WeekLabel("${start.dayOfMonth} – ${end.format(dayMonthFormatter)}")
-  } else {
-    WeekLabel(
-      text = "${start.format(dayShortMonthFormatter)} – ${end.format(dayShortMonthFormatter)}",
-      spoken = "${start.format(dayMonthFormatter)} – ${end.format(dayMonthFormatter)}",
+fun weekLabel(start: LocalDate, end: LocalDate, today: LocalDate): WeekLabel {
+  val otherYear = schoolYearOf(end) != schoolYearOf(today)
+  val oneMonth = start.month == end.month
+  fun range(month: DateTimeFormatter): String =
+    "${if (oneMonth) start.dayOfMonth.toString() else start.format(month)} – ${end.format(month)}"
+  val whole = range(dayMonthFormatter)
+  return when {
+    otherYear -> WeekLabel(
+      text = "${range(dayShortMonthFormatter)} ’${"%02d".format(Locale.ROOT, end.year % 100)}",
+      spoken = "$whole ${end.year}",
     )
+    oneMonth -> WeekLabel(whole)
+    else -> WeekLabel(text = range(dayShortMonthFormatter), spoken = whole)
   }
+}
 
 /** Le settimane piu' lunghe da scrivere: su queste si decide se data e tasti stanno in una riga. */
-private val LongestWeeks = listOf("20 – 26 settembre", "22 – 28 novembre", "20 – 26 dicembre", "28 nov – 24 dic")
+private val LongestWeeks = listOf(
+  "20 – 26 settembre", "24 – 30 settembre", "22 – 28 novembre", "20 – 26 dicembre",
+  "30 apr – 6 mag ’29", "29 apr – 5 mag ’30", "28 apr – 4 mag ’25",
+)
 
 /** I nomi dei due vetri di [PeriodNavigator]. */
 internal object PeriodNavigatorIds {
@@ -147,7 +162,9 @@ fun PeriodNavigator(
     val taken = LabelGap.roundToPx() + todayWidth + FluidMetrics.GlassSpacing.roundToPx() + arrows.px
 
     if (!constraints.hasBoundedWidth || longest.second + taken <= constraints.maxWidth) {
-      val date = text.measure(if (constraints.hasBoundedWidth) loose.copy(maxWidth = constraints.maxWidth - taken) else loose)
+      // Sempre su una riga: se un carattere facesse una settimana piu' larga delle [LongestWeeks], lo spazio prima dei
+      // tasti la regge, mentre un a capo sposterebbe le frecce.
+      val date = text.measure(loose.copy(maxWidth = Constraints.Infinity))
       val width = if (constraints.hasBoundedWidth) constraints.maxWidth else date.width + taken
       val height = max(date.height, buttons.height)
       layout(width, height) {
@@ -157,8 +174,10 @@ fun PeriodNavigator(
     } else {
       val width = constraints.maxWidth
       val date = text.measure(loose)
-      // Col testo molto grande la settimana piu' lunga puo' andare a capo: il suo posto c'e' anche per le altre.
-      val reserved = measurer.measure(longest.first, labelStyle, constraints = Constraints(maxWidth = width)).size.height
+      // Col testo molto grande la settimana piu' lunga puo' andare a capo: il suo posto c'e' anche per le altre. Il
+      // conto si fa un po' piu' stretti, per lo stesso motivo di sopra.
+      val strict = Constraints(maxWidth = (width - LabelGap.roundToPx()).coerceAtLeast(1))
+      val reserved = measurer.measure(longest.first, labelStyle, constraints = strict).size.height
       val top = max(date.height, reserved) + StackedGap.roundToPx()
       layout(width, top + buttons.height) {
         date.placeRelative(0, 0)

@@ -209,13 +209,49 @@ class PeriodNavigatorTest {
         var last: Rect? = null
         repeat(52) { back ->
           val monday = LocalDate.of(2026, 12, 14).minusWeeks(back.toLong())
-          label = weekLabel(monday, monday.plusDays(6))
+          label = weekLabel(monday, monday.plusDays(6), LocalDate.of(2026, 12, 17))
           current = back == 0
           Snapshot.sendApplyNotifications()
           advance(32)
           val now = arrow("Settimana precedente")
           if (last != null && last != now) moved += "testo $size, $wide dp, «${label.text}»: $last -> $now"
           last = now
+        }
+      }
+    }
+    assertEquals(moved.joinToString("\n"), 0, moved.size)
+  }
+
+  /** Dove la riga sta per diventare due, il posto piu' delicato: li' le settimane piu' lunghe non vanno a capo. */
+  @Test
+  @Config(qualifiers = "w900dp-h900dp-xhdpi")
+  fun theArrowsDoNotMoveWhereTheRowIsAboutToSplit() {
+    show()
+    val thisYear = LocalDate.of(2026, 12, 17)
+    val weeks = (0L..130L).map { LocalDate.of(2026, 12, 14).minusWeeks(it) }.map { weekLabel(it, it.plusDays(6), thisYear) } +
+      weekLabel(LocalDate.of(2029, 9, 24), LocalDate.of(2029, 9, 30), LocalDate.of(2029, 10, 1))
+    val longest = weeks.distinct().sortedByDescending { it.text.length }.take(24)
+    fun settle(wide: Int, week: WeekLabel): Rect {
+      width = wide
+      label = week
+      Snapshot.sendApplyNotifications()
+      advance(32)
+      return arrow("Settimana precedente")
+    }
+    val moved = mutableListOf<String>()
+    for (size in listOf(1f, 1.15f, 1.5f, 1.8f, 2f)) {
+      scale = size
+      var stacked = 200
+      var inline = 880
+      while (inline - stacked > 1) {
+        val middle = (inline + stacked) / 2
+        if (settle(middle, longest.first()).top < labelBounds().bottom) inline = middle else stacked = middle
+      }
+      for (wide in listOf(stacked, inline)) {
+        val still = settle(wide, longest.first())
+        for (week in longest) {
+          val now = settle(wide, week)
+          if (now != still) moved += "testo $size, $wide dp, «${week.text}»: $still -> $now"
         }
       }
     }
@@ -255,7 +291,7 @@ class PeriodNavigatorTest {
 
   @Test
   fun talkBackSaysTheShortMonthsInFull() {
-    label = weekLabel(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6))
+    label = weekLabel(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 6), LocalDate.of(2026, 12, 17))
     show()
     compose.onNodeWithContentDescription("30 novembre – 6 dicembre").assertExists()
   }

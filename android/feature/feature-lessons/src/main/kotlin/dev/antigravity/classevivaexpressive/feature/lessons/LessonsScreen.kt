@@ -670,7 +670,7 @@ fun LessonsRoute(
         weekAtOnce -> {
           item(key = "lessons:history:week", contentType = LessonsContentType.WeekNavigator) {
             PeriodNavigator(
-              label = weekLabel(historyDays.first(), historyDays.last()),
+              label = weekLabel(historyDays.first(), historyDays.last(), today),
               previousLabel = "Settimana precedente",
               nextLabel = "Settimana successiva",
               isCurrent = weekOffset == 0,
@@ -689,7 +689,7 @@ fun LessonsRoute(
         else -> {
           item(key = "lessons:history:week", contentType = LessonsContentType.WeekNavigator) {
             PeriodNavigator(
-              label = weekLabel(historyDays.first(), historyDays.last()),
+              label = weekLabel(historyDays.first(), historyDays.last(), today),
               previousLabel = "Settimana precedente",
               nextLabel = "Settimana successiva",
               isCurrent = weekOffset == 0,
