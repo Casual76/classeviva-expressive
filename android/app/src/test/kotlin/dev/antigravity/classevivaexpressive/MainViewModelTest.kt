@@ -68,6 +68,8 @@ import org.junit.Before
 import org.junit.Test
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import kotlinx.coroutines.flow.flatMapLatest
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import kotlinx.coroutines.flow.emitAll
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTest {
@@ -762,7 +764,6 @@ class MainViewModelTest {
       FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
       FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
     )
-    val spinner = backgroundScope.launch { viewModel.isMoreHubRefreshing.collect {} }
     testScheduler.advanceUntilIdle()
     dashboard.refreshes.clear()
 
@@ -771,12 +772,11 @@ class MainViewModelTest {
     testScheduler.advanceUntilIdle()
     assertEquals("tutto «Altro», anche se i dati sono recenti", listOf(true), dashboard.hubRefreshes)
     assertEquals("non il solo quadro della Home", emptyList<Boolean>(), dashboard.refreshes)
-    assertEquals(true, viewModel.isMoreHubRefreshing.value)
+    assertEquals("student", viewModel.moreHubRefreshingFor.value)
 
     dashboard.refreshGate?.complete(Unit)
     testScheduler.advanceUntilIdle()
-    assertEquals(false, viewModel.isMoreHubRefreshing.value)
-    spinner.cancel()
+    assertEquals(null, viewModel.moreHubRefreshingFor.value)
   }
 
   @Test
@@ -786,27 +786,59 @@ class MainViewModelTest {
     val viewModel = MainViewModel(
       auth, FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
     )
-    val spinner = backgroundScope.launch { viewModel.isMoreHubRefreshing.collect {} }
     testScheduler.advanceUntilIdle()
 
     viewModel.refreshMoreHub()
     testScheduler.advanceUntilIdle()
-    assertEquals(true, viewModel.isMoreHubRefreshing.value)
+    assertEquals("anna", viewModel.moreHubRefreshingFor.value)
 
-    // Anna esce mentre il registro risponde piano, ed entra Bruno.
+    // Anna esce mentre il registro risponde piano, ed entra Bruno: la rotella e' di Anna, e la pagina di Bruno non la mostra.
     auth.session.value = session().copy(studentId = "bruno")
     testScheduler.advanceUntilIdle()
-    assertEquals("la rotella era di Anna", false, viewModel.isMoreHubRefreshing.value)
+    assertEquals("anna", viewModel.moreHubRefreshingFor.value)
 
     viewModel.refreshMoreHub()
     testScheduler.advanceUntilIdle()
     assertEquals("Bruno non aspetta Anna", listOf(true, true), dashboard.hubRefreshes)
-    assertEquals(true, viewModel.isMoreHubRefreshing.value)
+    assertEquals("quello di Anna si ferma", 1, dashboard.hubCancellations)
+    assertEquals("bruno", viewModel.moreHubRefreshingFor.value)
 
     dashboard.refreshGate?.complete(Unit)
     testScheduler.advanceUntilIdle()
-    assertEquals(false, viewModel.isMoreHubRefreshing.value)
-    spinner.cancel()
+    assertEquals(null, viewModel.moreHubRefreshingFor.value)
+  }
+
+  @Test
+  fun altroNeverUsesADashboardOfSomeoneElse() = runTest(testDispatcher) {
+    val dashboard = FakeDashboardRepository()
+    dashboard.publish(DashboardSnapshot(todayLessons = listOf(
+      Lesson(id = "l1", subject = "FISICA", date = "2026-12-10", time = "09:00", durationMinutes = 60),
+    )))
+    // Il quadro ancora in giro e' di Anna, che e' appena uscita.
+    dashboard.latestIsCurrent = false
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+      MoreHubSources(clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+    )
+    val seen = openAltro(viewModel)
+    assertEquals("$seen", listOf<String?>(null), seen.map { it.nextLessonLabel }.distinct())
+  }
+
+  @Test
+  fun reenteringAltroKeepsTheLessonOfNow() = runTest(testDispatcher) {
+    val dashboard = FakeDashboardRepository().also { it.slow = true }
+    dashboard.publish(DashboardSnapshot(todayLessons = listOf(
+      Lesson(id = "l1", subject = "FISICA", date = "2026-12-10", time = "09:00", durationMinutes = 60),
+    )))
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+      MoreHubSources(clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+    )
+    openAltro(viewModel)
+    val seen = openAltro(viewModel)
+    assertEquals("$seen", listOf("Adesso · Fisica"), seen.map { it.nextLessonLabel }.distinct())
   }
 
   /** Quello che la pagina «Altro» vede ogni volta che la si apre, da quando la si apre. */
@@ -924,6 +956,140 @@ class MainViewModelTest {
     assertEquals(listOf(done), seen)
     status.cancel()
     shell.cancel()
+  }
+
+  // Dal critico su 1c02b44.
+
+  @Test
+  fun aYearSwitchWithAltroOpenNeverTagsOldNumbersWithTheNewYear() = runTest(testDispatcher) {
+    val years = FakeSchoolYearRepository(SchoolYearRef(2026, 2027))
+    val absences = years.observeSelectedSchoolYear().flatMapLatest { year ->
+      if (year.startYear == 2026) flowOf((1..7).map { absence("a$it", justified = false) })
+      else slowly(listOf(absence("b1", justified = false)))
+    }
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), years,
+      FakeDashboardRepository(), accountSyncScheduler,
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+    )
+    val seen = mutableListOf<MoreHubSummary>()
+    // La pagina resta aperta (o chiusa da meno di 5 s: Impostazioni e ritorno, tablet a due pannelli).
+    val page = backgroundScope.launch { viewModel.moreHubSummary.collect { seen += it } }
+    testScheduler.advanceUntilIdle()
+    assertEquals(7, seen.last().pendingAbsencesCount)
+
+    years.select(SchoolYearRef(2025, 2026))
+    testScheduler.advanceUntilIdle()
+    val leaked = seen.filter { it.schoolYearId == "2025-2026" && it.pendingAbsencesCount == 7 }
+    page.cancel()
+    assertEquals("numeri del 2026/27 etichettati 2025/26 e quindi mostrati: $leaked", emptyList<MoreHubSummary>(), leaked)
+    assertEquals("la pagina aperta passa all'anno nuovo", "2025-2026" to 1, seen.last().schoolYearId to seen.last().pendingAbsencesCount)
+  }
+
+  @Test
+  fun anAccountSwitchWithin5sNeverTagsAnnasNumbersAsBrunos() = runTest(testDispatcher) {
+    val auth = FakeAuthRepository(session().copy(studentId = "anna"))
+    val absences = auth.session.flatMapLatest { session ->
+      if (session?.studentId == "anna") flowOf((1..7).map { absence("a$it", justified = false) })
+      else slowly(listOf(absence("b1", justified = false)))
+    }
+    val viewModel = MainViewModel(
+      auth, FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), FakeSchoolYearRepository(),
+      FakeDashboardRepository(), accountSyncScheduler,
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+    )
+    val seen = mutableListOf<MoreHubSummary>()
+    val page = backgroundScope.launch { viewModel.moreHubSummary.collect { seen += it } }
+    testScheduler.advanceUntilIdle()
+    page.cancel()
+    // Anna esce, Bruno entra entro i 5 secondi in cui il riepilogo resta vivo.
+    testScheduler.advanceTimeBy(1_000); testScheduler.runCurrent()
+    auth.session.value = session().copy(studentId = "bruno")
+    testScheduler.runCurrent()
+    val shown = viewModel.moreHubSummary.value
+    val year = viewModel.selectedSchoolYear.value?.id
+    assertEquals(
+      "la pagina di Bruno mostrerebbe le 7 assenze di Anna",
+      0, shown.heldFor("bruno", year).pendingAbsencesCount,
+    )
+  }
+
+  @Test
+  fun returningToAltroAfterARefreshEndedNeverFlashesTheSpinner() = runTest(testDispatcher) {
+    val dashboard = FakeDashboardRepository().also { it.refreshGate = CompletableDeferred() }
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+    )
+    var spinner = backgroundScope.launch { viewModel.moreHubRefreshingFor.collect {} }
+    testScheduler.advanceUntilIdle()
+    viewModel.refreshMoreHub()
+    testScheduler.advanceUntilIdle()
+    assertEquals("student", viewModel.moreHubRefreshingFor.value)
+    // Tocca «Aggiorna» e va su Home: la pagina «Altro» smette di raccogliere.
+    spinner.cancel()
+    testScheduler.advanceTimeBy(6_000); testScheduler.runCurrent()
+    dashboard.refreshGate?.complete(Unit)
+    testScheduler.advanceUntilIdle()
+    // Torna su «Altro»: il primo fotogramma legge .value (collectAsStateWithLifecycle).
+    val firstFrame = viewModel.moreHubRefreshingFor.value
+    val frames = mutableListOf<String?>()
+    spinner = backgroundScope.launch { viewModel.moreHubRefreshingFor.collect { frames += it } }
+    testScheduler.advanceUntilIdle()
+    spinner.cancel()
+    assertEquals("primo fotogramma con la rotella accesa, poi spenta: $frames", null, firstFrame)
+  }
+
+  @Test
+  fun aStaleFinallyNeverTurnsOffTheSpinnerOfANewerRefresh() = runTest(testDispatcher) {
+    // A1 di Anna fermato da Bruno ma che finisce tardi (parte non cancellabile), poi Anna rientra e chiede A2.
+    val firstGate = CompletableDeferred<Unit>()
+    val laterGate = CompletableDeferred<Unit>()
+    var calls = 0
+    var running = 0
+    val snapshots = MutableStateFlow(DashboardSnapshot())
+    val dashboard = object : DashboardRepository {
+      override fun observeDashboard(): Flow<DashboardSnapshot> = snapshots
+      override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> = Result.success(snapshots.value)
+      override suspend fun refreshMoreHub(force: Boolean): Result<DashboardSnapshot> {
+        val call = ++calls
+        running++
+        try {
+          if (call == 1) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { firstGate.await() }
+          else laterGate.await()
+        } finally {
+          running--
+        }
+        return Result.success(snapshots.value)
+      }
+    }
+    val auth = FakeAuthRepository(session().copy(studentId = "anna"))
+    val viewModel = MainViewModel(
+      auth, FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), FakeSchoolYearRepository(), dashboard,
+      accountSyncScheduler,
+    )
+    testScheduler.advanceUntilIdle()
+    viewModel.refreshMoreHub() // A1
+    testScheduler.advanceUntilIdle()
+    auth.session.value = session().copy(studentId = "bruno")
+    testScheduler.advanceUntilIdle()
+    viewModel.refreshMoreHub() // B1, cancella A1 (che pero' non si ferma subito)
+    testScheduler.advanceUntilIdle()
+    auth.session.value = session().copy(studentId = "anna")
+    testScheduler.advanceUntilIdle()
+    viewModel.refreshMoreHub() // A2, cancella B1
+    testScheduler.advanceUntilIdle()
+    assertEquals("anna", viewModel.moreHubRefreshingFor.value)
+    firstGate.complete(Unit) // A1 finisce ora: il suo finally vede "anna" e spegne la rotella di A2
+    testScheduler.advanceUntilIdle()
+    val stillRunning = running
+    val spinning = viewModel.moreHubRefreshingFor.value == "anna"
+    viewModel.refreshMoreHub() // un altro tocco: parte A3 accanto ad A2?
+    testScheduler.advanceUntilIdle()
+    val callsAfterTap = calls
+    laterGate.complete(Unit)
+    testScheduler.advanceUntilIdle()
+    assertEquals("A2 e' ancora in corso ($stillRunning) ma la rotella e' spenta; chiamate $callsAfterTap", stillRunning > 0, spinning)
   }
 
   @Test
@@ -1193,7 +1359,8 @@ private class FakeDashboardRepository : DashboardRepository {
     snapshots.value = snapshot
   }
 
-  override fun observeDashboard(): Flow<DashboardSnapshot> = snapshots
+  override fun observeDashboard(): Flow<DashboardSnapshot> =
+    if (slow) kotlinx.coroutines.flow.flow { kotlinx.coroutines.delay(100); emitAll(snapshots) } else snapshots
 
   val refreshes = mutableListOf<Boolean>()
   var refreshGate: CompletableDeferred<Unit>? = null
@@ -1205,12 +1372,26 @@ private class FakeDashboardRepository : DashboardRepository {
   }
 
   val hubRefreshes = mutableListOf<Boolean>()
+  var hubCancellations = 0
 
   override suspend fun refreshMoreHub(force: Boolean): Result<DashboardSnapshot> {
     hubRefreshes += force
-    refreshGate?.await()
+    try {
+      refreshGate?.await()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+      hubCancellations++
+      throw cancelled
+    }
     return Result.success(snapshots.value)
   }
+
+  /** Il quadro arriva dopo un po', come dal database; l'ultimo calcolato c'e' subito. */
+  var slow = false
+
+  /** Falso quando il quadro pubblicato non e' dello studente e dell'anno di adesso (come fa il repository vero). */
+  var latestIsCurrent = true
+
+  override fun latestDashboard(): DashboardSnapshot? = snapshots.value.takeIf { latestIsCurrent }
 }
 
 private class RecordingAppUpdater : AppUpdater {

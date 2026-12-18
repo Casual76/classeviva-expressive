@@ -66,6 +66,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.Homework
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.Note
+import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
+import kotlinx.coroutines.CoroutineStart
 
 private const val LiveTimetableRefreshMinIntervalMillis = 60_000L
 
@@ -142,14 +150,17 @@ private data class LiveTimetableConfig(
  * altrimenti da [empty]; se la sorgente si rompe torna a [empty] invece di propagare l'errore, perche' qui una sezione
  * mancante e' un badge in meno, non una pagina rotta.
  */
-private class HeldSection<T>(private val empty: T, private val scope: () -> Any) {
-  private var last: Pair<Any, T>? = null
+private class HeldSection<T>(private val empty: T) {
+  private var last: Pair<MoreHubScope, T>? = null
 
-  fun of(source: Flow<T>): Flow<T> = source
-    .onEach { value -> last = scope() to value }
-    .onStart { emit(last?.takeIf { (owner, _) -> owner == scope() }?.second ?: empty) }
+  fun of(source: Flow<T>, scope: MoreHubScope): Flow<T> = source
+    .onEach { value -> last = scope to value }
+    .onStart { emit(last?.takeIf { (owner, _) -> owner == scope }?.second ?: empty) }
     .catch { emit(empty) }
 }
+
+/** Di chi sono i numeri di «Altro»: lo studente collegato e l'anno scelto. */
+private data class MoreHubScope(val studentId: String, val schoolYearId: String?)
 
 /** Lo stato di un cambio d'anno chiesto da un collegamento: vedi [MainViewModel.switchSchoolYearForLink]. */
 sealed interface LinkYearSwitchState {
@@ -289,112 +300,125 @@ class MainViewModel private constructor(
     .distinctUntilChanged()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatus())
 
-  /** Di chi sono i numeri di «Altro» adesso: lo studente collegato e l'anno scelto. */
-  private fun moreHubScope(): Any = authRepository.session.value?.studentId.orEmpty() to selectedSchoolYear.value?.id
-
   /**
    * I numeri dell'hub «Altro» (Wave 3-C): assenze, compiti, prossima lezione, note, archivio.
    *
    * Pigro per costruzione: `WhileSubscribed`, e lo raccoglie solo la pagina «Altro», quindi l'avvio
-   * non apre un flusso in piu'. Ogni sezione riparte dal suo ultimo valore se e' dello stesso studente e
-   * dello stesso anno, altrimenti dal valore vuoto ([HeldSection]): tornando sulla pagina i numeri non
-   * passano da zero, e quelli di un altro studente o di un altro anno non si vedono mai. Una sezione lenta
-   * non tiene ferma la pagina, una che fallisce resta senza badge e non spegne le altre.
+   * non apre un flusso in piu'. Una sezione lenta non tiene ferma la pagina, una che fallisce resta senza
+   * badge e non spegne le altre.
    *
-   * Il valore conservato fra un'apertura e l'altra porta [MoreHubSummary.studentId] e
-   * [MoreHubSummary.schoolYearId]: la pagina lo scarta se non e' piu' il suo ([MoreHubSummary.heldFor]).
+   * I numeri sono di uno studente in un anno. Cambiato l'uno o l'altro, anche a pagina aperta, tutte le sezioni
+   * ripartono insieme per il nuovo, ognuna dal suo ultimo valore se l'aveva gia' dato per lui, altrimenti da vuota
+   * ([HeldSection]): tornando sulla pagina i numeri non passano da zero, e quelli di un altro studente o di un altro
+   * anno non finiscono mai sotto il suo nome. Il riepilogo conservato fra un'apertura e l'altra porta
+   * [MoreHubSummary.studentId] e [MoreHubSummary.schoolYearId], e la pagina lo scarta se non e' piu' il suo
+   * ([MoreHubSummary.heldFor]).
    */
   val moreHubSummary: StateFlow<MoreHubSummary> = run {
-    fun <T> held(source: Flow<T>, empty: T) = HeldSection(empty, ::moreHubScope).of(source)
-    val shell = combine(
-      authRepository.session,
-      selectedSchoolYear,
-      // Il quadro ha gia' il suo ultimo valore, legato a studente, anno e giorno.
-      sharedDashboard
-        .onStart { emit(dashboardRepository.latestDashboard() ?: DashboardSnapshot()) }
-        .catch { emit(DashboardSnapshot()) },
-      moreHubSources.clock.onStart { emit(LocalDateTime.now()) }.catch { emit(LocalDateTime.now()) },
-    ) { session, year, dashboard, now ->
-      val profile = session?.profile
-      MoreHubInputs(
-        studentId = session?.studentId.orEmpty(),
-        schoolYearId = year?.id,
-        now = now,
-        student = profile?.identity() ?: studentIdentity(""),
-        schoolClass = profile?.schoolClass?.trim().orEmpty(),
-        schoolYearLabel = year?.label,
-        syncStatus = dashboard.syncStatus,
-        todayLessons = dashboard.todayLessons,
-      )
-    }
-    val registro = combine(
-      held(moreHubSources.absences, emptyList()),
-      held(moreHubSources.homeworks, emptyList()),
-      held(moreHubSources.lessons, emptyList()),
-      held(moreHubSources.timetable, TimetableTemplate()),
-      held(moreHubSources.notes, emptyList()),
-    ) { absences, homeworks, lessons, timetable, notes ->
-      MoreHubInputs(absences = absences, homeworks = homeworks, lessons = lessons, timetable = timetable, notes = notes)
-    }
-    val archive = combine(
-      held(moreHubSources.materials, emptyList()),
-      held(moreHubSources.documents, emptyList()),
-    ) { materials, documents ->
-      MoreHubInputs(materials = materials, documents = documents)
-    }
-    combine(
-      shell,
-      registro,
-      archive,
-      held(moreHubSources.studentScore, null),
-    ) { base, school, files, score ->
-      buildMoreHubSummary(
-        base.copy(
-          absences = school.absences,
-          homeworks = school.homeworks,
-          lessons = school.lessons,
-          timetable = school.timetable,
-          notes = school.notes,
-          materials = files.materials,
-          documents = files.documents,
-          studentScore = score,
-        ),
-      )
-    }
+    val absences = HeldSection(emptyList<AbsenceRecord>())
+    val homeworks = HeldSection(emptyList<Homework>())
+    val lessons = HeldSection(emptyList<Lesson>())
+    val timetable = HeldSection(TimetableTemplate())
+    val notes = HeldSection(emptyList<Note>())
+    val materials = HeldSection(emptyList<MaterialItem>())
+    val documents = HeldSection(emptyList<DocumentItem>())
+    val score = HeldSection<StudentScoreSnapshot?>(null)
+    // Il quadro di Home sa gia' di chi e': quello di un altro studente, di un altro anno o di ieri non c'e'.
+    fun currentDashboard() = dashboardRepository.latestDashboard() ?: DashboardSnapshot()
+    // L'ora riparte dall'ultima letta, come le sezioni: l'orologio vero risponde subito con quella di adesso.
+    var lastNow: LocalDateTime? = null
+    combine(authRepository.session, selectedSchoolYear) { session, year -> MoreHubScope(session?.studentId.orEmpty(), year?.id) }
+      .distinctUntilChanged()
+      .flatMapLatest { scope ->
+        val shell = combine(
+          authRepository.session,
+          selectedSchoolYear,
+          sharedDashboard.map { currentDashboard() }.onStart { emit(currentDashboard()) }.catch { emit(DashboardSnapshot()) },
+          moreHubSources.clock
+            .onEach { lastNow = it }
+            .onStart { emit(lastNow ?: LocalDateTime.now()) }
+            .catch { emit(LocalDateTime.now()) },
+        ) { session, year, dashboard, now ->
+          val profile = session?.profile
+          MoreHubInputs(
+            studentId = scope.studentId,
+            schoolYearId = scope.schoolYearId,
+            now = now,
+            student = profile?.identity() ?: studentIdentity(""),
+            schoolClass = profile?.schoolClass?.trim().orEmpty(),
+            schoolYearLabel = year?.label,
+            syncStatus = dashboard.syncStatus,
+            todayLessons = dashboard.todayLessons,
+          )
+        }
+        val registro = combine(
+          absences.of(moreHubSources.absences, scope),
+          homeworks.of(moreHubSources.homeworks, scope),
+          lessons.of(moreHubSources.lessons, scope),
+          timetable.of(moreHubSources.timetable, scope),
+          notes.of(moreHubSources.notes, scope),
+        ) { absences, homeworks, lessons, timetable, notes ->
+          MoreHubInputs(absences = absences, homeworks = homeworks, lessons = lessons, timetable = timetable, notes = notes)
+        }
+        val archive = combine(
+          materials.of(moreHubSources.materials, scope),
+          documents.of(moreHubSources.documents, scope),
+        ) { materials, documents ->
+          MoreHubInputs(materials = materials, documents = documents)
+        }
+        combine(shell, registro, archive, score.of(moreHubSources.studentScore, scope)) { base, school, files, score ->
+          buildMoreHubSummary(
+            base.copy(
+              absences = school.absences,
+              homeworks = school.homeworks,
+              lessons = school.lessons,
+              timetable = school.timetable,
+              notes = school.notes,
+              materials = files.materials,
+              documents = files.documents,
+              studentScore = score,
+            ),
+          )
+        }
+      }
       .distinctUntilChanged()
       // Un riepilogo e' un di piu': se il calcolo stesso fallisce resta l'ultimo valore buono.
       .catch { }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MoreHubSummary())
   }
 
-  /** Lo studente per cui «Altro» sta aggiornando, o null. */
-  private val moreHubRefreshingFor = MutableStateFlow<String?>(null)
+  private val refreshingStudent = MutableStateFlow<String?>(null)
   private var moreHubRefresh: Job? = null
 
   /**
-   * Se «Altro» sta aggiornando perche' lo ha chiesto chi guarda la pagina. Solo per lo studente che l'ha chiesto: chi
-   * entra dopo un'uscita a meta' non trova la rotella di un altro.
+   * Lo studente per cui «Altro» sta aggiornando perche' lo ha chiesto chi guardava la pagina, o null. La pagina mostra la
+   * rotella solo se e' lo studente collegato: chi entra dopo un'uscita a meta' non trova quella di un altro. Uno stato
+   * vero e non derivato, cosi' anche il primo fotogramma di chi torna sulla pagina dice com'e' adesso.
    */
-  val isMoreHubRefreshing: StateFlow<Boolean> = combine(moreHubRefreshingFor, authRepository.session) { student, session ->
-    student != null && student == session?.studentId
-  }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+  val moreHubRefreshingFor: StateFlow<String?> = refreshingStudent.asStateFlow()
 
   /**
    * «Aggiorna» su «Altro»: tutte le sezioni di cui la pagina mostra un numero, che sono piu' di quelle di Home. Uno alla
-   * volta per studente; quello di uno studente che non c'e' piu' si ferma, e il nuovo non lo aspetta.
+   * volta per studente; quello di uno studente che non c'e' piu' si ferma, e il nuovo non lo aspetta. Spegne la rotella
+   * solo l'aggiornamento piu' recente: uno vecchio che finisce tardi non spegne quella di un altro.
    */
   fun refreshMoreHub() {
     val student = authRepository.session.value?.studentId ?: return
-    if (moreHubRefreshingFor.value == student) return
+    if (refreshingStudent.value == student) return
     moreHubRefresh?.cancel()
-    moreHubRefreshingFor.value = student
-    moreHubRefresh = viewModelScope.launch {
+    refreshingStudent.value = student
+    val refresh = viewModelScope.launch(start = CoroutineStart.LAZY) {
       try {
         dashboardRepository.refreshMoreHub(force = true)
       } finally {
-        moreHubRefreshingFor.compareAndSet(expect = student, update = null)
+        if (moreHubRefresh === coroutineContext[Job]) {
+          moreHubRefresh = null
+          refreshingStudent.value = null
+        }
       }
     }
+    moreHubRefresh = refresh
+    refresh.start()
   }
 
   private val baseState = combine(

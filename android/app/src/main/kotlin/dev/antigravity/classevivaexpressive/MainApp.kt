@@ -616,7 +616,7 @@ fun MainApp(
                       tabBadges = tabBadges,
                       syncStatus = viewModel.syncStatus,
                       moreHubSummary = viewModel.moreHubSummary,
-                      moreHubRefreshing = viewModel.isMoreHubRefreshing,
+                      moreHubRefreshingFor = viewModel.moreHubRefreshingFor,
                       onRefreshMoreHub = viewModel::refreshMoreHub,
                       // Le stesse cose che coprono la barra: un modale, il visore, l'accesso, un avviso.
                       // Ctrl+1…5 non deve cambiare sezione sotto qualcosa che la nasconde.
@@ -1299,7 +1299,8 @@ private fun AuthenticatedApp(
   syncStatus: StateFlow<SyncStatus>,
   /** I numeri vivi dell'hub «Altro»: raccolti solo mentre la pagina e' aperta. */
   moreHubSummary: StateFlow<MoreHubSummary>,
-  moreHubRefreshing: StateFlow<Boolean>,
+  /** Lo studente per cui «Altro» sta aggiornando, o null. */
+  moreHubRefreshingFor: StateFlow<String?>,
   onRefreshMoreHub: () -> Unit,
   /** Vero quando qualcosa di globale copre la shell (modale, visore, accesso): vedi Ctrl+1…5. */
   isShellObscured: () -> Boolean = { false },
@@ -1779,11 +1780,11 @@ private fun AuthenticatedApp(
         }
         composable("more") { entry ->
           val held by moreHubSummary.collectAsStateWithLifecycle()
-          val refreshing by moreHubRefreshing.collectAsStateWithLifecycle()
+          val refreshingFor by moreHubRefreshingFor.collectAsStateWithLifecycle()
           MoreHubScreen(
             summary = held.heldFor(studentId, schoolYearId),
             syncStatus = currentSyncStatus.value,
-            isRefreshing = refreshing,
+            isRefreshing = refreshingFor != null && refreshingFor == studentId,
             onRefresh = onRefreshMoreHub,
             onOpenBugReport = { feedback?.open() },
             onOpenNotes = { navigateTopLevelRoute(NotesRoute) },
