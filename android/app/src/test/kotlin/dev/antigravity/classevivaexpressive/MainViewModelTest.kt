@@ -1093,6 +1093,25 @@ class MainViewModelTest {
   }
 
   @Test
+  fun aRefreshThatAnswersAtOnceTurnsTheSpinnerOff() = runTest(testDispatcher) {
+    // Main.immediate fa partire subito un launch normale: se finisse prima di essere ricordato come l'aggiornamento
+    // in corso, il suo finally non si riconoscerebbe e la rotella resterebbe accesa per sempre.
+    val dashboard = FakeDashboardRepository()
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+    )
+    testScheduler.advanceUntilIdle()
+    viewModel.refreshMoreHub()
+    testScheduler.advanceUntilIdle()
+    assertEquals(null, viewModel.moreHubRefreshingFor.value)
+    viewModel.refreshMoreHub()
+    testScheduler.advanceUntilIdle()
+    assertEquals(2, dashboard.hubRefreshes.size)
+    assertEquals(null, viewModel.moreHubRefreshingFor.value)
+  }
+
+  @Test
   fun moreHubSummary_collectsLiveCountsFromEverySectionOnlyWhileObserved() = runTest(testDispatcher) {
     // Giovedi' 10 dicembre 2026, 9:30: Matematica e' in corso.
     val now = java.time.LocalDateTime.of(2026, 12, 10, 9, 30)

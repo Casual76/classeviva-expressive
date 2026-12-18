@@ -149,6 +149,9 @@ private data class LiveTimetableConfig(
  * Una sezione dell'hub «Altro». Parte subito dal suo ultimo valore, se l'ha dato per lo stesso [scope] (studente e anno),
  * altrimenti da [empty]; se la sorgente si rompe torna a [empty] invece di propagare l'errore, perche' qui una sezione
  * mancante e' un badge in meno, non una pagina rotta.
+ *
+ * Ricorda un solo scope, l'ultimo: tornando ad Anna dopo Bruno la sezione riparte da [empty] e risale quando la
+ * sorgente risponde. Mai i numeri di Bruno sotto Anna, ma nemmeno quelli vecchi di Anna.
  */
 private class HeldSection<T>(private val empty: T) {
   private var last: Pair<MoreHubScope, T>? = null
@@ -308,8 +311,9 @@ class MainViewModel private constructor(
    * badge e non spegne le altre.
    *
    * I numeri sono di uno studente in un anno. Cambiato l'uno o l'altro, anche a pagina aperta, tutte le sezioni
-   * ripartono insieme per il nuovo, ognuna dal suo ultimo valore se l'aveva gia' dato per lui, altrimenti da vuota
-   * ([HeldSection]): tornando sulla pagina i numeri non passano da zero, e quelli di un altro studente o di un altro
+   * ripartono insieme per il nuovo, ognuna dal suo ultimo valore se l'ultimo studente e anno che ha visto erano
+   * proprio questi, altrimenti da vuota ([HeldSection] ne ricorda uno solo): tornando sulla pagina i numeri non
+   * passano da zero, e quelli di un altro studente o di un altro
    * anno non finiscono mai sotto il suo nome. Il riepilogo conservato fra un'apertura e l'altra porta
    * [MoreHubSummary.studentId] e [MoreHubSummary.schoolYearId], e la pagina lo scarta se non e' piu' il suo
    * ([MoreHubSummary.heldFor]).
