@@ -115,4 +115,13 @@ class MoreHubSummaryTest {
   }
 
   private fun summary(now: LocalDateTime, inputs: MoreHubInputs) = buildMoreHubSummary(inputs.copy(now = now))
+
+  @Test
+  fun aHeldSummaryIsShownOnlyToItsStudentInItsYear() {
+    val anna = MoreHubSummary(pendingAbsencesCount = 7, studentId = "anna", schoolYearId = "2026-2027")
+    assertEquals(anna, anna.heldFor("anna", "2026-2027"))
+    assertEquals(MoreHubSummary(studentId = "bruno", schoolYearId = "2026-2027"), anna.heldFor("bruno", "2026-2027"))
+    assertEquals(MoreHubSummary(studentId = "anna", schoolYearId = "2025-2026"), anna.heldFor("anna", "2025-2026"))
+  }
+
 }

@@ -155,6 +155,15 @@ class MoreHubToolbarTest : PageTest() {
   }
 
   @Test
+  fun retryingFromTheSyncDetailsRefreshesAltro() {
+    syncStatus = SyncStatus(state = SyncState.ERROR, message = "offline")
+    show { More() }
+    tap("Sincronizzazione non riuscita")
+    tap("Riprova adesso")
+    assertEquals(1, refreshed)
+  }
+
+  @Test
   fun theBarOfAltroSaysHowTheSyncWent() {
     show { More() }
     assertShown("Sincronizzazione completata")

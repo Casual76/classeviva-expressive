@@ -68,7 +68,18 @@ data class MoreHubSummary(
   val schoolClass: String = "",
   val schoolYearLabel: String? = null,
   val isSyncHealthy: Boolean = true,
+  /** Di chi sono questi numeri: un riepilogo conservato non si mostra a un altro studente o in un altro anno. */
+  val studentId: String = "",
+  val schoolYearId: String? = null,
 )
+
+/**
+ * Il riepilogo da mostrare a [studentId] nell'anno [schoolYearId]: questo, se e' il loro, altrimenti uno vuoto.
+ * La pagina parte dall'ultimo riepilogo calcolato, che dopo un cambio di account o di anno e' di qualcun altro.
+ */
+internal fun MoreHubSummary.heldFor(studentId: String, schoolYearId: String?): MoreHubSummary =
+  if (this.studentId == studentId && this.schoolYearId == schoolYearId) this
+  else MoreHubSummary(studentId = studentId, schoolYearId = schoolYearId)
 
 /**
  * Numero e stato mostrati dal tile «Assenze» nell'hub «Altro»:
@@ -157,6 +168,8 @@ private fun minuteClock(): Flow<LocalDateTime> = flow {
 
 /** Tutti gli ingressi del riepilogo in un posto: l'aritmetica sotto non sa niente di flussi. */
 internal data class MoreHubInputs(
+  val studentId: String = "",
+  val schoolYearId: String? = null,
   val now: LocalDateTime = LocalDateTime.now(),
   val student: StudentIdentity = studentIdentity(""),
   val schoolClass: String = "",
@@ -196,6 +209,8 @@ internal fun buildMoreHubSummary(inputs: MoreHubInputs): MoreHubSummary {
     schoolClass = inputs.schoolClass,
     schoolYearLabel = inputs.schoolYearLabel,
     isSyncHealthy = inputs.syncStatus.isHealthy(),
+    studentId = inputs.studentId,
+    schoolYearId = inputs.schoolYearId,
   )
 }
 

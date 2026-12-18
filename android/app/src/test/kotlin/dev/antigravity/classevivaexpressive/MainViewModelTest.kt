@@ -67,6 +67,7 @@ import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
+import kotlinx.coroutines.flow.flatMapLatest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModelTest {
@@ -761,6 +762,7 @@ class MainViewModelTest {
       FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
       FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
     )
+    val spinner = backgroundScope.launch { viewModel.isMoreHubRefreshing.collect {} }
     testScheduler.advanceUntilIdle()
     dashboard.refreshes.clear()
 
@@ -774,6 +776,125 @@ class MainViewModelTest {
     dashboard.refreshGate?.complete(Unit)
     testScheduler.advanceUntilIdle()
     assertEquals(false, viewModel.isMoreHubRefreshing.value)
+    spinner.cancel()
+  }
+
+  @Test
+  fun theSpinnerOfAltroBelongsToTheStudentWhoAskedForIt() = runTest(testDispatcher) {
+    val dashboard = FakeDashboardRepository().also { it.refreshGate = CompletableDeferred() }
+    val auth = FakeAuthRepository(session().copy(studentId = "anna"))
+    val viewModel = MainViewModel(
+      auth, FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+    )
+    val spinner = backgroundScope.launch { viewModel.isMoreHubRefreshing.collect {} }
+    testScheduler.advanceUntilIdle()
+
+    viewModel.refreshMoreHub()
+    testScheduler.advanceUntilIdle()
+    assertEquals(true, viewModel.isMoreHubRefreshing.value)
+
+    // Anna esce mentre il registro risponde piano, ed entra Bruno.
+    auth.session.value = session().copy(studentId = "bruno")
+    testScheduler.advanceUntilIdle()
+    assertEquals("la rotella era di Anna", false, viewModel.isMoreHubRefreshing.value)
+
+    viewModel.refreshMoreHub()
+    testScheduler.advanceUntilIdle()
+    assertEquals("Bruno non aspetta Anna", listOf(true, true), dashboard.hubRefreshes)
+    assertEquals(true, viewModel.isMoreHubRefreshing.value)
+
+    dashboard.refreshGate?.complete(Unit)
+    testScheduler.advanceUntilIdle()
+    assertEquals(false, viewModel.isMoreHubRefreshing.value)
+    spinner.cancel()
+  }
+
+  /** Quello che la pagina «Altro» vede ogni volta che la si apre, da quando la si apre. */
+  private fun kotlinx.coroutines.test.TestScope.openAltro(viewModel: MainViewModel): MutableList<MoreHubSummary> {
+    val seen = mutableListOf<MoreHubSummary>()
+    val page = backgroundScope.launch { viewModel.moreHubSummary.collect { seen += it } }
+    testScheduler.advanceUntilIdle()
+    page.cancel()
+    // La pagina chiusa da piu' dei 5 secondi in cui il riepilogo resta vivo.
+    testScheduler.advanceTimeBy(6_000)
+    testScheduler.runCurrent()
+    return seen
+  }
+
+  /** Il registro risponde dopo un po', come Room fuori dal thread principale. */
+  private fun <T> slowly(value: T) = kotlinx.coroutines.flow.flow {
+    kotlinx.coroutines.delay(100)
+    emit(value)
+  }
+
+  @Test
+  fun reenteringAltroNeverPassesThroughZero() = runTest(testDispatcher) {
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), FakeDashboardRepository(), accountSyncScheduler,
+      MoreHubSources(
+        absences = slowly(listOf(absence("a1", justified = false), absence("a2", justified = false))),
+        notes = slowly(listOf(note("n1", read = false))),
+        clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)),
+      ),
+    )
+    openAltro(viewModel)
+    repeat(2) {
+      val seen = openAltro(viewModel)
+      assertEquals("$seen", listOf(2), seen.map { it.pendingAbsencesCount }.distinct())
+      assertEquals("$seen", listOf(1), seen.map { it.unreadNotesCount }.distinct())
+    }
+  }
+
+  @Test
+  fun anotherStudentNeverSeesTheNumbersOfTheOneBefore() = runTest(testDispatcher) {
+    val auth = FakeAuthRepository(session().copy(studentId = "anna"))
+    val absences = auth.session.flatMapLatest { session ->
+      if (session?.studentId == "anna") flowOf((1..7).map { absence("a$it", justified = false) })
+      else slowly(listOf(absence("b1", justified = false)))
+    }
+    val viewModel = MainViewModel(
+      auth, FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), FakeSchoolYearRepository(),
+      FakeDashboardRepository(), accountSyncScheduler,
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+    )
+    assertEquals(7, openAltro(viewModel).last().pendingAbsencesCount)
+
+    auth.session.value = session().copy(studentId = "bruno")
+    testScheduler.advanceUntilIdle()
+    val year = viewModel.selectedSchoolYear.value?.id
+    assertEquals(
+      "la pagina scarta il riepilogo di Anna",
+      MoreHubSummary(studentId = "bruno", schoolYearId = year),
+      viewModel.moreHubSummary.value.heldFor("bruno", year),
+    )
+    val seen = openAltro(viewModel).filter { it.studentId == "bruno" }
+    assertEquals("$seen", listOf(0, 1), seen.map { it.pendingAbsencesCount }.distinct())
+  }
+
+  @Test
+  fun anotherYearNeverShowsTheNumbersOfTheOneBefore() = runTest(testDispatcher) {
+    val years = FakeSchoolYearRepository(SchoolYearRef(2026, 2027))
+    val absences = years.observeSelectedSchoolYear().flatMapLatest { year ->
+      if (year.startYear == 2026) flowOf((1..7).map { absence("a$it", justified = false) })
+      else slowly(listOf(absence("b1", justified = false)))
+    }
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), years,
+      FakeDashboardRepository(), accountSyncScheduler,
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+    )
+    assertEquals(7, openAltro(viewModel).last().pendingAbsencesCount)
+
+    years.select(SchoolYearRef(2025, 2026))
+    testScheduler.advanceUntilIdle()
+    assertEquals(
+      "la pagina scarta il riepilogo dell'anno prima",
+      MoreHubSummary(studentId = "student", schoolYearId = "2025-2026"),
+      viewModel.moreHubSummary.value.heldFor("student", "2025-2026"),
+    )
+    val seen = openAltro(viewModel).filter { it.schoolYearId == "2025-2026" }
+    assertEquals("$seen", listOf(0, 1), seen.map { it.pendingAbsencesCount }.distinct())
   }
 
   @Test
@@ -863,6 +984,8 @@ class MainViewModelTest {
         schoolClass = "4F",
         schoolYearLabel = "2026/27",
         isSyncHealthy = true,
+        studentId = "student",
+        schoolYearId = "2026-2027",
       ),
       viewModel.moreHubSummary.value,
     )

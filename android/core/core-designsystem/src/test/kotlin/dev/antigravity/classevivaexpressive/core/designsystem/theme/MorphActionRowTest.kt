@@ -42,6 +42,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 
 /** La fila accanto a qualcosa che le lascia il posto, come i filtri dell'Agenda accanto al tasto del mese. */
 @RunWith(RobolectricTestRunner::class)
@@ -192,6 +195,29 @@ class MorphActionRowTest {
 
   @Test
   fun theGapBelongsToTheButtonsInRightToLeft() = assertTheGapBelongsToTheButtons(LayoutDirection.Rtl)
+
+  /** Anche in una riga che scorre, dove la fila non ha un limite di larghezza, la distanza c'e' solo coi tasti. */
+  @Test
+  fun theGapBelongsToTheButtonsInARowThatScrolls() {
+    compose.mainClock.autoAdvance = false
+    compose.setContent {
+      ClassevivaExpressiveTheme(AppSettings()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+          Box(Modifier.width(100.dp).height(48.dp).testTag("beside"))
+          MorphActionRow(gap = gap) {
+            if (any) FluidGlassButton("Fisso", onClick = {}, modifier = Modifier.morphId("still"))
+          }
+          Box(Modifier.width(10.dp).height(48.dp).testTag("after"))
+        }
+      }
+    }
+    advance(1_000)
+    val eight = with(compose.density) { 8.dp.toPx() }
+    assertEquals(eight, button("Fisso")!!.left - bounds("beside").right, 1f)
+    any = false
+    advance(1_000)
+    assertEquals("senza tasti niente distanza", bounds("beside").right, bounds("after").left, 1f)
+  }
 
   /** Un nome troppo lungo (o il testo al 200%): si stringe il tasto, la fila non esce dalla riga. */
   @Test

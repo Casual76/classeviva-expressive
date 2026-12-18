@@ -1778,10 +1778,10 @@ private fun AuthenticatedApp(
           LaunchedEffect(Unit) { navigateTopLevelRoute(NotesRoute) }
         }
         composable("more") { entry ->
-          val summary by moreHubSummary.collectAsStateWithLifecycle()
+          val held by moreHubSummary.collectAsStateWithLifecycle()
           val refreshing by moreHubRefreshing.collectAsStateWithLifecycle()
           MoreHubScreen(
-            summary = summary,
+            summary = held.heldFor(studentId, schoolYearId),
             syncStatus = currentSyncStatus.value,
             isRefreshing = refreshing,
             onRefresh = onRefreshMoreHub,
