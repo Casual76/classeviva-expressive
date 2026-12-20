@@ -112,7 +112,9 @@ class CommunicationsActionAttachmentFirstTest {
     assertNull(
       detailActionLabel(CommunicationDetail(base, "Testo", replyUrl = "https://x.test/reply", replyText = "Fatto")),
     )
-    assertEquals("Adesione", detailActionLabel(CommunicationDetail(base, "Testo", joinUrl = "https://x.test/join")))
+    val join = CommunicationDetail(base, "Testo", joinUrl = "https://x.test/join")
+    assertNull(detailActionLabel(join))
+    assertEquals("Adesione", detailActionLabel(join.copy(communication = base.copy(needsJoin = true))))
     assertEquals("Carica file", detailActionLabel(CommunicationDetail(base, "Testo", fileUploadUrl = "https://x.test/up")))
     assertNull(detailActionLabel(CommunicationDetail(base, "Avviso informativo.")))
   }
@@ -135,6 +137,7 @@ class CommunicationsActionAttachmentFirstTest {
     val joinAction = communication(
       "k",
       read = true,
+      needsJoin = true,
       actions = listOf(NoticeboardAction(NoticeboardActionType.JOIN, "Aderisci")),
     ).copy(joinReply = NoticeboardReply.YES)
     assertNull(communicationActionLabel(joinAction))

@@ -304,7 +304,12 @@ class ClassevivaRestClient @Inject constructor(
           body = noticeboardDetailPayload(base),
         ).toPayload()
         (root["reply"] as? kotlinx.serialization.json.JsonObject)?.takeIf { it.isNotEmpty() }?.let { reply ->
-          NoticeboardServerReplies(joined = reply.bool("replJoin"), signed = reply.bool("replSign"))
+          NoticeboardServerReplies(
+            joined = reply.bool("replJoin"),
+            signed = reply.bool("replSign"),
+            hasJoin = reply.hasAnswerField("replJoin"),
+            hasSign = reply.hasAnswerField("replSign"),
+          )
         }
       }
     } catch (e: ClassevivaNetworkException) {
@@ -334,6 +339,9 @@ class ClassevivaRestClient @Inject constructor(
     sign: Boolean? = null,
   ): CommunicationDetail = withContext(Dispatchers.IO) {
     require((join == null) != (sign == null)) { "Una risposta alla volta: adesione o firma." }
+    if ((join != null && !communication.needsJoin) || (sign != null && !communication.needsAck)) {
+      throw ClassevivaNetworkException("Questa circolare non richiede la risposta selezionata. Controlla sul registro.")
+    }
     val session = requireSession()
     val body = GsonJsonObject().apply {
       join?.let { addProperty("join", it) }
@@ -842,4 +850,9 @@ private fun isAlreadyReadError(message: String?): Boolean {
 }
 
 /** Le risposte che ClasseViva ha salvato per un avviso: `replJoin` e `replSign` del blocco `reply`. */
-data class NoticeboardServerReplies(val joined: Boolean?, val signed: Boolean?)
+data class NoticeboardServerReplies(
+  val joined: Boolean?,
+  val signed: Boolean?,
+  val hasJoin: Boolean = true,
+  val hasSign: Boolean = true,
+)

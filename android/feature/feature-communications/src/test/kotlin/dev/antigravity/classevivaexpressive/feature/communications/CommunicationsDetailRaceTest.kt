@@ -9,6 +9,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepositor
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -266,20 +268,94 @@ class CommunicationsDetailRaceTest {
 
   @Test
   fun listAcknowledgementIgnoresRepeatedTapsWhileTheFirstRequestIsPending() = runTest {
+    val verified = CommunicationDetail(
+      communication = communication("a").copy(needsAck = true, signReply = NoticeboardReply.PENDING),
+      content = "Firma richiesta",
+      signatureChecked = true,
+    )
     val response = CompletableDeferred<Result<CommunicationDetail>>()
+    val sending = CompletableDeferred<Result<CommunicationDetail>>()
     coEvery { communications.getCommunicationDetail("a", "CIR") } coAnswers { response.await() }
-    coEvery { communications.acknowledgeCommunication(any()) } returns Result.success(detail("a"))
+    coEvery { communications.acknowledgeCommunication(verified) } coAnswers { sending.await() }
     val vm = CommunicationsViewModel(communications, dashboard, agenda)
 
     vm.state.test {
       awaitItem()
       vm.acknowledgeFromList("a", "CIR")
       vm.acknowledgeFromList("a", "CIR")
-      response.complete(Result.success(detail("a")))
+      assertNull(vm.state.value.pendingAnswer)
+      response.complete(Result.success(verified))
+      assertEquals(
+        PendingAnswer("a", NoticeboardActionType.ACKNOWLEDGE, true, NoticeboardReply.PENDING),
+        vm.state.value.pendingAnswer,
+      )
+      vm.acknowledgeFromList("a", "CIR")
+      val signed = verified.copy(communication = verified.communication.copy(signReply = NoticeboardReply.YES))
+      sending.complete(Result.success(signed))
       coVerify(exactly = 1) { communications.getCommunicationDetail("a", "CIR") }
       coVerify(exactly = 1) { communications.acknowledgeCommunication(any()) }
       assertNull(vm.state.value.selectedCommunication)
+      assertNull(vm.state.value.pendingAnswer)
+      assertEquals(CommunicationsMessageKind.Success, vm.state.value.lastMessage?.kind)
       assertFalse(vm.state.value.isSubmittingAction)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun listSignatureRequiresACheckedAndStillPendingRequest() = runTest {
+    val pending = communication("a").copy(needsAck = true, signReply = NoticeboardReply.PENDING)
+    val unverified = CommunicationDetail(pending, "Anteprima")
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
+
+    vm.state.test {
+      awaitItem()
+      for (detail in listOf(
+        unverified,
+        unverified.copy(signatureChecked = true, communication = pending.copy(signReply = null)),
+        unverified.copy(signatureChecked = true, communication = pending.copy(signReply = NoticeboardReply.YES)),
+        unverified.copy(signatureChecked = true, communication = pending.copy(signReply = NoticeboardReply.NO)),
+        unverified.copy(signatureChecked = true, communication = pending.copy(needsAck = false)),
+      )) {
+        coEvery { communications.getCommunicationDetail("a", "CIR") } returns Result.success(detail)
+        vm.acknowledgeFromList("a", "CIR") { error("Firma non inviata") }
+        assertEquals(detail, vm.state.value.selectedCommunication)
+        assertFalse(vm.state.value.isSubmittingAction)
+        assertNull(vm.state.value.pendingAnswer)
+        assertNull(vm.state.value.lastMessage)
+        vm.dismissDetail()
+      }
+      coVerify(exactly = 0) { communications.acknowledgeCommunication(any(), any()) }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun listSignatureFallbackCannotReplaceAnotherRowOrReopenAfterLeaving() = runTest {
+    coEvery { communications.getCommunicationDetail("b", "CIR") } returns Result.success(detail("b"))
+    val vm = CommunicationsViewModel(communications, dashboard, agenda)
+    vm.state.test {
+      awaitItem()
+      fun startSwipe(): CompletableDeferred<Result<CommunicationDetail>> {
+        val response = CompletableDeferred<Result<CommunicationDetail>>()
+        coEvery { communications.getCommunicationDetail("a", "CIR") } coAnswers { response.await() }
+        vm.acknowledgeFromList("a", "CIR")
+        return response
+      }
+      val changed = startSwipe()
+      vm.openCommunication("b", "CIR")
+      changed.complete(Result.success(detail("a")))
+      assertEquals(detail("b"), vm.state.value.selectedCommunication)
+      val dismissed = startSwipe()
+      vm.dismissDetail()
+      dismissed.complete(Result.success(detail("a")))
+      assertNull(vm.state.value.selectedCommunication)
+      val left = startSwipe()
+      vm.cancelPendingListDetail()
+      left.complete(Result.success(detail("a")))
+      assertNull(vm.state.value.selectedCommunication)
+      assertFalse(vm.state.value.isSubmittingAction)
+      coVerify(exactly = 0) { communications.acknowledgeCommunication(any(), any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
@@ -294,6 +370,7 @@ class CommunicationsDetailRaceTest {
       awaitItem()
       vm.acknowledge(detail("a"))
       assertFalse(vm.state.value.isSubmittingAction)
+      assertNull(vm.state.value.pendingAnswer)
       assertNull(vm.state.value.lastMessage)
       assertNull(vm.state.value.selectedCommunication)
       cancelAndIgnoreRemainingEvents()

@@ -1,45 +1,33 @@
 package dev.antigravity.classevivaexpressive.core.data.sync
 
-import dev.antigravity.classevivaexpressive.core.domain.model.Communication
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import dev.antigravity.classevivaexpressive.core.database.database.CommunicationReplyRow
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CommunicationReadMergeTest {
-  @Test
-  fun preserveLocallyReadCommunications_keepsLocalReadWhenRemoteIsUnread() {
-    val merged = preserveLocallyReadCommunications(
-      communications = listOf(communication(id = "c1", read = false)),
-      locallyReadIds = setOf("c1"),
-    )
+  private val local = CommunicationReplyRow("A", "2025-2026", "c1", "NO", null, true)
 
-    assertTrue(merged.single().read)
+  @Test
+  fun keepsLocalReadWhenRemoteIsUnread() {
+    val merged = listOf(communication("c1")).withLocalNoticeboardState(listOf(local)).single()
+    assertEquals(JsonPrimitive(true), merged["read"])
+    assertEquals(JsonPrimitive("NO"), merged["joinReply"])
+    assertEquals(JsonPrimitive("YES"), merged["signReply"])
   }
 
   @Test
-  fun preserveLocallyReadCommunications_doesNotMarkOtherRemoteUnreadItems() {
-    val merged = preserveLocallyReadCommunications(
-      communications = listOf(
-        communication(id = "c1", read = false),
-        communication(id = "c2", read = false),
-      ),
-      locallyReadIds = setOf("c1"),
-    )
-
-    assertTrue(merged.first { it.id == "c1" }.read)
-    assertFalse(merged.first { it.id == "c2" }.read)
+  fun doesNotMarkOtherRemoteUnreadItems() {
+    val merged = listOf(communication("c1"), communication("c2")).withLocalNoticeboardState(listOf(local))
+    assertEquals(JsonPrimitive(true), merged.first()["read"])
+    assertEquals(communication("c2"), merged.last())
   }
 
-  private fun communication(id: String, read: Boolean): Communication {
-    return Communication(
-      id = id,
-      pubId = id,
-      evtCode = "CIR",
-      title = "Circolare",
-      contentPreview = "Preview",
-      sender = "Segreteria",
-      date = "2026-06-23",
-      read = read,
-    )
+  private fun communication(id: String) = buildJsonObject {
+    put("id", id)
+    put("read", false)
+    put("signReply", "YES")
   }
 }

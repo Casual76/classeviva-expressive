@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
@@ -75,6 +76,25 @@ sealed interface AgendaShortcutState {
   data class Added(val date: LocalDate, val foundInText: Boolean) : AgendaShortcutState
 }
 
+data class PendingAnswer(
+  val communicationId: String,
+  val type: NoticeboardActionType,
+  val accept: Boolean? = null,
+  val previousReply: NoticeboardReply? = null,
+)
+
+private data class Submission(val answer: PendingAnswer? = null)
+
+private fun CommunicationDetail.duringSubmission(answer: PendingAnswer?): CommunicationDetail {
+  if (answer == null || answer.communicationId != communication.id) return this
+  val shown = when (answer.type) {
+    NoticeboardActionType.ACKNOWLEDGE -> communication.copy(signReply = answer.previousReply)
+    NoticeboardActionType.JOIN -> communication.copy(joinReply = answer.previousReply)
+    else -> return this
+  }
+  return if (shown == communication) this else copy(communication = shown)
+}
+
 data class CommunicationsUiState(
   val communications: List<Communication> = emptyList(),
   val notes: List<Note> = emptyList(),
@@ -82,6 +102,7 @@ data class CommunicationsUiState(
   val selectedNote: NoteDetail? = null,
   val lastMessage: CommunicationsMessage? = null,
   val isSubmittingAction: Boolean = false,
+  val pendingAnswer: PendingAnswer? = null,
   val isRefreshing: Boolean = false,
   val pendingOpenAttachment: PendingOpenAttachment? = null,
   /** Per chiave d'allegato ([transferKey]). */
@@ -100,7 +121,10 @@ data class CommunicationsUiState(
    * a firma e adesione aspettano, perche' quella salvata su ClasseViva si sa solo dalla lettura.
    */
   val isLoadingDetail: Boolean = false,
-)
+) {
+  fun pendingAnswerFor(communicationId: String): PendingAnswer? =
+    pendingAnswer?.takeIf { it.communicationId == communicationId }
+}
 
 /**
  * What the docked bar says about this screen once the title has left it.
@@ -148,7 +172,7 @@ class CommunicationsViewModel @Inject constructor(
   private val selectedCommunication = MutableStateFlow<CommunicationDetail?>(null)
   private val selectedNote = MutableStateFlow<NoteDetail?>(null)
   private val lastMessage = MutableStateFlow<CommunicationsMessage?>(null)
-  private val isSubmittingAction = MutableStateFlow(false)
+  private val submission = MutableStateFlow<Submission?>(null)
   private val isLoadingDetail = MutableStateFlow(false)
   private val isRefreshing = MutableStateFlow(false)
   private val pendingOpenAttachment = MutableStateFlow<PendingOpenAttachment?>(null)
@@ -157,6 +181,7 @@ class CommunicationsViewModel @Inject constructor(
   private val agendaShortcuts = MutableStateFlow<Map<String, AgendaShortcutState>>(emptyMap())
   private var detailRequest: Job? = null
   private var detailRequestVersion = 0L
+  private var listDetailVersion: Long? = null
 
   private val contentState = combine(
     communicationsRepository.observeCommunications(),
@@ -194,7 +219,7 @@ class CommunicationsViewModel @Inject constructor(
     contentState,
     selectedNote,
     lastMessage,
-    isSubmittingAction,
+    submission,
     combine(
       isRefreshing,
       pendingOpenAttachment,
@@ -209,10 +234,11 @@ class CommunicationsViewModel @Inject constructor(
     CommunicationsUiState(
       communications = communications,
       notes = notes,
-      selectedCommunication = communication,
+      selectedCommunication = communication?.duringSubmission(submitting?.answer),
       selectedNote = note,
       lastMessage = message,
-      isSubmittingAction = submitting,
+      isSubmittingAction = submitting != null,
+      pendingAnswer = submitting?.answer,
       isRefreshing = runtime.isRefreshing,
       pendingOpenAttachment = runtime.pendingOpenAttachment,
       attachmentTransfers = runtime.interaction.attachmentTransfers,
@@ -451,6 +477,9 @@ class CommunicationsViewModel @Inject constructor(
 
   internal fun acknowledge(detail: CommunicationDetail, accept: Boolean, onSent: (String) -> Unit) {
     runCommunicationAction(
+      answer = PendingAnswer(
+        detail.communication.id, NoticeboardActionType.ACKNOWLEDGE, accept, detail.communication.signReply,
+      ),
       onSent = onSent,
       successMessage = if (accept) "Firma inviata." else "Rifiuto della firma inviato.",
       errorMessage = if (accept) "Non sono riuscito a firmare la circolare." else "Non sono riuscito a rifiutare la firma.",
@@ -464,6 +493,7 @@ class CommunicationsViewModel @Inject constructor(
   internal fun reply(detail: CommunicationDetail, text: String, onSent: (String) -> Unit) {
     val id = detail.communication.id
     runCommunicationAction(
+      answer = PendingAnswer(id, NoticeboardActionType.REPLY),
       onSent = { message ->
         // Inviata: la bozza ha finito il suo lavoro, da qui parla la risposta del registro.
         replyDrafts.update { it - id }
@@ -481,6 +511,7 @@ class CommunicationsViewModel @Inject constructor(
 
   internal fun join(detail: CommunicationDetail, accept: Boolean, onSent: (String) -> Unit) {
     runCommunicationAction(
+      answer = PendingAnswer(detail.communication.id, NoticeboardActionType.JOIN, accept, detail.communication.joinReply),
       onSent = onSent,
       successMessage = if (accept) "Adesione inviata." else "Hai indicato che non aderisci.",
       errorMessage = if (accept) "Non sono riuscito a inviare l'adesione." else "Non sono riuscito a inviare la risposta.",
@@ -491,6 +522,7 @@ class CommunicationsViewModel @Inject constructor(
 
   fun upload(detail: CommunicationDetail, fileName: String, mimeType: String?, bytes: ByteArray) {
     runCommunicationAction(
+      answer = PendingAnswer(detail.communication.id, NoticeboardActionType.UPLOAD),
       successMessage = "File inviato alla comunicazione.",
       errorMessage = "Non sono riuscito a caricare il file richiesto.",
     ) {
@@ -513,25 +545,36 @@ class CommunicationsViewModel @Inject constructor(
     return detailRequestVersion
   }
 
-  /**
-   * Firma dalla riga (scorrimento o menu contestuale), senza aprire il dettaglio.
-   *
-   * La conferma vuole il [CommunicationDetail] (porta con se' l'URL di acknowledge), che la riga
-   * di lista non ha: lo si recupera e si firma in un gesto solo. Il dettaglio NON viene mostrato —
-   * chi voleva leggere avrebbe toccato la riga.
-   */
+  internal fun cancelPendingListDetail() {
+    listDetailVersion = null
+  }
+
   fun acknowledgeFromList(pubId: String, evtCode: String) =
     acknowledgeFromList(pubId, evtCode, onSent = {})
 
   internal fun acknowledgeFromList(pubId: String, evtCode: String, onSent: (String) -> Unit) {
-    if (isSubmittingAction.value) return
-    isSubmittingAction.value = true
+    if (!submission.compareAndSet(null, Submission())) return
+    listDetailVersion = detailRequestVersion
     viewModelScope.launch {
       try {
         communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
           .onSuccess { detail ->
+            currentCoroutineContext().ensureActive()
+            val communication = detail.communication
+            if (!detail.canSignFromList) {
+              if (listDetailVersion == detailRequestVersion) {
+                beginDetailRequest()
+                selectedNote.value = null
+                selectedCommunication.value = detail
+              }
+              return@launch
+            }
+            submission.value = Submission(
+              PendingAnswer(communication.id, NoticeboardActionType.ACKNOWLEDGE, true, communication.signReply),
+            )
             communicationsRepository.acknowledgeCommunication(detail).rethrowCancellation()
               .onSuccess {
+                currentCoroutineContext().ensureActive()
                 onSent("Firma inviata.")
                 lastMessage.value = CommunicationsMessage(
                   text = "Firma inviata.",
@@ -552,14 +595,14 @@ class CommunicationsViewModel @Inject constructor(
             )
           }
       } finally {
-        isSubmittingAction.value = false
+        listDetailVersion = null
+        submission.value = null
       }
     }
   }
 
   fun markAllAsRead() {
-    if (isSubmittingAction.value) return
-    isSubmittingAction.value = true
+    if (!submission.compareAndSet(null, Submission())) return
     viewModelScope.launch {
       try {
         communicationsRepository.markAllAsRead().rethrowCancellation()
@@ -576,14 +619,13 @@ class CommunicationsViewModel @Inject constructor(
             )
           }
       } finally {
-        isSubmittingAction.value = false
+        submission.value = null
       }
     }
   }
 
   fun markCommunicationRead(id: String) {
-    if (isSubmittingAction.value) return
-    isSubmittingAction.value = true
+    if (!submission.compareAndSet(null, Submission())) return
     viewModelScope.launch {
       try {
         markRead(id).onFailure { error ->
@@ -593,16 +635,14 @@ class CommunicationsViewModel @Inject constructor(
           )
         }
       } finally {
-        isSubmittingAction.value = false
+        submission.value = null
       }
     }
   }
 
   internal fun markSelectedAsRead(ids: Set<String>) {
-    if (isSubmittingAction.value) return
     val unread = state.value.communications.filter { !it.read && it.id in ids }.distinctBy { it.id }
-    if (unread.isEmpty()) return
-    isSubmittingAction.value = true
+    if (unread.isEmpty() || !submission.compareAndSet(null, Submission())) return
     viewModelScope.launch {
       try {
         var failed = 0
@@ -620,7 +660,7 @@ class CommunicationsViewModel @Inject constructor(
           )
         }
       } finally {
-        isSubmittingAction.value = false
+        submission.value = null
       }
     }
   }
@@ -638,16 +678,21 @@ class CommunicationsViewModel @Inject constructor(
     lastMessage.value = null
   }
 
+  internal fun reportPortalOpenFailure() {
+    lastMessage.value = CommunicationsMessage("Impossibile aprire il registro.", CommunicationsMessageKind.Error)
+  }
+
   private fun runCommunicationAction(
+    answer: PendingAnswer,
     successMessage: String,
     errorMessage: String,
     onSent: (String) -> Unit = {},
     block: suspend () -> Result<CommunicationDetail>,
   ) {
-    if (isSubmittingAction.value) return
-    val requestVersion = beginDetailRequest()
-    val selectedId = selectedCommunication.value?.communication?.id
-    isSubmittingAction.value = true
+    if (!submission.compareAndSet(null, Submission(answer))) return
+    val requestVersion = if (selectedCommunication.value?.communication?.id == answer.communicationId) {
+      beginDetailRequest()
+    } else null
     viewModelScope.launch {
       try {
         val result = block().rethrowCancellation()
@@ -656,8 +701,8 @@ class CommunicationsViewModel @Inject constructor(
           .onSuccess {
             // The server action still completes when the user leaves. Its response must not reopen
             // the old notice or replace the notice selected while the action was in flight.
-            if (requestVersion == detailRequestVersion && selectedId != null &&
-              selectedCommunication.value?.communication?.id == selectedId
+            if (requestVersion == detailRequestVersion &&
+              selectedCommunication.value?.communication?.id == answer.communicationId
             ) {
               selectedCommunication.value = it
             }
@@ -674,7 +719,7 @@ class CommunicationsViewModel @Inject constructor(
             )
           }
       } finally {
-        isSubmittingAction.value = false
+        submission.value = null
       }
     }
   }

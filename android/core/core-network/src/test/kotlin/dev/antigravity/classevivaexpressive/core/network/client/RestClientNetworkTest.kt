@@ -475,6 +475,17 @@ class RestClientNetworkTest {
   )
 
   @Test
+  fun informationalNoticeCannotBeDeclinedEvenIfTheServerWouldEchoFalse() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    val informational = answerableCommunication().copy(needsJoin = false, needsAck = false)
+    server.enqueue(jsonResponse("""{"reply":{"replJoin":false,"replSign":false}}"""))
+    server.enqueue(jsonResponse("""{"reply":{"replJoin":false,"replSign":false}}"""))
+    assertTrue(runCatching { restClient.respondNoticeboard(informational, join = false) }.isFailure)
+    assertTrue(runCatching { restClient.respondNoticeboard(informational, sign = false) }.isFailure)
+    assertEquals(0, server.requestCount)
+  }
+
+  @Test
   fun respondNoticeboard_joinPostsOnlyTheAnswerOnTheReadEndpoint() = runBlocking {
     setActiveSession(token = "token-notice", studentId = "312345")
     server.enqueue(

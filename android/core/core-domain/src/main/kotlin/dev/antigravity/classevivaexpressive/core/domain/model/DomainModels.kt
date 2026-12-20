@@ -639,8 +639,7 @@ data class Communication(
  * che altrimenti si riaccenderebbero tutte; aprirla basta per leggere la risposta vera.
  */
 fun Communication.signPending(): Boolean {
-  val asks = needsAck || actions.any { it.type == NoticeboardActionType.ACKNOWLEDGE }
-  if (!asks) return false
+  if (!needsAck) return false
   return when (signReply) {
     NoticeboardReply.YES, NoticeboardReply.NO -> false
     NoticeboardReply.PENDING -> true
@@ -653,8 +652,7 @@ fun Communication.signPending(): Boolean {
  * «non aderisco». `needJoin` resta vero anche dopo la risposta, percio' conta la risposta salvata.
  */
 fun Communication.joinPending(): Boolean {
-  val asks = needsJoin || actions.any { it.type == NoticeboardActionType.JOIN }
-  return asks && joinReply != NoticeboardReply.YES && joinReply != NoticeboardReply.NO
+  return needsJoin && joinReply != NoticeboardReply.YES && joinReply != NoticeboardReply.NO
 }
 
 /**
@@ -690,7 +688,13 @@ data class CommunicationDetail(
   val joinUrl: String? = null,
   val fileUploadUrl: String? = null,
   val actions: List<NoticeboardAction> = emptyList(),
-)
+  @kotlinx.serialization.Transient val signatureChecked: Boolean = false,
+  @kotlinx.serialization.Transient val sourceStudentId: String? = null,
+  @kotlinx.serialization.Transient val sourceSchoolYearId: String? = null,
+) {
+  val canSignFromList: Boolean
+    get() = signatureChecked && communication.needsAck && communication.signReply == NoticeboardReply.PENDING
+}
 
 @Serializable
 data class Note(

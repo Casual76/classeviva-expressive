@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestCl
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -14,9 +15,24 @@ class ScopedSchoolDataAccessTest {
   private val cache = mockk<SnapshotCacheDao>()
   private val rest = mockk<ClassevivaRestClient>()
   private val store = testSessionStore()
-  private val repository = ScopedSchoolDataAccess(store, cache, rest, Json)
+  private val notices = mockk<CommunicationDao>()
+  private val repository = ScopedSchoolDataAccess(store, cache, rest, Json, notices)
   private val query = SchoolDataQuery("agenda", SchoolYearRef(2025, 2026))
   init { coEvery { cache.getByKey(any()) } returns null; coEvery { cache.upsert(any()) } just Runs }
+
+  @Test fun cachedNoticeUsesTheLatestAnswersForTheRequestedStudentAndYear() = runTest {
+    val payload = """[{"id":"7","date":"2026-03-19","needsJoin":true,"read":false}]"""
+    coEvery { cache.getByKey(any()) } answers { SnapshotCacheEntity(firstArg(), payload, 1) }
+    val saved = CommunicationReplyRow("student-1", query.year.id, "7", "NO", null, true)
+    coEvery { notices.getReplies("student-1", query.year.id) } returns listOf(saved)
+    val board = query.copy(section = "communications")
+    val row = repository.read(board).records.single()
+    assertEquals(JsonPrimitive("NO"), row["joinReply"])
+    assertEquals(JsonPrimitive(true), row["read"])
+    coEvery { notices.getReplies("student-1", query.year.id) } returns listOf(saved.copy(joinReply = "YES"))
+    assertEquals(JsonPrimitive("YES"), repository.read(board).records.single()["joinReply"])
+    coVerify(exactly = 0) { cache.upsert(any()) }
+  }
   private suspend fun failure(q: SchoolDataQuery): String = try { repository.read(q); error("expected error") } catch(e: SchoolDataUnavailable) { e.code }
   @Test fun absentCacheIsUnavailableAndNeverKnownEmpty() = runTest {
     assertEquals("data_unavailable", failure(query)); coVerify(exactly = 0) { rest.getAgenda(any(), any()) }

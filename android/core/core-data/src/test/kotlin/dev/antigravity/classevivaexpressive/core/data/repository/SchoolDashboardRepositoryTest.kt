@@ -86,6 +86,25 @@ class SchoolDashboardRepositoryTest {
   )
 
   @Test
+  fun readNoticesAppearInTasksOnlyForUnansweredRequests() = runTest {
+    val notice = CommunicationEntity(
+      id = "file", studentId = "student-1", schoolYearId = currentYear.id, pubId = "101", evtCode = "CF",
+      title = "Circolare", contentPreview = "", sender = "Scuola", date = "2026-10-19", read = true,
+      attachments = "[]", category = null, needsAck = false, needsReply = false, needsJoin = false,
+      needsFile = true, actions = "[]", noticeboardAttachments = "[]", capabilityState = "{}",
+      joinReply = "PENDING", signReply = "PENDING",
+    )
+    every { communications.observeByYear(any(), currentYear.id) } returns flowOf(listOf(
+      notice,
+      notice.copy(id = "declined", needsJoin = true, joinReply = "NO"),
+      notice.copy(id = "new", needsJoin = true, joinReply = null),
+      notice.copy(id = "signature", needsAck = true),
+    ))
+    val open = repository().observeDashboard().first().openRequestCommunications
+    assertEquals(setOf("new", "signature"), open.map { it.id }.toSet())
+  }
+
+  @Test
   fun theLatestDashboardIsReadyForTheNextPage() = runTest {
     every { grades.observeByYear(any(), any()) } returns flowOf((1..3).map { grade("grade-$it") })
     val repository = repository()

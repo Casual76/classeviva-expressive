@@ -1,6 +1,6 @@
 package dev.antigravity.classevivaexpressive.core.data.sync
 
-import dev.antigravity.classevivaexpressive.core.database.database.CommunicationReplyRow
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import android.util.Log
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
@@ -63,7 +63,6 @@ import java.time.LocalDate
 import io.mockk.coEvery
 import io.mockk.coVerify
 import dev.antigravity.classevivaexpressive.core.network.client.NoticeboardServerReplies
-import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -111,6 +110,8 @@ class SchoolSyncCoordinatorTest {
   private val predictiveTimetableUseCase = mockk<PredictiveTimetableUseCase>(relaxed = true)
 
   init {
+    coEvery { communicationDao.saveRead(any(), any(), any()) } answers { firstArg<CommunicationEntity>().copy(read = true) }
+    coEvery { communicationDao.replaceByYearKeepingReplies(any(), any(), any()) } answers { thirdArg() }
     // An absent Room row is null, not MockK's relaxed entity with a synthetic success time of 0.
     coEvery { syncMetadataDao.get(any(), any(), any()) } answers {
       metadataRows[Triple(firstArg<String>(), secondArg<String>(), thirdArg<String>())]
@@ -377,8 +378,8 @@ class SchoolSyncCoordinatorTest {
     val result = coordinator.markAllCommunicationsReadRemotely()
 
     assertTrue(result.isFailure)
-    coVerify(exactly = 1) { communicationDao.markRead("ok-1") }
-    coVerify(exactly = 0) { communicationDao.markRead("ko-2") }
+    coVerify(exactly = 1) { communicationDao.markRead(session.studentId, currentYear.id, "ok-1") }
+    coVerify(exactly = 0) { communicationDao.markRead(any(), any(), "ko-2") }
     coVerify(exactly = 0) { communicationDao.markAllRead(any(), any()) }
   }
 
@@ -392,7 +393,7 @@ class SchoolSyncCoordinatorTest {
     val result = coordinator.markAllCommunicationsReadRemotely()
 
     assertTrue(result.isSuccess)
-    coVerify(exactly = 1) { communicationDao.markRead("local-1") }
+    coVerify(exactly = 1) { communicationDao.markRead(session.studentId, currentYear.id, "local-1") }
     coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
   }
 
@@ -415,7 +416,59 @@ class SchoolSyncCoordinatorTest {
     content = "Dettaglio",
     joinUrl = joinUrl,
     acknowledgeUrl = acknowledgeUrl,
+    sourceStudentId = session.studentId,
+    sourceSchoolYearId = currentYear.id,
   )
+
+  @Test
+  fun portalRefreshKeepsTheOriginOfTheDetail() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
+    val remote = detail.copy(sourceStudentId = null, sourceSchoolYearId = null)
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns remote
+    val replied = coordinator.replyToCommunication(detail, "Risposta").getOrThrow()
+    val uploaded = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1)).getOrThrow()
+    for (updated in listOf(replied, uploaded)) {
+      assertEquals(session.studentId, updated.sourceStudentId)
+      assertEquals(currentYear.id, updated.sourceSchoolYearId)
+    }
+  }
+
+  @Test
+  fun acceptedPortalSubmissionsAreNotRetriedForALocalReadError() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
+    coEvery { communicationDao.markRead(any(), any(), any()) } throws IllegalStateException("disk full")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    val reply = coordinator.replyToCommunication(detail, "Risposta")
+    val upload = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1))
+    assertEquals("Risposta", reply.getOrThrow().replyText)
+    assertTrue(upload.isSuccess)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
+    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any()) }
+  }
+
+  @Test
+  fun oldScopeCannotSubmitAReplyOrFile() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
+    for (stale in listOf(detail.copy(sourceStudentId = "other"), detail.copy(sourceSchoolYearId = "2024-2025"))) {
+      assertTrue(coordinator.replyToCommunication(stale, "Risposta").isFailure)
+      assertTrue(coordinator.uploadCommunicationFile(stale, "file.txt", "text/plain", byteArrayOf(1)).isFailure)
+    }
+    coVerify(exactly = 0) { portalClient.replyNoticeboard(any(), any()) }
+    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any()) }
+  }
+
+  @Test
+  fun openDetailCannotSendAnAnswerAfterSwitchingScope() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail()
+    assertTrue(coordinator.joinCommunication(detail.copy(sourceStudentId = "other")).isFailure)
+    assertTrue(coordinator.joinCommunication(detail.copy(sourceStudentId = null, sourceSchoolYearId = null)).isFailure)
+    assertTrue(coordinator.acknowledgeCommunication(detail.copy(sourceSchoolYearId = "2024-2025")).isFailure)
+    coVerify(exactly = 0) { restClient.respondNoticeboard(any(), any(), any()) }
+  }
 
   @Test
   fun acknowledgeCommunication_signsOnClasseVivaAndSavesTheAnswer() = runTest {
@@ -429,10 +482,26 @@ class SchoolSyncCoordinatorTest {
     assertTrue(result.isSuccess)
     assertEquals(NoticeboardReply.YES, result.getOrThrow().communication.signReply)
     coVerify(exactly = 1) { restClient.respondNoticeboard(detail.communication, join = null, sign = true) }
-    coVerify(exactly = 1) { communicationDao.markRead("9873375") }
-    coVerify(exactly = 1) { communicationDao.updateReplies("9873375", session.studentId, null, "YES") }
+    coVerify(exactly = 1) {
+      communicationDao.saveRead(
+        match { it.id == "9873375" && it.studentId == session.studentId && it.schoolYearId == currentYear.id && it.signReply == "YES" },
+        match { it.id == "9873375" }, NoticeboardActionType.ACKNOWLEDGE,
+      )
+    }
     // Il portale e' un ripiego: con ClasseViva che risponde non si tocca.
     coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any()) }
+  }
+
+  @Test
+  fun answerDoesNotReportSuccessIfLocalStorageFails() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail()
+    val answered = detail.copy(communication = detail.communication.copy(joinReply = NoticeboardReply.NO))
+    coEvery { restClient.respondNoticeboard(any(), join = false, sign = null) } returns answered
+    coEvery { communicationDao.saveRead(any(), any(), any()) } throws IllegalStateException("disk full")
+
+    assertTrue(coordinator.joinCommunication(detail, accept = false).isFailure)
+    coVerify(exactly = 1) { restClient.respondNoticeboard(any(), join = false, sign = null) }
   }
 
   @Test
@@ -445,7 +514,9 @@ class SchoolSyncCoordinatorTest {
     val result = coordinator.joinCommunication(detail, accept = false)
 
     assertTrue(result.isSuccess)
-    coVerify(exactly = 1) { communicationDao.updateReplies("9873375", session.studentId, "NO", null) }
+    coVerify(exactly = 1) {
+      communicationDao.saveRead(match { it.id == "9873375" && it.joinReply == "NO" }, any(), NoticeboardActionType.JOIN)
+    }
   }
 
   @Test
@@ -464,25 +535,23 @@ class SchoolSyncCoordinatorTest {
 
     assertTrue(joinYes.isFailure && joinNo.isFailure && sign.isFailure)
     coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any(), any(), any()) }
-    coVerify(exactly = 0) { communicationDao.updateReplies(any(), any(), any(), any()) }
-    coVerify(exactly = 0) { communicationDao.markRead(any()) }
+    coVerify(exactly = 0) { communicationDao.saveRead(any(), any(), any()) }
+    coVerify(exactly = 0) { communicationDao.markRead(any(), any(), any()) }
   }
 
   @Test
   fun markReadRemotely_keepsTheRequestOpenWithTheRepliesSavedOnClasseViva() = runTest {
     val coordinator = buildCoordinator()
     val entity = communicationEntity(id = "c1", pubId = "11", evtCode = "CF").copy(needsAck = true, needsJoin = true)
-    coEvery { communicationDao.getById("c1") } returns entity
     // Letta senza firmare: `replSign` null, `replJoin` col suo `false` di serie.
     coEvery { restClient.markNoticeboardRead(pubId = "11", evtCode = "CF") } returns
       NoticeboardServerReplies(joined = false, signed = null)
 
-    val result = coordinator.markCommunicationReadRemotely("c1", "11", "CF")
+    val result = coordinator.markCommunicationReadRemotely(entity)
 
     assertTrue(result.isSuccess)
-    coVerifyOrder {
-      communicationDao.updateReplies("c1", session.studentId, "PENDING", "PENDING")
-      communicationDao.markRead("c1")
+    coVerify(exactly = 1) {
+      communicationDao.saveRead(entity.copy(joinReply = "PENDING", signReply = "PENDING"), entity)
     }
   }
 
@@ -498,8 +567,7 @@ class SchoolSyncCoordinatorTest {
 
     assertTrue(result.isSuccess)
     // L'adesione non e' chiesta: resta com'era (null). La firma data sul sito si salva.
-    coVerify(exactly = 1) { communicationDao.updateReplies("c2", session.studentId, null, "YES") }
-    coVerify(exactly = 1) { communicationDao.markRead("c2") }
+    coVerify(exactly = 1) { communicationDao.saveRead(entity.copy(signReply = "YES"), entity) }
   }
 
   @Test
@@ -510,9 +578,10 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.respondNoticeboard(any(), join = null, sign = true) } returns signed
     // L'elenco di ClasseViva non porta le risposte: tornano dalle righe salvate.
     coEvery { restClient.getCommunications() } returns listOf(detail.communication)
-    coEvery { communicationDao.getReplies(session.studentId, currentYear.id) } returns listOf(
-      CommunicationReplyRow(id = "9873375", joinReply = "NO", signReply = "YES"),
-    )
+    coEvery { communicationDao.replaceByYearKeepingReplies(any(), any(), any()) } answers {
+      thirdArg<List<CommunicationEntity>>().map { it.copy(joinReply = "NO", signReply = "YES", read = true) }
+    }
+    coEvery { snapshotCacheDao.getByKey(any()) } returns null
 
     coordinator.acknowledgeCommunication(detail)
 
@@ -520,9 +589,14 @@ class SchoolSyncCoordinatorTest {
       communicationDao.replaceByYearKeepingReplies(
         session.studentId,
         currentYear.id,
-        match { rows -> rows.single().joinReply == "NO" && rows.single().signReply == "YES" },
+        match { rows -> rows.single().joinReply == null && rows.single().signReply == null },
       )
+      snapshotCacheDao.upsert(match { snapshot ->
+        val saved = Json.decodeFromString<List<Communication>>(snapshot.payload).single()
+        saved.joinReply == NoticeboardReply.NO && saved.signReply == NoticeboardReply.YES && saved.read
+      })
     }
+    coVerify(exactly = 0) { communicationDao.getReplies(any(), any()) }
   }
 
   @Test
@@ -1819,14 +1893,14 @@ class SchoolSyncCoordinatorTest {
       communication = base,
       content = "La classe 3B entrerà alle ore 9:10 il giorno 8/5.",
     )
-    coEvery { communicationDao.getByPubIdAndEvtCode(session.studentId, "2690", "CIR") } returns entity
+    coEvery { communicationDao.getByPubIdAndEvtCode(session.studentId, currentYear.id, "2690", "CIR") } returns entity
     coEvery { restClient.getCommunicationDetail(any<Communication>()) } returns detail
 
     val result = coordinator.getCommunicationDetail(pubId = "2690", evtCode = "CIR")
 
     assertTrue(result.isSuccess)
-    assertFalse(result.getOrThrow().communication.read)
-    coVerify(exactly = 1) { communicationDao.markRead("2690") }
+    assertTrue(result.getOrThrow().communication.read)
+    coVerify(exactly = 1) { communicationDao.saveRead(match { it.id == "2690" }, entity) }
   }
 
   private fun stubLog() {

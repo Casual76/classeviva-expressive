@@ -39,6 +39,7 @@ import java.time.format.DateTimeFormatter
 import java.security.MessageDigest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -432,9 +433,9 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   val joinUrl = findActionUrl(root, "join", "ades", "particip")
   val fileUploadUrl = findActionUrl(root, "upload", "file", "attach", "alleg")
   val detailText = noticeboardText(item) ?: noticeboardText(root)
-  val needsAck = base.needsAck || item.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") == true
+  val needsAck = item.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") ?: base.needsAck
   val needsReply = base.needsReply || item.bool("needReply", "needsReply", "cntValidInReply", "cntValidReply") == true
-  val needsJoin = base.needsJoin || item.bool("needJoin", "needsJoin", "cntValidInJoin", "cntValidJoin") == true
+  val needsJoin = item.bool("needJoin", "needsJoin", "cntValidInJoin", "cntValidJoin") ?: base.needsJoin
   val needsFile = base.needsFile || item.bool("needFile", "needsFile", "cntValidInFile", "cntValidFile") == true
   val actions = buildNoticeboardActions(
     needsAck = needsAck,
@@ -457,8 +458,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
       base.contentPreview,
     ),
     attachments = mergedAttachments,
-    joinReply = mergeJoinReply(reply, base.joinReply),
-    signReply = mergeSignReply(reply, base.signReply),
+    joinReply = if (needsJoin) mergeJoinReply(reply, base.joinReply) else base.joinReply,
+    signReply = if (needsAck) mergeSignReply(reply, base.signReply) else base.signReply,
     needsAck = needsAck,
     needsReply = needsReply,
     needsJoin = needsJoin,
@@ -481,8 +482,11 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
     joinUrl = joinUrl,
     fileUploadUrl = fileUploadUrl,
     actions = communication.actions,
+    signatureChecked = reply.hasAnswerField("replSign"),
   )
 }
+
+internal fun JsonObject.hasAnswerField(key: String) = this[key] is JsonNull || bool(key) != null
 
 /**
  * L'adesione salvata su ClasseViva, dal blocco `reply` della lettura dell'avviso.
@@ -493,14 +497,14 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
  * ClasseViva non dice `true`. Senza il blocco `reply` (lettura dal portale, cache) resta [local].
  */
 internal fun mergeJoinReply(reply: JsonObject, local: NoticeboardReply?): NoticeboardReply? =
-  if (reply.isEmpty()) local else local.mergeServerJoin(reply.bool("replJoin"))
+  if (reply.hasAnswerField("replJoin")) local.mergeServerJoin(reply.bool("replJoin")) else local
 
 /**
  * La firma salvata su ClasseViva: `replSign` e' `true` (firmato), `false` (rifiutato) o `null` (nessuna
  * risposta). Con `null` resta un rifiuto dato dall'app ([local]), come per l'adesione.
  */
 internal fun mergeSignReply(reply: JsonObject, local: NoticeboardReply?): NoticeboardReply? =
-  if (reply.isEmpty()) local else local.mergeServerSign(reply.bool("replSign"))
+  if (reply.hasAnswerField("replSign")) local.mergeServerSign(reply.bool("replSign")) else local
 
 /**
  * Se il blocco `reply` di ClasseViva porta la risposta appena mandata, scritta: `true` per il «si'»,

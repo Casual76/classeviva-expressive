@@ -418,6 +418,25 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun partialAnswersOnlyAffectPresentFieldsOfRequestedActions() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","needSign":true,"needJoin":true}"""))
+      .copy(joinReply = NoticeboardReply.YES, signReply = NoticeboardReply.YES)
+    val signOnly = Json.parseToJsonElement("""{"reply":{"replSign":null}}""").obj()
+    val joinOnly = Json.parseToJsonElement("""{"reply":{"replJoin":false}}""").obj()
+    val partial = normalizeCommunicationDetail(signOnly, base).communication
+    assertTrue(normalizeCommunicationDetail(signOnly, base).canSignFromList)
+    assertFalse(normalizeCommunicationDetail(joinOnly, base.copy(signReply = NoticeboardReply.PENDING)).canSignFromList)
+    val refused = Json.parseToJsonElement("""{"reply":{"replSign":false}}""").obj()
+    assertFalse(normalizeCommunicationDetail(refused, base).canSignFromList)
+    assertEquals(NoticeboardReply.YES, partial.joinReply)
+    assertEquals(NoticeboardReply.PENDING, partial.signReply)
+    assertEquals(NoticeboardReply.YES, normalizeCommunicationDetail(joinOnly, base).communication.signReply)
+    val fileOnly = base.copy(needsJoin = false, needsAck = false, needsFile = true, signReply = null, joinReply = null)
+    assertNull(normalizeCommunicationDetail(signOnly, fileOnly).communication.signReply)
+    assertNull(normalizeCommunicationDetail(joinOnly, fileOnly).communication.joinReply)
+  }
+
+  @Test
   fun normalizeCommunication_prefersCntIdAsStableIdAndKeepsPubId() {
     val communication = normalizeCommunication(
       Json.parseToJsonElement(

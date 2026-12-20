@@ -1,7 +1,8 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
 import dev.antigravity.classevivaexpressive.core.data.sync.toNoticeboardReply
-import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
+import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
+import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.change.fieldChangesTo
 import dev.antigravity.classevivaexpressive.core.domain.change.meaningfulVersionChain
 
@@ -758,7 +759,7 @@ class SchoolDataRepository @Inject constructor(
       val unreadCommunications = school.communications.filter { !it.read }.sortedByDescending { it.date }
       // Lette ma con una firma o un'adesione ancora aperta su ClasseViva: restano nel «Da fare».
       val openRequestCommunications = school.communications
-        .filter { it.read && (it.signReply == NoticeboardReply.PENDING || it.joinReply == NoticeboardReply.PENDING) }
+        .filter { it.read && (it.signPending() || it.joinPending()) }
         .sortedByDescending { it.date }
       val upcoming = upcomingOpenAgendaItems(academic.agenda, today.toString())
       val snapshot = DashboardSnapshot(
@@ -1393,16 +1394,16 @@ class SchoolDataRepository @Inject constructor(
   override suspend fun markCommunicationRead(id: String): Result<Unit> = runCatching {
     val work = sessionStore.captureAccountWork(allowOffline = true)
     withAccountWork(work) {
-    val entity = communicationDao.getById(id)
-    if (entity != null && entity.pubId.isNotBlank() && entity.evtCode.isNotBlank()) {
-      // Best-effort remote mark — markNoticeboardRead now swallows 400 (already read).
-      runCatching { syncCoordinator.markCommunicationReadRemotely(id, entity.pubId, entity.evtCode) }
-    }
-    // Always persist locally regardless of remote outcome.
-    sessionStore.commitAccountWork(work) {
-      communicationDao.markRead(id)
-      notifyExternalDashboardInvalidators()
-    }
+      val studentId = work.session.studentId
+      val yearId = schoolYearStore.observeSelectedSchoolYear().first().id
+      val entity = communicationDao.getById(studentId, yearId, id)
+      if (entity != null && entity.pubId.isNotBlank() && entity.evtCode.isNotBlank()) {
+        syncCoordinator.markCommunicationReadRemotely(entity)
+      }
+      sessionStore.commitAccountWork(work) {
+        communicationDao.markRead(studentId, yearId, id)
+        notifyExternalDashboardInvalidators()
+      }
     }
   }
 

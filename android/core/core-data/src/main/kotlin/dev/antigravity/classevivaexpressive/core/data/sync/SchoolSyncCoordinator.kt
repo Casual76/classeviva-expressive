@@ -503,7 +503,9 @@ class SchoolSyncCoordinator @Inject constructor(
   }
 
   suspend fun getCommunicationDetail(pubId: String, evtCode: String) = sessionResult(allowOffline = true) { operation ->
-    val entity = communicationDao.getByPubIdAndEvtCode(operation.session.studentId, pubId, evtCode)
+    val studentId = operation.session.studentId
+    val year = schoolYearStore.observeSelectedSchoolYear().first()
+    val entity = communicationDao.getByPubIdAndEvtCode(studentId, year.id, pubId, evtCode)
     val base = entity?.toCommunication(json)
     val restDetail = if (base != null) {
       runSyncCatching { restClient.getCommunicationDetail(base) }
@@ -520,19 +522,13 @@ class SchoolSyncCoordinator @Inject constructor(
       restClient.getCommunicationDetail(pubId, evtCode)
     }
     val detail = enrichCommunicationDetailFromPortalIfNeeded(restDetail)
-    // La lettura porta la risposta salvata su ClasseViva (adesione, firma): la riga la tiene, cosi'
-    // l'elenco sa se la circolare chiede ancora qualcosa. Prima delle risposte, poi la lettura: segnare
-    // letta lascia aperte solo le richieste senza risposta nota (vedi [CommunicationDao.markRead]).
-    val replies = detail.communication
-    runSyncCatching {
-      commitOperation(operation) {
-        if (replies.joinReply != null || replies.signReply != null) {
-          communicationDao.updateReplies(replies.id, operation.session.studentId, replies.joinReply?.name, replies.signReply?.name)
-        }
-        communicationDao.markRead(replies.id)
-      }
+    if (!filterByDate(detail.communication.date, schoolYearStart(year), schoolYearEnd(year))) {
+      throw ClassevivaNetworkException("La circolare non appartiene all'anno selezionato.")
     }
-    detail
+    val saved = commitOperation(operation) {
+      communicationDao.saveRead(detail.communication.toEntity(studentId, year.id), entity)
+    }
+    detail.withSavedReplies(saved)
   }
 
   suspend fun downloadAttachmentBytes(url: String): ByteArray = restClient.downloadAttachmentBytes(url)
@@ -543,12 +539,10 @@ class SchoolSyncCoordinator @Inject constructor(
     maxBytes: Long = ClassevivaRestClient.MAX_ATTACHMENT_DOWNLOAD_BYTES,
   ) = restClient.downloadAttachmentToFile(url, destination, maxBytes)
 
-  suspend fun markCommunicationReadRemotely(id: String, pubId: String, evtCode: String): Result<Unit> = sessionResult { operation ->
-    val server = restClient.markNoticeboardRead(pubId = pubId, evtCode = evtCode)
-    commitOperation(operation) {
-      communicationDao.getById(id)?.let { entity -> saveServerReplies(entity, server) }
-      communicationDao.markRead(id)
-    }
+  internal suspend fun markCommunicationReadRemotely(entity: CommunicationEntity): Result<Unit> = sessionResult { operation ->
+    require(entity.studentId == operation.session.studentId)
+    val server = restClient.markNoticeboardRead(pubId = entity.pubId, evtCode = entity.evtCode)
+    commitOperation(operation) { saveServerReplies(entity, server) }
   }
 
   /**
@@ -557,12 +551,17 @@ class SchoolSyncCoordinator @Inject constructor(
    * Senza risposte dal server ci pensa [CommunicationDao.markRead], che la lascia aperta.
    */
   private suspend fun saveServerReplies(entity: CommunicationEntity, server: NoticeboardServerReplies?) {
-    if (server == null) return
-    val join = if (entity.needsJoin) entity.joinReply.toNoticeboardReply().mergeServerJoin(server.joined).name else entity.joinReply
-    val sign = if (entity.needsAck) entity.signReply.toNoticeboardReply().mergeServerSign(server.signed).name else entity.signReply
-    if (join != entity.joinReply || sign != entity.signReply) {
-      communicationDao.updateReplies(entity.id, entity.studentId, join, sign)
+    if (server == null) {
+      communicationDao.markRead(entity.studentId, entity.schoolYearId, entity.id)
+      return
     }
+    val join = if (entity.needsJoin && server.hasJoin) {
+      entity.joinReply.toNoticeboardReply().mergeServerJoin(server.joined).name
+    } else entity.joinReply
+    val sign = if (entity.needsAck && server.hasSign) {
+      entity.signReply.toNoticeboardReply().mergeServerSign(server.signed).name
+    } else entity.signReply
+    communicationDao.saveRead(entity.copy(joinReply = join, signReply = sign), entity)
   }
 
   suspend fun markAllCommunicationsReadRemotely(): Result<Unit> = sessionResult { operation ->
@@ -573,15 +572,12 @@ class SchoolSyncCoordinator @Inject constructor(
       unread.map { entity ->
         async {
           if (entity.pubId.isBlank() || entity.evtCode.isBlank()) {
-            commitOperation(operation) { communicationDao.markRead(entity.id) }
+            commitOperation(operation) { communicationDao.markRead(session.studentId, selectedYear.id, entity.id) }
             null
           } else {
             runSyncCatching {
               val server = restClient.markNoticeboardRead(pubId = entity.pubId, evtCode = entity.evtCode)
-              commitOperation(operation) {
-                saveServerReplies(entity, server)
-                communicationDao.markRead(entity.id)
-              }
+              commitOperation(operation) { saveServerReplies(entity, server) }
             }.exceptionOrNull()?.let { entity.title.ifBlank { entity.id } }
           }
         }
@@ -594,6 +590,14 @@ class SchoolSyncCoordinator @Inject constructor(
         else -> "${failures.size} comunicazioni non sono state segnate come lette sul registro."
       }
       throw ClassevivaNetworkException(message)
+    }
+  }
+
+  private fun ensureCommunicationScope(detail: CommunicationDetail, studentId: String, year: SchoolYearRef) {
+    if (detail.sourceStudentId != studentId || detail.sourceSchoolYearId != year.id ||
+      !filterByDate(detail.communication.date, schoolYearStart(year), schoolYearEnd(year))
+    ) {
+      throw ClassevivaNetworkException("Riapri la circolare per verificare lo studente e l'anno prima di rispondere.")
     }
   }
 
@@ -627,20 +631,28 @@ class SchoolSyncCoordinator @Inject constructor(
     if (communication.pubId.isBlank() || communication.evtCode.isBlank()) {
       throw ClassevivaNetworkException("Questa circolare non ha gli identificativi di ClasseViva: rispondi dal registro.")
     }
+    val studentId = operation.session.studentId
+    ensureCommunicationScope(detail, studentId, selectedYear)
     val answered = restClient.respondNoticeboard(communication, join = join, sign = sign)
-    val saved = answered.communication
-    runSyncCatching {
-      commitOperation(operation) {
-        communicationDao.updateReplies(communication.id, operation.session.studentId, saved.joinReply?.name, saved.signReply?.name)
-        communicationDao.markRead(communication.id)
+    val action = if (join != null) NoticeboardActionType.JOIN else NoticeboardActionType.ACKNOWLEDGE
+    val saved = commitOperation(operation) {
+      runSyncCatching {
+        communicationDao.saveRead(
+          answered.communication.toEntity(studentId, selectedYear.id),
+          communication.toEntity(studentId, selectedYear.id),
+          action,
+        )
+      }.getOrElse { cause ->
+        throw ClassevivaNetworkException("Risposta inviata ma non salvata sul dispositivo. Controlla sul registro prima di riprovare.", cause)
       }
     }
     runSyncCatching { refreshCommunicationsSnapshot(selectedYear, operation) }
-    answered.keepingPortalDetailsOf(detail)
+    answered.withSavedReplies(saved).keepingPortalDetailsOf(detail)
   }
 
   suspend fun replyToCommunication(detail: CommunicationDetail, text: String): Result<CommunicationDetail> = sessionResult { operation ->
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
+    ensureCommunicationScope(detail, operation.session.studentId, selectedYear)
     val replyUrl = detail.replyUrl ?: detail.portalDetailUrl
     if (replyUrl.isNullOrBlank()) {
       throw ClassevivaNetworkException(
@@ -648,13 +660,7 @@ class SchoolSyncCoordinator @Inject constructor(
       )
     }
     portalClient.replyNoticeboard(replyUrl = replyUrl, text = text)
-    runSyncCatching { restClient.markNoticeboardRead(detail.communication.pubId, detail.communication.evtCode) }
-    runSyncCatching { commitOperation(operation) { communicationDao.markRead(detail.communication.id) } }
-    runSyncCatching { refreshCommunicationsSnapshot(selectedYear, operation) }
-    val updated = runSyncCatching {
-      restClient.getCommunicationDetail(detail.communication)
-    }.getOrDefault(detail)
-    updated.copy(replyText = text)
+    afterPortalReply(detail, operation, selectedYear).copy(replyText = text)
   }
 
   suspend fun uploadCommunicationFile(
@@ -664,6 +670,7 @@ class SchoolSyncCoordinator @Inject constructor(
     bytes: ByteArray,
   ): Result<CommunicationDetail> = sessionResult { operation ->
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
+    ensureCommunicationScope(detail, operation.session.studentId, selectedYear)
     val uploadUrl = detail.fileUploadUrl ?: detail.portalDetailUrl
     if (uploadUrl.isNullOrBlank()) {
       throw ClassevivaNetworkException(
@@ -678,12 +685,24 @@ class SchoolSyncCoordinator @Inject constructor(
         base64Content = Base64.getEncoder().encodeToString(bytes),
       ),
     )
+    afterPortalReply(detail, operation, selectedYear)
+  }
+
+  private suspend fun afterPortalReply(
+    detail: CommunicationDetail,
+    operation: SessionOperation,
+    selectedYear: SchoolYearRef,
+  ): CommunicationDetail {
+    val studentId = operation.session.studentId
     runSyncCatching { restClient.markNoticeboardRead(detail.communication.pubId, detail.communication.evtCode) }
-    runSyncCatching { commitOperation(operation) { communicationDao.markRead(detail.communication.id) } }
-    runSyncCatching { refreshCommunicationsSnapshot(selectedYear, operation) }
     runSyncCatching {
+      commitOperation(operation) { communicationDao.markRead(studentId, selectedYear.id, detail.communication.id) }
+    }
+    runSyncCatching { refreshCommunicationsSnapshot(selectedYear, operation) }
+    val updated = runSyncCatching {
       restClient.getCommunicationDetail(detail.communication)
     }.getOrDefault(detail)
+    return updated.copy(sourceStudentId = studentId, sourceSchoolYearId = selectedYear.id)
   }
 
   suspend fun getNoteDetail(id: String, categoryCode: String): Result<NoteDetail> = sessionResult(allowOffline = true) { operation ->
@@ -1655,6 +1674,40 @@ class SchoolSyncCoordinator @Inject constructor(
     }
   }
 
+  private fun Communication.toEntity(studentId: String, schoolYearId: String) = CommunicationEntity(
+    id = id,
+    studentId = studentId,
+    schoolYearId = schoolYearId,
+    pubId = pubId,
+    evtCode = evtCode,
+    title = title,
+    contentPreview = contentPreview,
+    sender = sender,
+    date = date,
+    read = read,
+    attachments = json.encodeToString(attachments),
+    category = category,
+    needsAck = needsAck,
+    needsReply = needsReply,
+    needsJoin = needsJoin,
+    needsFile = needsFile,
+    actions = json.encodeToString(actions),
+    noticeboardAttachments = json.encodeToString(noticeboardAttachments),
+    capabilityState = json.encodeToString(capabilityState),
+    joinReply = joinReply?.name,
+    signReply = signReply?.name,
+  )
+
+  private fun CommunicationDetail.withSavedReplies(saved: CommunicationEntity) = copy(
+    sourceStudentId = saved.studentId,
+    sourceSchoolYearId = saved.schoolYearId,
+    communication = communication.copy(
+      read = saved.read,
+      joinReply = saved.joinReply.toNoticeboardReply(),
+      signReply = saved.signReply.toNoticeboardReply(),
+    ),
+  )
+
   private suspend fun syncCommunications(
     schoolYear: SchoolYearRef,
     errors: SyncErrors,
@@ -1662,48 +1715,15 @@ class SchoolSyncCoordinator @Inject constructor(
     fetch: suspend () -> List<Communication>,
   ) {
     runSyncCatching {
-      val session = operation.session
-      val fetched = fetch()
-      val localReadIds = communicationDao.getReadIds(session.studentId, schoolYear.id).toSet()
-      val savedReplies = communicationDao.getReplies(session.studentId, schoolYear.id).associateBy { it.id }
-      // L'elenco di ClasseViva non porta le risposte (adesione, firma): restano quelle gia' lette.
-      // Si leggono dopo la rete; nel database le riunisce di nuovo la transazione di
-      // [CommunicationDao.replaceByYearKeepingReplies], per una risposta data proprio adesso.
-      val communications = preserveLocallyReadCommunications(fetched, localReadIds).map { comm ->
-        val saved = savedReplies[comm.id] ?: return@map comm
-        comm.copy(
-          joinReply = comm.joinReply ?: saved.joinReply.toNoticeboardReply(),
-          signReply = comm.signReply ?: saved.signReply.toNoticeboardReply(),
+      val studentId = operation.session.studentId
+      val entities = fetch().map { it.toEntity(studentId, schoolYear.id) }
+      commitOperation(operation) {
+        val saved = communicationDao.replaceByYearKeepingReplies(studentId, schoolYear.id, entities)
+        writeSnapshotIfChanged(
+          yearScopedCacheKey(studentId, CommunicationsSection, schoolYear),
+          json.encodeToString(saved.map { it.toCommunication(json) }),
         )
       }
-      val entities = communications.map { comm ->
-        CommunicationEntity(
-          id = comm.id,
-          studentId = session.studentId,
-          schoolYearId = schoolYear.id,
-          pubId = comm.pubId,
-          evtCode = comm.evtCode,
-          title = comm.title,
-          contentPreview = comm.contentPreview,
-          sender = comm.sender,
-          date = comm.date,
-          read = comm.read,
-          attachments = json.encodeToString(comm.attachments),
-          category = comm.category,
-          needsAck = comm.needsAck,
-          needsReply = comm.needsReply,
-          needsJoin = comm.needsJoin,
-          needsFile = comm.needsFile,
-          actions = json.encodeToString(comm.actions),
-          noticeboardAttachments = json.encodeToString(comm.noticeboardAttachments),
-          capabilityState = json.encodeToString(comm.capabilityState),
-          joinReply = comm.joinReply?.name,
-          signReply = comm.signReply?.name,
-        )
-      }
-      ensureSessionUnchanged(operation)
-      commitOperation(operation) { communicationDao.replaceByYearKeepingReplies(session.studentId, schoolYear.id, entities) }
-      storeYearScopedValue(operation, CommunicationsSection, schoolYear, communications)
     }.onFailure { cause ->
       errors.record(CommunicationsSection, cause)
     }
@@ -1827,6 +1847,10 @@ class SchoolSyncCoordinator @Inject constructor(
     cacheKey: String,
     payload: String,
   ) = commitOperation(operation) {
+    writeSnapshotIfChanged(cacheKey, payload)
+  }
+
+  private suspend fun writeSnapshotIfChanged(cacheKey: String, payload: String) {
     val existing = snapshotCacheDao.getByKey(cacheKey)
     if (existing?.payload != payload) {
       snapshotCacheDao.upsert(SnapshotCacheEntity(
@@ -1966,9 +1990,7 @@ class SchoolSyncCoordinator @Inject constructor(
       communication = detail.communication.copy(
         contentPreview = content.take(150),
         actions = actions,
-        needsAck = detail.communication.needsAck || portal.acknowledgeUrl != null,
         needsReply = detail.communication.needsReply || portal.replyUrl != null,
-        needsJoin = detail.communication.needsJoin || portal.joinUrl != null,
         needsFile = detail.communication.needsFile || portal.fileUploadUrl != null,
       ),
       content = content,

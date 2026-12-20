@@ -32,7 +32,7 @@ class ScopedSchoolRestBoundaryTest {
       var saved: SnapshotCacheEntity? = null
       coEvery { cache.getByKey(any()) } answers { saved }
       coEvery { cache.upsert(any()) } answers { saved = firstArg() }
-      val repository = ScopedSchoolDataAccess(store, cache, rest, Json)
+      val repository = ScopedSchoolDataAccess(store, cache, rest, Json, mockk())
       val query = SchoolDataQuery("agenda", SchoolYearRef(2026, 2027), refresh = true)
       val row = """{"id":"real-1","date":"2026-11-07","title":"Assessment"}"""
       for (body in listOf("""{"data":[$row]}""", """{"agenda":{"data":[$row]}}""", """{"agenda":[],"events":[$row]}""")) {

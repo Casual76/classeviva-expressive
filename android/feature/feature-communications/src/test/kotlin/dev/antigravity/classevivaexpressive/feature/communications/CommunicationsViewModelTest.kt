@@ -200,6 +200,25 @@ class CommunicationsViewModelTest {
   }
 
   @Test
+  fun swipeNeverOverwritesASignatureRefusedOnAnotherDevice() = runTest {
+    stubBase()
+    val pending = buildCommunication().copy(needsAck = true, signReply = NoticeboardReply.PENDING)
+    every { communicationsRepository.observeCommunications() } returns flowOf(listOf(pending))
+    val refused = buildDetail(pending.copy(signReply = NoticeboardReply.NO))
+    coEvery { communicationsRepository.getCommunicationDetail("c1", "CIR") } returns Result.success(refused)
+    coEvery { communicationsRepository.acknowledgeCommunication(any()) } returns Result.success(refused)
+    val vm = buildViewModel()
+    vm.state.test {
+      awaitItem()
+      vm.acknowledgeFromList("c1", "CIR")
+      coVerify(exactly = 0) { communicationsRepository.acknowledgeCommunication(any()) }
+      assertEquals(refused, vm.state.value.selectedCommunication)
+      assertEquals(false, vm.state.value.isSubmittingAction)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
   fun join_declineCallsTheRepositoryWithAcceptFalse() = runTest {
     stubBase()
     val detail = buildDetail(buildCommunication().copy(needsJoin = true))
@@ -424,11 +443,14 @@ class CommunicationsViewModelTest {
   fun unreadCommunicationWithAction_showsTheConcreteActionInAmber() {
     val communication = buildCommunication().copy(
       read = false,
+      needsJoin = true,
       actions = listOf(NoticeboardAction(NoticeboardActionType.JOIN, "Aderisci")),
     )
 
     assertEquals("Adesione", communicationBadgeLabel(communication))
     assertEquals(FluidTone.Warning, communicationTone(communication))
+    assertNull(communicationBadgeLabel(communication.copy(needsJoin = false)))
+    assertEquals(FluidTone.Primary, communicationTone(communication.copy(needsJoin = false)))
   }
 
   @Test

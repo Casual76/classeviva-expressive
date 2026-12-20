@@ -16,6 +16,7 @@ import javax.inject.Singleton
 class ScopedSchoolDataAccess @Inject constructor(
   private val sessions: SessionStore, private val cache: SnapshotCacheDao,
   private val rest: ClassevivaRestClient, private val json: Json,
+  private val notices: CommunicationDao,
 ) : SchoolDataAccess {
   override suspend fun read(query: SchoolDataQuery): SchoolDataPage = try {
     readScoped(query)
@@ -71,11 +72,14 @@ class ScopedSchoolDataAccess @Inject constructor(
       catch (e: Exception) { throw SchoolDataUnavailable("cache_invalid", true) }
     if (records.size > 20_000) throw SchoolDataUnavailable("source_too_large")
     val from = "${query.year.startYear}-09-01"; val to = "${query.year.endYear}-08-31"
-    val scoped = if (query.section == "documents") records else records.filter {
+    val inYear = if (query.section == "documents") records else records.filter {
       val dateKey = if(query.section == "materials") "sharedAt" else "date"
       val date = (it[dateKey] as? JsonPrimitive)?.contentOrNull?.take(10)
       date != null && date >= from && date <= to
     }
+    val scoped = if (query.section == "communications") {
+      inYear.withLocalNoticeboardState(notices.getReplies(session.studentId, query.year.id))
+    } else inYear
     val bound = query.copy(account = session.username, student = session.studentId)
     val (page, total, next) = SchoolDataPaging.page(bound, scoped, snapshot.updatedAtEpochMillis.toString())
     // Aggregates use every matching row, irrespective of page size.

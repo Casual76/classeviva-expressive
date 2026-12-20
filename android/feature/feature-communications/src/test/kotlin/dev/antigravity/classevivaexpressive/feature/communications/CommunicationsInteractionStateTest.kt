@@ -8,6 +8,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepo
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -15,8 +17,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -71,6 +76,63 @@ class CommunicationsInteractionStateTest {
   }
 
   // ─── Bozza persistente per circolare ───────────────────────────────────────
+
+  @Test
+  fun pendingDeclineFollowsItsNoticeAndKeepsTheSameButtonUntilSendingFinishes() = runTest(dispatcher) {
+    val target = communication("c1").copy(needsJoin = true, joinReply = NoticeboardReply.PENDING)
+    val original = CommunicationDetail(target, "Adesione")
+    val listed = MutableStateFlow(listOf(target, communication("c2")))
+    val request = CompletableDeferred<Result<CommunicationDetail>>()
+    every { communications.observeCommunications() } returns listed
+    coEvery { communications.getCommunicationDetail("c1", "CIR") } returns Result.success(original)
+    coEvery { communications.getCommunicationDetail("c2", "CIR") } returns Result.success(detail("c2"))
+    coEvery { communications.joinCommunication(original, false) } coAnswers { request.await() }
+    val vm = subscribed()
+
+    vm.openCommunication("c1", "CIR")
+    vm.join(original, accept = false)
+    vm.join(original, accept = true)
+    val sending = PendingAnswer("c1", NoticeboardActionType.JOIN, false, NoticeboardReply.PENDING)
+    assertEquals(sending, vm.state.value.pendingAnswerFor("c1"))
+    vm.openCommunication("c2", "CIR")
+    assertNull(vm.state.value.pendingAnswerFor("c2"))
+    vm.openCommunication("c1", "CIR")
+    val declined = target.copy(joinReply = NoticeboardReply.NO)
+    listed.value = listOf(declined)
+    assertEquals(sending, vm.state.value.pendingAnswerFor("c1"))
+    assertEquals(NoticeboardReply.PENDING, vm.state.value.selectedCommunication?.communication?.joinReply)
+
+    request.complete(Result.success(original.copy(communication = declined)))
+    assertEquals(NoticeboardReply.NO, vm.state.value.selectedCommunication?.communication?.joinReply)
+    assertNull(vm.state.value.pendingAnswer)
+    assertFalse(vm.state.value.isSubmittingAction)
+    coVerify(exactly = 1) { communications.joinCommunication(any(), any()) }
+  }
+
+  @Test
+  fun failedReplyAndCancelledSignatureBothReleaseTheirOwnIndicator() = runTest(dispatcher) {
+    val original = detail("c1").copy(communication = communication("c1").copy(needsAck = true, needsReply = true))
+    val reply = CompletableDeferred<Result<CommunicationDetail>>()
+    val signature = CompletableDeferred<Result<CommunicationDetail>>()
+    coEvery { communications.replyToCommunication(original, "Testo") } coAnswers { reply.await() }
+    coEvery { communications.acknowledgeCommunication(original, false) } coAnswers { signature.await() }
+    val vm = subscribed()
+
+    vm.reply(original, "Testo")
+    assertEquals(PendingAnswer("c1", NoticeboardActionType.REPLY), vm.state.value.pendingAnswer)
+    reply.complete(Result.failure(IllegalStateException("Offline")))
+    assertNull(vm.state.value.pendingAnswer)
+    assertFalse(vm.state.value.isSubmittingAction)
+    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+    vm.clearMessage()
+
+    vm.acknowledge(original, accept = false)
+    assertEquals(PendingAnswer("c1", NoticeboardActionType.ACKNOWLEDGE, false), vm.state.value.pendingAnswer)
+    signature.complete(Result.failure(CancellationException("Account changed")))
+    assertNull(vm.state.value.pendingAnswer)
+    assertFalse(vm.state.value.isSubmittingAction)
+    assertNull(vm.state.value.lastMessage)
+  }
 
   @Test
   fun replyDraft_survivesSwitchingCircularsAndClosingTheDetail() = runTest(dispatcher) {

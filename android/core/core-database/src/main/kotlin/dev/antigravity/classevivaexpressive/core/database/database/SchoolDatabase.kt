@@ -19,6 +19,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
@@ -193,9 +194,9 @@ data class AbsenceEntity(
 )
 
 @Serializable
-@Entity(tableName = "communications")
+@Entity(tableName = "communications", primaryKeys = ["studentId", "schoolYearId", "id"])
 data class CommunicationEntity(
-  @PrimaryKey val id: String,
+  val id: String,
   val studentId: String,
   val schoolYearId: String,
   val pubId: String,
@@ -221,10 +222,14 @@ data class CommunicationEntity(
 )
 
 /** Le risposte salvate di una circolare, per riportarle sulle righe nuove a ogni sincronizzazione. */
+@Entity(tableName = "archived_communication_replies", primaryKeys = ["studentId", "schoolYearId", "id"])
 data class CommunicationReplyRow(
+  val studentId: String,
+  val schoolYearId: String,
   val id: String,
   val joinReply: String?,
   val signReply: String?,
+  val read: Boolean,
 )
 
 @Serializable
@@ -583,31 +588,70 @@ interface CommunicationDao {
     "UPDATE communications SET read = 1, " +
       "signReply = CASE WHEN needsAck = 1 AND signReply IS NULL THEN 'PENDING' ELSE signReply END, " +
       "joinReply = CASE WHEN needsJoin = 1 AND joinReply IS NULL THEN 'PENDING' ELSE joinReply END " +
-      "WHERE id = :id",
+      "WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND id = :id",
   )
-  suspend fun markRead(id: String)
+  suspend fun markRead(studentId: String, schoolYearId: String, id: String)
 
-  @Query("SELECT id FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND read = 1")
-  suspend fun getReadIds(studentId: String, schoolYearId: String): List<String>
+  @Query("SELECT * FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND id = :id")
+  suspend fun getById(studentId: String, schoolYearId: String, id: String): CommunicationEntity?
 
-  @Query("SELECT * FROM communications WHERE id = :id LIMIT 1")
-  suspend fun getById(id: String): CommunicationEntity?
-
-  @Query("SELECT * FROM communications WHERE studentId = :studentId AND pubId = :pubId AND evtCode = :evtCode LIMIT 1")
-  suspend fun getByPubIdAndEvtCode(studentId: String, pubId: String, evtCode: String): CommunicationEntity?
+  @Query(
+    "SELECT * FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId " +
+      "AND pubId = :pubId AND evtCode = :evtCode LIMIT 1",
+  )
+  suspend fun getByPubIdAndEvtCode(studentId: String, schoolYearId: String, pubId: String, evtCode: String): CommunicationEntity?
 
   @Query("SELECT * FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND read = 0")
   suspend fun getUnread(studentId: String, schoolYearId: String): List<CommunicationEntity>
 
   @Query(
-    "SELECT id, joinReply, signReply FROM communications WHERE studentId = :studentId AND schoolYearId = :schoolYearId " +
-      "AND (joinReply IS NOT NULL OR signReply IS NOT NULL)",
+    "SELECT studentId, schoolYearId, id, joinReply, signReply, read FROM communications " +
+      "WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND (read = 1 OR joinReply IS NOT NULL OR signReply IS NOT NULL) " +
+      "UNION ALL SELECT studentId, schoolYearId, id, joinReply, signReply, read FROM archived_communication_replies " +
+      "WHERE studentId = :studentId AND schoolYearId = :schoolYearId",
   )
   suspend fun getReplies(studentId: String, schoolYearId: String): List<CommunicationReplyRow>
 
-  /** Le risposte di una circolare, solo sulla riga di questo studente. */
-  @Query("UPDATE communications SET joinReply = :joinReply, signReply = :signReply WHERE id = :id AND studentId = :studentId")
-  suspend fun updateReplies(id: String, studentId: String, joinReply: String?, signReply: String?)
+  @Query("SELECT * FROM archived_communication_replies WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND id = :id")
+  suspend fun archivedReply(studentId: String, schoolYearId: String, id: String): CommunicationReplyRow?
+
+  @Query("DELETE FROM archived_communication_replies WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND (:id IS NULL OR id = :id)")
+  suspend fun deleteArchivedReplies(studentId: String, schoolYearId: String, id: String?)
+
+  @Insert
+  suspend fun archiveReplies(replies: List<CommunicationReplyRow>)
+
+  @Transaction
+  suspend fun saveRead(
+    incoming: CommunicationEntity,
+    previous: CommunicationEntity?,
+    answered: NoticeboardActionType? = null,
+  ): CommunicationEntity {
+    val current = getById(incoming.studentId, incoming.schoolYearId, incoming.id)
+    val archived = if (current == null) archivedReply(incoming.studentId, incoming.schoolYearId, incoming.id) else null
+    fun merge(type: NoticeboardActionType, requested: Boolean, old: String?, latest: String?, received: String?): String? {
+      if (type == answered) return received
+      if ((previous != null || current != null) && latest != old && (latest == "YES" || latest == "NO")) return latest
+      if (latest == "NO" && received == "PENDING") return latest
+      return received ?: latest ?: "PENDING".takeIf { requested }
+    }
+    val saved = (current ?: incoming).copy(
+      read = true,
+      needsJoin = incoming.needsJoin,
+      needsAck = incoming.needsAck,
+      joinReply = merge(
+        NoticeboardActionType.JOIN, incoming.needsJoin, previous?.joinReply,
+        current?.joinReply ?: archived?.joinReply, incoming.joinReply,
+      ),
+      signReply = merge(
+        NoticeboardActionType.ACKNOWLEDGE, incoming.needsAck, previous?.signReply,
+        current?.signReply ?: archived?.signReply, incoming.signReply,
+      ),
+    )
+    if (archived != null) deleteArchivedReplies(incoming.studentId, incoming.schoolYearId, incoming.id)
+    upsertAll(listOf(saved))
+    return saved
+  }
 
   /**
    * Come [replaceByYear], ma le risposte gia' salvate (adesione, firma) si leggono dentro la stessa
@@ -615,19 +659,29 @@ interface CommunicationDao {
    * sincronizzazione aspettava la rete non viene cancellata dall'elenco arrivato dopo.
    */
   @Transaction
-  suspend fun replaceByYearKeepingReplies(studentId: String, schoolYearId: String, entities: List<CommunicationEntity>) {
+  suspend fun replaceByYearKeepingReplies(
+    studentId: String,
+    schoolYearId: String,
+    entities: List<CommunicationEntity>,
+  ): List<CommunicationEntity> {
     val saved = getReplies(studentId, schoolYearId).associateBy { it.id }
-    replaceByYear(
-      studentId,
-      schoolYearId,
-      entities.map { entity ->
-        val replies = saved[entity.id] ?: return@map entity
-        entity.copy(
-          joinReply = entity.joinReply ?: replies.joinReply,
-          signReply = entity.signReply ?: replies.signReply,
-        )
-      },
-    )
+    val merged = entities.associateBy { it.id }.values.map { entity ->
+      require(entity.studentId == studentId && entity.schoolYearId == schoolYearId)
+      val replies = saved[entity.id] ?: return@map entity
+      entity.copy(
+        read = entity.read || replies.read,
+        joinReply = replies.joinReply ?: entity.joinReply,
+        signReply = replies.signReply ?: entity.signReply,
+      )
+    }
+    val present = merged.mapTo(mutableSetOf()) { it.id }
+    val missing = saved.values.filter {
+      it.id !in present && (it.joinReply == "YES" || it.joinReply == "NO" || it.signReply == "YES" || it.signReply == "NO")
+    }
+    deleteArchivedReplies(studentId, schoolYearId, null)
+    if (missing.isNotEmpty()) archiveReplies(missing)
+    replaceByYear(studentId, schoolYearId, merged)
+    return merged
   }
 }
 
@@ -713,6 +767,7 @@ interface AttachmentCacheDao {
     HomeworkCompletionEntity::class,
     AbsenceEntity::class,
     CommunicationEntity::class,
+    CommunicationReplyRow::class,
     MaterialEntity::class,
     DocumentEntity::class,
     ReadNoteEntity::class,
@@ -721,7 +776,7 @@ interface AttachmentCacheDao {
     AssistantMessageEntity::class,
     AssistantRunEntity::class,
   ],
-  version = 15,
+  version = 16,
   exportSchema = true,
   // 11 -> 12 aggiunge solo le tre tabelle dell'assistente: Room la deriva dallo schema esportato.
   autoMigrations = [AutoMigration(from = 11, to = 12)],
@@ -962,6 +1017,40 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
   }
 }
 
+val MIGRATION_15_16 = object : Migration(15, 16) {
+  override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE communications_new (
+        id TEXT NOT NULL, studentId TEXT NOT NULL, schoolYearId TEXT NOT NULL,
+        pubId TEXT NOT NULL, evtCode TEXT NOT NULL, title TEXT NOT NULL,
+        contentPreview TEXT NOT NULL, sender TEXT NOT NULL, date TEXT NOT NULL,
+        read INTEGER NOT NULL, attachments TEXT NOT NULL, category TEXT,
+        needsAck INTEGER NOT NULL, needsReply INTEGER NOT NULL, needsJoin INTEGER NOT NULL,
+        needsFile INTEGER NOT NULL, actions TEXT NOT NULL, noticeboardAttachments TEXT NOT NULL,
+        capabilityState TEXT NOT NULL, joinReply TEXT, signReply TEXT,
+        PRIMARY KEY(studentId, schoolYearId, id)
+      )
+      """.trimIndent(),
+    )
+    val columns = "id, studentId, schoolYearId, pubId, evtCode, title, contentPreview, sender, date, read, " +
+      "attachments, category, needsAck, needsReply, needsJoin, needsFile, actions, noticeboardAttachments, " +
+      "capabilityState, joinReply, signReply"
+    db.execSQL("INSERT INTO communications_new ($columns) SELECT $columns FROM communications")
+    db.execSQL("DROP TABLE communications")
+    db.execSQL("ALTER TABLE communications_new RENAME TO communications")
+    db.execSQL(
+      """
+      CREATE TABLE archived_communication_replies (
+        studentId TEXT NOT NULL, schoolYearId TEXT NOT NULL, id TEXT NOT NULL,
+        joinReply TEXT, signReply TEXT, read INTEGER NOT NULL,
+        PRIMARY KEY(studentId, schoolYearId, id)
+      )
+      """.trimIndent(),
+    )
+  }
+}
+
 /** Tutte le migrazioni manuali, in ordine: unica lista usata dal builder del database. */
 val SchoolDatabaseMigrations: Array<Migration> = arrayOf(
   MIGRATION_6_7,
@@ -972,6 +1061,7 @@ val SchoolDatabaseMigrations: Array<Migration> = arrayOf(
   MIGRATION_12_13,
   MIGRATION_13_14,
   MIGRATION_14_15,
+  MIGRATION_15_16,
 )
 
 @Module

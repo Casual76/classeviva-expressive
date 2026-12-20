@@ -57,6 +57,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.AriaPublishedPage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
@@ -160,6 +162,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.antigravity.fluidengine.ui.theme.FluidToneTile
+import java.net.URI
 import kotlinx.coroutines.launch
 import org.jsoup.Jsoup
 import org.jsoup.safety.Safelist
@@ -237,10 +240,15 @@ fun CommunicationsRoute(
   }
   var launchRequestConsumed by rememberSaveable(launchRequest.stableKey) { mutableStateOf(false) }
 
+  LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+    viewModel.cancelPendingListDetail()
+  }
+
   // Route and deep-link arguments are launch intents, not durable UI state. Persisting the consumed
   // bit prevents an already-dismissed detail from reopening after configuration/process restore.
   LaunchedEffect(launchRequest.stableKey, launchRequestConsumed) {
     if (launchRequestConsumed) return@LaunchedEffect
+    if (selectedTab != launchRequest.tab) viewModel.dismissDetail()
     selectedTab = launchRequest.tab
     stopSelecting()
     when (launchRequest) {
@@ -628,6 +636,7 @@ fun CommunicationsRoute(
                       viewModel.openCommunication(communication.pubId, communication.evtCode)
                     },
                     onAcknowledge = {
+                      detailOrigin = null
                       viewModel.acknowledgeFromList(communication.pubId, communication.evtCode, onSent)
                     },
                     onMarkRead = { viewModel.markCommunicationRead(communication.id) },
@@ -1018,17 +1027,15 @@ private fun CommunicationDetailContent(
   // La bozza vive nel ViewModel, per circolare: il passaggio fra pop-up e pannello non la perde piu'.
   val replyDraft = detail.replyText ?: state.replyDrafts[communication.id].orEmpty()
   var replyError by remember(communication.id) { mutableStateOf<String?>(null) }
-  // Quale tasto sta lavorando: la richiesta e la risposta («join:false»), per dare l'attesa al tasto giusto.
-  var pendingAnswer by remember(communication.id) { mutableStateOf<String?>(null) }
-  LaunchedEffect(isSubmittingAction) {
-    if (!isSubmittingAction) pendingAnswer = null
-  }
+  val pendingAnswer = state.pendingAnswerFor(communication.id)
+  val replying = pendingAnswer?.type == NoticeboardActionType.REPLY
   val allowLeaving = LocalAllowAppLeaving.current
   val attachments = remember(communication) { communication.allAttachments() }
-  val canReply = shouldShowReplyComposer(detail)
+  val canReply = replying || shouldShowReplyComposer(detail)
   val showSign = shouldShowAcknowledgeAction(detail)
   val showJoin = shouldShowJoinAction(detail)
   val showUpload = shouldShowUploadAction(detail)
+  val portalUrl = remember(detail) { portalAnswerUrl(detail) }
   val awaitingReply = canReply && detail.replyText == null
   val bannerLabel = detailActionLabel(detail)
 
@@ -1059,17 +1066,28 @@ private fun CommunicationDetailContent(
         inPane = inPane,
         onSign = { accept ->
           if (!isSubmittingAction && !state.isLoadingDetail) {
-            pendingAnswer = answerKey(NoticeboardActionType.ACKNOWLEDGE, accept)
             viewModel.acknowledge(detail, accept, onSent)
           }
         },
         onJoin = { accept ->
           if (!isSubmittingAction && !state.isLoadingDetail) {
-            pendingAnswer = answerKey(NoticeboardActionType.JOIN, accept)
             viewModel.join(detail, accept, onSent)
           }
         },
         onUpload = { onUpload(detail) },
+      )
+    }
+
+    if (portalUrl != null) {
+      FluidButton(
+        text = "Apri nel registro",
+        style = FluidButtonStyle.Tinted,
+        fillWidth = true,
+        onClick = {
+          allowLeaving()
+          runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(portalUrl).normalizeScheme())) }
+            .onFailure { viewModel.reportPortalOpenFailure() }
+        },
       )
     }
 
@@ -1119,7 +1137,7 @@ private fun CommunicationDetailContent(
       FluidDropletActionButton(
         label = if (detail.replyText != null) "Risposta già inviata" else "Invia risposta",
         pendingLabel = "Invio…",
-        state = if (isSubmittingAction && pendingAnswer == ReplyPendingKey) {
+        state = if (replying) {
           FluidActionState.Working()
         } else {
           FluidActionState.Idle
@@ -1128,13 +1146,11 @@ private fun CommunicationDetailContent(
           if (replyDraft.isBlank()) {
             replyError = "Scrivi una risposta prima di inviarla."
           } else {
-            pendingAnswer = ReplyPendingKey
             viewModel.reply(detail, replyDraft, onSent)
           }
         },
         icon = FluidIcons.Send,
-        enabled = detail.replyText == null &&
-          (!isSubmittingAction || pendingAnswer == ReplyPendingKey),
+        enabled = replying || (detail.replyText == null && !isSubmittingAction),
         modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
         style = FluidGlassButtonStyle.Filled(
           MaterialTheme.colorScheme.secondaryContainer,
@@ -1174,11 +1190,6 @@ private fun CommunicationDetailHeader(communication: Communication, inPane: Bool
   }
 }
 
-private fun answerKey(type: NoticeboardActionType, accept: Boolean) = "${type.name}:$accept"
-
-/** Il tasto «Invia risposta» che sta lavorando. */
-private const val ReplyPendingKey = "REPLY"
-
 /**
  * Cosa chiede la circolare, con i tasti per farlo, prima del testo.
  *
@@ -1195,7 +1206,7 @@ private fun CommunicationActionBanner(
   showUpload: Boolean,
   awaitingReply: Boolean,
   isSubmitting: Boolean,
-  pendingAnswer: String?,
+  pendingAnswer: PendingAnswer?,
   inPane: Boolean,
   onSign: (Boolean) -> Unit,
   onJoin: (Boolean) -> Unit,
@@ -1229,9 +1240,8 @@ private fun CommunicationActionBanner(
           acceptLabel = "Firma",
           declineLabel = "Rifiuta la firma",
           acceptIcon = FluidIcons.Edit,
-          type = NoticeboardActionType.ACKNOWLEDGE,
           isSubmitting = isSubmitting,
-          pendingAnswer = pendingAnswer,
+          pendingAccept = pendingAnswer?.takeIf { it.type == NoticeboardActionType.ACKNOWLEDGE }?.accept,
           onAnswer = onSign,
         )
       }
@@ -1243,17 +1253,19 @@ private fun CommunicationActionBanner(
           acceptLabel = "Aderisci",
           declineLabel = "Non aderire",
           acceptIcon = FluidIcons.Check,
-          type = NoticeboardActionType.JOIN,
           isSubmitting = isSubmitting,
-          pendingAnswer = pendingAnswer,
+          pendingAccept = pendingAnswer?.takeIf { it.type == NoticeboardActionType.JOIN }?.accept,
           onAnswer = onJoin,
         )
       }
       if (showUpload) {
+        val uploading = pendingAnswer?.type == NoticeboardActionType.UPLOAD
         FluidButton(
           text = detail.actions.firstOrNull { it.type == NoticeboardActionType.UPLOAD }?.label ?: "Carica file",
           onClick = onUpload,
-          enabled = !isSubmitting,
+          enabled = !isSubmitting || uploading,
+          loading = uploading,
+          modifier = Modifier.sendingSemantics(uploading),
           style = FluidButtonStyle.Tinted,
           fillWidth = true,
           leading = { FluidIcon(FluidIcons.AttachFile, contentDescription = null) },
@@ -1282,14 +1294,10 @@ private fun NoticeboardAnswerRequest(
   acceptLabel: String,
   declineLabel: String,
   acceptIcon: ImageVector,
-  type: NoticeboardActionType,
   isSubmitting: Boolean,
-  pendingAnswer: String?,
+  pendingAccept: Boolean?,
   onAnswer: (Boolean) -> Unit,
 ) {
-  val acceptKey = answerKey(type, accept = true)
-  val declineKey = answerKey(type, accept = false)
-  fun working(key: String) = isSubmitting && pendingAnswer == key
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
       text = request,
@@ -1298,27 +1306,27 @@ private fun NoticeboardAnswerRequest(
     )
     when (reply) {
       NoticeboardReply.YES, NoticeboardReply.NO -> {
-        val accept = reply == NoticeboardReply.NO
-        val key = if (accept) acceptKey else declineKey
+        val accept = pendingAccept ?: (reply == NoticeboardReply.NO)
+        val working = pendingAccept != null
         FluidButton(
-          text = if (working(key)) "Invio…" else if (accept) acceptLabel else declineLabel,
+          text = if (working) "Invio…" else if (accept) acceptLabel else declineLabel,
           onClick = { onAnswer(accept) },
           // Il tasto che lavora non si spegne: lo spinner basta a fermare i tocchi.
-          enabled = !isSubmitting || working(key),
-          loading = working(key),
+          enabled = !isSubmitting || working,
+          loading = working,
           style = FluidButtonStyle.Tinted,
           fillWidth = true,
-          modifier = Modifier.sendingSemantics(working(key)),
+          modifier = Modifier.sendingSemantics(working),
         )
       }
       NoticeboardReply.PENDING, null -> {
         FluidDropletActionButton(
           label = acceptLabel,
           pendingLabel = "Invio…",
-          state = if (working(acceptKey)) FluidActionState.Working() else FluidActionState.Idle,
+          state = if (pendingAccept == true) FluidActionState.Working() else FluidActionState.Idle,
           onClick = { onAnswer(true) },
           icon = acceptIcon,
-          enabled = !isSubmitting || pendingAnswer == acceptKey,
+          enabled = !isSubmitting || pendingAccept == true,
           modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
           style = FluidGlassButtonStyle.Filled(
             MaterialTheme.colorScheme.secondaryContainer,
@@ -1326,14 +1334,14 @@ private fun NoticeboardAnswerRequest(
           ),
         )
         FluidButton(
-          text = if (working(declineKey)) "Invio…" else declineLabel,
+          text = if (pendingAccept == false) "Invio…" else declineLabel,
           onClick = { onAnswer(false) },
-          enabled = !isSubmitting || working(declineKey),
-          loading = working(declineKey),
+          enabled = !isSubmitting || pendingAccept == false,
+          loading = pendingAccept == false,
           style = FluidButtonStyle.Tinted,
           fillWidth = true,
           leading = { FluidIcon(FluidIcons.Close, contentDescription = null) },
-          modifier = Modifier.sendingSemantics(working(declineKey)),
+          modifier = Modifier.sendingSemantics(pendingAccept == false),
         )
       }
     }
@@ -1626,9 +1634,7 @@ internal fun detailActionLabel(detail: CommunicationDetail): String? = when {
  * segnava letta: la richiesta non si vedeva mai.
  */
 internal fun shouldShowAcknowledgeAction(detail: CommunicationDetail): Boolean =
-  detail.communication.needsAck ||
-    detail.actions.any { it.type == NoticeboardActionType.ACKNOWLEDGE } ||
-    !detail.acknowledgeUrl.isNullOrBlank()
+  detail.communication.needsAck
 
 internal fun shouldShowReplyComposer(detail: CommunicationDetail): Boolean {
   if (detail.replyText != null) return true
@@ -1636,15 +1642,34 @@ internal fun shouldShowReplyComposer(detail: CommunicationDetail): Boolean {
   return !detail.portalDetailUrl.isNullOrBlank() && (
     detail.actions.any { it.type == NoticeboardActionType.REPLY } ||
       detail.communication.needsReply ||
-      detectsReplyIntent(detail)
+      (detectsReplyIntent(detail) && !hasPortalAnswerHint(detail))
     )
 }
 
-internal fun shouldShowJoinAction(detail: CommunicationDetail): Boolean {
-  if (!detail.joinUrl.isNullOrBlank()) return true
-  return detail.actions.any { it.type == NoticeboardActionType.JOIN } ||
-    detail.communication.needsJoin ||
-    (!detail.portalDetailUrl.isNullOrBlank() && detectsJoinIntent(detail))
+internal fun shouldShowJoinAction(detail: CommunicationDetail): Boolean = detail.communication.needsJoin
+
+private val registerHosts = setOf("web.spaggiari.eu", "classeviva.it", "www.classeviva.it")
+private val signatureHint = Regex("""\b(?:firma(?:re)?|presa (?:di )?visione)\b""")
+
+internal fun portalAnswerUrl(detail: CommunicationDetail): String? {
+  val url = detail.portalDetailUrl ?: return null
+  val uri = runCatching { URI(url) }.getOrNull() ?: return null
+  val host = uri.host?.lowercase() ?: return null
+  if (!uri.scheme.equals("https", ignoreCase = true) || host !in registerHosts ||
+    uri.rawUserInfo != null || (uri.port != -1 && uri.port != 443) || uri.path.isNullOrBlank() || uri.path == "/"
+  ) return null
+  return url.takeIf { hasPortalAnswerHint(detail) }
+}
+
+private fun hasPortalAnswerHint(detail: CommunicationDetail): Boolean {
+  fun hintsAt(type: NoticeboardActionType) =
+    detail.actions.any { it.type == type } || detail.communication.actions.any { it.type == type }
+  val joinHint = !detail.communication.needsJoin &&
+    (!detail.joinUrl.isNullOrBlank() || hintsAt(NoticeboardActionType.JOIN) || detectsJoinIntent(detail))
+  val signHint = !detail.communication.needsAck &&
+    (!detail.acknowledgeUrl.isNullOrBlank() || hintsAt(NoticeboardActionType.ACKNOWLEDGE) ||
+      signatureHint.containsMatchIn(detailActionHaystack(detail)))
+  return joinHint || signHint
 }
 
 internal fun shouldShowUploadAction(detail: CommunicationDetail): Boolean {
@@ -1652,7 +1677,7 @@ internal fun shouldShowUploadAction(detail: CommunicationDetail): Boolean {
   return !detail.portalDetailUrl.isNullOrBlank() && (
     detail.actions.any { it.type == NoticeboardActionType.UPLOAD } ||
       detail.communication.needsFile ||
-      detectsUploadIntent(detail)
+      (detectsUploadIntent(detail) && !hasPortalAnswerHint(detail))
     )
 }
 

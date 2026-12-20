@@ -3,6 +3,8 @@ package dev.antigravity.classevivaexpressive.feature.communications
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAction
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,13 +57,65 @@ class CommunicationActionHeuristicsTest {
   }
 
   @Test
-  fun shouldShowJoinAction_usesPortalDetailFallbackWhenJoinIntentIsDetected() {
+  fun participationTextAndPortalLinksDoNotAuthorizeNativeAnswers() {
     val detail = buildDetail(
       content = "Compilare l'adesione all'uscita entro venerdi.",
       portalDetailUrl = "https://web.spaggiari.eu/sgv/app/default/notice.php?id=7",
     )
 
-    assertTrue(shouldShowJoinAction(detail))
+    assertFalse(shouldShowJoinAction(detail))
+    assertFalse(shouldShowJoinAction(detail.copy(joinUrl = detail.portalDetailUrl)))
+    assertFalse(shouldShowAcknowledgeAction(detail.copy(acknowledgeUrl = detail.portalDetailUrl)))
+    assertNull(detailActionLabel(detail))
+  }
+
+  @Test
+  fun actionHintsOnlyOfferTheRegisterDetailLink() {
+    val page = "https://web.spaggiari.eu/sgv/app/default/notice.php?id=7"
+    val detail = buildDetail(portalDetailUrl = page)
+    assertNull(portalAnswerUrl(detail))
+    assertEquals(page, portalAnswerUrl(detail.copy(content = "Richiesta di adesione.")))
+    assertEquals(page, portalAnswerUrl(detail.copy(content = "Si richiede la firma.")))
+    val mixedHints = detail.copy(content = "Rispondere con il PDF di adesione.")
+    assertEquals(page, portalAnswerUrl(mixedHints))
+    assertNull(detailActionLabel(mixedHints))
+    assertFalse(shouldShowReplyComposer(mixedHints))
+    assertFalse(shouldShowUploadAction(mixedHints))
+    assertEquals(page, portalAnswerUrl(detail.copy(joinUrl = "https://web.spaggiari.eu/join")))
+    assertEquals(page, portalAnswerUrl(detail.copy(acknowledgeUrl = "https://web.spaggiari.eu/sign")))
+    val hinted = detail.copy(
+      actions = listOf(
+        NoticeboardAction(NoticeboardActionType.ACKNOWLEDGE, "Firma"),
+        NoticeboardAction(NoticeboardActionType.JOIN, "Aderisci"),
+      ),
+    )
+    assertFalse(shouldShowJoinAction(hinted))
+    assertFalse(shouldShowAcknowledgeAction(hinted))
+    assertNull(detailActionLabel(hinted))
+    assertEquals(page, portalAnswerUrl(hinted))
+    assertNull(portalAnswerUrl(hinted.copy(communication = buildCommunication(needsJoin = true, needsAck = true))))
+    assertNull(portalAnswerUrl(detail.copy(portalDetailUrl = null, joinUrl = page)))
+  }
+
+  @Test
+  fun registerShortcutRequiresAnHttpsDetailOnATrustedHost() {
+    val hinted = buildDetail(content = "Confermare la partecipazione.")
+    val page = "https://WWW.ClasseViva.it:443/notice?id=3"
+    assertEquals(page, portalAnswerUrl(hinted.copy(portalDetailUrl = page)))
+    for (url in listOf(
+      "http://web.spaggiari.eu/notice",
+      "https://web.spaggiari.eu.other.test/notice",
+      "https://fakeclasseviva.it/notice",
+      "https://web.spaggiari.eu@other.test/notice",
+      "https://other.test@web.spaggiari.eu/notice",
+      "https://web.spaggiari.eu:8443/notice",
+      "https://web.spaggiari.eu/",
+      "https://web.spaggiari.eu/invalid path",
+      "javascript:alert(1)",
+      "//web.spaggiari.eu/notice",
+    )) {
+      assertNull(url, portalAnswerUrl(hinted.copy(portalDetailUrl = url)))
+    }
   }
 
   @Test

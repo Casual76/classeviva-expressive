@@ -18,6 +18,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -113,7 +114,11 @@ class AssistantActionExecutor @Inject constructor(
     is AssistantAction.MarkRead -> communications.markCommunicationRead(action.communicationId).fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
     is AssistantAction.Acknowledge -> {
       val detail = communications.getCommunicationDetail(action.pubId, action.evtCode).getOrElse { return ActionResult(ActionOutcome.FAILED, it.message) }
-      communications.acknowledgeCommunication(detail).fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
+      if (!detail.canSignFromList) {
+        ActionResult(ActionOutcome.FAILED, "Non risulta una firma in attesa. Controlla la circolare in Bacheca.")
+      } else {
+        communications.acknowledgeCommunication(detail).fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
+      }
     }
     is AssistantAction.AddCustomEvent -> {
       if (action.expectedAuthenticationEpoch != null) agenda.addScopedCustomEvent(action.event, action.expectedAuthenticationEpoch, action.expectedDataEpoch)
@@ -126,7 +131,11 @@ class AssistantActionExecutor @Inject constructor(
     }
     is AssistantAction.Join -> {
       val detail = communications.getCommunicationDetail(action.pubId, action.evtCode).getOrElse { return ActionResult(ActionOutcome.FAILED, it.message) }
-      communications.joinCommunication(detail).fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
+      if (!detail.communication.joinPending()) {
+        ActionResult(ActionOutcome.FAILED, "Non risulta un'adesione in attesa. Controlla la circolare in Bacheca.")
+      } else {
+        communications.joinCommunication(detail).fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
+      }
     }
     is AssistantAction.MarkGradeSeen -> {
       grades.markGradeSeen(action.gradeId)
