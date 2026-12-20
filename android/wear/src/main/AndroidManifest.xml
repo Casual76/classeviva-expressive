@@ -117,7 +117,8 @@
       android:taskAffinity=""
       android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-    <!-- R39: FluidTileAction. L'azione di bordo in R38 non accetta gli extra di MainActivity. -->
+    <!-- Il tasto «Apri» delle Tile disegnate prima della R39 punta qui. Restano sul quadrante finché il sistema non le
+         ridisegna: senza questi nomi il tasto non farebbe niente. Le Tile nuove usano FluidTileAction.deepLink. -->
     <activity-alias android:name=".MainActivitySchedule" android:targetActivity=".MainActivity" android:exported="true" />
     <activity-alias android:name=".MainActivityTasks" android:targetActivity=".MainActivity" android:exported="true" />
 

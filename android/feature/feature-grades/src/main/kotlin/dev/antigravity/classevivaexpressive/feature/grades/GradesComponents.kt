@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,7 +28,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -280,14 +288,32 @@ internal fun SubjectAveragesChart(subjects: List<SubjectRow>, onSubjectClick: (S
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Box(modifier = Modifier.padding(end = 16.dp, bottom = 8.dp)) {
+    val texts = remember(rows) { averageTexts(rows) }
+    val writtenAs: (Float) -> String = remember(texts) { { texts[it] ?: it.toDouble().format1() } }
+    // Per TalkBack il grafico dell'engine è una voce sola, con «Valore successivo» e «precedente»: qui la scelta resta
+    // sempre vuota, quindi darebbero solo la prima e l'ultima materia. Al suo posto una voce che tiene a mente una
+    // materia: le azioni la cambiano, il doppio tocco la apre. Non segna niente sul grafico.
+    var heard by rememberSaveable { mutableIntStateOf(0) }
+    val current = heard.coerceIn(rows.indices)
+    val name = rows[current].subject.asReadableSubject()
+    Box(
+      modifier = Modifier.padding(end = 16.dp, bottom = 8.dp).clearAndSetSemantics {
+        contentDescription = "Medie per materia"
+        stateDescription = "$name, media ${rows[current].average!!.format1()}, ${current + 1} di ${rows.size}"
+        role = Role.Button
+        onClick(label = "Aprire $name") { onSubjectClick(rows[current].subject); true }
+        customActions = buildList {
+          if (current > 0) add(CustomAccessibilityAction("Materia precedente") { heard = current - 1; true })
+          if (current < rows.lastIndex) add(CustomAccessibilityAction("Materia successiva") { heard = current + 1; true })
+        }
+      },
+    ) {
       FluidBarChart(
         groups = groups,
         series = listOf(FluidChartSeries("Media", MaterialTheme.colorScheme.primary)),
         horizontal = true,
         maxValue = 10f,
-        valueText = { it.toDouble().format1() },
-        contentDescription = "Medie per materia",
+        valueText = writtenAs,
         // Controllato e sempre vuoto: ogni tocco arriva qui come un indice e apre la materia, senza
         // lasciare una barra accesa dietro il pannello che si apre.
         selectedIndex = null,
@@ -297,6 +323,10 @@ internal fun SubjectAveragesChart(subjects: List<SubjectRow>, onSubjectClick: (S
     }
   }
 }
+
+/** Le medie come le scrive il resto dell'app. Il grafico lavora in `Float`, dove 7,45 è 7,4499998: da lì uscirebbe 7,4. */
+internal fun averageTexts(rows: List<SubjectRow>): Map<Float, String> =
+  rows.mapNotNull { it.average }.associate { it.toFloat() to it.format1() }
 
 // ─── Dettaglio materia ──────────────────────────────────────────────────────
 

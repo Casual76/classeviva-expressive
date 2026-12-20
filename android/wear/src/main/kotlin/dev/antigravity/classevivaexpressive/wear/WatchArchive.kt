@@ -103,7 +103,7 @@ internal class WatchArchive(
     prefs?.edit { putBoolean("received", true) }
   }
 
-  // R38 non sa annullare una singola consegna. L'elenco locale blocca anche i reinvii
+  // L'engine non sa annullare una singola consegna. L'elenco locale blocca anche i reinvii
   // dopo un riavvio, ma lascia passare una vera ricevuta tardiva sullo stesso ID.
   private val invalidated = MutableStateFlow(
     batch.read(InvalidatedFile)?.decodeToString()?.lineSequence()?.filter(String::isNotBlank)?.toSet().orEmpty(),

@@ -1,6 +1,5 @@
 package dev.antigravity.classevivaexpressive.wear
 
-import android.content.ComponentName
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
@@ -19,25 +18,23 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
-import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.*
-import androidx.wear.compose.material3.lazy.rememberTransformationSpec
-import androidx.wear.compose.material3.lazy.transformedHeight
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.wear.components.FluidWearPill
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
 
-// R39: FluidWearDimens — spazio per il bordo tondo e per centrare l'ultima riga.
+// Le righe dell'orologio di Classeviva, sopra la lista di `engine-wear`: testi interi, senza parole spezzate.
+
 internal val watchDiameter @Composable get() = LocalConfiguration.current.screenWidthDp.dp
 
+/** Lo spazio che porta l'ultima riga al centro del disco. */
 @Composable
 internal fun ListEnd() = Spacer(Modifier.height(watchDiameter * .28f))
 
-// R39: FluidWearList — finché la testata è visibile l'anello sostituisce l'indicatore.
-// La R38 tiene lo stato privato. Copriamo la sola pista, senza cambiare la misura della lista.
+// Finché la testata è visibile l'anello sostituisce l'indicatore: si copre la sola pista, senza cambiare la misura della
+// lista. Con `listState` l'anello dell'engine sparirebbe a ogni scorrimento, qui resta fermo.
 internal fun Modifier.roundEdges(hasRing: Boolean = false, clearClock: Boolean = false) = drawWithCache {
   val band = size.height * .13f
   val topBand = maxOf(band, (if (clearClock) 28.dp else 24.dp).toPx() * fontScale)
@@ -54,7 +51,7 @@ internal fun Modifier.roundEdges(hasRing: Boolean = false, clearClock: Boolean =
   }
 }
 
-// R39: FluidWearListRow — stringe le righe periferiche senza ridurre il testo della riga centrale.
+// Stringe le righe periferiche senza ridurre il testo della riga centrale.
 private fun Modifier.roundRow(scope: TransformingLazyColumnItemScope) = graphicsLayer {
   val progress = with(scope) { scrollProgress }
   if (progress.isSpecified) {
@@ -63,7 +60,7 @@ private fun Modifier.roundRow(scope: TransformingLazyColumnItemScope) = graphics
     val height = bottom - top
     val margin = minOf(top - .05f, 1f - bottom)
     if (height < .58f) {
-      // R38 applica già una dissolvenza. Attenua ancora solo la parte che esce dal disco.
+      // La lista applica già una dissolvenza. Attenua ancora solo la parte che esce dal disco.
       alpha = (1f + margin * 3f).coerceIn(.45f, 1f)
       scaleX = .76f + .24f * (margin / .20f).coerceIn(0f, 1f)
       scaleY = scaleX
@@ -71,26 +68,7 @@ private fun Modifier.roundRow(scope: TransformingLazyColumnItemScope) = graphics
   }
 }
 
-// R39: FluidWearList(initialAnchorItemIndex) — stessa trasformazione dell'engine, solo per l'orario.
-@Composable
-internal fun PositionedList(count: Int, first: Int, row: @Composable TransformingLazyColumnItemScope.(Int) -> Unit) {
-  val state = rememberTransformingLazyColumnState(initialAnchorItemIndex = first)
-  val spec = rememberTransformationSpec()
-  ScreenScaffold(scrollState = state, modifier = Modifier.background(MaterialTheme.colorScheme.background).roundEdges()) { padding ->
-    TransformingLazyColumn(state = state, contentPadding = padding) {
-      items(count) { index ->
-        Box(Modifier.transformedHeight(this, spec).graphicsLayer {
-          with(spec) { applyContainerTransformation(scrollProgress) }
-        }) {
-          Box(Modifier.graphicsLayer { with(spec) { applyContentTransformation(scrollProgress) } }) { row(index) }
-        }
-      }
-      item { ListEnd() }
-    }
-  }
-}
-
-// R39: FluidWearListRow — testo su più righe e spazio flessibile per orari e voti.
+// FluidWearListRow ha titolo e sottotitolo. Qui servono contenuti liberi (orari, voti, ricevute) e testi senza tagli.
 @Composable
 internal fun TransformingLazyColumnItemScope.SchoolRow(
   modifier: Modifier = Modifier,
@@ -109,33 +87,47 @@ internal fun TransformingLazyColumnItemScope.SchoolRow(
   )
 }
 
-// R39: FluidWearToggleRow — lo SwitchButton di Wear espone ruolo, stato e tocco su tutta la riga.
+/**
+ * Una preferenza dell'orologio: tutta la riga è un interruttore, anche per TalkBack.
+ *
+ * È lo `SwitchButton` di Wear e non `FluidWearToggleRow`: quella scrive l'etichetta in `titleMedium`, senza modo di
+ * cambiarla, e sul disco da 192 dp spezza «Aggiornamenti» a metà parola già col testo normale (`PreferenceRowTest`).
+ */
 @Composable
-internal fun TransformingLazyColumnItemScope.GradesSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-  SwitchButton(
-    checked = checked,
-    onCheckedChange = onChange,
-    modifier = Modifier.roundRow(this).fillMaxWidth().heightIn(min = FluidWearDimens.MinTouchTarget)
-      .semantics(mergeDescendants = true) { role = Role.Switch },
-    contentPadding = PaddingValues(horizontal = FluidWearDimens.TimePillPaddingHorizontal, vertical = FluidWearDimens.TransportGap),
-  ) {
-    Text("Mostra i voti sull’orologio", style = MaterialTheme.typography.bodySmall, maxLines = Int.MAX_VALUE)
-  }
-}
+internal fun TransformingLazyColumnItemScope.PreferenceRow(
+  label: String,
+  checked: Boolean,
+  onChange: (Boolean) -> Unit,
+  detail: String? = null,
+) = SwitchButton(
+  checked = checked,
+  onCheckedChange = onChange,
+  modifier = Modifier.roundRow(this).fillMaxWidth().heightIn(min = FluidWearDimens.MinTouchTarget)
+    .semantics(mergeDescendants = true) { role = Role.Switch },
+  contentPadding = PaddingValues(horizontal = FluidWearDimens.TimePillPaddingHorizontal, vertical = FluidWearDimens.TransportGap),
+  secondaryLabel = detail?.let { text -> { PreferenceText(text) } },
+) { PreferenceText(label) }
 
-// R39: FluidWearPill — il minimo precede l'altezza interna di 44 dp.
+@Composable
+private fun PreferenceText(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, maxLines = Int.MAX_VALUE)
+
+@Composable
+internal fun TransformingLazyColumnItemScope.GradesSwitch(checked: Boolean, onChange: (Boolean) -> Unit) =
+  PreferenceRow("Mostra i voti sull’orologio", checked, onChange)
+
+// La pillola dell'engine, sbiadita solo quando arriva sotto l'ora.
 @Composable
 internal fun TransformingLazyColumnItemScope.ListPill(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
   FluidWearPill(
     onClick, modifier = Modifier.graphicsLayer {
       val progress = scrollProgress
       if (progress.isSpecified) alpha = (progress.topOffsetFraction / .15f).coerceIn(.45f, 1f)
-    }.heightIn(min = FluidWearDimens.MinTouchTarget),
+    },
     label = label, grip = FluidPressGrip.YieldsToScroll, icon = icon,
   )
 }
 
-// R39: FluidWearListRow — tessera tonale. Le parole lunghe usano lo spazio della riga.
+// FluidWearToneTile è quadrata e nei toni del telefono. Questa si allarga per orari e voti, nel colore della sezione.
 @Composable
 internal fun TonalTile(tint: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
   Box(
@@ -143,14 +135,4 @@ internal fun TonalTile(tint: Color, modifier: Modifier = Modifier, content: @Com
       .clip(MaterialTheme.shapes.extraSmall).background(tint.copy(alpha = .18f)),
     contentAlignment = Alignment.Center,
   ) { content() }
-}
-
-// R39: FluidTileAction — in R38 il tasto accetta solo un ComponentName. Gli alias puntano alla stessa attività.
-internal fun tileTarget(activity: ComponentName, route: WearRoute) =
-  ComponentName(activity.packageName, activity.className + if (route == WearRoute.Schedule) "Schedule" else "Tasks")
-
-internal fun tileRoute(component: ComponentName?): WearRoute? = when (component?.className) {
-  MainActivity::class.java.name + "Schedule" -> WearRoute.Schedule
-  MainActivity::class.java.name + "Tasks" -> WearRoute.Tasks
-  else -> null
 }

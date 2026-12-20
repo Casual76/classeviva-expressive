@@ -323,8 +323,14 @@ class WearScreenshotsTest {
     shot("home-assenze", index = 6)
     shot("home-aggiorna", index = 8)
     shot("home-impostazioni", index = 9)
-    installer.autoUpdate = false
+    val updatesSwitch = hasText("Aggiornamenti automatici") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+    shot("home-automatici", index = 11)
+    compose.onNode(updatesSwitch).assertIsDisplayed().assertIsOn().assertHeightIsAtLeast(48.dp).performClick()
+    compose.waitForIdle()
+    check(!installer.autoUpdate)
     shot("home-manuale", index = 11)
+    compose.onNode(updatesSwitch).assertIsOff()
+    shot("home-automatici-130", scale = 1.3f, index = 11)
     installer.autoUpdate = true
     shot("orario-ora", WearRoute.Schedule, index = 3)
     shot("compiti-fatti", WearRoute.Tasks, index = 4)

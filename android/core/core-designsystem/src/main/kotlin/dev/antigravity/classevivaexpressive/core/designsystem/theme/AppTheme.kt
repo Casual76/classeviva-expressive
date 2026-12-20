@@ -16,6 +16,7 @@ import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
 import dev.antigravity.fluidengine.storage.EngineLocalAppearance
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidChartLocale
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.theme.AccentPoles
 import dev.antigravity.fluidengine.ui.theme.AccentPreset
@@ -25,6 +26,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode as AppA
 import dev.antigravity.classevivaexpressive.core.domain.model.ThemeMode as AppThemeMode
 import dev.antigravity.fluidengine.foundation.AccentMode as EngineAccentMode
 import dev.antigravity.fluidengine.foundation.ThemeMode as EngineThemeMode
+import java.util.Locale
 
 /**
  * L'ametista di ClasseViva, nelle due versioni che le servono.
@@ -107,6 +109,8 @@ fun ClassevivaExpressiveTheme(
     CompositionLocalProvider(
       LocalSubjectPalette provides subjects,
       LocalFluidLanguage provides FluidLanguage.Italian,
+      // I grafici hanno una lingua loro (numeri, e dalla R39 le parole per TalkBack): senza, seguono il telefono.
+      LocalFluidChartLocale provides Locale.ITALY,
       LocalSharedAppearanceLayer provides sharedAppearance,
       content = content,
     )

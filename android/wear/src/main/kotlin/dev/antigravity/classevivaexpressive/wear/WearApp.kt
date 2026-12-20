@@ -204,10 +204,10 @@ private fun SchoolApp(
       update = updateLine,
       onUpdate = { installer?.confirmOrRetry() },
       autoUpdate = if (installer != null) autoUpdate else null,
-      onAutoUpdate = {
+      onAutoUpdate = { enabled ->
         installer?.let { updates ->
-          autoUpdate = !autoUpdate
-          updates.autoUpdate = autoUpdate
+          autoUpdate = enabled
+          updates.autoUpdate = enabled
           // Il telefono lo legge dal saluto: glielo si dice subito.
           scope.launch { updates.announce() }
         }
@@ -299,22 +299,22 @@ private fun FluidWearListScope.updateItem(update: WatchUpdateLine?, onUpdate: ()
 }
 
 /** Gli aggiornamenti dell'app mandati dal telefono da soli: acceso di serie. Spento, l'orologio accetta solo quelli chiesti. */
-private fun FluidWearListScope.autoUpdateItem(enabled: Boolean?, onToggle: () -> Unit) {
+private fun FluidWearListScope.autoUpdateItem(enabled: Boolean?, onChange: (Boolean) -> Unit) {
   enabled ?: return
   item {
-    FluidWearListRow(
-      title = "Aggiornamenti automatici",
-      subtitle = if (enabled) "Attivi: arrivano dal telefono" else "Spenti: solo quelli chiesti dal telefono",
-      onClick = onToggle,
-      leading = { IconTile(Icons.Rounded.SystemUpdate, highlighted = enabled) },
+    PreferenceRow(
+      label = "Aggiornamenti automatici",
+      checked = enabled,
+      onChange = onChange,
+      detail = if (enabled) "Arrivano dal telefono" else "Solo quelli chiesti dal telefono",
     )
   }
 }
 
 /** La tessera da 40 dp di una riga con un'icona nell'accento. */
 @Composable
-private fun IconTile(icon: ImageVector, highlighted: Boolean = true) {
-  val tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+private fun IconTile(icon: ImageVector) {
+  val tint = MaterialTheme.colorScheme.primary
   Box(
     Modifier.fillMaxSize().background(tint.copy(alpha = 0.18f)),
     contentAlignment = Alignment.Center,
@@ -373,7 +373,7 @@ private fun HomeScreen(
   update: WatchUpdateLine?,
   onUpdate: () -> Unit,
   autoUpdate: Boolean?,
-  onAutoUpdate: () -> Unit,
+  onAutoUpdate: (Boolean) -> Unit,
 ) {
   val empty = snapshot.signedOut || (snapshot.isEmpty && snapshot.updatedAtMillis == null)
   val stale = snapshot.staleSchedule(nowMillis)

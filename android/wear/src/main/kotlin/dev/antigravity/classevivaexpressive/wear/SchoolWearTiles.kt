@@ -44,7 +44,7 @@ abstract class SchoolStatusTileService(
   override suspend fun MaterialScope.tileResponse(requestParams: RequestBuilders.TileRequest): TileBuilders.Tile {
     val content = schoolContent()
     val colors = fluidTileColors(ClassevivaWearBrand)
-    // Il disco R38 è per orari e date. Senza un valore mostriamo la frase a tutta larghezza.
+    // Il disco è per orari e date. Senza un valore mostriamo la frase a tutta larghezza.
     val layout = if (content.value.isNotEmpty()) fluidTile(content, colors) else {
       val action = requireNotNull(content.action)
       val message = requireNotNull(content.detail)
@@ -72,7 +72,7 @@ abstract class SchoolStatusTileService(
 
   private suspend fun schoolContent(): FluidTileContent {
     val activity = ComponentName(this, MainActivity::class.java)
-    val action = FluidTileAction(label = OpenLabel, launch = tileTarget(activity, route), id = "$key-open")
+    val action = FluidTileAction(label = OpenLabel, launch = activity, id = "$key-open", deepLink = route.uri)
     val now = System.currentTimeMillis()
     val snapshot = withContext(Dispatchers.IO) {
       val archive = WatchBridge(this@SchoolStatusTileService).archiveForSurface()

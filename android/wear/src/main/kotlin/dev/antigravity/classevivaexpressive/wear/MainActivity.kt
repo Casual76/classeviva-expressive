@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.wear
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -17,6 +18,7 @@ import dev.antigravity.classevivaexpressive.wear.delivery.watch.WatchInstallerHo
 import dev.antigravity.fluidengine.wear.ambient.LocalFluidWearAmbient
 import dev.antigravity.fluidengine.wear.ambient.rememberFluidAmbientState
 import dev.antigravity.fluidengine.wear.theme.FluidWearTheme
+import dev.antigravity.fluidengine.wear.tiles.FluidTileAction
 import kotlinx.coroutines.launch
 
 /**
@@ -103,7 +105,18 @@ class MainActivity : ComponentActivity() {
     private const val RequestNotifications = 0x5746
 
     fun routeOf(intent: Intent?): WearRoute =
-      WearRoute.parse(intent?.getStringExtra(ExtraRoute)) ?: WearRoute.parse(intent?.dataString)
-        ?: tileRoute(intent?.component) ?: WearRoute.Home
+      WearRoute.parse(intent?.getStringExtra(ExtraRoute))
+        // Il tasto «Apri» delle Tile: la sezione la scrive l'engine nel suo extra.
+        ?: WearRoute.parse(intent?.getStringExtra(FluidTileAction.DeepLinkExtra))
+        ?: WearRoute.parse(intent?.dataString)
+        ?: oldTileRoute(intent?.component)
+        ?: WearRoute.Home
+
+    /** I due nomi a cui puntano le Tile disegnate prima della R39 (vedi il manifest). */
+    private fun oldTileRoute(component: ComponentName?): WearRoute? = when (component?.className) {
+      MainActivity::class.java.name + "Schedule" -> WearRoute.Schedule
+      MainActivity::class.java.name + "Tasks" -> WearRoute.Tasks
+      else -> null
+    }
   }
 }

@@ -163,17 +163,32 @@ class SchoolWearTilesTest {
     assertTrue(alarm.scheduledAlarms.none { it.triggerAtMs == next })
   }
 
-  @Suppress("DEPRECATION")
   private fun checkRoutes(walk: Walk, edge: WearRoute, body: WearRoute = edge) {
-    val main = MainActivity::class.java.name
-    assertTrue("lanci: ${walk.launches}", walk.launches.all { it.packageName == app.packageName })
-    val target = walk.launches.single { it.className != main }
-    val alias = ComponentName(app.packageName, requireNotNull(target.className))
-    val info = app.packageManager.getActivityInfo(alias, 0)
-    assertTrue(info.exported)
-    assertEquals(main, info.targetActivity)
-    assertEquals(edge, MainActivity.routeOf(Intent().setComponent(alias)))
-    assertEquals(body.uri, walk.launches.single { it.className == main }.route)
+    val main = ComponentName(app, MainActivity::class.java)
+    assertTrue("lanci: ${walk.launches}", walk.launches.all { it.packageName == app.packageName && it.className == main.className })
+    @Suppress("DEPRECATION")
+    assertTrue("le Tile partono dal sistema", app.packageManager.getActivityInfo(main, 0).exported)
+    // Gli extra di ProtoLayout, come arrivano a MainActivity. Il tasto «Apri» si riconosce dal suo id, non dagli extra.
+    val (button, rest) = walk.launches.partition { it.id.endsWith("-open") }
+    fun opened(launch: Launch): WearRoute {
+      val intent = Intent().setComponent(main)
+      launch.extras.forEach { (name, value) -> intent.putExtra(name, value) }
+      return MainActivity.routeOf(intent)
+    }
+    assertEquals("il tasto «Apri»: ${walk.launches}", edge, opened(button.single()))
+    assertEquals("il resto della Tile: ${walk.launches}", body, opened(rest.single()))
+  }
+
+  /** Le Tile disegnate prima della R39 restano sul quadrante finché il sistema non le ridisegna. */
+  @Test fun `il tasto Apri delle Tile gia sul quadrante funziona anche dopo l'aggiornamento`() {
+    mapOf("Schedule" to WearRoute.Schedule, "Tasks" to WearRoute.Tasks).forEach { (suffix, route) ->
+      val old = ComponentName(app.packageName, MainActivity::class.java.name + suffix)
+      @Suppress("DEPRECATION")
+      val info = app.packageManager.getActivityInfo(old, 0)
+      assertTrue(info.exported)
+      assertEquals(MainActivity::class.java.name, info.targetActivity)
+      assertEquals(route, MainActivity.routeOf(Intent().setComponent(old)))
+    }
   }
 
   @Test fun statiVuotiSenzaTrattino() {
@@ -265,7 +280,9 @@ class SchoolWearTilesTest {
     return Walk().also { it.visit(root) }
   }
 
-  private data class Launch(val packageName: String?, val className: String?, val route: String?)
+  private data class Launch(val packageName: String?, val className: String?, val id: String, val extras: Map<String, String>) {
+    val route get() = extras[MainActivity.ExtraRoute]
+  }
 
   private class Walk {
     val descriptions = ArrayList<String>()
@@ -289,8 +306,8 @@ class SchoolWearTilesTest {
       m?.semantics?.contentDescription?.value?.let { descriptions += it }
       val action = m?.clickable?.onClick as? ActionBuilders.LaunchAction ?: return
       val activity = action.androidActivity ?: return
-      val route = (activity.keyToExtraMapping[MainActivity.ExtraRoute] as? ActionBuilders.AndroidStringExtra)?.value
-      launches += Launch(activity.packageName, activity.className, route)
+      val extras = activity.keyToExtraMapping.mapValues { (it.value as ActionBuilders.AndroidStringExtra).value }
+      launches += Launch(activity.packageName, activity.className, m.clickable?.id.orEmpty(), extras)
     }
   }
 

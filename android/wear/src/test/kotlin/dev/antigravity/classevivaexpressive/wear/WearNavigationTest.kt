@@ -262,6 +262,17 @@ class WearNavigationTest {
   }
 
   @Test
+  fun `anche l'ultima lezione arriva al centro del disco`() {
+    localTime(15, 24)
+    schedule()
+    open(WearRoute.Schedule)
+    val last = compose.onNode(hasStateDescription("Lezione in corso")).assert(hasText("Ora7"))
+    assertEquals(227f / 2, last.getUnclippedBoundsInRoot().run { (top + bottom).value / 2 }, 8f)
+    swipeUp()
+    assertEquals(227f / 2, last.getUnclippedBoundsInRoot().run { (top + bottom).value / 2 }, 8f)
+  }
+
+  @Test
   fun `nell'ora buca Orario mostra la prossima lezione`() {
     localTime(9, 24)
     schedule(5)

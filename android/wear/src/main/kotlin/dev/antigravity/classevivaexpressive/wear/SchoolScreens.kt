@@ -25,6 +25,7 @@ import dev.antigravity.classevivaexpressive.core.domain.wear.WearTaskKind
 import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
 import dev.antigravity.fluidengine.wear.components.FluidWearList
 import dev.antigravity.fluidengine.wear.components.noticeItem
+import dev.antigravity.fluidengine.wear.components.rememberFluidWearListState
 import dev.antigravity.fluidengine.wear.components.staleItem
 import dev.antigravity.fluidengine.wear.glass.FluidGlassCapsule
 import dev.antigravity.fluidengine.wear.glass.FluidWearGlass
@@ -56,11 +57,13 @@ internal fun ScheduleScreen(snapshot: SchoolWearSnapshot, now: Long, onRefresh: 
     }
     return
   }
-  PositionedList(lessons.size + 1, first = WearStateMapper.scheduleStart(snapshot)) { index ->
-    if (index == 0) {
-      SectionTitle(day?.dayLabel ?: "Orario", accent)
-    } else {
-      val entry = lessons[index - 1]
+  // La prima riga è la lezione in corso, o la prossima: la lista parte da lì, senza animazione.
+  FluidWearList(
+    title = null, modifier = Modifier.roundEdges(),
+    state = rememberFluidWearListState(WearStateMapper.scheduleStart(snapshot)),
+  ) {
+    item { SectionTitle(day?.dayLabel ?: "Orario", accent) }
+    items(lessons) { entry ->
       val tint = if (entry.live) accent else colors.onSurfaceVariant
       SchoolRow(Modifier.semantics(mergeDescendants = true) {
         if (entry.live) {
@@ -85,6 +88,7 @@ internal fun ScheduleScreen(snapshot: SchoolWearSnapshot, now: Long, onRefresh: 
         }
       }
     }
+    item { ListEnd() }
   }
 }
 
