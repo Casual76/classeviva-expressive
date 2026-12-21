@@ -1,9 +1,9 @@
 # Stato Migrazione Fluid Engine 4.0 (R35) — Classeviva Expressive
 
-> Aggiornato: 2026-12-20 · Branch: `t3/fluid-engine-r35-migration` · Perimetro: solo `android/`
+> Aggiornato: 2026-12-21 · Branch: `t3/fluid-engine-r35-migration` · Perimetro: solo `android/`
 
 ## Riepilogo Rapido
-- **Submodule `android/engine`:** aggiornato alla R39 **`d5aacc8`** (tag `v4.0.0-r39`; prima R38 `2f13ea06`, R36 `9ef28de4`, partito da R35 `5616b73c2`) — 2026-12-20
+- **Submodule `android/engine`:** aggiornato alla R39.1 **`034738700`** (tag `v4.0.0-r39.1`; prima R39 `d5aacc8`, R38 `2f13ea06`, R36 `9ef28de4`, partito da R35 `5616b73c2`) — 2026-12-21
 - **Piano approvato:** [`android/PIANO.md`](PIANO.md) con tutte le decisioni A1–A5 di Alessio ✅
 - **Fase 0:** **COMPLETATA e APPROVATA** (`841/841` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi, review Opus 5.5 + re-check/sign-off GPT-6.2 Sol `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
 - **Fase 1:** **COMPLETATA e APPROVATA** (`855/855` unit test verdi su 17 moduli, `:app:assembleDebug` + `:app:compileDebugAndroidTestKotlin` verdi, Salto Estetico R35 completo su app/core/settings + tutti i 6 moduli feature, review & sign-off indipendente Claude Opus 5.5 `APPROVATA`, `OUTSIDE_ANDROID=0`, `SECRET_HITS=0`) ✅
@@ -34,6 +34,12 @@
   - **Invii e azioni.** Il gesto «Firma» richiede una firma ancora aperta, verificata nella lettura aggiornata. Una risposta già data si modifica esplicitamente dal dettaglio. Le parole e i link non abilitano l'invio nativo. Il dettaglio conserva studente e anno, e l'indicatore di invio sopravvive alla rotazione. Home e Aria tengono conto delle richieste effettive e delle risposte locali.
   - **Verifica** (`cv-bacheca-19-final`, `cv-bacheca-19-app-rerun`): 1.743 test verdi sui 20 moduli di Classeviva dopo aver rilanciato i 208 test di `app` (al primo giro era fallito un test del proxy CIE), `:app:assembleDebug` riuscito e `:app:lintDebug` senza errori. Otto test Room su SQLite con Robolectric, compresa la migrazione da schema 15 con dati di prova preesistenti. Il task globale include anche i test interni dell'engine R38: `engine-feedback` non compila senza la diagnostica opzionale (CV-14), `engine-ui` ha esaurito la memoria in `ComposerTracesTest`. Nessun cambio del pin.
   - **Da provare su un dispositivo vero:** una circolare con adesione e una con firma (sì, no, cambio di risposta). ClasseViva restituisce `replJoin=false` anche senza risposta: non si può distinguere con certezza un rifiuto ignorato dal server da uno registrato. Nessun invio al registro reale durante i test.
+
+- **Engine R39.1 (2026-12-21, `034738700`, tag `v4.0.0-r39.1`)**, adottata in locale (sostituisce la R39 prima di qualunque firma o push):
+  - **Correzioni dell'engine:** ritorno del vetro sulle schede ferme dopo scorrimento pesante (`PS-04` su `FluidTabPages`/`FluidPageHost`), rimozione del modello del telefono dallo `User-Agent` verso il server Account Pampa (`E-209`) e `MG-35` (PampAI). Zero rotture API/ABI e nessuna modifica al codice dell'app.
+  - **Audit trappole test R39.1:** verificato sull'intero codice — nessuna asserzione di riservatezza usa `.toString()` su `Message.Assistant`/`AiStatusStep`/`ChatDelta.Raw`, nessun mock di `AiAssistHost`, nessun `ProfileVerifier.get()`.
+  - **Verifica** (`cv-r39-1-full-verify`): **1.755/1.755** unit test verdi sui 20 moduli (`0` fail/err/skip), `:app:compileDebugAndroidTestKotlin` e `:core:core-database:compileDebugAndroidTestKotlin` verdi, APK debug e release R8 riusciti per telefono (`48,8 MB`, 12/12 `.so` 16 KB) e orologio (`5,9 MB`, 2/2 `.so` 16 KB), `lintDebug` `0` errori e `lintVitalRelease` verdi su `:app` e `:wear`, `checkWearSyncRuntime` PASS. `OUTSIDE_ANDROID=0`, `ENGINE_DIRTY=0`.
+  - **Da guardare su dispositivo vero:** oltre ai controlli visivi della R39, verificare `PS-04` (scorrere forte in una scheda, passare a una ferma e verificare che il vetro torni subito senza toccarla).
 
 - **Engine R39 (2026-12-20, `d5aacc8`)**, adottata in locale:
   - **Telefono.** Nessuna rottura di compilazione: l'unica della R39 (`ChatDelta.Thinking` in un `when` senza `else`) qui non c'è. Due cambi di comportamento dei grafici, trovati dalla revisione e corretti. (1) Ogni grafico ora è una sola tappa di TalkBack con «Valore successivo» e «precedente»: nelle medie per materia, dove la scelta resta sempre vuota, si raggiungevano solo la prima e l'ultima. Ora il grafico è una voce che tiene a mente una materia («Matematica, media 7,5, 1 di 9»): «Materia successiva» e «precedente» la cambiano, il doppio tocco la apre. In più la barra scrive la stessa media del resto dell'app: 7,45 diventava 7,4 (`SubjectAveragesChartTest`). (2) Le parole nuove dei grafici seguivano la lingua del telefono: `LocalFluidChartLocale` è fissata sull'italiano (`ChartLanguageTest`).
