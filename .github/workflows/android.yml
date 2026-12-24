@@ -1,0 +1,106 @@
+name: Prove Android
+
+# Le prove, il lint e la build girano da soli su ogni pull request. Prima partivano solo a mano.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Le prove leggono testi e date in italiano, e una ha «» nel nome della classe.
+  LC_ALL: C.UTF-8
+
+jobs:
+  prove:
+    name: Prove dei moduli dell'app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      # I moduli si leggono da settings.gradle: uno nuovo entra da sé. Le prove dell'engine stanno nel suo repository.
+      - name: Prove
+        run: |
+          mapfile -t tasks < <(grep -oP '^include "\K:[^"]+' settings.gradle | grep -v '^:macrobenchmark$' | sed 's/$/:testDebugUnitTest/')
+          test "${#tasks[@]}" -ge 20
+          ./gradlew --continue "${tasks[@]}"
+      - name: Conto delle prove
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import pathlib, xml.etree.ElementTree as ET
+          total = bad = 0
+          for report in pathlib.Path('.').glob('**/build/test-results/testDebugUnitTest/*.xml'):
+              suite = ET.parse(report).getroot()
+              total += int(suite.get('tests'))
+              for case in suite.iter('testcase'):
+                  if case.find('failure') is not None or case.find('error') is not None:
+                      bad += 1
+                      print(f"- **{case.get('classname')}** {case.get('name')}")
+          print(f"\n{total} prove, {bad} fallite")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: resoconti-prove
+          path: android/**/build/reports/tests/
+          retention-days: 7
+
+  build:
+    name: APK di prova e lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: ./gradlew :app:assembleDebug :wear:assembleDebug :app:compileDebugAndroidTestKotlin
+      - name: Lint
+        run: ./gradlew --continue :app:lintDebug :wear:lintDebug
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: resoconti-lint
+          path: android/**/build/reports/lint-results-*
+          retention-days: 7
+
+  gateway:
+    name: Prove del gateway
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend/gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install '.[test]'
+      - run: python -m pytest -q
