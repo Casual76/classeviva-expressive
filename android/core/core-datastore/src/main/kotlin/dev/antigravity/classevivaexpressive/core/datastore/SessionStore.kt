@@ -76,6 +76,11 @@ interface SecureSessionPersistence {
   fun recoverBeforeRead(): Boolean = true
   /** Commit one snapshot and removal of old keys in the same durable storage transaction. */
   fun commit(snapshot: String?): Boolean
+  /**
+   * Butta un archivio che non si apre piu', con le sue chiavi, per ripartire da uno vuoto. Vero solo se dopo l'archivio e'
+   * davvero vuoto e leggibile. Lo chiama solo [SessionStore.startOver].
+   */
+  fun discard(): Boolean = false
 }
 
 /** Generic on purpose: raw serialization/crypto errors can contain pieces of a secret payload. */
@@ -112,6 +117,22 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     if (!publication.storageUnavailable) return@mutateBlocking true
     if (!persistence.recoverBeforeRead()) return@mutateBlocking false
     loadInitialSnapshot()
+  }
+
+  /**
+   * L'uscita dal vicolo cieco: l'archivio dell'accesso non si apre piu' e la persona ha scelto di ricominciare.
+   *
+   * Prima lo riprova un'ultima volta, nello stesso istante in cui lo butterebbe: se si apre, l'accesso torna e non si
+   * cancella niente ([Boolean] falso). Altrimenti lo butta, esce e fa [cleanup], perche' i dati scritti a mano non dicono
+   * di chi sono e il prossimo accesso potrebbe essere di un altro studente. Se non si riesce a buttarlo resta tutto com'era.
+   */
+  suspend fun startOver(cleanup: suspend () -> Unit): Boolean = accountGuard.mutate {
+    if (!publication.storageUnavailable) return@mutate false
+    if (persistence.recoverBeforeRead() && loadInitialSnapshot()) return@mutate false
+    if (!persistence.discard()) throw SecureSessionStorageException()
+    publish(null, forceInvalidation = true)
+    cleanup()
+    true
   }
 
   private fun loadInitialSnapshot(): Boolean = try {

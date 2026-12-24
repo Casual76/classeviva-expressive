@@ -6,7 +6,12 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.StudentAvata
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbientSurface
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonSizing
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainer
+import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassId
 import dev.antigravity.fluidengine.ui.fluid.fluidReadingWidth
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.isSpecified
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
@@ -585,6 +591,8 @@ fun MainApp(
                       isRetrying = uiState.isAuthenticating,
                       error = uiState.authError,
                       onRetry = viewModel::retryStorageRestore,
+                      canStartOver = viewModel.canStartOver.collectAsStateWithLifecycle().value,
+                      onStartOver = viewModel::startOver,
                     )
                     MainAppGate.Login -> LoginScreen(
                       isLoading = uiState.isAuthenticating,
@@ -788,7 +796,28 @@ internal fun StorageUnavailableScreen(
   isRetrying: Boolean,
   error: String?,
   onRetry: () -> Unit,
+  canStartOver: Boolean = false,
+  onStartOver: () -> Unit = {},
 ) {
+  var confirmStartOver by rememberSaveable { mutableStateOf(false) }
+  if (confirmStartOver) {
+    FluidAlert(
+      onDismissRequest = { confirmStartOver = false },
+      title = "Ricominciare da capo?",
+      message = StartOverMessage,
+      actions = listOf(
+        FluidAlertAction("Annulla", { confirmStartOver = false }),
+        FluidAlertAction(
+          "Cancella e ricomincia",
+          {
+            confirmStartOver = false
+            onStartOver()
+          },
+          FluidAlertAction.Emphasis.Destructive,
+        ),
+      ),
+    )
+  }
   val systemBars = WindowInsets.systemBars.asPaddingValues()
   FluidAmbientSurface(ambient = FeatureIdentity.Overview.ambient()) {
     LazyColumn(
@@ -822,14 +851,45 @@ internal fun StorageUnavailableScreen(
         }
       }
       item {
-        FluidButton(
-          text = "Riprova",
-          onClick = onRetry,
-          modifier = Modifier.testTag("storage_unavailable_retry"),
-          style = FluidButtonStyle.Filled,
+        StorageUnavailableActions(
+          isRetrying = isRetrying,
+          canStartOver = canStartOver,
+          onRetry = onRetry,
+          onStartOver = { confirmStartOver = true },
+        )
+      }
+    }
+  }
+}
+
+/**
+ * «Riprova» e, dopo un tentativo fallito, «Ricomincia», che nasce dal vetro di «Riprova» e ci rientra. Il posto per tutti e
+ * due c'e' gia' prima: la pagina sta al centro, e se crescesse «Riprova» si sposterebbe sotto il dito.
+ */
+@Composable
+private fun StorageUnavailableActions(isRetrying: Boolean, canStartOver: Boolean, onRetry: () -> Unit, onStartOver: () -> Unit) {
+  val glass = rememberFluidGlassNamespace()
+  FluidGlassContainer(modifier = Modifier.fillMaxWidth()) {
+    Column(
+      modifier = Modifier.fillMaxWidth().heightIn(min = FluidMetrics.TouchTarget * 2 + FluidMetrics.GlassSpacing),
+      verticalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing),
+    ) {
+      LoginPrimaryButton(
+        label = "Riprova",
+        pendingLabel = "Riprovo…",
+        busy = isRetrying,
+        enabled = true,
+        onClick = onRetry,
+        modifier = Modifier.fluidGlassId("retry", glass).testTag("storage_unavailable_retry"),
+      )
+      if (canStartOver) {
+        FluidGlassButton(
+          text = "Ricomincia",
+          onClick = onStartOver,
+          modifier = Modifier.fluidGlassId("start-over", glass).fillMaxWidth().testTag("storage_unavailable_start_over"),
           enabled = !isRetrying,
-          loading = isRetrying,
-          fillWidth = true,
+          sizing = FluidButtonSizing.Flexible,
+          maxLines = 1,
         )
       }
     }
@@ -952,6 +1012,12 @@ private val LoginMaxWidth = 480.dp
 internal const val StorageUnavailableTitle = "Non riesco ad aprire l’accesso"
 internal const val StorageUnavailableDetail =
   "I tuoi dati salvati sono al sicuro e non sono stati toccati. Riprova: di solito basta un momento."
+
+/** Che cosa si perde ricominciando, detto prima. */
+internal const val StartOverMessage =
+  "Il telefono non riesce più ad aprire l’accesso salvato. Ricominciando si cancellano da questo dispositivo l’orario " +
+    "personalizzato, gli eventi che hai aggiunto e i punteggi. Poi rifai l’accesso, e voti, compiti e circolari tornano dal " +
+    "registro. Se hai un backup, potrai importarlo."
 
 /**
  * The app shell: screen content edge to edge, with a floating tab bar over it.

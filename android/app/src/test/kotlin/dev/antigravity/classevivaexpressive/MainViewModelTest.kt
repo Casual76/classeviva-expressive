@@ -563,6 +563,52 @@ class MainViewModelTest {
   }
 
   @Test
+  fun startingOverIsOfferedOnlyAfterAFailedRetryAndLeadsToTheLogin() = runTest {
+    val auth = FakeAuthRepository(initialSession = null)
+    auth.authenticationState.value = AuthenticationState(rest = RestAuthenticationState.STORAGE_UNAVAILABLE)
+    auth.startOverAction = { auth.authenticationState.value = AuthenticationState(rest = RestAuthenticationState.SIGNED_OUT); true }
+    val viewModel = mainViewModel(auth)
+    testScheduler.advanceUntilIdle()
+
+    // Non ancora offerto: chiederlo lo stesso non cancella niente.
+    assertEquals(false, viewModel.canStartOver.value)
+    viewModel.startOver()
+    testScheduler.advanceUntilIdle()
+    assertEquals(0, auth.startOverCount)
+
+    viewModel.retryStorageRestore()
+    testScheduler.advanceUntilIdle()
+    assertEquals(true, viewModel.canStartOver.value)
+    viewModel.startOver()
+    viewModel.startOver()
+    testScheduler.advanceUntilIdle()
+
+    assertEquals(1, auth.startOverCount)
+    assertEquals(false, viewModel.canStartOver.value)
+    val state = viewModel.uiState.filter { !it.isLoading && !it.isAuthenticating }.first()
+    assertEquals(MainAppGate.Login, resolveMainAppGate(state))
+    assertEquals(null, state.authError)
+  }
+
+  @Test
+  fun whenStartingOverFailsThePageStaysAndSaysIt() = runTest {
+    val auth = FakeAuthRepository(initialSession = null)
+    auth.authenticationState.value = AuthenticationState(rest = RestAuthenticationState.STORAGE_UNAVAILABLE)
+    auth.startOverAction = { throw java.io.IOException("dettaglio-riservato") }
+    val viewModel = mainViewModel(auth)
+    testScheduler.advanceUntilIdle()
+    viewModel.retryStorageRestore()
+    testScheduler.advanceUntilIdle()
+    viewModel.startOver()
+    testScheduler.advanceUntilIdle()
+
+    val state = viewModel.uiState.filter { !it.isLoading && !it.isAuthenticating }.first()
+    assertEquals(MainAppGate.StorageUnavailable, resolveMainAppGate(state))
+    assertEquals("Non sono riuscito a ricominciare. Riavvia il telefono e riprova.", state.authError)
+    assertEquals(true, viewModel.canStartOver.value)
+  }
+
+  @Test
   fun resolveMainAppGate_routesStorageUnavailableAwayFromLogin() {
     assertEquals(MainAppGate.Loading, resolveMainAppGate(MainUiState(isLoading = true)))
     assertEquals(
@@ -1275,6 +1321,12 @@ private class FakeAuthRepository(
   override suspend fun logout() {
     logoutCount++
     logoutAction?.invoke()
+  }
+  var startOverCount = 0
+  var startOverAction: (suspend () -> Boolean)? = null
+  override suspend fun startOver(): Boolean {
+    startOverCount++
+    return startOverAction?.invoke() ?: false
   }
 }
 

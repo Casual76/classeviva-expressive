@@ -1064,6 +1064,11 @@ interface AuthRepository {
   ): Result<UserSession> =
     Result.failure(UnsupportedOperationException("Accesso CIE non disponibile."))
   suspend fun logout()
+  /**
+   * Butta l'accesso salvato che non si apre piu' e i dati scritti a mano su questo dispositivo, per poter rifare l'accesso.
+   * Se nel frattempo l'archivio e' tornato leggibile non cancella niente e l'accesso torna. Vero se ha cancellato.
+   */
+  suspend fun startOver(): Boolean = throw UnsupportedOperationException("Non disponibile.")
 }
 
 interface DashboardRepository {

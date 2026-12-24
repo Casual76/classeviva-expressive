@@ -171,6 +171,16 @@ internal class VaultSessionPersistence(
     bridge.recoverBeforeRead()
   }
 
+  override fun discard(): Boolean = synchronized(lock) {
+    val section = sectionProvider()
+    // Prima la cassaforte, che prima del primo sblocco rifiuta (`VaultException.UserLocked`): in quel caso l'archivio non e'
+    // rotto, e' solo chiuso, e il vecchio file non si tocca.
+    val emptied = runCatching { runBlocking(Dispatchers.IO) { section.reset() } }.isSuccess
+    if (!emptied) return@synchronized false
+    legacy?.takeIf { it.exists() }?.clearAndDeleteBestEffort()
+    legacy?.exists() != true && runCatching { readEnvelopeLocked() }.let { it.isSuccess && it.getOrNull() == null }
+  }
+
   override fun commit(snapshot: String?): Boolean = synchronized(lock) {
     val committed = writeEnvelopeLocked(snapshot)
     if (!committed) return@synchronized false

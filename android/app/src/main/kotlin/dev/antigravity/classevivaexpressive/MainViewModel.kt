@@ -269,6 +269,10 @@ class MainViewModel private constructor(
   val pendingAuthConfirmation = _pendingAuthConfirmation.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
   private var activeCieEpoch: Long? = null
   private var storageRetryFailures = 0
+  private val _canStartOver = MutableStateFlow(false)
+
+  /** «Ricomincia» c'e' solo dopo un «Riprova» fallito: prima, di solito, basta riprovare. */
+  val canStartOver: StateFlow<Boolean> = _canStartOver.asStateFlow()
   private val authentication = authRepository.authenticationState
     .stateIn(viewModelScope, SharingStarted.Eagerly, AuthenticationState())
   private val canUseRest = combine(authRepository.session, authentication) { session, state ->
@@ -653,18 +657,46 @@ class MainViewModel private constructor(
         authRepository.restore()
         if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
           storageRetryFailures += 1
+          _canStartOver.value = true
           authError.value = storageUnavailableRetryMessage(storageRetryFailures)
         } else {
           storageRetryFailures = 0
+          _canStartOver.value = false
         }
       } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
       } catch (_: Exception) {
         if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
           storageRetryFailures += 1
+          _canStartOver.value = true
           authError.value = storageUnavailableRetryMessage(storageRetryFailures)
         }
       } finally {
+        isAuthenticating.value = false
+      }
+    }
+  }
+
+  /** «Ricomincia», gia' confermato: butta l'accesso che non si apre e i dati scritti a mano, e porta alla pagina d'accesso. */
+  fun startOver() {
+    if (!_canStartOver.value || authentication.value.rest != RestAuthenticationState.STORAGE_UNAVAILABLE) return
+    if (isRestoring.value || isLoggingOut.value || !isAuthenticating.compareAndSet(expect = false, update = true)) return
+    authError.value = null
+    viewModelScope.launch {
+      try {
+        authRepository.startOver()
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        // Se l'accesso vecchio c'e' ancora la pagina resta; se la pulizia si e' fermata a meta', si completa col nuovo accesso.
+        if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
+          authError.value = "Non sono riuscito a ricominciare. Riavvia il telefono e riprova."
+        }
+      } finally {
+        if (authRepository.authenticationState.first().rest != RestAuthenticationState.STORAGE_UNAVAILABLE) {
+          storageRetryFailures = 0
+          _canStartOver.value = false
+        }
         isAuthenticating.value = false
       }
     }

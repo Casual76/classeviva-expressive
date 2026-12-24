@@ -15,6 +15,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -189,6 +190,82 @@ class VaultSessionPersistenceTest {
       assertEquals(sampleSnapshot, store().readAuthSnapshot())
       assertFalse(legacy.present)
       assertEquals(sampleSnapshot, store().readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** La chiave del telefono e' persa per sempre: «Ricomincia» butta l'archivio, e poi si puo' rifare l'accesso. */
+  @Test fun startingOverLeavesAnEmptyArchiveThatWorksAgain() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-startover").toFile()
+    try {
+      val keystore = MemoryVaultKeystore()
+      fun store() = SessionStore(VaultSessionPersistence(newVault(tempDir, keystore).section("session", VaultAccess.Device())))
+      store().writeAuthSnapshot(sampleSnapshot)
+      keystore.wipe()
+
+      val broken = store()
+      assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, broken.authenticationState.value.rest)
+      var cleaned = 0
+      assertTrue(broken.startOver { cleaned++ })
+
+      assertEquals(1, cleaned)
+      assertEquals(RestAuthenticationState.SIGNED_OUT, broken.authenticationState.value.rest)
+      val other = sampleSnapshot.copy(session = sampleSnapshot.session!!.copy(studentId = "S2002", token = "new-token"))
+      broken.writeAuthSnapshot(other)
+      assertEquals(other, store().readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test fun startingOverDropsAnOldArchiveThatNoLongerOpens() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-startover-old").toFile()
+    try {
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot), throwOnRead = true)
+      val store = SessionStore(VaultSessionPersistence(newVault(tempDir).section("session", VaultAccess.Device()), legacy))
+      assertTrue(store.startOver {})
+      assertFalse(legacy.present)
+      assertEquals(RestAuthenticationState.SIGNED_OUT, store.authenticationState.value.rest)
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Se proprio in quell'istante l'archivio si riapre, l'accesso torna e non si cancella niente. */
+  @Test fun startingOverDeletesNothingWhenTheArchiveOpensAgain() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-startover-back").toFile()
+    try {
+      val flaky = FlakyKeystore(MemoryVaultKeystore())
+      fun store() = SessionStore(VaultSessionPersistence(newVault(tempDir, flaky).section("session", VaultAccess.Device())))
+      store().writeAuthSnapshot(sampleSnapshot)
+      flaky.failReads = true
+      val locked = store()
+      flaky.failReads = false
+
+      assertFalse(locked.startOver { throw AssertionError("non doveva pulire niente") })
+      assertEquals(sampleSnapshot, locked.readAuthSnapshot())
+      assertEquals(sampleSnapshot, store().readAuthSnapshot())
+      // E con un accesso che funziona non fa niente.
+      assertFalse(locked.startOver { throw AssertionError("non doveva pulire niente") })
+      assertEquals(sampleSnapshot, locked.readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Buttarlo non riesce: resta tutto com'era, dati scritti a mano compresi. */
+  @Test fun whenTheArchiveCannotBeDroppedNothingElseIsDeleted() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-startover-stuck").toFile()
+    try {
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot), throwOnRead = true, deleteSucceeds = false)
+      val store = SessionStore(VaultSessionPersistence(newVault(tempDir).section("session", VaultAccess.Device()), legacy))
+      val failure = runCatching { store.startOver { throw AssertionError("non doveva pulire niente") } }.exceptionOrNull()
+      assertTrue(failure is SecureSessionStorageException)
+      assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
+      legacy.throwOnRead = false
+      assertTrue(store.retryLoad())
+      assertEquals(sampleSnapshot, store.readAuthSnapshot())
     } finally {
       tempDir.deleteRecursively()
     }

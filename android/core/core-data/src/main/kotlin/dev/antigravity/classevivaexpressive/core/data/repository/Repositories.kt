@@ -231,6 +231,21 @@ class SchoolAuthRepository @Inject constructor(
     Result.failure(error)
   }
 
+  override suspend fun startOver(): Boolean = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+    val discarded = sessionStore.startOver {
+      externalDashboardInvalidators.notifySafely()
+      syncCoordinator.clearPortalSession()
+      var failure: Exception? = null
+      try { syncCoordinator.clearAccountDerivedState() } catch (error: Exception) { failure = error }
+      // Di chi era l'accesso non si sa: via le notifiche e i lavori programmati, non i file di uno studente preciso.
+      try { privateSessionDataCleaner.clear(null) }
+      catch (error: Exception) { if (failure == null) failure = error else failure?.addSuppressed(error) }
+      failure?.let { throw it }
+    }
+    syncCoordinator.attachSession(sessionStore.readCurrentSession())
+    discarded
+  }
+
   override suspend fun logout() {
     val requestedEpoch = sessionStore.captureAuthSnapshot().authenticationEpoch
     withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {

@@ -4,6 +4,9 @@ import dev.antigravity.classevivaexpressive.core.data.preview.PrivateSessionData
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.datastore.SecureSessionPersistence
+import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
+import dev.antigravity.classevivaexpressive.core.datastore.StoredCredentials
 import io.mockk.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -78,5 +81,45 @@ class SchoolAuthRepositoryLogoutTest {
     verify(exactly = 1) { sync.attachSession(null) }
     coVerify(exactly = 1) { sync.clearAccountDerivedState() }
     coVerify(exactly = 1) { cleaner.clear("student-1") }
+  }
+
+  /** Un archivio che non si apre piu', finche' non lo si butta. */
+  private class BrokenArchive(var opens: Boolean = false) : SecureSessionPersistence {
+    var discarded = 0
+    override fun readSnapshot(): String? = if (opens) null else throw IllegalStateException("rotto")
+    override fun readLegacySession(): String? = null
+    override fun readLegacyCredentials(): StoredCredentials? = null
+    override fun commit(snapshot: String?): Boolean = opens
+    override fun discard(): Boolean { discarded++; opens = true; return true }
+  }
+
+  @Test fun startingOverClearsWhatThePersonWroteBecauseNobodyKnowsWhoseItIs() = runTest {
+    val archive = BrokenArchive()
+    val store = SessionStore(archive)
+    val sync = mockk<SchoolSyncCoordinator>(relaxed = true)
+    val cleaner = mockk<PrivateSessionDataCleaner>(relaxed = true)
+    val repository = SchoolAuthRepository(store, sync, mockk(relaxed = true), cleaner)
+
+    assertEquals(true, repository.startOver())
+
+    assertEquals(1, archive.discarded)
+    assertNull(store.readCurrentSession())
+    coVerify(exactly = 1) { sync.clearAccountDerivedState() }
+    coVerify(exactly = 1) { cleaner.clear(null) }
+    verify(exactly = 1) { sync.attachSession(null) }
+  }
+
+  @Test fun startingOverTouchesNothingIfTheArchiveOpensAgain() = runTest {
+    val archive = BrokenArchive()
+    val store = SessionStore(archive)
+    archive.opens = true
+    val sync = mockk<SchoolSyncCoordinator>(relaxed = true)
+    val cleaner = mockk<PrivateSessionDataCleaner>(relaxed = true)
+
+    assertEquals(false, SchoolAuthRepository(store, sync, mockk(relaxed = true), cleaner).startOver())
+
+    assertEquals(0, archive.discarded)
+    coVerify(exactly = 0) { sync.clearAccountDerivedState() }
+    coVerify(exactly = 0) { cleaner.clear(any()) }
   }
 }
