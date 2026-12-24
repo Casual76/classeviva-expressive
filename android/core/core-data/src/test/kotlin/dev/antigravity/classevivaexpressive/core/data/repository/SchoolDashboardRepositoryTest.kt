@@ -97,11 +97,13 @@ class SchoolDashboardRepositoryTest {
     every { communications.observeByYear(any(), currentYear.id) } returns flowOf(listOf(
       notice,
       notice.copy(id = "declined", needsJoin = true, joinReply = "NO"),
-      notice.copy(id = "new", needsJoin = true, joinReply = null),
+      notice.copy(id = "open", needsJoin = true, joinReply = "PENDING"),
+      // Letta con la 7.17.1, che non salvava la risposta: non si sa, e chiederla di nuovo riaccenderebbe tutto l'anno.
+      notice.copy(id = "unknown", needsJoin = true, joinReply = null),
       notice.copy(id = "signature", needsAck = true),
     ))
     val open = repository().observeDashboard().first().openRequestCommunications
-    assertEquals(setOf("new", "signature"), open.map { it.id }.toSet())
+    assertEquals(setOf("open", "signature"), open.map { it.id }.toSet())
   }
 
   @Test

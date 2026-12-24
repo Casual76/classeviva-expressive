@@ -74,6 +74,48 @@ class TimetableTemplateTest {
     assertEquals(once.withOverridesApplied().withOverridesApplied(), twice)
   }
 
+  /** La 7.17.1 usava come chiave l'ora mostrata: spostare due volte la stessa lezione lasciava due correzioni in fila. */
+  @Test
+  fun aLessonMovedTwiceByThePublishedVersionIsShownOnceWhereItWasLastMoved() {
+    val inferred = slot(1, "08:00", "ARTE")
+    val other = slot(1, "11:00", "FISICA")
+    val first = inferred.copy(time = "09:00", confirmed = true)
+    val last = inferred.copy(time = "10:00", confirmed = true)
+    val overrides = mapOf("1:08:00" to first, "1:09:00" to last)
+
+    val applied = TimetableTemplate(slots = listOf(inferred, other), manualOverrides = overrides).withOverridesApplied()
+
+    assertEquals(listOf(last, other), applied.slots)
+    assertEquals(applied, applied.withOverridesApplied())
+    // Salvata a meta', con la lezione gia' alle 9, e su un secondo dispositivo ancora senza orario.
+    assertEquals(listOf(last, other), applied.copy(slots = listOf(first, other)).withOverridesApplied().slots)
+    assertEquals(listOf(last), applied.copy(slots = emptyList()).withOverridesApplied().slots)
+  }
+
+  @Test
+  fun twoLessonsThatSwapPlacesStayTwoLessons() {
+    val art = slot(1, "08:00", "ARTE")
+    val physics = slot(1, "09:00", "FISICA")
+    val template = TimetableTemplate(
+      slots = listOf(art, physics),
+      manualOverrides = mapOf("1:08:00" to art.copy(time = "09:00"), "1:09:00" to physics.copy(time = "08:00")),
+    )
+
+    val applied = template.withOverridesApplied()
+
+    assertEquals(listOf(physics.copy(time = "08:00"), art.copy(time = "09:00")), applied.slots)
+    assertEquals(applied, applied.withOverridesApplied())
+  }
+
+  @Test
+  fun anOldCorrectionOfAnotherSubjectNeverReplacesTheLessonMovedThere() {
+    val art = slot(1, "08:00", "ARTE")
+    val moved = art.copy(time = "09:00", confirmed = true)
+    val stale = slot(1, "10:00", "LATINO", confirmed = true)
+    val applied = TimetableTemplate(slots = listOf(art), manualOverrides = mapOf("1:08:00" to moved, "1:09:00" to stale)).withOverridesApplied()
+    assertEquals(moved, applied.slots.first())
+  }
+
   @Test
   fun manuallyAddedSlotIsAppendedAndKeptInDayTimeOrder() {
     val tuesday = slot(2, "08:00", "MATEMATICA")

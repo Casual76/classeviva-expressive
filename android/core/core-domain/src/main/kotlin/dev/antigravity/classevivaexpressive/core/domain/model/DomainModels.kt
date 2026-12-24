@@ -522,34 +522,53 @@ data class TimetableTemplate(
    * 1. sostituisce in-place gli slot inferiti il cui `slotFingerprint()` è una chiave di [manualOverrides];
    * 2. considera già applicata una correzione se uno slot è già identico al suo valore (slot spostato:
    *    chiave `"1:08:00"` → slot alle `"09:00"`), così la funzione resta idempotente;
-   * 3. appende le correzioni rimaste (secondo dispositivo con `slots` ancora vuoti, slot aggiunti a mano),
+   * 3. segue la seconda correzione di una lezione già spostata (chiavi della 7.17.1), invece di mostrarla due volte;
+   * 4. appende le correzioni rimaste (secondo dispositivo con `slots` ancora vuoti, slot aggiunti a mano),
    *    senza duplicati per uguaglianza o per fingerprint, e ordina per giorno e ora.
    */
   fun withOverridesApplied(): TimetableTemplate {
     if (manualOverrides.isEmpty()) return this
+    val inferred = slots.mapTo(HashSet()) { it.slotFingerprint() }
     val applied = HashSet<String>()
+
+    // La 7.17.1 salvava la seconda correzione di una lezione gia' spostata sotto l'ora mostrata: «8 -> 9» e poi «9 -> 10».
+    // E' la stessa lezione, che ora sta alle 10. Non se alle 9 ce n'e' davvero un'altra, o se la materia e' diversa.
+    fun lastMove(first: TemplateSlot): TemplateSlot {
+      var slot = first
+      val seen = HashSet<String>()
+      while (true) {
+        val key = slot.slotFingerprint()
+        val next = manualOverrides[key]
+        if (next == null || next.subject != slot.subject || key in inferred || !seen.add(key)) return slot
+        applied += key
+        slot = next
+      }
+    }
+
     val replaced = slots.map { slot ->
       val key = slot.slotFingerprint()
       val override = manualOverrides[key]
       if (override != null) {
         applied += key
-        override
+        lastMove(override)
       } else {
         slot
       }
     }
     val present = replaced.toHashSet()
     for ((key, override) in manualOverrides) {
-      if (override in present) applied += key
+      if (override in present || override in slots) applied += key
     }
     val result = ArrayList(replaced)
     val fingerprints = replaced.mapTo(HashSet()) { it.slotFingerprint() }
     for ((key, override) in manualOverrides) {
       if (key in applied) continue
-      val fingerprint = override.slotFingerprint()
-      if (override in present || fingerprint in fingerprints) continue
-      result += override
-      present += override
+      applied += key
+      val moved = lastMove(override)
+      val fingerprint = moved.slotFingerprint()
+      if (moved in present || fingerprint in fingerprints) continue
+      result += moved
+      present += moved
       fingerprints += fingerprint
     }
     return copy(slots = result.sortedWith(compareBy<TemplateSlot>({ it.dayOfWeek }, { it.time })))
@@ -654,6 +673,16 @@ fun Communication.signPending(): Boolean {
 fun Communication.joinPending(): Boolean {
   return needsJoin && joinReply != NoticeboardReply.YES && joinReply != NoticeboardReply.NO
 }
+
+/**
+ * Se la circolare aspetta **di sicuro** qualcosa: quello che finisce in Home e al polso senza che nessuno lo cerchi.
+ *
+ * Diverso da [joinPending] solo per una circolare gia' letta di cui non si sa la risposta. La 7.17.1 non le salvava: chi
+ * aggiorna si ritroverebbe in Home tutte le adesioni dell'anno, anche quelle gia' date. In Bacheca restano segnate, e
+ * aprirle basta per leggere la risposta vera.
+ */
+fun Communication.hasOpenRequest(): Boolean =
+  signPending() || (joinPending() && (!read || joinReply == NoticeboardReply.PENDING))
 
 /**
  * L'adesione salvata su ClasseViva ([serverJoined], `replJoin`) unita a quella nota all'app.

@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.wear
 
 import dev.antigravity.classevivaexpressive.core.data.repository.WearSchoolData
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
+import dev.antigravity.classevivaexpressive.core.domain.model.hasOpenRequest
 import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
 import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
@@ -479,7 +480,7 @@ object SchoolWearSnapshotMapper {
   // ---------------------------------------------------------------------------------------------
 
   fun requests(input: SchoolWearInput): FluidWearStatus {
-    val pending = input.communications.filter { it.signPending() || it.joinPending() }
+    val pending = input.communications.filter { it.hasOpenRequest() }
     val payload = WearNoticeboardPayload(
       unread = input.communications.count { !it.read } + input.notes.count { !it.read },
       signatures = pending.count { it.signPending() },

@@ -1,8 +1,7 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
 import dev.antigravity.classevivaexpressive.core.data.sync.toNoticeboardReply
-import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
-import dev.antigravity.classevivaexpressive.core.domain.model.signPending
+import dev.antigravity.classevivaexpressive.core.domain.model.hasOpenRequest
 import dev.antigravity.classevivaexpressive.core.domain.change.fieldChangesTo
 import dev.antigravity.classevivaexpressive.core.domain.change.meaningfulVersionChain
 
@@ -759,7 +758,7 @@ class SchoolDataRepository @Inject constructor(
       val unreadCommunications = school.communications.filter { !it.read }.sortedByDescending { it.date }
       // Lette ma con una firma o un'adesione ancora aperta su ClasseViva: restano nel «Da fare».
       val openRequestCommunications = school.communications
-        .filter { it.read && (it.signPending() || it.joinPending()) }
+        .filter { it.read && it.hasOpenRequest() }
         .sortedByDescending { it.date }
       val upcoming = upcomingOpenAgendaItems(academic.agenda, today.toString())
       val snapshot = DashboardSnapshot(
