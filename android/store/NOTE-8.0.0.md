@@ -1,0 +1,31 @@
+<!-- BOZZA. Non pubblicata. Il primo giorno esce solo il telefono: qui non si parla dell'orologio. -->
+# Classeviva Expressive 8.0.0
+
+L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versione che hai: accesso, orari personalizzati, eventi, obiettivi e punteggi restano.
+
+## Novità
+
+- **Aspetto nuovo.** Vetro, colori e movimenti rifatti in tutta l'app, anche su tablet. In Impostazioni scegli il colore, il nero assoluto e quanto è trasparente il vetro.
+- **Voti.** Il simulatore «E se…» ti dice come cambia la media. Ogni materia ha la sua scheda, con andamento e obiettivo.
+- **Compiti.** Li spunti quando li hai fatti.
+- **Agenda e Orario.** «Oggi» ti riporta alla settimana in corso.
+- **Bacheca.** Aderisci o rifiuti, firmi o rifiuti la firma direttamente dall'app, e la risposta data resta scritta. Puoi segnare più circolari come lette insieme.
+- **Assenze.** Una stima delle ore perse rispetto al limite del 25%.
+- **Allegati dentro l'app.** PDF, immagini e documenti Office si aprono senza passare da un'altra app.
+- **Account Pampa, se lo vuoi.** Eventi, obiettivi, orario e colori delle materie passano cifrati da un tuo dispositivo all'altro. Le password di ClasseViva non partono mai.
+- **Blocco dell'app** con impronta o PIN, se lo attivi.
+
+## Cambia
+
+- **Aria ora passa da PampAI.** L'assistente con la chiave personale non c'è più. Le conversazioni salvate restano sul telefono finché non le trasferisci in PampAI, da Impostazioni › Aria.
+- **I colloqui sono stati tolti.** Per prenotarli usa il sito o l'app ufficiale.
+
+## Corretto
+
+- Adesioni e firme in Bacheca arrivano davvero al registro.
+- Se l'archivio protetto dell'accesso non si apre, l'app riprova senza cancellare niente. Prima si potevano perdere orari personalizzati, eventi e punteggi.
+
+## Da sapere
+
+- Tornare alla 7.17.1 richiede di disinstallare l'app. Se vuoi una copia dei tuoi dati, esportala da Impostazioni › Dati e backup.
+- Nella scheda di una materia il tasto «Imposta obiettivo» può apparire vuoto, ma funziona. <!-- togliere se si corregge; che funzioni è da provare su un dispositivo -->
