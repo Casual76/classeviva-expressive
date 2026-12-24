@@ -1017,8 +1017,8 @@ internal const val StorageUnavailableDetail =
 /** Che cosa si perde ricominciando, detto prima. */
 internal const val StartOverMessage =
   "Il telefono non riesce più ad aprire l’accesso salvato. Ricominciando si cancellano da questo dispositivo l’orario " +
-    "personalizzato, gli eventi che hai aggiunto e i punteggi. Poi rifai l’accesso, e voti, compiti e circolari tornano dal " +
-    "registro. Se hai un backup, potrai importarlo."
+    "personalizzato, gli eventi che hai aggiunto e i punteggi. Per rientrare ti serviranno le credenziali di Classeviva o " +
+    "la CIE: voti, compiti e circolari tornano dal registro. Se hai un backup, potrai importarlo."
 
 /**
  * The app shell: screen content edge to edge, with a floating tab bar over it.

@@ -333,6 +333,32 @@ class VaultSessionPersistenceTest {
     }
   }
 
+  /** Il nuovo si scrive ma non si rilegge: il vecchio resta, e continua a valere anche alla prossima apertura. */
+  @Test fun theOldAccessGoesOnlyAfterTheNewOneIsReadBack() {
+    val tempDir = Files.createTempDirectory("cv-vault-readback").toFile()
+    try {
+      val flaky = FlakyKeystore(MemoryVaultKeystore())
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot))
+      flaky.failReads = true
+      val store = SessionStore(persistence(tempDir, flaky, legacy))
+      assertEquals(sampleSnapshot, store.readAuthSnapshot())
+      assertTrue(legacy.present)
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, flaky, legacy)).readAuthSnapshot())
+      assertTrue(legacy.present)
+      // Nemmeno un accesso nuovo toglie il vecchio se non si rilegge.
+      val renewed = sampleSnapshot.copy(session = sampleSnapshot.session!!.copy(token = "new-token"))
+      assertTrue(runCatching { store.writeAuthSnapshot(renewed) }.exceptionOrNull() is SecureSessionStorageException)
+      assertTrue(legacy.present)
+
+      flaky.failReads = false
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, flaky, legacy)).readAuthSnapshot())
+      assertFalse(legacy.present)
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, flaky)).readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
   /** Scheda scritta, valori no, e poi la chiave nuova si perde: la cassaforte non ha mai tenuto niente, vale il vecchio. */
   @Test fun aVaultThatNeverHeldAnythingDoesNotHideTheOldAccess() {
     val tempDir = Files.createTempDirectory("cv-vault-never").toFile()

@@ -207,8 +207,21 @@ internal class VaultSessionPersistence(
     val legacySnapshot = bridge.readSnapshot() ?: return null
     // Il telefono puo' essere pieno proprio adesso. L'accesso e' appena stato letto intero: si entra, il vecchio archivio
     // resta l'unica copia e il passaggio si riprova alla prossima apertura o al prossimo salvataggio.
-    if (writeEnvelopeLocked(legacySnapshot)) bridge.clearAndDeleteBestEffort()
+    if (writeEnvelopeLocked(legacySnapshot) && readsBackLocked(legacySnapshot)) bridge.clearAndDeleteBestEffort()
     return legacySnapshot
+  }
+
+  /**
+   * Se quello appena scritto si rilegge davvero dal disco. Il vecchio archivio si toglie solo dopo. Se non si rilegge, la
+   * cassaforte si svuota: dei valori illeggibili la farebbero valere al posto del vecchio archivio, che invece si apre.
+   */
+  private fun readsBackLocked(snapshot: String?): Boolean {
+    val same = runCatching {
+      sectionProvider().lock()
+      readEnvelopeLocked()?.takeIf { it.snapshot == snapshot } != null
+    }.getOrDefault(false)
+    if (!same) runCatching { runBlocking(Dispatchers.IO) { sectionProvider().reset() } }
+    return same
   }
 
   override fun readLegacySession(): String? = synchronized(lock) {
@@ -250,10 +263,10 @@ internal class VaultSessionPersistence(
   }
 
   override fun commit(snapshot: String?): Boolean = synchronized(lock) {
-    val committed = writeEnvelopeLocked(snapshot)
-    if (!committed) return@synchronized false
+    if (!writeEnvelopeLocked(snapshot)) return@synchronized false
     val bridge = legacy
     if (bridge != null && bridge.exists()) {
+      if (!readsBackLocked(snapshot)) return@synchronized false
       bridge.clearAndDeleteBestEffort()
     }
     true
@@ -269,6 +282,8 @@ internal fun createAndroidVaultSessionPersistence(context: Context): SecureSessi
   return VaultSessionPersistence(
     sectionProvider = { section },
     legacy = AndroidLegacyEncryptedPrefsBridge(appContext),
+    // L'engine non sa ancora dire «vuota e non si apre» da «ha dati e non si apre» (E-261): fino ad allora si guarda il file,
+    // solo qui. `AccessFromPublishedVersionTest` cade se cambia posto.
     valuesFile = { File(appContext.noBackupFilesDir, "fluid-vault/default/$VaultSessionSectionName/values.fv") },
     restarts = AndroidRestartWitness(appContext),
   )

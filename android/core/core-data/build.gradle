@@ -54,6 +54,7 @@ dependencies {
   testImplementation libs.retrofit.converter.gson
   testImplementation libs.junit4
   testImplementation libs.robolectric
+  testImplementation project(":engine-vault")
   testImplementation libs.mockk
   testImplementation libs.kotlinx.coroutines.test
 }
