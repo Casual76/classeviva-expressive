@@ -567,27 +567,21 @@ private fun GradeSimulator(
       modifier = Modifier.fillMaxWidth(),
     )
 
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      FluidGlassTabs(
-        options = listOf(false, true),
-        selected = halfWeight,
-        onSelect = { halfWeight = it },
-        size = FluidGlassTabsSize.Compact,
-        scrollable = false,
-        label = { half -> if (half) "Peso 50%" else "Peso 100%" },
-      )
-      Spacer(Modifier.weight(1f))
-      FluidButton(
-        text = "Aggiungi voto",
-        onClick = { queued = queued + current },
-        style = FluidButtonStyle.Tinted,
-        leading = { FluidIcon(FluidIcons.Add, contentDescription = null) },
-      )
-    }
+    // Uno sotto l'altro: in fila, nella finestra di un telefono, al tasto restava lo spazio di una lettera.
+    FluidGlassTabs(
+      options = listOf(false, true),
+      selected = halfWeight,
+      onSelect = { halfWeight = it },
+      size = FluidGlassTabsSize.Compact,
+      label = { half -> if (half) "Peso 50%" else "Peso 100%" },
+    )
+    FluidButton(
+      text = "Aggiungi voto",
+      onClick = { queued = queued + current },
+      style = FluidButtonStyle.Tinted,
+      fillWidth = true,
+      leading = { FluidIcon(FluidIcons.Add, contentDescription = null) },
+    )
 
     if (queued.isNotEmpty()) {
       FlowRow(
@@ -706,25 +700,27 @@ internal fun GoalContent(
       fontWeight = FontWeight.SemiBold,
     )
     FluidInputErrorPill(message = error, trigger = if (error != null) 1 else 0)
+    // «Salva» da solo, come nell'orario: in fila con gli altri due, su un telefono, si scriveva una sillaba per riga.
+    FluidDropletActionButton(
+      label = "Salva",
+      pendingLabel = "Salvataggio…",
+      errorLabel = "Riprova",
+      icon = FluidIcons.Save,
+      state = actionState,
+      style = FluidGlassButtonStyle.Prominent,
+      enabled = actionState != FluidActionState.Succeeded,
+      modifier = Modifier.fillMaxWidth(),
+      onClick = { onSave(value.toDouble()) },
+    )
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       if (hasGoal) {
         FluidButton(text = "Rimuovi", onClick = onClear, style = FluidButtonStyle.Plain, enabled = !working)
       }
       FluidButton(text = "Annulla", onClick = onDismiss, style = FluidButtonStyle.Plain, enabled = !working)
-      FluidDropletActionButton(
-        label = "Salva",
-        pendingLabel = "Salvataggio…",
-        errorLabel = "Riprova",
-        icon = FluidIcons.Save,
-        state = actionState,
-        style = FluidGlassButtonStyle.Prominent,
-        enabled = actionState != FluidActionState.Succeeded,
-        onClick = { onSave(value.toDouble()) },
-      )
     }
   }
 }
