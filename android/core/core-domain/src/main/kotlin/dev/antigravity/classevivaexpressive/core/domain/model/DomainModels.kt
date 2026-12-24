@@ -516,10 +516,8 @@ fun TimetableTemplate.overrideFingerprint(shown: TemplateSlot): String =
  */
 fun TimetableTemplate.newSlotFingerprint(added: TemplateSlot): String {
   val hour = added.slotFingerprint()
-  return if (hour !in manualOverrides) hour else generateSequence(1) { it + 1 }.map { "$hour$AddedHourMark$it" }.first { it !in manualOverrides }
+  return if (hour !in manualOverrides) hour else generateSequence(1) { it + 1 }.map { "$hour+$it" }.first { it !in manualOverrides }
 }
-
-private const val AddedHourMark = '+'
 
 @Serializable
 data class TimetableTemplate(
@@ -543,8 +541,9 @@ data class TimetableTemplate(
    * Applica le correzioni manuali (anche quelle arrivate via sync da un altro dispositivo):
    * 1. sostituisce in-place gli slot inferiti il cui `slotFingerprint()` è una chiave di [manualOverrides];
    * 2. considera già applicata una correzione se uno slot è già identico al suo valore;
-   * 3. appende le correzioni rimaste (secondo dispositivo con `slots` ancora vuoti, slot aggiunti a mano),
-   *    senza duplicati per uguaglianza o per fingerprint, e ordina per giorno e ora.
+   * 3. appende le correzioni rimaste (secondo dispositivo con `slots` ancora vuoti, slot aggiunti a mano) e ordina per
+   *    giorno e ora. Se a quell'ora si vede già la stessa materia è la stessa lezione, e non si ripete; una materia diversa
+   *    si vede accanto: due righe alla stessa ora si possono correggere, una sparita no.
    *
    * Una volta sola: gli slot già corretti hanno ore che possono essere la chiave di un'altra correzione, e applicarle di
    * nuovo sposterebbe la lezione sbagliata. Chi riceve un orario già applicato può richiamarla senza danni.
@@ -567,16 +566,9 @@ data class TimetableTemplate(
       if (override in present) applied += key
     }
     val result = ArrayList(replaced)
-    val fingerprints = replaced.mapTo(HashSet()) { it.slotFingerprint() }
+    val shown = replaced.mapTo(HashSet()) { it.slotFingerprint() to it.subject }
     for ((key, override) in manualOverrides) {
-      if (key in applied) continue
-      val fingerprint = override.slotFingerprint()
-      // Un'ora aggiunta al posto di una lezione spostata si vede anche se quella torna indietro: due righe alla stessa ora si
-      // possono correggere, una sparita no.
-      if (override in present || (fingerprint in fingerprints && AddedHourMark !in key)) continue
-      result += override
-      present += override
-      fingerprints += fingerprint
+      if (key !in applied && shown.add(override.slotFingerprint() to override.subject)) result += override
     }
     return copy(slots = result.sortedWith(compareBy<TemplateSlot>({ it.dayOfWeek }, { it.time })), overridesApplied = true)
   }

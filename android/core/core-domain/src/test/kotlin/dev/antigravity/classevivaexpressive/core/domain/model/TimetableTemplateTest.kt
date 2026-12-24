@@ -142,17 +142,22 @@ class TimetableTemplateTest {
     assertEquals(listOf(latin, art.copy(time = "09:00")), both.withOverridesApplied().slots)
     val back = both.copy(manualOverrides = both.manualOverrides - "1:08:00")
     assertEquals(setOf(latin, art), back.withOverridesApplied().slots.toSet())
+    // Lo stesso se il latino era alle 11 ed e' stato spostato li' dopo.
+    val late = moved.copy(manualOverrides = moved.manualOverrides + ("1:11:00" to latin))
+    assertEquals(setOf(latin, art), late.copy(manualOverrides = late.manualOverrides - "1:08:00").withOverridesApplied().slots.toSet())
   }
 
   /**
-   * Storie di correzioni a caso: spostamenti, conferme, scambi e ore aggiunte, come le salva la pagina Orario. La settimana
-   * mostrata deve essere quella che la persona ha lasciato, e rileggerla non deve cambiarla.
+   * Storie di correzioni a caso: spostamenti, conferme, scambi, ore aggiunte e «Ripristina», come le salvano la pagina
+   * Orario e l'assistente. La settimana mostrata deve essere quella che la persona ha lasciato, e rileggerla non deve
+   * cambiarla. La stessa materia due volte alla stessa ora conta per una.
    */
   @Test
   fun whateverThePersonDoesTheWeekIsTheOneTheyLeft() {
     val random = kotlin.random.Random(7)
     fun time(hour: Int) = "%02d:00".format(hour)
-    fun shown(slots: List<TemplateSlot>) = slots.sortedWith(compareBy({ it.time }, { it.room })).map { "${it.time} ${it.subject} ${it.room}" }
+    fun shown(slots: List<TemplateSlot>) = slots.sortedWith(compareBy({ it.time }, { it.subject }))
+      .distinctBy { it.time to it.subject }.map { "${it.time} ${it.subject}" }
     repeat(20_000) { story ->
       var room = 0
       val inferred = (8..13).shuffled(random).take(1 + random.nextInt(4)).sorted()
@@ -166,13 +171,21 @@ class TimetableTemplateTest {
       }
       repeat(1 + random.nextInt(4)) {
         val free = (8..14).map(::time).filter { hour -> week.none { it.time == hour } }
-        when (random.nextInt(6)) {
+        when (random.nextInt(7)) {
           0, 1, 2 -> if (free.isNotEmpty()) week.random(random).let { change(it, it.copy(time = free.random(random), confirmed = true)) }
           3 -> week.random(random).let { if (!it.confirmed) change(it, it.copy(confirmed = true)) }
           4 -> if (week.size > 1) {
             val (one, two) = week.shuffled(random)
             change(one, one.copy(time = two.time, confirmed = true))
             change(two, two.copy(time = one.time, confirmed = true))
+          }
+          5 -> TimetableTemplate(slots = inferred, manualOverrides = overrides).withOverridesApplied().slots.random(random).let { reset ->
+            val key = TimetableTemplate(slots = inferred, manualOverrides = overrides).overrideFingerprint(reset)
+            if (key in overrides) {
+              overrides = overrides - key
+              val original = inferred.firstOrNull { it.slotFingerprint() == key }
+              if (original != null) week[week.indexOf(reset)] = original else week -= reset
+            }
           }
           // Anche nell'ora lasciata libera da una lezione spostata.
           else -> free.randomOrNull(random)?.let { hour ->
@@ -205,8 +218,8 @@ class TimetableTemplateTest {
   }
 
   @Test
-  fun overrideCollidingWithExistingSlotFingerprintIsNotDuplicated() {
-    val existing = slot(1, "09:00", "STORIA")
+  fun aMovedLessonTheRegisterHasLearnedIsNotRepeatedButAnotherSubjectStays() {
+    val existing = slot(1, "09:00", "GEOGRAFIA")
     val moved = slot(1, "09:00", "GEOGRAFIA", confirmed = true)
     val template = TimetableTemplate(
       slots = listOf(existing),
@@ -215,7 +228,9 @@ class TimetableTemplateTest {
 
     val applied = template.withOverridesApplied()
 
-    assertEquals(1, applied.slots.size)
     assertEquals(listOf(existing), applied.slots)
+    // A quell'ora il registro ha un'altra materia: si vedono tutte e due.
+    val history = slot(1, "09:00", "STORIA")
+    assertEquals(setOf(history, moved), template.copy(slots = listOf(history)).withOverridesApplied().slots.toSet())
   }
 }

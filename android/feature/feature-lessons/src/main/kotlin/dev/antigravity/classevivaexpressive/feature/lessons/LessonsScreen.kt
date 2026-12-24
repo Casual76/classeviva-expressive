@@ -843,12 +843,13 @@ internal fun buildTimetableDaySections(
   )
 }
 
-/** Il blocco che contiene [slot] (per giorno e ora), o lo slot da solo se l'orario non lo ha piu'. */
+/** Il blocco che contiene [slot], o quello alla stessa ora se nel frattempo e' cambiato, o lo slot da solo se non c'e' piu'. */
 internal fun findBlockOf(slot: TemplateSlot, sections: List<TimetableDaySection>): SlotBlock {
   val fingerprint = slot.slotFingerprint()
-  return sections.asSequence()
-    .flatMap { it.blocks.asSequence() }
-    .firstOrNull { block -> block.allSlots.any { it.slotFingerprint() == fingerprint } }
+  val blocks = sections.flatMap { it.blocks }
+  // Prima lo slot toccato: alla stessa ora ce ne possono essere due.
+  return blocks.firstOrNull { slot in it.allSlots }
+    ?: blocks.firstOrNull { block -> block.allSlots.any { it.slotFingerprint() == fingerprint } }
     ?: SlotBlock(slot)
 }
 

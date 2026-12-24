@@ -169,6 +169,11 @@ class LessonsDayTimelineTest {
     assertEquals(merged, findBlockOf(secondHour, sections))
     val stray = slot("15:00")
     assertEquals(SlotBlock(stray), findBlockOf(stray, sections))
+
+    // Due righe alla stessa ora: si apre quella toccata, non la prima.
+    val other = secondHour.copy(subject = "LATINO")
+    val twoRows = listOf(TimetableDaySection(sections.first().day, listOf(SlotBlock(secondHour), SlotBlock(other))))
+    assertEquals(SlotBlock(other), findBlockOf(other, twoRows))
   }
 
   @Test
