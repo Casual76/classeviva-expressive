@@ -22,7 +22,9 @@ import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -295,6 +297,39 @@ class AppBackupRepositoryTest {
     assertEquals(0, summary.gradeHistory)
     assertTrue(summary.settingsImported)
     assertTrue(summary.gradeSchoolYears.isEmpty())
+  }
+
+  @Test
+  fun aBackupOfThePublishedVersionStillImportsEvenIfItNamesTheMeetings() = runTest {
+    // Le impostazioni come le esporta la 7.17.1 (`encodeDefaults`): l'elenco delle funzioni c'e' sempre, colloqui compresi.
+    stubEmptyStores()
+    val settings = slot<AppSettings>()
+    coEvery { settingsStore.writeSettings(capture(settings)) } returns Unit
+
+    repository().importBackup(
+      """
+      {
+        "version": 3,
+        "settings": {
+          "themeMode": "DARK",
+          "networkConfig": {
+            "featureModes": { "GRADES": "DIRECT_PORTAL", "MEETINGS": "DIRECT_REST", "NOTES": "DIRECT_REST" },
+            "gatewayBaseUrl": "https://gateway.example/"
+          }
+        }
+      }
+      """.trimIndent(),
+    ).getOrThrow()
+
+    val network = settings.captured.networkConfig
+    assertEquals("https://gateway.example/", network.gatewayBaseUrl)
+    assertEquals(
+      mapOf(
+        RegistroFeature.GRADES to FeatureCapabilityMode.DIRECT_PORTAL,
+        RegistroFeature.NOTES to FeatureCapabilityMode.DIRECT_REST,
+      ),
+      network.featureModes,
+    )
   }
 
   @Test

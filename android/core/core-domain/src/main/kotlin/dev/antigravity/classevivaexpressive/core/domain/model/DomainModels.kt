@@ -973,6 +973,7 @@ data class StudentScoreComparison(
 
 @Serializable
 data class NetworkConfig(
+  @Serializable(with = FeatureModesSerializer::class)
   val featureModes: Map<RegistroFeature, FeatureCapabilityMode> = RegistroFeature.entries.associateWith {
     FeatureCapabilityMode.DIRECT_REST
   },
