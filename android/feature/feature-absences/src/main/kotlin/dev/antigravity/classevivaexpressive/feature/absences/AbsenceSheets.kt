@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PaintedChips
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
@@ -86,12 +87,14 @@ internal fun JustificationSheetContent(
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       JustificationReasonPresets.forEach { preset ->
-        FluidChip(
-          label = preset,
-          selected = reason == preset,
-          onClick = { updateReason(if (reason == preset) "" else preset) },
-          enabled = !isSubmitting,
-        )
+        PaintedChips {
+          FluidChip(
+            label = preset,
+            selected = reason == preset,
+            onClick = { updateReason(if (reason == preset) "" else preset) },
+            enabled = !isSubmitting,
+          )
+        }
       }
     }
     FluidTextField(

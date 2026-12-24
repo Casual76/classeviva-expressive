@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.lessons
 
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PaintedChips
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.content.Intent
@@ -859,11 +860,13 @@ private fun ProfessorDetailBody(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         prof.subjects.forEach { subject ->
-          FluidChip(
-            label = subject.asReadableSubject(),
-            selected = false,
-            onClick = { onOpenSubject(SubjectKeys.keyOf(subject) ?: subject) },
-          )
+          PaintedChips {
+            FluidChip(
+              label = subject.asReadableSubject(),
+              selected = false,
+              onClick = { onOpenSubject(SubjectKeys.keyOf(subject) ?: subject) },
+            )
+          }
         }
       }
     }

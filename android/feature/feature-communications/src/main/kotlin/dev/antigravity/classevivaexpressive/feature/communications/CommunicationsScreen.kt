@@ -7,6 +7,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PaintedChips
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
 import android.content.Context
 import android.content.Intent
@@ -1463,22 +1464,24 @@ private fun CommunicationQuickActions(
       }
     }
     val added = agenda as? AgendaShortcutState.Added
-    FluidChip(
-      label = when {
-        agenda == AgendaShortcutState.Saving -> "Aggiungo…"
-        added != null -> "In agenda · ${agendaDateLabel(added.date)}"
-        else -> "Aggiungi all'agenda"
-      },
-      selected = added != null,
-      onClick = onAddToAgenda,
-      enabled = agenda != AgendaShortcutState.Saving,
-      leading = {
-        FluidIcon(
-          if (added != null) FluidIcons.CheckCircle else FluidIcons.Event,
-          contentDescription = null,
-        )
-      },
-    )
+    PaintedChips {
+      FluidChip(
+        label = when {
+          agenda == AgendaShortcutState.Saving -> "Aggiungo…"
+          added != null -> "In agenda · ${agendaDateLabel(added.date)}"
+          else -> "Aggiungi all'agenda"
+        },
+        selected = added != null,
+        onClick = onAddToAgenda,
+        enabled = agenda != AgendaShortcutState.Saving,
+        leading = {
+          FluidIcon(
+            if (added != null) FluidIcons.CheckCircle else FluidIcons.Event,
+            contentDescription = null,
+          )
+        },
+      )
+    }
   }
 }
 

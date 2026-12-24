@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeBand
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeCard
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradePill
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PaintedChips
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeBand
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeVividColors
@@ -456,31 +457,44 @@ private fun CategoryCapsule(category: CategoryAverage) {
 /**
  * L'obiettivo come una cosa che si legge e si tocca: «Obiettivo 7,5» col suo stato, o «Imposta
  * obiettivo». Era un ingranaggio senza parole in cima alla scheda, che nessuno associava a un voto.
+ *
+ * Senza obiettivo e' un tasto pieno come «Simula voto» subito sotto: il chip di vetro nel foglio restava vuoto
+ * ([PaintedChips]).
  */
 @Composable
 private fun GoalRow(goal: SubjectGoalHint?, onSetGoal: () -> Unit) {
+  if (goal == null) {
+    FluidButton(
+      text = "Imposta obiettivo",
+      onClick = onSetGoal,
+      style = FluidButtonStyle.Tinted,
+      fillWidth = true,
+      leading = { FluidIcon(FluidIcons.Star, contentDescription = null) },
+    )
+    return
+  }
   Row(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    FluidChip(
-      label = goal?.let { "Obiettivo ${it.target.format1()}" } ?: "Imposta obiettivo",
-      selected = goal != null,
-      onClick = onSetGoal,
-      leading = { FluidIcon(FluidIcons.Star, contentDescription = null, size = 16.dp) },
-    )
-    if (goal != null) {
-      Text(
-        text = goal.label,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f),
+    PaintedChips {
+      FluidChip(
+        label = "Obiettivo ${goal.target.format1()}",
+        selected = true,
+        onClick = onSetGoal,
+        leading = { FluidIcon(FluidIcons.Star, contentDescription = null, size = 16.dp) },
       )
     }
+    Text(
+      text = goal.label,
+      style = MaterialTheme.typography.bodyMedium,
+      fontWeight = FontWeight.SemiBold,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
   }
 }
 
@@ -582,12 +596,14 @@ private fun GradeSimulator(
         itemVerticalAlignment = Alignment.CenterVertically,
       ) {
         queued.forEachIndexed { index, hypothetical ->
-          FluidChip(
-            label = hypothetical.label,
-            selected = true,
-            onClick = { queued = queued.filterIndexed { i, _ -> i != index } },
-            leading = { FluidIcon(FluidIcons.Close, contentDescription = "Togli", size = 14.dp) },
-          )
+          PaintedChips {
+            FluidChip(
+              label = hypothetical.label,
+              selected = true,
+              onClick = { queued = queued.filterIndexed { i, _ -> i != index } },
+              leading = { FluidIcon(FluidIcons.Close, contentDescription = "Togli", size = 14.dp) },
+            )
+          }
         }
         FluidButton(text = "Azzera", onClick = { queued = emptyList() }, style = FluidButtonStyle.Plain)
       }

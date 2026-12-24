@@ -2118,7 +2118,7 @@ private fun AuthenticatedApp(
             onLogout = onLogout,
             additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian + WatchDeliveryLicensesItalian,
             notifyCenter = notifyCenter,
-            onOpenWatch = { navController.navigate(WatchAppDestination.Name) },
+            onOpenWatch = { navController.navigate(WatchAppDestination.Name) }.takeIf { WatchAppDestination.InSettings },
             onBack = navController::navigateUp,
             update = update,
             currentVersion = BuildConfig.VERSION_NAME,

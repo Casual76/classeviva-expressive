@@ -103,4 +103,10 @@ object PhoneWatchNotifications : WatchDeliveryNotifier {
 object WatchAppDestination {
   const val Name: String = "settings/watch"
   const val DeepLink: String = "classevivaexpressive://open/settings/watch"
+
+  /**
+   * Se la voce sta nelle Impostazioni. No finche' l'app per l'orologio non esce: la pagina prometterebbe un invio dal
+   * telefono che non c'e'. La pagina resta raggiungibile dalle sue notifiche.
+   */
+  const val InSettings: Boolean = false
 }
