@@ -6,6 +6,10 @@ import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthentication
 import dev.antigravity.fluidengine.vault.FluidVault
 import java.io.File
 import java.lang.reflect.Modifier
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -147,6 +151,23 @@ class AccessFromPublishedVersionTest {
     }
     assertFalse("il passaggio si finisce alla prima apertura", oldFile.exists())
     assertTrue(movedMark.exists())
+  }
+
+  /** App, widget e lavoro in sottofondo che aprono l'accesso nello stesso istante, al primo avvio dopo l'aggiornamento. */
+  @Test fun openedByManyAtOnceItMovesOnce() {
+    repeat(20) { round ->
+      newProcess()
+      vault.deleteRecursively()
+      movedMark.delete()
+      putOldFileBack()
+      val start = CyclicBarrier(4)
+      val pool = Executors.newFixedThreadPool(4)
+      val stores = List(4) { pool.submit(Callable { start.await(); open() }) }.map { it.get(30, TimeUnit.SECONDS) }
+      pool.shutdown()
+      stores.forEach(::assertAccess)
+      newProcess()
+      assertEquals("giro $round", "990001", open().readCurrentSession()?.studentId)
+    }
   }
 
   /** Guasto vero e telefono riavviato: solo adesso si puo' ricominciare, e dopo si rientra davvero. */

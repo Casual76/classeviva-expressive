@@ -147,7 +147,8 @@ internal class VaultSessionPersistence(
   private val restarts: RestartWitness = RestartWitness.Never,
 ) : SecureSessionPersistence {
 
-  private val lock = Any()
+  /** Uno per processo, non per istanza: due archivi aperti insieme sugli stessi file si svuoterebbero la cassaforte a vicenda. */
+  private val lock get() = ProcessLock
   private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
 
   private fun readEnvelopeLocked(): VaultSessionEnvelope? {
@@ -272,6 +273,10 @@ internal class VaultSessionPersistence(
     if (legacyCounts()) return@synchronized moveIntoVaultLocked(snapshot)
     // Qui la cassaforte tiene gia' l'accesso buono: se la scrittura non riesce resta quello, e non si svuota mai.
     writeEnvelopeLocked(snapshot).also { written -> if (written && legacy?.exists() == true) legacy.clearAndDeleteBestEffort() }
+  }
+
+  private companion object {
+    val ProcessLock = Any()
   }
 }
 
