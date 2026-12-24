@@ -138,6 +138,8 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     if (!publication.storageUnavailable) return@mutate false
     if (persistence.recoverBeforeRead() && loadInitialSnapshot()) return@mutate false
     if (!canStartOver() || !persistence.discard()) throw SecureSessionStorageException()
+    // Un guasto dopo questo momento e' un guasto nuovo, e prima di cancellare di nuovo servira' un altro riavvio.
+    persistence.onOpening(true)
     publish(null, forceInvalidation = true)
     cleanup()
     true

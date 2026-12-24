@@ -112,7 +112,7 @@ internal class FileRestartWitness(private val dir: () -> File, private val resta
   private fun firstFailure(): File? = dir().listFiles { file -> file.name.startsWith(FirstFailurePrefix) }?.firstOrNull()
 
   override fun failed() {
-    if (firstFailure() == null) runCatching { File(dir(), "$FirstFailurePrefix${restarts() ?: UnknownCount}").createNewFile() }
+    if (firstFailure() == null) runCatching { File(dir(), "$FirstFailurePrefix${restarts() ?: "unknown"}").createNewFile() }
   }
 
   override fun recovered() {
@@ -121,13 +121,12 @@ internal class FileRestartWitness(private val dir: () -> File, private val resta
 
   override fun restartedSinceFirstFailure(): Boolean {
     val then = firstFailure()?.name?.removePrefix(FirstFailurePrefix) ?: return false
-    // Un telefono che non conta i riavvii non deve chiudere fuori nessuno.
-    return then == UnknownCount || then != restarts()?.toString()
+    // Un conto che non si legge vale come un riavvio: un telefono che non li conta non deve chiudere fuori nessuno.
+    return then != restarts()?.toString()
   }
 
   private companion object {
     const val FirstFailurePrefix = "access-closed-since-restart-"
-    const val UnknownCount = "unknown"
   }
 }
 
@@ -214,8 +213,11 @@ internal class VaultSessionPersistence(
 
   /** Scrive nella cassaforte al posto del vecchio archivio, che se ne va solo se il nuovo si rilegge. */
   private fun moveIntoVaultLocked(snapshot: String?): Boolean {
+    // I resti di un passaggio interrotto, che non si aprono, impedirebbero di riprovarlo.
+    if (valuesFile().exists() && runCatching { readEnvelopeLocked() }.isFailure) resetVaultLocked()
     if (!writeEnvelopeLocked(snapshot)) return false
     if (!readsBackLocked(snapshot)) {
+      // Il passaggio e' fallito, e chi chiama lo dira': un accesso nuovo non deve comparire da solo alla prossima apertura.
       resetVaultLocked()
       return false
     }
@@ -226,15 +228,13 @@ internal class VaultSessionPersistence(
   override fun readSnapshot(): String? = synchronized(lock) {
     val existing = vaultEnvelopeLocked()
     if (existing != null) {
-      // Chiusa fra la scrittura e la cancellazione: il passaggio si finisce adesso.
-      if (legacyCounts() && readsBackLocked(existing.snapshot)) retireLegacyLocked()
+      // Chiusa fra la scrittura e la cancellazione: la cassaforte si e' appena riaperta, e il passaggio si finisce adesso.
+      if (legacyCounts()) retireLegacyLocked()
       return@synchronized existing.snapshot
     }
     if (!legacyCounts()) return@synchronized null
 
     val legacySnapshot = legacy?.readSnapshot() ?: return@synchronized null
-    // I resti di un passaggio interrotto, che non si aprono, impedirebbero di riprovarlo.
-    if (valuesFile().exists()) resetVaultLocked()
     // Il telefono puo' essere pieno proprio adesso. L'accesso e' appena stato letto intero: si entra, il vecchio archivio
     // resta l'unica copia e il passaggio si riprova alla prossima apertura o al prossimo salvataggio.
     moveIntoVaultLocked(legacySnapshot)

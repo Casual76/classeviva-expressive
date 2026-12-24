@@ -547,6 +547,92 @@ class VaultSessionPersistenceTest {
     }
   }
 
+  /**
+   * Nella 7.17.1 era uscito, e in cassaforte ci sono valori di un passaggio interrotto che non si aprono: si rientra lo stesso,
+   * invece di trovare la pagina d'accesso che rifiuta sempre.
+   */
+  @Test fun leftoversThatDoNotOpenNeverBlockANewAccess() {
+    val tempDir = Files.createTempDirectory("cv-vault-leftovers").toFile()
+    try {
+      val keystore = MemoryVaultKeystore()
+      SessionStore(persistence(tempDir, keystore)).writeAuthSnapshot(sampleSnapshot)
+      keystore.wipe()
+      val legacy = FakeLegacyBridge(present = true)
+      val store = SessionStore(persistence(tempDir, keystore, legacy))
+      assertEquals(RestAuthenticationState.SIGNED_OUT, store.authenticationState.value.rest)
+      val other = sampleSnapshot.copy(session = sampleSnapshot.session!!.copy(studentId = "S2002"))
+      store.writeAuthSnapshot(other)
+      assertEquals(other, SessionStore(persistence(tempDir, keystore, legacy)).readAuthSnapshot())
+      assertFalse(legacy.present)
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Un accesso nuovo che non si e' riletto e' stato dato per fallito: alla riapertura vale quello di prima, non lui. */
+  @Test fun anAccessReportedAsFailedDoesNotAppearLater() {
+    val tempDir = Files.createTempDirectory("cv-vault-failed").toFile()
+    try {
+      val full = fillTheDisk(tempDir)
+      val flaky = FlakyKeystore(MemoryVaultKeystore())
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot))
+      val store = SessionStore(persistence(tempDir, flaky, legacy))
+      Files.delete(full)
+      flaky.failReads = true
+      val other = sampleSnapshot.copy(session = sampleSnapshot.session!!.copy(studentId = "S2002"))
+      assertTrue(runCatching { store.writeAuthSnapshot(other) }.exceptionOrNull() is SecureSessionStorageException)
+      assertEquals(sampleSnapshot, store.readAuthSnapshot())
+      flaky.failReads = false
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, flaky, legacy)).readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Il vecchio file che non si lasciava togliere se ne va al primo salvataggio che ci riesce. */
+  @Test fun aStuckOldFileIsRemovedAsSoonAsItCanBe() {
+    val tempDir = Files.createTempDirectory("cv-vault-stuck-file").toFile()
+    try {
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot), deleteSucceeds = false)
+      val store = SessionStore(persistence(tempDir, legacy = legacy))
+      assertTrue(legacy.present)
+      legacy.deleteSucceeds = true
+      store.writeAuthSnapshot(sampleSnapshot)
+      assertFalse(legacy.present)
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Dopo un'apertura riuscita, o dopo «Ricomincia», un guasto e' nuovo: serve un altro riavvio prima di poter cancellare. */
+  @Test fun everyNewFailureNeedsItsOwnRestart() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-count").toFile()
+    try {
+      var restarts = 41
+      val flaky = FlakyKeystore(MemoryVaultKeystore())
+      fun store() = SessionStore(persistence(tempDir, flaky, restarts = FileRestartWitness({ tempDir }, { restarts })))
+      fun failing() = run { flaky.failReads = true; store().also { flaky.failReads = false } }
+      store().writeAuthSnapshot(sampleSnapshot)
+
+      assertFalse(failing().canStartOver())
+      restarts = 42
+      assertEquals(sampleSnapshot, store().readAuthSnapshot())
+      assertFalse("si era riaperto", failing().canStartOver())
+
+      restarts = 43
+      flaky.failReads = true
+      val lost = store()
+      assertTrue(lost.canStartOver())
+      assertTrue(lost.startOver {})
+      flaky.failReads = false
+      lost.writeAuthSnapshot(sampleSnapshot)
+      assertFalse("dopo «Ricomincia» si riparte", failing().canStartOver())
+      assertEquals(sampleSnapshot, store().readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
   @Test fun onlyAFailureOlderThanTheLastRestartCounts() {
     val tempDir = Files.createTempDirectory("cv-restarts").toFile()
     try {
