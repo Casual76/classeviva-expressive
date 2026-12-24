@@ -165,6 +165,35 @@ class VaultSessionPersistenceTest {
     }
   }
 
+  /** Il telefono e' pieno proprio al primo avvio dopo l'aggiornamento: si entra lo stesso, e il vecchio archivio resta. */
+  @Test fun whenTheVaultCannotBeWrittenThePersonStillEntersAndTheOldArchiveStays() {
+    val tempDir = Files.createTempDirectory("cv-vault-full").toFile()
+    try {
+      val keystore = MemoryVaultKeystore()
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot))
+      // Un file al posto della cartella della sezione: la chiave o i valori non si possono scrivere.
+      val section = File(tempDir, "session").apply { writeText("x") }
+      fun store() = SessionStore(VaultSessionPersistence(newVault(tempDir, keystore).section("session", VaultAccess.Device()), legacy))
+
+      val full = store()
+      assertEquals(RestAuthenticationState.READY, full.authenticationState.value.rest)
+      assertEquals(sampleSnapshot, full.readAuthSnapshot())
+      assertTrue("il vecchio archivio e' l'unica copia", legacy.present)
+      assertEquals(0, legacy.clearAttempts)
+      // Quello che non si salva non si finge salvato.
+      assertTrue(runCatching { full.writeAuthSnapshot(sampleSnapshot) }.exceptionOrNull() is SecureSessionStorageException)
+      assertTrue(legacy.present)
+
+      // Fatto spazio, alla prossima apertura l'accesso passa nella cassaforte.
+      assertTrue(section.delete())
+      assertEquals(sampleSnapshot, store().readAuthSnapshot())
+      assertFalse(legacy.present)
+      assertEquals(sampleSnapshot, store().readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
   @Test fun androidLegacyBridgeDetectsBakOnlyInterruptedWriteFile() {
     val tempDir = Files.createTempDirectory("cv-legacy-bak").toFile()
     try {

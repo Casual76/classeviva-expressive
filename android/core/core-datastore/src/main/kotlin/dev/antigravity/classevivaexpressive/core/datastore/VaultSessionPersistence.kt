@@ -139,8 +139,9 @@ internal class VaultSessionPersistence(
     if (!bridge.exists()) return@synchronized null
 
     val legacySnapshot = bridge.readSnapshot() ?: return@synchronized null
-    if (!writeEnvelopeLocked(legacySnapshot)) throw SecureSessionStorageException()
-    bridge.clearAndDeleteBestEffort()
+    // Il telefono puo' essere pieno proprio adesso. L'accesso e' appena stato letto intero: si entra, il vecchio archivio
+    // resta l'unica copia e il passaggio si riprova alla prossima apertura o al prossimo salvataggio.
+    if (writeEnvelopeLocked(legacySnapshot)) bridge.clearAndDeleteBestEffort()
     legacySnapshot
   }
 
