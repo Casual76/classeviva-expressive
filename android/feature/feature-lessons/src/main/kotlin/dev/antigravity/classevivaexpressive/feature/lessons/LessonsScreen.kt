@@ -80,6 +80,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.overrideFingerprint
 import dev.antigravity.classevivaexpressive.core.domain.model.slotFingerprint
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
@@ -1787,9 +1788,6 @@ internal enum class SlotKind { Confirmed, Overridden, Block, Stable, Dynamic }
 
 /** Sopra questa confidenza una ricorrenza si considera stabile. Una soglia, non due. */
 internal const val SlotStableConfidence = 0.75f
-
-internal fun TimetableTemplate.overrideFingerprint(slot: TemplateSlot): String =
-  manualOverrides.entries.firstOrNull { it.value == slot }?.key ?: slot.slotFingerprint()
 
 internal fun TimetableTemplate.isOverridden(block: SlotBlock): Boolean =
   block.allSlots.any { manualOverrides.containsKey(overrideFingerprint(it)) }

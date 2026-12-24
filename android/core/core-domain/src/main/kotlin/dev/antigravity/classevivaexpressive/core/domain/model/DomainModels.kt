@@ -503,6 +503,24 @@ data class TemplateSlot(
 
 fun TemplateSlot.slotFingerprint(): String = "${dayOfWeek}:${time}"
 
+/**
+ * La chiave sotto cui salvare la correzione di uno slot **mostrato**: quella che ha già, anche se la lezione si è spostata.
+ * Con l'ora mostrata, correggere una lezione spostata toccherebbe quella che a quell'ora c'era prima.
+ */
+fun TimetableTemplate.overrideFingerprint(shown: TemplateSlot): String =
+  manualOverrides.entries.firstOrNull { it.value == shown }?.key ?: shown.slotFingerprint()
+
+/**
+ * La chiave di un'ora aggiunta dove adesso non si vede niente. Se lì c'era una lezione, ora spostata, la sua ora è già la
+ * chiave di quello spostamento, e riusarla lo cancellerebbe.
+ */
+fun TimetableTemplate.newSlotFingerprint(added: TemplateSlot): String {
+  val hour = added.slotFingerprint()
+  return if (hour !in manualOverrides) hour else generateSequence(1) { it + 1 }.map { "$hour$AddedHourMark$it" }.first { it !in manualOverrides }
+}
+
+private const val AddedHourMark = '+'
+
 @Serializable
 data class TimetableTemplate(
   val slots: List<TemplateSlot> = emptyList(),
@@ -553,7 +571,9 @@ data class TimetableTemplate(
     for ((key, override) in manualOverrides) {
       if (key in applied) continue
       val fingerprint = override.slotFingerprint()
-      if (override in present || fingerprint in fingerprints) continue
+      // Un'ora aggiunta al posto di una lezione spostata si vede anche se quella torna indietro: due righe alla stessa ora si
+      // possono correggere, una sparita no.
+      if (override in present || (fingerprint in fingerprints && AddedHourMark !in key)) continue
       result += override
       present += override
       fingerprints += fingerprint

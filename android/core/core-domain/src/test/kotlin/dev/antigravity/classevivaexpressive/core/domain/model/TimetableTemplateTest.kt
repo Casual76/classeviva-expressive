@@ -132,6 +132,18 @@ class TimetableTemplateTest {
     assertEquals(block, alone.withOverridesApplied().slots)
   }
 
+  /** Un'ora aggiunta dove c'era una lezione spostata: se la lezione torna li' si vedono tutte e due, non ne sparisce una. */
+  @Test
+  fun anHourAddedWhereALessonUsedToBeSurvivesItsReturn() {
+    val art = slot(1, "08:00", "ARTE")
+    val moved = TimetableTemplate(slots = listOf(art), manualOverrides = mapOf("1:08:00" to art.copy(time = "09:00")))
+    val latin = slot(1, "08:00", "LATINO")
+    val both = moved.copy(manualOverrides = moved.manualOverrides + (moved.newSlotFingerprint(latin) to latin))
+    assertEquals(listOf(latin, art.copy(time = "09:00")), both.withOverridesApplied().slots)
+    val back = both.copy(manualOverrides = both.manualOverrides - "1:08:00")
+    assertEquals(setOf(latin, art), back.withOverridesApplied().slots.toSet())
+  }
+
   /**
    * Storie di correzioni a caso: spostamenti, conferme, scambi e ore aggiunte, come le salva la pagina Orario. La settimana
    * mostrata deve essere quella che la persona ha lasciato, e rileggerla non deve cambiarla.
@@ -148,7 +160,7 @@ class TimetableTemplateTest {
       var overrides = emptyMap<String, TemplateSlot>()
       val week = inferred.toMutableList()
       fun change(old: TemplateSlot, new: TemplateSlot) {
-        val key = overrides.entries.firstOrNull { it.value == old }?.key ?: old.slotFingerprint()
+        val key = TimetableTemplate(slots = inferred, manualOverrides = overrides).overrideFingerprint(old)
         overrides = overrides + (key to new)
         week[week.indexOf(old)] = new
       }
@@ -162,9 +174,10 @@ class TimetableTemplateTest {
             change(one, one.copy(time = two.time, confirmed = true))
             change(two, two.copy(time = one.time, confirmed = true))
           }
-          else -> free.filter { hour -> "1:$hour" !in overrides && inferred.none { it.time == hour } }.randomOrNull(random)?.let { hour ->
+          // Anche nell'ora lasciata libera da una lezione spostata.
+          else -> free.randomOrNull(random)?.let { hour ->
             val added = slot(1, hour, "ABC"[random.nextInt(3)].toString(), confirmed = true).copy(room = "${room++}")
-            overrides = overrides + (added.slotFingerprint() to added)
+            overrides = overrides + (TimetableTemplate(slots = inferred, manualOverrides = overrides).newSlotFingerprint(added) to added)
             week += added
           }
         }

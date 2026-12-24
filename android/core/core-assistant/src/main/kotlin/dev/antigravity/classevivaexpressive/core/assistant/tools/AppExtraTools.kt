@@ -5,7 +5,8 @@ import dev.antigravity.classevivaexpressive.core.assistant.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
-import dev.antigravity.classevivaexpressive.core.domain.model.slotFingerprint
+import dev.antigravity.classevivaexpressive.core.domain.model.newSlotFingerprint
+import dev.antigravity.classevivaexpressive.core.domain.model.overrideFingerprint
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.int
@@ -168,9 +169,11 @@ class OrarioModificaTool : AiTool<AssistantToolContext> {
     else -> null
   }
 
-  private suspend fun plan(args: JsonObject, ctx: AssistantToolContext): Pair<TemplateSlot, String>? {
+  private class Plan(val fingerprint: String, val slot: TemplateSlot, val what: String)
+
+  private suspend fun plan(args: JsonObject, ctx: AssistantToolContext): Plan? {
     val day = weekday(args.str("giorno")) ?: return null
-    val time = args.str("ora")?.takeIf { Regex("^\\d{1,2}:\\d{2}$").matches(it) } ?: return null
+    val time = args.str("ora")?.takeIf { Regex("^\\d{1,2}:\\d{2}$").matches(it) }?.padStart(5, '0') ?: return null
     val subject = args.str("materia") ?: return null
     val template = ctx.lessons.observeTimetableTemplate().first().withOverridesApplied()
     val existing = template.slots.firstOrNull { it.dayOfWeek == day.value && it.time == time }
@@ -187,17 +190,18 @@ class OrarioModificaTool : AiTool<AssistantToolContext> {
       confirmed = true,
     )
     val what = "${Dates.longDay(day)} $time: ${existing?.subject?.let { "$it → " } ?: ""}$subject"
-    return slot to what
+    val fingerprint = existing?.let(template::overrideFingerprint) ?: template.newSlotFingerprint(slot)
+    return Plan(fingerprint, slot, what)
   }
 
   override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText? =
-    plan(args, ctx)?.let { (_, what) -> ConfirmationText("Correggere l'orario?", what) }
+    plan(args, ctx)?.let { ConfirmationText("Correggere l'orario?", it.what) }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val (slot, what) = plan(args, ctx) ?: return ToolOutput.error("servono giorno (lunedi...), ora (hh:mm) e materia")
-    val result = ctx.actions.perform(AssistantAction.SaveSlotOverride(slot.slotFingerprint(), slot, what))
-    return ToolOutput(result.toolText("fatto: orario corretto ($what). Vale solo nell'app"))
+    val plan = plan(args, ctx) ?: return ToolOutput.error("servono giorno (lunedi...), ora (hh:mm) e materia")
+    val result = ctx.actions.perform(AssistantAction.SaveSlotOverride(plan.fingerprint, plan.slot, plan.what))
+    return ToolOutput(result.toolText("fatto: orario corretto (${plan.what}). Vale solo nell'app"))
   }
 }
 
