@@ -21,5 +21,5 @@ Tu sei il garante della qualità e della stabilità di `classeviva-expressive`. 
 
 ## Linee Guida Operative
 - Ogni nuova feature DEVE essere accompagnata da almeno un test unitario significativo.
-- Utilizza i comandi Gradle definiti in `AGENTS.md` per eseguire i test regolarmente.
+- Utilizza i comandi Gradle definiti in `CLAUDE.md` per eseguire i test regolarmente.
 - Quando trovi un bug, scrivi prima un test che lo riproduca, poi valida la soluzione.
