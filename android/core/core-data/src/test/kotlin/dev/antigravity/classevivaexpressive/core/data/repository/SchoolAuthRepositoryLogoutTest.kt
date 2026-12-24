@@ -90,6 +90,7 @@ class SchoolAuthRepositoryLogoutTest {
     override fun readLegacySession(): String? = null
     override fun readLegacyCredentials(): StoredCredentials? = null
     override fun commit(snapshot: String?): Boolean = opens
+    override fun lostForGood(): Boolean = true
     override fun discard(): Boolean { discarded++; opens = true; return true }
   }
 
@@ -98,14 +99,20 @@ class SchoolAuthRepositoryLogoutTest {
     val store = SessionStore(archive)
     val sync = mockk<SchoolSyncCoordinator>(relaxed = true)
     val cleaner = mockk<PrivateSessionDataCleaner>(relaxed = true)
+    coEvery { sync.knownStudentIds() } returns listOf("anna", "bruno")
     val repository = SchoolAuthRepository(store, sync, mockk(relaxed = true), cleaner)
 
+    assertEquals(true, repository.canStartOver())
     assertEquals(true, repository.startOver())
+    assertEquals(false, repository.canStartOver())
 
     assertEquals(1, archive.discarded)
     assertNull(store.readCurrentSession())
     coVerify(exactly = 1) { sync.clearAccountDerivedState() }
-    coVerify(exactly = 1) { cleaner.clear(null) }
+    // I file, le notifiche e i promemoria di chi c'era. Mai «tutti»: varrebbe anche per chi entra dopo.
+    coVerify(exactly = 1) { cleaner.clear("anna") }
+    coVerify(exactly = 1) { cleaner.clear("bruno") }
+    coVerify(exactly = 0) { cleaner.clear(null) }
     verify(exactly = 1) { sync.attachSession(null) }
   }
 

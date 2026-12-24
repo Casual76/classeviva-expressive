@@ -800,7 +800,8 @@ internal fun StorageUnavailableScreen(
   onStartOver: () -> Unit = {},
 ) {
   var confirmStartOver by rememberSaveable { mutableStateOf(false) }
-  if (confirmStartOver) {
+  // Se il processo muore con la conferma aperta, al ritorno si ricomincia da «Riprova».
+  if (confirmStartOver && canStartOver) {
     FluidAlert(
       onDismissRequest = { confirmStartOver = false },
       title = "Ricominciare da capo?",

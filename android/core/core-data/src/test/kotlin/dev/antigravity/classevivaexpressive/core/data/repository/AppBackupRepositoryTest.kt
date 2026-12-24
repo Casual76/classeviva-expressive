@@ -26,6 +26,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityM
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -188,6 +189,23 @@ class AppBackupRepositoryTest {
 
     assertTrue(summary.settingsImported)
     assertTrue(restored.captured.isEmpty())
+  }
+
+  /** Le stesse due correzioni sono una lezione sola in un file della 7.17.1, due lezioni in uno della 8.0. */
+  @Test
+  fun timetableCorrectionsAreReadTheWayTheVersionThatWroteThemMeant() = runTest {
+    stubEmptyStores()
+    fun slot(time: String) = """{"dayOfWeek":1,"time":"$time","durationMinutes":60,"subject":"ARTE"}"""
+    val templates = """"timetableTemplates":{"2026-2027":{"slots":[${slot("08:00")}],"manualOverrides":{"1:08:00":${slot("09:00")},"1:09:00":${slot("10:00")}}}}"""
+    val written = mutableListOf<Map<String, TimetableTemplate>>()
+    coEvery { timetableTemplateStore.writeAllTemplates(capture(written)) } returns Unit
+
+    repository().importBackup("""{"version":3,"settings":{},$templates}""").getOrThrow()
+    repository().importBackup("""{"version":3,"settings":{},$templates,"homeworkCompletions":[]}""").getOrThrow()
+
+    val (published, today) = written.map { it.getValue("2026-2027").manualOverrides }
+    assertEquals(mapOf("1:08:00" to "10:00"), published.mapValues { it.value.time })
+    assertEquals(mapOf("1:08:00" to "09:00", "1:09:00" to "10:00"), today.mapValues { it.value.time })
   }
 
   @Test

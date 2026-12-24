@@ -8,6 +8,7 @@ import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.os.Process
+import android.util.Log
 import dagger.hilt.android.EntryPointAccessors
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaItemEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SeenGradeEntity
@@ -30,6 +31,9 @@ import kotlinx.coroutines.runBlocking
  * Riempie la build di prova con la giornata inventata di [DemoDay] e chiude l'app. Solo nelle build di prova: nella
  * versione che esce questo file non c'e'.
  *
+ * Il comando va dato **due volte**, a un paio di secondi: la prima blocca la rete e chiude l'app, la seconda, con la rete gia'
+ * bloccata da quando il processo e' nato, scrive i dati. Cosi' un accesso inventato non incontra mai un client vivo.
+ *
  * `adb shell am broadcast -a dev.antigravity.classevivaexpressive.debug.DEMO -n <pacchetto>/dev.antigravity.classevivaexpressive.qa.DemoReceiver`
  */
 class DemoReceiver : BroadcastReceiver() {
@@ -38,13 +42,16 @@ class DemoReceiver : BroadcastReceiver() {
     val pending = goAsync()
     thread {
       try {
-        // Prima il divieto, poi i dati: un accesso inventato non deve mai arrivare al registro vero.
-        demoFlag(context).writeText("demo")
-        runBlocking { fill(EntryPointAccessors.fromApplication(context.applicationContext, OfflineNavigationQaEntryPoint::class.java)) }
+        if (ProxySelector.getDefault() === NowhereProxy) {
+          runBlocking { fill(EntryPointAccessors.fromApplication(context.applicationContext, OfflineNavigationQaEntryPoint::class.java)) }
+          Log.i("Demo", "Giornata inventata pronta: riapri l'app.")
+        } else {
+          demoFlag(context).writeText("demo")
+          Log.i("Demo", "Rete bloccata: ripeti il comando per scrivere i dati.")
+        }
       } finally {
         pending.finish()
       }
-      // La rete si blocca alla prossima apertura, quando nascono i client.
       Process.killProcess(Process.myPid())
     }
   }

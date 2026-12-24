@@ -314,6 +314,10 @@ interface SnapshotCacheDao {
 
 @Dao
 interface SyncMetadataDao {
+  /** Gli studenti di cui il telefono ha dati del registro: serve quando l'accesso non dice piu' chi era. */
+  @Query("SELECT studentId FROM sync_metadata UNION SELECT studentId FROM grades")
+  suspend fun getKnownStudentIds(): List<String>
+
   @Query("SELECT * FROM sync_metadata WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND section = :section LIMIT 1")
   fun observe(studentId: String, schoolYearId: String, section: String): Flow<SyncMetadataEntity?>
 

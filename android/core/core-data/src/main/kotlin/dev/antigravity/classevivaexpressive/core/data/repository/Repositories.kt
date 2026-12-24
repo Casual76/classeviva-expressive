@@ -231,15 +231,20 @@ class SchoolAuthRepository @Inject constructor(
     Result.failure(error)
   }
 
+  override fun canStartOver(): Boolean = sessionStore.canStartOver()
+
   override suspend fun startOver(): Boolean = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
     val discarded = sessionStore.startOver {
       externalDashboardInvalidators.notifySafely()
       syncCoordinator.clearPortalSession()
       var failure: Exception? = null
-      try { syncCoordinator.clearAccountDerivedState() } catch (error: Exception) { failure = error }
-      // Di chi era l'accesso non si sa: via le notifiche e i lavori programmati, non i file di uno studente preciso.
-      try { privateSessionDataCleaner.clear(null) }
-      catch (error: Exception) { if (failure == null) failure = error else failure?.addSuppressed(error) }
+      suspend fun attempt(block: suspend () -> Unit) {
+        try { block() } catch (error: Exception) { if (failure == null) failure = error else failure?.addSuppressed(error) }
+      }
+      attempt { syncCoordinator.clearAccountDerivedState() }
+      // L'accesso non dice di chi era, i dati del registro si': gli stessi file, notifiche e promemoria di un'uscita. Mai
+      // senza un nome, che varrebbe anche per chi entra dopo.
+      attempt { syncCoordinator.knownStudentIds().forEach { student -> attempt { privateSessionDataCleaner.clear(student) } } }
       failure?.let { throw it }
     }
     syncCoordinator.attachSession(sessionStore.readCurrentSession())

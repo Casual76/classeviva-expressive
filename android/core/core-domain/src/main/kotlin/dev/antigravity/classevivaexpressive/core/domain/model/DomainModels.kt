@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -508,6 +509,9 @@ data class TimetableTemplate(
   val sampledWeeks: Int = 0,
   val lastComputedAt: Long = 0L,
   val manualOverrides: Map<String, TemplateSlot> = emptyMap(),
+  /** Se [slots] ha già dentro le correzioni ([withOverridesApplied]). Non si salva: quello su disco è sempre da applicare. */
+  @Transient
+  val overridesApplied: Boolean = false,
 ) {
   fun slotsByDay(): Map<DayOfWeek, List<TemplateSlot>> {
     return slots
@@ -520,58 +524,68 @@ data class TimetableTemplate(
   /**
    * Applica le correzioni manuali (anche quelle arrivate via sync da un altro dispositivo):
    * 1. sostituisce in-place gli slot inferiti il cui `slotFingerprint()` è una chiave di [manualOverrides];
-   * 2. considera già applicata una correzione se uno slot è già identico al suo valore (slot spostato:
-   *    chiave `"1:08:00"` → slot alle `"09:00"`), così la funzione resta idempotente;
-   * 3. segue la seconda correzione di una lezione già spostata (chiavi della 7.17.1), invece di mostrarla due volte;
-   * 4. appende le correzioni rimaste (secondo dispositivo con `slots` ancora vuoti, slot aggiunti a mano),
+   * 2. considera già applicata una correzione se uno slot è già identico al suo valore;
+   * 3. appende le correzioni rimaste (secondo dispositivo con `slots` ancora vuoti, slot aggiunti a mano),
    *    senza duplicati per uguaglianza o per fingerprint, e ordina per giorno e ora.
+   *
+   * Una volta sola: gli slot già corretti hanno ore che possono essere la chiave di un'altra correzione, e applicarle di
+   * nuovo sposterebbe la lezione sbagliata. Chi riceve un orario già applicato può richiamarla senza danni.
    */
   fun withOverridesApplied(): TimetableTemplate {
-    if (manualOverrides.isEmpty()) return this
-    val inferred = slots.mapTo(HashSet()) { it.slotFingerprint() }
+    if (manualOverrides.isEmpty() || overridesApplied) return this
     val applied = HashSet<String>()
-
-    // La 7.17.1 salvava la seconda correzione di una lezione gia' spostata sotto l'ora mostrata: «8 -> 9» e poi «9 -> 10».
-    // E' la stessa lezione, che ora sta alle 10. Non se alle 9 ce n'e' davvero un'altra, o se la materia e' diversa.
-    fun lastMove(first: TemplateSlot): TemplateSlot {
-      var slot = first
-      val seen = HashSet<String>()
-      while (true) {
-        val key = slot.slotFingerprint()
-        val next = manualOverrides[key]
-        if (next == null || next.subject != slot.subject || key in inferred || !seen.add(key)) return slot
-        applied += key
-        slot = next
-      }
-    }
-
     val replaced = slots.map { slot ->
       val key = slot.slotFingerprint()
       val override = manualOverrides[key]
       if (override != null) {
         applied += key
-        lastMove(override)
+        override
       } else {
         slot
       }
     }
     val present = replaced.toHashSet()
     for ((key, override) in manualOverrides) {
-      if (override in present || override in slots) applied += key
+      if (override in present) applied += key
     }
     val result = ArrayList(replaced)
     val fingerprints = replaced.mapTo(HashSet()) { it.slotFingerprint() }
     for ((key, override) in manualOverrides) {
       if (key in applied) continue
-      applied += key
-      val moved = lastMove(override)
-      val fingerprint = moved.slotFingerprint()
-      if (moved in present || fingerprint in fingerprints) continue
-      result += moved
-      present += moved
+      val fingerprint = override.slotFingerprint()
+      if (override in present || fingerprint in fingerprints) continue
+      result += override
+      present += override
       fingerprints += fingerprint
     }
-    return copy(slots = result.sortedWith(compareBy<TemplateSlot>({ it.dayOfWeek }, { it.time })))
+    return copy(slots = result.sortedWith(compareBy<TemplateSlot>({ it.dayOfWeek }, { it.time })), overridesApplied = true)
+  }
+
+  /**
+   * Le correzioni di un orario **scritto dalla 7.17.1**, con una chiave sola per lezione.
+   *
+   * La 7.17.1 salvava la seconda correzione di una lezione già spostata sotto l'ora mostrata: «8 → 9» e poi «9 → 10». È la
+   * stessa lezione, che sta alle 10. Da qui in poi conta una correzione sola, «8 → 10». Non se alle 9 il registro ha
+   * un'altra lezione, o se la materia è diversa.
+   *
+   * Solo per quei dati: con la 8.0 le stesse due correzioni sono due lezioni vere, spostate tutte e due di un'ora.
+   */
+  fun withPublishedMovesFolded(): TimetableTemplate {
+    if (slots.isEmpty() || manualOverrides.size < 2) return this
+    val inferred = slots.mapTo(HashSet()) { it.slotFingerprint() }
+    val followed = HashSet<String>()
+    val folded = LinkedHashMap(manualOverrides)
+    for (key in inferred) {
+      var slot = manualOverrides[key] ?: continue
+      while (true) {
+        val shown = slot.slotFingerprint()
+        val next = manualOverrides[shown] ?: break
+        if (shown in inferred || next.subject != slot.subject || !followed.add(shown)) break
+        slot = next
+      }
+      folded[key] = slot
+    }
+    return copy(manualOverrides = folded - followed)
   }
 }
 
@@ -1069,6 +1083,8 @@ interface AuthRepository {
    * Se nel frattempo l'archivio e' tornato leggibile non cancella niente e l'accesso torna. Vero se ha cancellato.
    */
   suspend fun startOver(): Boolean = throw UnsupportedOperationException("Non disponibile.")
+  /** Se proporre [startOver]: l'accesso non si apre nemmeno dopo aver riavviato il telefono. */
+  fun canStartOver(): Boolean = false
 }
 
 interface DashboardRepository {

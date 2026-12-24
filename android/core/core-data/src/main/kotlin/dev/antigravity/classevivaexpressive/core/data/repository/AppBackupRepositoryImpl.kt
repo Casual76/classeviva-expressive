@@ -202,8 +202,15 @@ class DefaultAppBackupRepository @Inject constructor(
     withContext(Dispatchers.IO) { withAccountWork(work) {
       val payload = read()
       currentCoroutineContext().ensureActive()
-      val backup = json.decodeFromString<AppBackupPayload>(payload)
-      if (backup.version !in 1..BackupVersion) throw UnsupportedBackupVersionException()
+      val decoded = json.decodeFromString<AppBackupPayload>(payload)
+      if (decoded.version !in 1..BackupVersion) throw UnsupportedBackupVersionException()
+      // La 8.0 scrive sempre le spunte dei compiti: un file che non le nomina viene dalla 7.17.1 o da prima, e il suo orario
+      // ha le correzioni con le chiavi di allora.
+      val backup = if ("\"homeworkCompletions\"" in payload) {
+        decoded
+      } else {
+        decoded.copy(timetableTemplates = decoded.timetableTemplates.mapValues { it.value.withPublishedMovesFolded() })
+      }
       userLocalSync.beginLocalBulkWrite()
       try {
         val studentId = work.session.studentId

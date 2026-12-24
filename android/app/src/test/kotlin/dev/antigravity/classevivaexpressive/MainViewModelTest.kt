@@ -570,6 +570,15 @@ class MainViewModelTest {
     val viewModel = mainViewModel(auth)
     testScheduler.advanceUntilIdle()
 
+    // Prima di aver riavviato il telefono si puo' solo riprovare, e la pagina dice che cosa fare.
+    repeat(2) { viewModel.retryStorageRestore(); testScheduler.advanceUntilIdle() }
+    assertEquals(false, viewModel.canStartOver.value)
+    assertEquals(
+      "L’accesso salvato non si apre ancora. Riavvia il telefono e riprova: se non basta, potrai ricominciare.",
+      viewModel.uiState.filter { !it.isLoading && !it.isAuthenticating }.first().authError,
+    )
+    auth.canStartOver = true
+
     // Non ancora offerto: chiederlo lo stesso non cancella niente.
     assertEquals(false, viewModel.canStartOver.value)
     viewModel.startOver()
@@ -595,6 +604,7 @@ class MainViewModelTest {
     val auth = FakeAuthRepository(initialSession = null)
     auth.authenticationState.value = AuthenticationState(rest = RestAuthenticationState.STORAGE_UNAVAILABLE)
     auth.startOverAction = { throw java.io.IOException("dettaglio-riservato") }
+    auth.canStartOver = true
     val viewModel = mainViewModel(auth)
     testScheduler.advanceUntilIdle()
     viewModel.retryStorageRestore()
@@ -604,7 +614,7 @@ class MainViewModelTest {
 
     val state = viewModel.uiState.filter { !it.isLoading && !it.isAuthenticating }.first()
     assertEquals(MainAppGate.StorageUnavailable, resolveMainAppGate(state))
-    assertEquals("Non sono riuscito a ricominciare. Riavvia il telefono e riprova.", state.authError)
+    assertEquals("Non sono riuscito a ricominciare. Libera un po’ di spazio, riavvia il telefono e riprova.", state.authError)
     assertEquals(true, viewModel.canStartOver.value)
   }
 
@@ -1322,6 +1332,8 @@ private class FakeAuthRepository(
     logoutCount++
     logoutAction?.invoke()
   }
+  var canStartOver = false
+  override fun canStartOver(): Boolean = canStartOver
   var startOverCount = 0
   var startOverAction: (suspend () -> Boolean)? = null
   override suspend fun startOver(): Boolean {

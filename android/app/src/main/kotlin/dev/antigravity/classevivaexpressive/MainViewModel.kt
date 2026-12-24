@@ -271,7 +271,7 @@ class MainViewModel private constructor(
   private var storageRetryFailures = 0
   private val _canStartOver = MutableStateFlow(false)
 
-  /** «Ricomincia» c'e' solo dopo un «Riprova» fallito: prima, di solito, basta riprovare. */
+  /** «Ricomincia» c'e' solo dopo un «Riprova» fallito, e solo se nemmeno riavviare il telefono e' bastato. */
   val canStartOver: StateFlow<Boolean> = _canStartOver.asStateFlow()
   private val authentication = authRepository.authenticationState
     .stateIn(viewModelScope, SharingStarted.Eagerly, AuthenticationState())
@@ -657,7 +657,7 @@ class MainViewModel private constructor(
         authRepository.restore()
         if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
           storageRetryFailures += 1
-          _canStartOver.value = true
+          _canStartOver.value = authRepository.canStartOver()
           authError.value = storageUnavailableRetryMessage(storageRetryFailures)
         } else {
           storageRetryFailures = 0
@@ -668,7 +668,7 @@ class MainViewModel private constructor(
       } catch (_: Exception) {
         if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
           storageRetryFailures += 1
-          _canStartOver.value = true
+          _canStartOver.value = authRepository.canStartOver()
           authError.value = storageUnavailableRetryMessage(storageRetryFailures)
         }
       } finally {
@@ -690,7 +690,7 @@ class MainViewModel private constructor(
       } catch (_: Exception) {
         // Se l'accesso vecchio c'e' ancora la pagina resta; se la pulizia si e' fermata a meta', si completa col nuovo accesso.
         if (authRepository.authenticationState.first().rest == RestAuthenticationState.STORAGE_UNAVAILABLE) {
-          authError.value = "Non sono riuscito a ricominciare. Riavvia il telefono e riprova."
+          authError.value = "Non sono riuscito a ricominciare. Libera un po’ di spazio, riavvia il telefono e riprova."
         }
       } finally {
         if (authRepository.authenticationState.first().rest != RestAuthenticationState.STORAGE_UNAVAILABLE) {
@@ -702,10 +702,10 @@ class MainViewModel private constructor(
     }
   }
 
-  private fun storageUnavailableRetryMessage(failures: Int): String = if (failures >= 2) {
-    "L’archivio di accesso protetto non è ancora disponibile. Prova a chiudere e riaprire l’app."
-  } else {
-    "L’archivio di accesso protetto non è ancora disponibile. Riprova."
+  private fun storageUnavailableRetryMessage(failures: Int): String = when {
+    _canStartOver.value -> "L’accesso salvato non si apre nemmeno dopo il riavvio. Puoi ricominciare da capo."
+    failures >= 2 -> "L’accesso salvato non si apre ancora. Riavvia il telefono e riprova: se non basta, potrai ricominciare."
+    else -> "L’archivio di accesso protetto non è ancora disponibile. Riprova."
   }
 
   fun completeCieLogin(outcome: CieLoginOutcome) {

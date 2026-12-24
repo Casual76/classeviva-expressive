@@ -63,6 +63,7 @@ private val SettingsLocalAppearanceOverridesKey = stringPreferencesKey("local_ap
 private val SelectedSchoolYearKey = stringPreferencesKey("selected_school_year")
 private val SchoolYearFallbackEventsKey = stringPreferencesKey("school_year_fallback_events")
 private val TimetableTemplatesKey = stringPreferencesKey("timetable_templates")
+private val TimetableMovesFoldedKey = booleanPreferencesKey("timetable_moves_folded")
 private val AgendaViewModeKey = stringPreferencesKey("agenda_view_mode")
 
 /** Le preferenze di vista, in un file loro: vedi [ViewPreferencesRepository]. */
@@ -325,73 +326,53 @@ private data class StoredTimetableTemplates(
 )
 
 @Singleton
-class TimetableTemplateStore(@ApplicationContext context: Context) {
-  private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-  private val dataStore = PreferenceDataStoreFactory.create(
-    produceFile = { context.preferencesDataStoreFile("classeviva_timetable.preferences_pb") },
+class TimetableTemplateStore internal constructor(private val dataStore: DataStore<Preferences>) {
+  constructor(@ApplicationContext context: Context) : this(
+    PreferenceDataStoreFactory.create(
+      produceFile = { context.preferencesDataStoreFile("classeviva_timetable.preferences_pb") },
+    ),
   )
 
-  fun observeTemplate(schoolYearId: String): Flow<TimetableTemplate> {
-    return dataStore.data.map { prefs ->
-      val stored = prefs[TimetableTemplatesKey]?.let {
-        runCatching { json.decodeFromString<StoredTimetableTemplates>(it) }.getOrNull()
-      } ?: StoredTimetableTemplates()
-      stored.templates[schoolYearId] ?: TimetableTemplate()
-    }
-  }
+  private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-  suspend fun writeTemplate(schoolYearId: String, template: TimetableTemplate) {
-    dataStore.edit { prefs ->
-      val stored = prefs[TimetableTemplatesKey]?.let {
-        runCatching { json.decodeFromString<StoredTimetableTemplates>(it) }.getOrNull()
-      } ?: StoredTimetableTemplates()
-      prefs[TimetableTemplatesKey] = json.encodeToString(
-        stored.copy(
-          templates = stored.templates + (schoolYearId to template),
-        ),
-      )
-    }
-  }
-
-  suspend fun writeOverride(schoolYearId: String, fingerprint: String, slot: TemplateSlot) {
-    dataStore.edit { prefs ->
-      val stored = prefs[TimetableTemplatesKey]?.let {
-        runCatching { json.decodeFromString<StoredTimetableTemplates>(it) }.getOrNull()
-      } ?: StoredTimetableTemplates()
-      val existing = stored.templates[schoolYearId] ?: TimetableTemplate()
-      val updated = existing.copy(manualOverrides = existing.manualOverrides + (fingerprint to slot))
-      prefs[TimetableTemplatesKey] = json.encodeToString(
-        stored.copy(templates = stored.templates + (schoolYearId to updated)),
-      )
-    }
-  }
-
-  suspend fun deleteOverride(schoolYearId: String, fingerprint: String) {
-    dataStore.edit { prefs ->
-      val stored = prefs[TimetableTemplatesKey]?.let {
-        runCatching { json.decodeFromString<StoredTimetableTemplates>(it) }.getOrNull()
-      } ?: return@edit
-      val existing = stored.templates[schoolYearId] ?: return@edit
-      val updated = existing.copy(manualOverrides = existing.manualOverrides - fingerprint)
-      prefs[TimetableTemplatesKey] = json.encodeToString(
-        stored.copy(templates = stored.templates + (schoolYearId to updated)),
-      )
-    }
-  }
-
-  suspend fun readAllTemplates(): Map<String, TimetableTemplate> {
-    val prefs = dataStore.data.first()
-    val stored = prefs[TimetableTemplatesKey]?.let {
+  /**
+   * Gli orari salvati. Quelli scritti dalla 7.17.1 si leggono con le correzioni gia' rimesse in ordine
+   * ([TimetableTemplate.withPublishedMovesFolded]). Leggere non scrive mai: a telefono pieno si vede lo stesso. Da qui in
+   * poi vale la forma nuova dalla prima scrittura ([change]).
+   */
+  private fun Preferences.templates(): Map<String, TimetableTemplate> {
+    val stored = this[TimetableTemplatesKey]?.let {
       runCatching { json.decodeFromString<StoredTimetableTemplates>(it) }.getOrNull()
-    } ?: StoredTimetableTemplates()
-    return stored.templates
+    }?.templates.orEmpty()
+    return if (this[TimetableMovesFoldedKey] == true) stored else stored.mapValues { it.value.withPublishedMovesFolded() }
   }
 
-  suspend fun writeAllTemplates(templates: Map<String, TimetableTemplate>) {
+  private suspend fun change(update: (Map<String, TimetableTemplate>) -> Map<String, TimetableTemplate>) {
     dataStore.edit { prefs ->
-      prefs[TimetableTemplatesKey] = json.encodeToString(StoredTimetableTemplates(templates = templates))
+      prefs[TimetableTemplatesKey] = json.encodeToString(StoredTimetableTemplates(templates = update(prefs.templates())))
+      prefs[TimetableMovesFoldedKey] = true
     }
   }
+
+  fun observeTemplate(schoolYearId: String): Flow<TimetableTemplate> =
+    dataStore.data.map { prefs -> prefs.templates()[schoolYearId] ?: TimetableTemplate() }
+
+  suspend fun writeTemplate(schoolYearId: String, template: TimetableTemplate) =
+    change { templates -> templates + (schoolYearId to template) }
+
+  suspend fun writeOverride(schoolYearId: String, fingerprint: String, slot: TemplateSlot) = change { templates ->
+    val existing = templates[schoolYearId] ?: TimetableTemplate()
+    templates + (schoolYearId to existing.copy(manualOverrides = existing.manualOverrides + (fingerprint to slot)))
+  }
+
+  suspend fun deleteOverride(schoolYearId: String, fingerprint: String) = change { templates ->
+    val existing = templates[schoolYearId] ?: return@change templates
+    templates + (schoolYearId to existing.copy(manualOverrides = existing.manualOverrides - fingerprint))
+  }
+
+  suspend fun readAllTemplates(): Map<String, TimetableTemplate> = dataStore.data.first().templates()
+
+  suspend fun writeAllTemplates(templates: Map<String, TimetableTemplate>) = change { templates }
 }
 
 @Module

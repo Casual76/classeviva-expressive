@@ -4,6 +4,7 @@ import androidx.room.Room
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SchoolDatabase
 import dev.antigravity.classevivaexpressive.core.database.database.SchoolDatabaseMigrations
+import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -66,6 +67,15 @@ class NoticeboardRoomTest {
       migrated.close()
       app.deleteDatabase(name)
     }
+  }
+
+  @Test fun theStudentsThePhoneKnowsAreReadFromTheirData() = runBlocking {
+    assertEquals(emptyList<String>(), db.syncMetadataDao().getKnownStudentIds())
+    db.syncMetadataDao().upsert(SyncMetadataEntity("anna", "2025-2026", "grades", 1L, 1L, null))
+    db.syncMetadataDao().upsert(SyncMetadataEntity("anna", "2025-2026", "agenda", 1L, 1L, null))
+    db.syncMetadataDao().upsert(SyncMetadataEntity("bruno", "2025-2026", "grades", 1L, 1L, null))
+    assertEquals(setOf("anna", "bruno"), db.syncMetadataDao().getKnownStudentIds().toSet())
+    assertEquals(2, db.syncMetadataDao().getKnownStudentIds().size)
   }
 
   @Test fun answerBeforeTheFirstSyncIsInsertedAndSurvivesALateRead() = runBlocking {

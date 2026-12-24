@@ -371,6 +371,9 @@ class SchoolSyncCoordinator @Inject constructor(
   fun clearPortalSession() = portalClient.clearSession()
 
   /** Called inside the logout gate; global derived templates must not become another user's data. */
+  /** Gli studenti di cui il telefono ha dati, quando l'accesso non si apre e non dice di chi era. */
+  suspend fun knownStudentIds(): List<String> = syncMetadataDao.getKnownStudentIds().filter(String::isNotBlank)
+
   suspend fun clearAccountDerivedState() {
     var failure: Exception? = null
     suspend fun attempt(block: suspend () -> Unit) {

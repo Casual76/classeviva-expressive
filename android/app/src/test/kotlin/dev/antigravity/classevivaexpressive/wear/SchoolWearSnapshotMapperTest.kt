@@ -356,6 +356,18 @@ class SchoolWearSnapshotMapperTest {
     assertEquals(long.take(199) + "…", requests.pendingTitles.single())
   }
 
+  /** Lette con la 7.17.1, che non salvava le risposte: al polso non tornano tutte le adesioni dell'anno. */
+  @Test fun onlyRequestsKnownToBeOpenReachTheWrist() {
+    val board = SchoolWearCodec.decodeNoticeboard(SchoolWearSnapshotMapper.requests(input(thursday.atTime(8, 0), communications = listOf(
+      communication("vecchia", true).copy(title = "Vecchia", needsJoin = true, joinReply = null),
+      communication("aperta", true).copy(title = "Aperta", needsJoin = true, joinReply = NoticeboardReply.PENDING),
+      communication("nuova", false).copy(title = "Nuova", needsJoin = true, joinReply = null),
+      communication("data", true).copy(title = "Data", needsJoin = true, joinReply = NoticeboardReply.YES),
+    ))).detail)!!
+    assertEquals(setOf("Aperta", "Nuova"), board.pendingTitles.toSet())
+    assertEquals(2, board.joins)
+  }
+
   @Test fun fullListsFitTheDataLayerIncludingUtf8JsonEscapesAndWireEnvelope() {
     // Sei byte JSON per carattere, più di qualunque testo UTF-8 normale.
     val text = "\u0001".repeat(450)

@@ -77,8 +77,13 @@ interface SecureSessionPersistence {
   /** Commit one snapshot and removal of old keys in the same durable storage transaction. */
   fun commit(snapshot: String?): Boolean
   /**
-   * Butta un archivio che non si apre piu', con le sue chiavi, per ripartire da uno vuoto. Vero solo se dopo l'archivio e'
-   * davvero vuoto e leggibile. Lo chiama solo [SessionStore.startOver].
+   * Se un archivio che non si apre si puo' dare per perso. No finche' resta qualcosa da provare che non costa niente, come
+   * riavviare il telefono.
+   */
+  fun lostForGood(): Boolean = false
+  /**
+   * Butta un archivio che non si apre piu', con le sue chiavi, per ripartire da uno vuoto. Vero solo se dell'accesso di
+   * prima non resta niente che possa tornare a valere. Lo chiama solo [SessionStore.startOver].
    */
   fun discard(): Boolean = false
 }
@@ -124,16 +129,20 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
    *
    * Prima lo riprova un'ultima volta, nello stesso istante in cui lo butterebbe: se si apre, l'accesso torna e non si
    * cancella niente ([Boolean] falso). Altrimenti lo butta, esce e fa [cleanup], perche' i dati scritti a mano non dicono
-   * di chi sono e il prossimo accesso potrebbe essere di un altro studente. Se non si riesce a buttarlo resta tutto com'era.
+   * di chi sono e il prossimo accesso potrebbe essere di un altro studente. Se non si riesce a buttarlo, o se non e' ancora
+   * certo che sia perso ([canStartOver]), resta tutto com'era.
    */
   suspend fun startOver(cleanup: suspend () -> Unit): Boolean = accountGuard.mutate {
     if (!publication.storageUnavailable) return@mutate false
     if (persistence.recoverBeforeRead() && loadInitialSnapshot()) return@mutate false
-    if (!persistence.discard()) throw SecureSessionStorageException()
+    if (!canStartOver() || !persistence.discard()) throw SecureSessionStorageException()
     publish(null, forceInvalidation = true)
     cleanup()
     true
   }
+
+  /** Se ha senso proporre [startOver]: l'archivio non si apre, e non si aprirebbe nemmeno riavviando il telefono. */
+  fun canStartOver(): Boolean = publication.storageUnavailable && persistence.lostForGood()
 
   private fun loadInitialSnapshot(): Boolean = try {
     val stored = persistence.readSnapshot()
