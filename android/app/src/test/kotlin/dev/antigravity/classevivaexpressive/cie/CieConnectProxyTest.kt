@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.cie
 
 import java.io.InputStream
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -192,7 +193,7 @@ class CieConnectProxyTest {
           assertTrue(remoteClosed.await(2, TimeUnit.SECONDS))
         }
       }
-      assertTrue(runCatching { client(proxy).close() }.isFailure)
+      assertRefusesNewClients(proxy)
       proxy.close() // Idempotent shutdown, no listener/server remains while idle.
     }
   }
@@ -200,6 +201,20 @@ class CieConnectProxyTest {
   private fun client(proxy: CieConnectProxy) = Socket().apply {
     soTimeout = 2_000
     connect(InetSocketAddress("127.0.0.1", proxy.port), 2_000)
+  }
+
+  /**
+   * Il sistema chiude l'ascolto solo quando il thread fermo su `accept` è uscito: per un attimo una
+   * connessione nuova può ancora riuscire, e nessuno la serve. Conta che subito dopo venga rifiutata.
+   * Un'attesa scaduta non vale: è quello che si vede con l'ascolto rimasto aperto e la coda piena.
+   */
+  private fun assertRefusesNewClients(proxy: CieConnectProxy) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+    while (System.nanoTime() < deadline) {
+      try { client(proxy).close() } catch (_: ConnectException) { return }
+      Thread.sleep(5)
+    }
+    fail("The fence still accepts new clients after close()")
   }
 
   private fun assertClosed(input: InputStream) {
