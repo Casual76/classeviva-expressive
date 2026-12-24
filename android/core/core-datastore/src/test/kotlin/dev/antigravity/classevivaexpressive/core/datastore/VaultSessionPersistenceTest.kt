@@ -8,6 +8,8 @@ import dev.antigravity.fluidengine.vault.MemoryVaultKeystore
 import dev.antigravity.fluidengine.vault.VaultAccess
 import dev.antigravity.fluidengine.vault.VaultCipherOp
 import dev.antigravity.fluidengine.vault.VaultException
+import dev.antigravity.fluidengine.vault.VaultKeyInfo
+import dev.antigravity.fluidengine.vault.VaultKeySpec
 import dev.antigravity.fluidengine.vault.VaultKeystore
 import dev.antigravity.fluidengine.vault.VaultLabels
 import dev.antigravity.fluidengine.vault.VaultUnavailability
@@ -42,6 +44,7 @@ class VaultSessionPersistenceTest {
     sectionProvider = newVault(dir, keystore).section("session", VaultAccess.Device()).let { section -> { section } },
     legacy = legacy,
     valuesFile = { File(dir, "session/values.fv") },
+    legacyRetiredFile = { File(dir, "retired") },
     restarts = restarts,
   )
 
@@ -280,9 +283,11 @@ class VaultSessionPersistenceTest {
   @Test fun whenTheArchiveCannotBeDroppedNothingElseIsDeleted() = runTest {
     val tempDir = Files.createTempDirectory("cv-vault-startover-stuck").toFile()
     try {
-      fillTheDisk(tempDir)
       val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot), throwOnRead = true, deleteSucceeds = false)
-      val store = SessionStore(persistence(tempDir, legacy = legacy, restarts = Restarted))
+      val section = newVault(tempDir).section("session", VaultAccess.Device())
+      // Nemmeno un file vuoto si lascia creare.
+      val noRoom = File(tempDir, "non-esiste/retired")
+      val store = SessionStore(VaultSessionPersistence({ section }, legacy, { File(tempDir, "session/values.fv") }, { noRoom }, Restarted))
       val failure = runCatching { store.startOver { throw AssertionError("non doveva pulire niente") } }.exceptionOrNull()
       assertTrue(failure is SecureSessionStorageException)
       assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
@@ -408,6 +413,7 @@ class VaultSessionPersistenceTest {
           sectionProvider = { if (unlocked) section else throw VaultException.UserLocked() },
           legacy = legacy,
           valuesFile = { File(tempDir, "session/values.fv") },
+          legacyRetiredFile = { File(tempDir, "retired") },
           restarts = Restarted,
         ),
       )
@@ -417,6 +423,151 @@ class VaultSessionPersistenceTest {
       unlocked = true
       assertTrue(store.retryLoad())
       assertEquals(sampleSnapshot, store.readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /**
+   * Chiusa dopo aver scritto il nuovo e prima di rileggerlo, e il nuovo non si apre: quello che si legge ancora e' il vecchio,
+   * e vale lui. Il passaggio poi riparte da capo.
+   */
+  @Test fun aCopyThatWasNeverReadBackDoesNotHideTheOldAccess() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-unread").toFile()
+    try {
+      val keystore = MemoryVaultKeystore()
+      SessionStore(persistence(tempDir, keystore)).writeAuthSnapshot(sampleSnapshot)
+      keystore.wipe()
+      assertTrue(File(tempDir, "session/values.fv").isFile)
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot))
+
+      val store = SessionStore(persistence(tempDir, keystore, legacy, Restarted))
+      assertEquals(sampleSnapshot, store.readAuthSnapshot())
+      assertFalse(store.canStartOver())
+      assertFalse("il passaggio e' finito", legacy.present)
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, keystore, legacy)).readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Non si rilegge, e con le stesse chiavi guaste non si riesce nemmeno a svuotare la cassaforte. */
+  @Test fun whenTheUnreadCopyCannotBeRemovedTheOldAccessStillCounts() {
+    val tempDir = Files.createTempDirectory("cv-vault-stuck-copy").toFile()
+    try {
+      val flaky = FlakyKeystore(MemoryVaultKeystore()).apply { failReads = true; failDeletes = true }
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot))
+      repeat(3) {
+        assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, flaky, legacy)).readAuthSnapshot())
+        assertTrue(legacy.present)
+      }
+      flaky.failReads = false
+      flaky.failDeletes = false
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, flaky, legacy)).readAuthSnapshot())
+      assertFalse(legacy.present)
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, flaky, legacy)).readAuthSnapshot())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Il vecchio file di un altro studente e' ancora li'. Un guasto mentre si rinnova il token non svuota la cassaforte buona. */
+  @Test fun aFailureWhileRenewingNeverBringsBackAnotherStudent() {
+    val tempDir = Files.createTempDirectory("cv-vault-renew").toFile()
+    try {
+      val flaky = FlakyKeystore(MemoryVaultKeystore())
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot), deleteSucceeds = false)
+      val other = sampleSnapshot.copy(session = sampleSnapshot.session!!.copy(studentId = "S2002"))
+      val store = SessionStore(persistence(tempDir, flaky, legacy)).apply { clear(); writeAuthSnapshot(other) }
+      flaky.failReads = true
+      runCatching { store.writeAuthSnapshot(other.copy(session = other.session!!.copy(token = "new-token"))) }
+      // E se la cassaforte non si apre, quel file non prende il suo posto.
+      assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, SessionStore(persistence(tempDir, flaky, legacy)).authenticationState.value.rest)
+      flaky.failReads = false
+      assertEquals("S2002", SessionStore(persistence(tempDir, flaky, legacy)).readCurrentSession()?.studentId)
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** «Ricomincia» svuota la cassaforte ma non riesce piu' a scriverci: si resta fuori, non si entra con il file di un altro. */
+  @Test fun startingOverWithABrokenKeystoreNeverBringsBackAnotherStudent() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-startover-another").toFile()
+    try {
+      val flaky = FlakyKeystore(MemoryVaultKeystore())
+      val legacy = FakeLegacyBridge(present = true, snapshot = json.encodeToString(sampleSnapshot), deleteSucceeds = false)
+      val other = sampleSnapshot.copy(session = sampleSnapshot.session!!.copy(studentId = "S2002"))
+      SessionStore(persistence(tempDir, flaky, legacy)).run { clear(); writeAuthSnapshot(other) }
+      flaky.failReads = true
+      flaky.failCreates = true
+      assertTrue(SessionStore(persistence(tempDir, flaky, legacy, Restarted)).startOver {})
+      assertTrue(legacy.present)
+      assertNull(SessionStore(persistence(tempDir, flaky, legacy)).readCurrentSession())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Accesso di prima della 7.16 e telefono pieno: si entra, e passa nella cassaforte quando c'e' spazio. */
+  @Test fun anAncientAccessOpensOnAFullPhoneToo() {
+    val tempDir = Files.createTempDirectory("cv-vault-ancient-full").toFile()
+    try {
+      val full = fillTheDisk(tempDir)
+      val legacy = FakeLegacyBridge(true, legacySession = json.encodeToString(sampleSnapshot.session!!), legacyCredentials = sampleSnapshot.credentials)
+      val keystore = MemoryVaultKeystore()
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, keystore, legacy)).readAuthSnapshot())
+      assertTrue(legacy.present)
+      Files.delete(full)
+      assertEquals(sampleSnapshot, SessionStore(persistence(tempDir, keystore, legacy)).readAuthSnapshot())
+      assertFalse(legacy.present)
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  /** Il testo si decifra ma non e' un accesso: non conta come aperto, o il riavvio non basterebbe mai per ricominciare. */
+  @Test fun anAccessThatDecryptsButMakesNoSenseStillHasAWayOut() = runTest {
+    val tempDir = Files.createTempDirectory("cv-vault-nonsense").toFile()
+    try {
+      var restarts: Int? = 41
+      val witness = FileRestartWitness({ tempDir }, { restarts })
+      val keystore = MemoryVaultKeystore()
+      val legacy = FakeLegacyBridge(present = true, snapshot = """{"schemaVersion":2}""")
+      fun store() = SessionStore(persistence(tempDir, keystore, legacy, witness))
+
+      assertFalse(store().run { retryLoad(); canStartOver() })
+      restarts = 42
+      val store = store()
+      assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
+      assertTrue(store.canStartOver())
+      assertTrue(store.startOver {})
+      assertEquals(RestAuthenticationState.SIGNED_OUT, store().authenticationState.value.rest)
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test fun onlyAFailureOlderThanTheLastRestartCounts() {
+    val tempDir = Files.createTempDirectory("cv-restarts").toFile()
+    try {
+      var restarts: Int? = 41
+      val witness = FileRestartWitness({ tempDir }, { restarts })
+      assertFalse(witness.restartedSinceFirstFailure())
+      witness.failed()
+      assertFalse(witness.restartedSinceFirstFailure())
+      restarts = 42
+      witness.failed()
+      assertTrue(witness.restartedSinceFirstFailure())
+      // Si e' riaperto: un guasto nuovo ricomincia a contare da adesso.
+      witness.recovered()
+      assertFalse(witness.restartedSinceFirstFailure())
+      witness.failed()
+      assertFalse(witness.restartedSinceFirstFailure())
+      witness.recovered()
+      // Un telefono che non conta i riavvii non chiude fuori nessuno.
+      restarts = null
+      witness.failed()
+      assertTrue(witness.restartedSinceFirstFailure())
     } finally {
       tempDir.deleteRecursively()
     }
@@ -487,6 +638,16 @@ class VaultSessionPersistenceTest {
 
   private class FlakyKeystore(private val delegate: VaultKeystore) : VaultKeystore by delegate {
     var failReads = false
+    var failDeletes = false
+    var failCreates = false
+    override fun delete(alias: String) {
+      if (failDeletes) throw VaultException.Unavailable(VaultUnavailability.KeystoreError, RuntimeException("transient keystore error"))
+      delegate.delete(alias)
+    }
+    override fun createSecretKey(alias: String, spec: VaultKeySpec): VaultKeyInfo {
+      if (failCreates) throw VaultException.Unavailable(VaultUnavailability.KeystoreError, RuntimeException("transient keystore error"))
+      return delegate.createSecretKey(alias, spec)
+    }
     override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp {
       if (failReads) throw VaultException.Unavailable(VaultUnavailability.KeystoreError, RuntimeException("transient keystore error"))
       return delegate.aesDecrypt(alias, iv)

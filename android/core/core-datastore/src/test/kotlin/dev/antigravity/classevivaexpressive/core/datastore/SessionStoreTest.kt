@@ -72,16 +72,18 @@ class SessionStoreTest {
     assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
   }
 
+  /** L'accesso di prima della 7.16 non si riesce a riscrivere: si entra lo stesso, il vecchio resta e il passaggio si riprova. */
   @Test fun failedMigrationPreservesLegacyAndCanBeRetriedOnNextOpen() {
     val persistence = MemoryPersistence(legacySession = json.encodeToString(session()), failWrites = true)
-    val failed = SessionStore(persistence)
+    val entered = SessionStore(persistence)
 
-    assertNull(failed.readCurrentSession())
+    assertEquals(session(), entered.readCurrentSession())
+    assertEquals(RestAuthenticationState.READY, entered.authenticationState.value.rest)
     assertNotNull(persistence.legacySession)
     assertNull(persistence.snapshot)
-    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, failed.authenticationState.value.rest)
     persistence.failWrites = false
     assertEquals(session(), SessionStore(persistence).readCurrentSession())
+    assertNull(persistence.legacySession)
   }
 
   @Test fun corruptedOrUnavailableArchiveIsNotDeletedOrReplaced() {

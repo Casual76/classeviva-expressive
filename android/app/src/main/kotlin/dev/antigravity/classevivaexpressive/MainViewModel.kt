@@ -704,7 +704,7 @@ class MainViewModel private constructor(
 
   private fun storageUnavailableRetryMessage(failures: Int): String = when {
     _canStartOver.value -> "L’accesso salvato non si apre nemmeno dopo il riavvio. Puoi ricominciare da capo."
-    failures >= 2 -> "L’accesso salvato non si apre ancora. Riavvia il telefono e riprova: se non basta, potrai ricominciare."
+    failures >= 2 -> "L’accesso salvato non si apre ancora. Libera un po’ di spazio, riavvia il telefono e riprova: se non basta, potrai ricominciare."
     else -> "L’archivio di accesso protetto non è ancora disponibile. Riprova."
   }
 

@@ -800,7 +800,8 @@ internal fun StorageUnavailableScreen(
   onStartOver: () -> Unit = {},
 ) {
   var confirmStartOver by rememberSaveable { mutableStateOf(false) }
-  // Se il processo muore con la conferma aperta, al ritorno si ricomincia da «Riprova».
+  // Se il processo muore con la conferma aperta, al ritorno si ricomincia da «Riprova»: la conferma non torna da sola.
+  LaunchedEffect(canStartOver) { if (!canStartOver) confirmStartOver = false }
   if (confirmStartOver && canStartOver) {
     FluidAlert(
       onDismissRequest = { confirmStartOver = false },
@@ -1017,7 +1018,7 @@ internal const val StorageUnavailableDetail =
 /** Che cosa si perde ricominciando, detto prima. */
 internal const val StartOverMessage =
   "Il telefono non riesce più ad aprire l’accesso salvato. Ricominciando si cancellano da questo dispositivo l’orario " +
-    "personalizzato, gli eventi che hai aggiunto e i punteggi. Per rientrare ti serviranno le credenziali di Classeviva o " +
+    "personalizzato, gli eventi che hai aggiunto, i punteggi, i «Fatto» dei compiti e i file scaricati. Per rientrare ti serviranno le credenziali di Classeviva o " +
     "la CIE: voti, compiti e circolari tornano dal registro. Se hai un backup, potrai importarlo."
 
 /**

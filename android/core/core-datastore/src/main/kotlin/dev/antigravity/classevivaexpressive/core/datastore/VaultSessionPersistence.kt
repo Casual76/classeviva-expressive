@@ -107,28 +107,27 @@ internal interface RestartWitness {
   }
 }
 
-internal class AndroidRestartWitness(private val context: Context) : RestartWitness {
-  private val preferences get() = context.getSharedPreferences("access_recovery", Context.MODE_PRIVATE)
-  private fun boot(): Int = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT) }.getOrDefault(UnknownBoot)
+/** Il conto dei riavvii alla prima apertura fallita sta nel nome di un file vuoto: si lascia scrivere anche a telefono pieno. */
+internal class FileRestartWitness(private val dir: () -> File, private val restarts: () -> Int?) : RestartWitness {
+  private fun firstFailure(): File? = dir().listFiles { file -> file.name.startsWith(FirstFailurePrefix) }?.firstOrNull()
 
   override fun failed() {
-    if (!preferences.contains(FirstFailureBootKey)) preferences.edit().putInt(FirstFailureBootKey, boot()).commit()
+    if (firstFailure() == null) runCatching { File(dir(), "$FirstFailurePrefix${restarts() ?: UnknownCount}").createNewFile() }
   }
 
   override fun recovered() {
-    if (preferences.contains(FirstFailureBootKey)) preferences.edit().remove(FirstFailureBootKey).commit()
+    firstFailure()?.delete()
   }
 
   override fun restartedSinceFirstFailure(): Boolean {
-    val first = preferences.getInt(FirstFailureBootKey, UnknownBoot)
-    if (!preferences.contains(FirstFailureBootKey)) return false
+    val then = firstFailure()?.name?.removePrefix(FirstFailurePrefix) ?: return false
     // Un telefono che non conta i riavvii non deve chiudere fuori nessuno.
-    return first == UnknownBoot || boot() != first
+    return then == UnknownCount || then != restarts()?.toString()
   }
 
   private companion object {
-    const val FirstFailureBootKey = "first_failure_boot"
-    const val UnknownBoot = -1
+    const val FirstFailurePrefix = "access-closed-since-restart-"
+    const val UnknownCount = "unknown"
   }
 }
 
@@ -143,6 +142,8 @@ internal class VaultSessionPersistence(
   private val legacy: LegacySessionBridge? = null,
   /** Il file dei valori della sezione: se c'e', la cassaforte ha gia' tenuto un accesso, anche se adesso non si apre. */
   private val valuesFile: () -> File,
+  /** Un file vuoto: c'e' da quando la cassaforte ha preso il posto del vecchio archivio, che da allora non vale piu'. */
+  private val legacyRetiredFile: () -> File,
   private val restarts: RestartWitness = RestartWitness.Never,
 ) : SecureSessionPersistence {
 
@@ -176,100 +177,101 @@ internal class VaultSessionPersistence(
   }
 
   /**
+   * Se il vecchio archivio vale ancora. Vale finche' un accesso scritto nella cassaforte non e' stato riletto dal disco
+   * ([retireLegacyLocked]); dopo non vale piu', nemmeno se il file non si e' lasciato togliere: potrebbe essere di un altro
+   * studente.
+   */
+  private fun legacyCounts(): Boolean = legacy != null && !legacyRetiredFile().exists() && legacy.exists()
+
+  /**
    * Quello che la cassaforte sa dell'accesso, o null se non ne ha mai tenuto uno.
    *
-   * Una cassaforte vuota puo' non aprirsi (telefono pieno, Keystore che non crea la chiave): non e' un accesso perso, e il
-   * vecchio archivio vale ancora. Se invece i suoi valori ci sono, vale solo lei: un vecchio file rimasto potrebbe essere di
-   * un altro studente. E prima del primo sblocco non si vede niente, quindi non si decide niente.
+   * Una cassaforte vuota puo' non aprirsi (telefono pieno, Keystore che non crea la chiave), e cosi' una rimasta a meta' del
+   * passaggio: non e' un accesso perso finche' vale il vecchio archivio. Prima del primo sblocco invece non si vede niente,
+   * quindi non si decide niente.
    */
   private fun vaultEnvelopeLocked(): VaultSessionEnvelope? = try {
     readEnvelopeLocked()
   } catch (failure: Exception) {
-    if (failure is VaultException.UserLocked || valuesFile().exists()) throw failure
+    if (failure is VaultException.UserLocked || (valuesFile().exists() && !legacyCounts())) throw failure
     null
   }
 
-  override fun readSnapshot(): String? = synchronized(lock) {
-    try {
-      readSnapshotLocked().also { restarts.recovered() }
-    } catch (failure: Exception) {
-      restarts.failed()
-      throw failure
-    }
+  private fun resetVaultLocked(): Boolean = runCatching { runBlocking(Dispatchers.IO) { sectionProvider().reset() } }.isSuccess
+
+  /** Se quello che la cassaforte dice di avere si rilegge davvero dal disco. */
+  private fun readsBackLocked(snapshot: String?): Boolean = runCatching {
+    sectionProvider().lock()
+    readEnvelopeLocked()?.takeIf { it.snapshot == snapshot } != null
+  }.getOrDefault(false)
+
+  /** Prima il segno, poi il file: se il file non si lascia togliere, comunque non torna a valere. */
+  private fun retireLegacyLocked() {
+    runCatching { legacyRetiredFile().createNewFile() }
+    legacy?.clearAndDeleteBestEffort()
   }
 
-  private fun readSnapshotLocked(): String? {
-    val existing = vaultEnvelopeLocked()
-    if (existing != null) return existing.snapshot
-    val bridge = legacy ?: return null
-    if (!bridge.exists()) return null
+  /** Scrive nella cassaforte al posto del vecchio archivio, che se ne va solo se il nuovo si rilegge. */
+  private fun moveIntoVaultLocked(snapshot: String?): Boolean {
+    if (!writeEnvelopeLocked(snapshot)) return false
+    if (!readsBackLocked(snapshot)) {
+      resetVaultLocked()
+      return false
+    }
+    retireLegacyLocked()
+    return true
+  }
 
-    val legacySnapshot = bridge.readSnapshot() ?: return null
+  override fun readSnapshot(): String? = synchronized(lock) {
+    val existing = vaultEnvelopeLocked()
+    if (existing != null) {
+      // Chiusa fra la scrittura e la cancellazione: il passaggio si finisce adesso.
+      if (legacyCounts() && readsBackLocked(existing.snapshot)) retireLegacyLocked()
+      return@synchronized existing.snapshot
+    }
+    if (!legacyCounts()) return@synchronized null
+
+    val legacySnapshot = legacy?.readSnapshot() ?: return@synchronized null
+    // I resti di un passaggio interrotto, che non si aprono, impedirebbero di riprovarlo.
+    if (valuesFile().exists()) resetVaultLocked()
     // Il telefono puo' essere pieno proprio adesso. L'accesso e' appena stato letto intero: si entra, il vecchio archivio
     // resta l'unica copia e il passaggio si riprova alla prossima apertura o al prossimo salvataggio.
-    if (writeEnvelopeLocked(legacySnapshot) && readsBackLocked(legacySnapshot)) bridge.clearAndDeleteBestEffort()
-    return legacySnapshot
-  }
-
-  /**
-   * Se quello appena scritto si rilegge davvero dal disco. Il vecchio archivio si toglie solo dopo. Se non si rilegge, la
-   * cassaforte si svuota: dei valori illeggibili la farebbero valere al posto del vecchio archivio, che invece si apre.
-   */
-  private fun readsBackLocked(snapshot: String?): Boolean {
-    val same = runCatching {
-      sectionProvider().lock()
-      readEnvelopeLocked()?.takeIf { it.snapshot == snapshot } != null
-    }.getOrDefault(false)
-    if (!same) runCatching { runBlocking(Dispatchers.IO) { sectionProvider().reset() } }
-    return same
+    moveIntoVaultLocked(legacySnapshot)
+    legacySnapshot
   }
 
   override fun readLegacySession(): String? = synchronized(lock) {
-    if (vaultEnvelopeLocked() != null) return@synchronized null
-    val bridge = legacy ?: return@synchronized null
-    if (!bridge.exists()) return@synchronized null
-    bridge.readLegacySession()
+    if (vaultEnvelopeLocked() != null || !legacyCounts()) null else legacy?.readLegacySession()
   }
 
   override fun readLegacyCredentials(): StoredCredentials? = synchronized(lock) {
-    if (vaultEnvelopeLocked() != null) return@synchronized null
-    val bridge = legacy ?: return@synchronized null
-    if (!bridge.exists()) return@synchronized null
-    bridge.readLegacyCredentials()
+    if (vaultEnvelopeLocked() != null || !legacyCounts()) null else legacy?.readLegacyCredentials()
   }
 
   override fun recoverBeforeRead(): Boolean = synchronized(lock) {
     // Assicura che una lettura fallita in precedenza non lasci cache sporca in VaultSection.
     runCatching { sectionProvider().lock() }
     val envelopeState = runCatching { vaultEnvelopeLocked() }
-    if (envelopeState.isFailure || envelopeState.getOrNull() != null) {
-      return@synchronized true
-    }
-    val bridge = legacy ?: return@synchronized true
-    if (!bridge.exists()) return@synchronized true
-    bridge.recoverBeforeRead()
+    if (envelopeState.isFailure || envelopeState.getOrNull() != null || !legacyCounts()) return@synchronized true
+    legacy?.recoverBeforeRead() ?: true
   }
+
+  override fun onOpening(opened: Boolean) = if (opened) restarts.recovered() else restarts.failed()
 
   override fun lostForGood(): Boolean = restarts.restartedSinceFirstFailure()
 
   override fun discard(): Boolean = synchronized(lock) {
     // Prima la cassaforte, che prima del primo sblocco rifiuta: in quel caso l'archivio non e' rotto, e' solo chiuso, e il
     // vecchio file non si tocca.
-    if (runCatching { runBlocking(Dispatchers.IO) { sectionProvider().reset() } }.isFailure) return@synchronized false
-    // Poi «uscito», scritto prima di toccare il vecchio file: se quello non si lascia cancellare non torna a valere.
-    val signedOut = writeEnvelopeLocked(null)
-    legacy?.takeIf { it.exists() }?.clearAndDeleteBestEffort()
-    signedOut || legacy?.exists() != true
+    if (!resetVaultLocked()) return@synchronized false
+    retireLegacyLocked()
+    !legacyCounts()
   }
 
   override fun commit(snapshot: String?): Boolean = synchronized(lock) {
-    if (!writeEnvelopeLocked(snapshot)) return@synchronized false
-    val bridge = legacy
-    if (bridge != null && bridge.exists()) {
-      if (!readsBackLocked(snapshot)) return@synchronized false
-      bridge.clearAndDeleteBestEffort()
-    }
-    true
+    if (legacyCounts()) return@synchronized moveIntoVaultLocked(snapshot)
+    // Qui la cassaforte tiene gia' l'accesso buono: se la scrittura non riesce resta quello, e non si svuota mai.
+    writeEnvelopeLocked(snapshot).also { written -> if (written && legacy?.exists() == true) legacy.clearAndDeleteBestEffort() }
   }
 }
 
@@ -285,6 +287,10 @@ internal fun createAndroidVaultSessionPersistence(context: Context): SecureSessi
     // L'engine non sa ancora dire «vuota e non si apre» da «ha dati e non si apre» (E-261): fino ad allora si guarda il file,
     // solo qui. `AccessFromPublishedVersionTest` cade se cambia posto.
     valuesFile = { File(appContext.noBackupFilesDir, "fluid-vault/default/$VaultSessionSectionName/values.fv") },
-    restarts = AndroidRestartWitness(appContext),
+    legacyRetiredFile = { File(appContext.noBackupFilesDir, "access-moved-to-vault") },
+    restarts = FileRestartWitness(
+      dir = { appContext.noBackupFilesDir },
+      restarts = { runCatching { Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT) }.getOrNull() },
+    ),
   )
 }

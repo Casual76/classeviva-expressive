@@ -76,6 +76,8 @@ interface SecureSessionPersistence {
   fun recoverBeforeRead(): Boolean = true
   /** Commit one snapshot and removal of old keys in the same durable storage transaction. */
   fun commit(snapshot: String?): Boolean
+  /** Com'e' andata un'apertura intera, contenuto compreso: lo dice chi lo ha controllato, cioe' [SessionStore]. */
+  fun onOpening(opened: Boolean) = Unit
   /**
    * Se un archivio che non si apre si puo' dare per perso. No finche' resta qualcosa da provare che non costa niente, come
    * riavviare il telefono.
@@ -152,9 +154,11 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
       migrateLegacySnapshot()
     }
     publish(loaded)
+    persistence.onOpening(true)
     true
   } catch (_: Exception) {
     // Never delete an archive on an opening/decryption/parsing failure.
+    persistence.onOpening(false)
     publication = AuthSnapshotLease(
       snapshot = null,
       lease = accountGuard.capture(),
@@ -307,7 +311,8 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     } else null
     val migrated = StoredAuthSnapshot(session = session, credentials = credentials)
     migrated.validate()
-    if (!persistence.commit(json.encodeToString(migrated))) throw SecureSessionStorageException()
+    // Se non si riesce a riscriverlo si entra lo stesso: il vecchio e' ancora li', e il passaggio si riprova.
+    runCatching { persistence.commit(json.encodeToString(migrated)) }
     return migrated
   }
 }

@@ -574,7 +574,7 @@ class MainViewModelTest {
     repeat(2) { viewModel.retryStorageRestore(); testScheduler.advanceUntilIdle() }
     assertEquals(false, viewModel.canStartOver.value)
     assertEquals(
-      "L’accesso salvato non si apre ancora. Riavvia il telefono e riprova: se non basta, potrai ricominciare.",
+      "L’accesso salvato non si apre ancora. Libera un po’ di spazio, riavvia il telefono e riprova: se non basta, potrai ricominciare.",
       viewModel.uiState.filter { !it.isLoading && !it.isAuthenticating }.first().authError,
     )
     auth.canStartOver = true

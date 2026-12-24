@@ -34,7 +34,7 @@ class StorageUnavailableScreenTest : PageTest() {
     canStartOver = true
     page()
     tap("Ricomincia")
-    assertShown("si cancellano da questo dispositivo l’orario personalizzato, gli eventi che hai aggiunto e i punteggi")
+    assertShown("si cancellano da questo dispositivo l’orario personalizzato, gli eventi che hai aggiunto, i punteggi, i «Fatto» dei compiti e i file scaricati")
     assertShown("Per rientrare ti serviranno le credenziali di Classeviva o la CIE")
     assertEquals(0, startOvers)
     tap("Annulla")
@@ -42,6 +42,23 @@ class StorageUnavailableScreenTest : PageTest() {
     tap("Ricomincia")
     tap("Cancella e ricomincia")
     assertEquals(1, startOvers)
+  }
+
+  /** L'app chiusa con la conferma aperta: al ritorno si riparte da «Riprova», e la conferma non torna quando torna il tasto. */
+  @Test
+  fun theConfirmationNeverComesBackByItself() {
+    canStartOver = true
+    page()
+    tap("Ricomincia")
+    assertShown("Ricominciare da capo?")
+    canStartOver = false
+    advance(1_500)
+    assertGone("Cancella e ricomincia")
+    canStartOver = true
+    advance(1_500)
+    button("Ricomincia").assertIsDisplayed()
+    assertGone("Cancella e ricomincia")
+    assertEquals(0, startOvers)
   }
 
   @Test

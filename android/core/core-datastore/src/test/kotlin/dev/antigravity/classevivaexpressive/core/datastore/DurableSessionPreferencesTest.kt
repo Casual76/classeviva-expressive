@@ -43,9 +43,10 @@ class DurableSessionPreferencesTest {
     val monitor = SessionPersistenceMonitor()
     access.results.addAll(listOf(false, true))
 
-    val failed = SessionStore(RollbackSessionPersistence(access, monitor))
+    // Si entra con quello che si e' letto; su disco resta tutto com'era, e il passaggio si riprova.
+    val entered = SessionStore(RollbackSessionPersistence(access, monitor))
 
-    assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, failed.authenticationState.value.rest)
+    assertEquals(oldSnapshot, entered.readAuthSnapshot())
     assertEquals(original, access.cache)
     assertEquals(original, access.disk)
     val recovered = SessionStore(RollbackSessionPersistence(access, monitor))

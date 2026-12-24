@@ -27,6 +27,7 @@ class AccessFromPublishedVersionTest {
   private val app = RuntimeEnvironment.getApplication()
   private val oldFile = File(app.applicationInfo.dataDir, "shared_prefs/classeviva_secure_session.xml")
   private val vault = File(app.noBackupFilesDir, "fluid-vault")
+  private val movedMark = File(app.noBackupFilesDir, "access-moved-to-vault")
   private val published = checkNotNull(javaClass.getResourceAsStream("/published-7.17.1/classeviva_secure_session.xml")).use { it.readBytes() }
 
   @Before fun thePhoneAsThePublishedVersionLeftIt() {
@@ -41,6 +42,16 @@ class AccessFromPublishedVersionTest {
   private fun putOldFileBack() {
     oldFile.parentFile!!.mkdirs()
     oldFile.writeBytes(published)
+  }
+
+  /** La chiave vecchia nasce aprendo il file una volta; poi si torna al telefono appena aggiornato, e la chiave si guasta. */
+  private fun justUpdatedWithABrokenOldKey() {
+    open()
+    newProcess()
+    vault.deleteRecursively()
+    assertTrue(movedMark.delete())
+    putOldFileBack()
+    FakeAndroidKeyStore.breakOldKey(true)
   }
 
   /** La cassaforte e le preferenze di Android tengono una copia per processo. */
@@ -105,8 +116,7 @@ class AccessFromPublishedVersionTest {
   }
 
   @Test fun whenTheOldKeyIsBrokenNothingIsLostUntilItWorksAgain() {
-    open().also { newProcess(); vault.deleteRecursively(); putOldFileBack() }
-    FakeAndroidKeyStore.breakOldKey(true)
+    justUpdatedWithABrokenOldKey()
     val store = open()
     assertEquals(RestAuthenticationState.STORAGE_UNAVAILABLE, store.authenticationState.value.rest)
     assertFalse("prima si riavvia il telefono", store.canStartOver())
@@ -121,21 +131,27 @@ class AccessFromPublishedVersionTest {
   @Test fun closedHalfwayItStartsAgainFromWhatIsReadable() {
     assertAccess(open())
     File(vault, "default/session/values.fv").delete()
+    assertTrue(movedMark.delete())
     putOldFileBack()
     newProcess()
     assertAccess(open())
 
     val renewed = open().also { it.writeSession(it.readCurrentSession()!!.copy(token = "token-nuovo")) }
     assertEquals("token-nuovo", renewed.readCurrentSession()?.token)
-    putOldFileBack()
-    newProcess()
-    assertEquals("il vecchio file rimasto non vince mai", "token-nuovo", open().readCurrentSession()?.token)
+    // Il vecchio file rimasto non vince mai: ne' con il segno, ne' se l'app si e' chiusa un attimo prima di scriverlo.
+    for (marked in listOf(true, false)) {
+      if (!marked) assertTrue(movedMark.delete())
+      putOldFileBack()
+      newProcess()
+      assertEquals("segno=$marked", "token-nuovo", open().readCurrentSession()?.token)
+    }
+    assertFalse("il passaggio si finisce alla prima apertura", oldFile.exists())
+    assertTrue(movedMark.exists())
   }
 
   /** Guasto vero e telefono riavviato: solo adesso si puo' ricominciare, e dopo si rientra davvero. */
   @Test fun afterARestartTheLostArchiveCanBeDropped() {
-    open().also { newProcess(); vault.deleteRecursively(); putOldFileBack() }
-    FakeAndroidKeyStore.breakOldKey(true)
+    justUpdatedWithABrokenOldKey()
     assertFalse(open().canStartOver())
     restartedTimes(42)
     newProcess()
