@@ -8,6 +8,7 @@ from app.service import (
     ClassevivaGatewayService,
     decode_action_token,
     encode_action_token,
+    normalize_absence,
     parse_meetings_snapshot,
     require_portal_url,
     school_year_bounds,
@@ -24,6 +25,38 @@ def test_school_year_bounds() -> None:
     start, end = school_year_bounds(GatewaySchoolYear(startYear=2025, endYear=2026))
     assert start == "20250901"
     assert end == "20260831"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("ABA0", "ABSENCE"),
+        ("ABR0", "LATE"),
+        ("ABR1", "LATE"),
+        ("ABU0", "EXIT"),
+        ("RTD", "LATE"),
+        ("USC", "EXIT"),
+    ],
+)
+def test_normalize_absence_reads_the_register_codes(code: str, expected: str) -> None:
+    assert normalize_absence({"evtId": 1, "evtCode": code, "evtDate": "2026-10-11"}).type == expected
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        ({"evtCode": "ABA0", "evtHPos": None, "hoursAbsence": [{"hPos": 2}, {"hPos": 3}, {"hPos": 3}]}, 2),
+        ({"evtCode": "ABA0", "evtHPos": None, "hoursAbsence": []}, None),
+        ({"evtCode": "ABA0", "evtHPos": 3, "hoursAbsence": []}, None),
+        ({"evtCode": "ABA0", "hoursAbsence": 4}, 4),
+        ({"evtCode": "ABR0", "evtHPos": 3, "hoursAbsence": []}, 3),
+        ({"evtCode": "ABR0", "evtHPos": None, "hoursAbsence": []}, None),
+        ({"evtCode": "ABR1", "evtHPos": None, "hoursAbsence": []}, 0),
+        ({"evtCode": "ABU0", "evtHPos": 5, "evtValue": 1, "hoursAbsence": []}, 5),
+    ],
+)
+def test_normalize_absence_reads_hours_by_kind(item: dict, expected: int | None) -> None:
+    assert normalize_absence({"evtId": 1, "evtDate": "2026-10-11", **item}).hours == expected
 
 
 def test_parse_meetings_snapshot_builds_slots() -> None:

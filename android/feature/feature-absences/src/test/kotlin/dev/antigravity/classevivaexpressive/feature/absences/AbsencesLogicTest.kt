@@ -52,7 +52,9 @@ class AbsencesLogicTest {
   fun hoursLabel_saysTheLessonHourNotTheClock() {
     assertEquals("Ingresso alla 2ª ora", hoursLabel(AbsenceType.LATE, 2))
     assertEquals("Uscita alla 4ª ora", hoursLabel(AbsenceType.EXIT, 4))
-    assertEquals("1ª ora", hoursLabel(AbsenceType.ABSENCE, 1))
+    // Di un'assenza il registro elenca le ore perse: e' un numero di ore, non il loro posto nella giornata.
+    assertEquals("1 ora di assenza", hoursLabel(AbsenceType.ABSENCE, 1))
+    assertEquals("5 ore di assenza", hoursLabel(AbsenceType.ABSENCE, 5))
   }
 
   @Test
@@ -106,11 +108,17 @@ class AbsencesLogicTest {
 
     val lines = absenceDetailLines(absence)
 
-    assertEquals("Giustificata", lines[0])
+    assertEquals("Giustificato", lines[0])
     assertEquals("Ingresso alla 2ª ora", lines[1])
     assertEquals("Motivo: Visita medica", lines[2])
     assertEquals(4, lines.size)
-    assertTrue(lines[3].startsWith("Giustificata il "))
+    assertTrue(lines[3].startsWith("Giustificato il "))
+  }
+
+  @Test
+  fun detailLines_neverSayAnHourZero() {
+    val lines = absenceDetailLines(record("breve", "2026-11-10", AbsenceType.LATE, hours = 0, justified = true))
+    assertEquals(listOf("Giustificato"), lines)
   }
 
   @Test

@@ -82,6 +82,16 @@ class AttendanceBudgetTest {
   }
 
   @Test
+  fun `un ritardo breve si conta ma non pesa sulle ore`() {
+    val budget = calculateAttendanceBudget(
+      absences = listOf(record("2026-11-09", AbsenceType.LATE, hours = 0), record("2026-11-10", AbsenceType.LATE)),
+      template = template,
+    )
+    assertEquals(2, budget.lateCount)
+    assertEquals(1.0, budget.estimatedHoursMissed, 1e-9) // solo il ritardo senza ora
+  }
+
+  @Test
   fun `il giorno ricorrente compare solo dalla terza assenza`() {
     val three = listOf(record("2026-11-09"), record("2026-11-16"), record("2026-11-23"), record("2026-11-11"))
     assertEquals(1, calculateAttendanceBudget(three, template).weekdayHotspot)

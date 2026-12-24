@@ -840,17 +840,24 @@ def normalize_absence(item: dict[str, Any]) -> AbsenceRecordModel:
         for value in [item.get("tipo"), item.get("title"), item.get("description"), item.get("evtText"), item.get("notes")]
         if value
     ).lower()
-    absence_type = "ABSENCE"
-    if evt_code == "RTD" or "ritard" in source or "late" in source:
+    # ABA0 assenza, ABR0 ritardo, ABR1 ritardo breve, ABU0 uscita; gli altri codici e il testo sono un ripiego.
+    if evt_code.startswith("ABR") or evt_code == "RTD":
         absence_type = "LATE"
-    elif evt_code in {"UXC", "USC"} or "uscita" in source or "exit" in source:
+    elif evt_code.startswith("ABU") or evt_code in {"UXC", "USC"}:
         absence_type = "EXIT"
-    hours = item.get("hoursAbsence") or item.get("ore") or item.get("hours") or item.get("hour") or item.get("evtHPos")
+    elif evt_code.startswith("ABA") or evt_code == "AB0":
+        absence_type = "ABSENCE"
+    elif "ritard" in source or "late" in source:
+        absence_type = "LATE"
+    elif "uscita" in source or "exit" in source:
+        absence_type = "EXIT"
+    else:
+        absence_type = "ABSENCE"
     return AbsenceRecordModel(
         id=str(item.get("id") or item.get("evtId") or item.get("absenceId") or ""),
         date=normalize_date(item.get("evtDate") or item.get("date") or item.get("data")),
         type=absence_type,
-        hours=int(hours) if str(hours).isdigit() else None,
+        hours=absence_hours(item, absence_type, evt_code),
         justified=bool(item.get("isJustified") or item.get("giustificata") or item.get("justified") or False),
         canJustify=bool(item.get("justifyUrl") or item.get("detailUrl")),
         justificationDate=normalize_optional_date(item.get("dataGiustificazione") or item.get("justificationDate")),
@@ -858,6 +865,26 @@ def normalize_absence(item: dict[str, Any]) -> AbsenceRecordModel:
         justifyUrl=item.get("justifyUrl"),
         detailUrl=item.get("detailUrl"),
     )
+
+
+def absence_hours(item: dict[str, Any], absence_type: str, evt_code: str) -> int | None:
+    """Ore perse per un'assenza, ora di lezione per un ritardo o un'uscita: come normalizeAbsence nell'app."""
+
+    def first_int(*keys: str) -> int | None:
+        for key in keys:
+            if str(item.get(key)).isdigit():
+                return int(item[key])
+        return None
+
+    if absence_type == "ABSENCE":
+        listed = item.get("hoursAbsence")
+        if isinstance(listed, list) and listed:
+            return len({str(row.get("hPos") or row) if isinstance(row, dict) else str(row) for row in listed})
+        return first_int("hoursAbsence", "ore", "hours", "hour")
+    lesson_hour = first_int("evtHPos", "ore", "hours", "hour") or None
+    if evt_code == "ABR1":
+        return lesson_hour if lesson_hour and lesson_hour > 1 else 0
+    return lesson_hour
 
 
 def school_year_bounds(school_year: GatewaySchoolYear) -> tuple[str, str]:

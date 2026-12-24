@@ -1973,6 +1973,13 @@ internal fun buildCommunicationNotificationMessages(
   )
 }
 
+/**
+ * Una registrazione e' nuova per id e data, non per tipo: fino alla 8.0.0-beta.1 ritardi e uscite erano salvati come
+ * assenze, e il primo aggiornamento che li legge bene non deve riannunciare quelli di tutto l'anno.
+ */
+internal fun absencesToNotify(before: List<AbsenceRecord>, after: List<AbsenceRecord>): List<AbsenceRecord> =
+  after.filterNot { candidate -> before.any { it.id == candidate.id && it.date == candidate.date } }
+
 internal fun buildAbsenceNotificationMessages(
   newItems: List<AbsenceRecord>,
   scope: NotificationScope?,
@@ -1982,12 +1989,13 @@ internal fun buildAbsenceNotificationMessages(
   if (newItems.size <= MaxIndividualMessagesPerBatch) {
     return newItems.sortedByDescending { it.date }.map { record ->
       val label = schoolAbsenceLabel(record)
-      val statusLine = if (record.justified) "Giustificata" else "Da giustificare"
+      val late = record.type == AbsenceType.LATE
+      val statusLine = if (!record.justified) "Da giustificare" else if (late) "Giustificato" else "Giustificata"
       val justifyNote = if (!record.justified && record.canJustify) "\nRicordati di presentare la giustifica." else ""
       FluidNotifyMessage(
         id = "absence:$studentTag:${record.id}:${record.date}:${record.type.name}",
         channel = AbsencesChannelId,
-        title = "$label registrata",
+        title = if (late) "$label registrato" else "$label registrata",
         text = "$label del ${readableDate(record.date)} · $statusLine$justifyNote",
         thread = AbsencesThread,
         open = NotificationDeepLinks.scoped(NotificationDeepLinks.absences(record.id), scope),
