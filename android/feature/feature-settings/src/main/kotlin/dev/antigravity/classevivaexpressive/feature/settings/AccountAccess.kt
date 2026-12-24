@@ -88,6 +88,18 @@ internal fun AccountAccessActions(
   }
 }
 
+/** Chi installa dà all'app la password o la CIE: deve poter leggere qui che non è l'app di Spaggiari. */
+@Composable
+internal fun UnofficialAppNotice() {
+  FluidListGroup(glass = true) {
+    FluidListRow(
+      title = "App non ufficiale",
+      subtitle = "Non è fatta né approvata dal Gruppo Spaggiari, che gestisce ClasseViva. Fa fede il registro della scuola.",
+      disclosure = false,
+    )
+  }
+}
+
 /** Public so the actual contribution row can also be rendered in app instrumentation tests. */
 @Composable
 fun CieContributionCredit() {
