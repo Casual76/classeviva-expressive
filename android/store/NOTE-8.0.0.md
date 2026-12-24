@@ -18,7 +18,8 @@ L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versio
 
 ## Cambia
 
-- **Aria ora passa da PampAI.** L'assistente con la chiave personale non c'è più. Le conversazioni salvate restano sul telefono finché non le trasferisci in PampAI, da Impostazioni › Aria.
+- **Aria ora passa da PampAI.** L'assistente con la chiave personale non c'è più. Le conversazioni salvate restano sul telefono, ma per rileggerle vanno trasferite in PampAI, da Impostazioni › Aria.
+- **Promemoria la sera prima**, per i compiti e le verifiche del giorno dopo, se hai le notifiche accese.
 - **I colloqui sono stati tolti.** Per prenotarli usa il sito o l'app ufficiale.
 
 ## Corretto
