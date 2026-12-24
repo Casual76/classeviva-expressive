@@ -3,4 +3,20 @@
     <package android:name="dev.pampa.pampai.debug" />
     <package android:name="com.pampa.store.debug" />
   </queries>
+
+  <!-- La giornata inventata per le schermate (qa/DemoReceiver.kt). Solo nelle build di prova. -->
+  <application>
+    <receiver
+      android:name="dev.antigravity.classevivaexpressive.qa.DemoReceiver"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="dev.antigravity.classevivaexpressive.debug.DEMO" />
+      </intent-filter>
+    </receiver>
+    <provider
+      android:name="dev.antigravity.classevivaexpressive.qa.DemoNetworkGuard"
+      android:authorities="${applicationId}.demo"
+      android:exported="false"
+      android:initOrder="1000" />
+  </application>
 </manifest>

@@ -160,12 +160,16 @@ dependencies {
   testImplementation libs.mockk
   testImplementation libs.kotlinx.coroutines.test
   testImplementation libs.turbine
+  testImplementation libs.okhttp
   testImplementation platform(libs.compose.bom)
   testImplementation libs.compose.ui.test.junit4
   androidTestImplementation platform(libs.compose.bom)
   androidTestImplementation libs.androidx.test.ext.junit
   androidTestImplementation libs.espresso.core
   androidTestImplementation libs.compose.ui.test.junit4
+  // La giornata inventata delle build di prova (src/debug/qa).
+  debugImplementation libs.serialization.json
+  debugImplementation libs.room.runtime
   debugImplementation libs.compose.ui.tooling
   debugImplementation libs.compose.ui.test.manifest
   implementation libs.compose.ui.tooling.preview

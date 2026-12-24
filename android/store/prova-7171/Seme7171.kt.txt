@@ -1,0 +1,127 @@
+package dev.antigravity.classevivaexpressive
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import dev.antigravity.classevivaexpressive.core.database.database.CustomEventEntity
+import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
+import dev.antigravity.classevivaexpressive.core.database.database.SchoolDatabase
+import dev.antigravity.classevivaexpressive.core.database.database.StudentScoreSnapshotEntity
+import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalEntity
+import dev.antigravity.classevivaexpressive.core.datastore.CieCredentials
+import dev.antigravity.classevivaexpressive.core.datastore.PortalSessionSnapshot
+import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
+import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
+import dev.antigravity.classevivaexpressive.core.datastore.StoredAuthSnapshot
+import dev.antigravity.classevivaexpressive.core.datastore.StoredCredentials
+import dev.antigravity.classevivaexpressive.core.datastore.StoredPortalCookie
+import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
+import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
+import dev.antigravity.classevivaexpressive.core.domain.model.AuthMethod
+import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
+import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.PortalAuthenticationState
+import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreComponent
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.ThemeMode
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
+import java.time.LocalDate
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/**
+ * SOLO PER LA PROVA DI AGGIORNAMENTO, da mettere nel codice della 7.17.1. Mai in una versione che esce.
+ * Tutto inventato. Con `--ez cie true` l'accesso e' con la CIE e scaduto, altrimenti con la password e valido.
+ */
+class Seme7171 : BroadcastReceiver() {
+  @EntryPoint
+  @InstallIn(SingletonComponent::class)
+  interface Dati {
+    fun accesso(): SessionStore
+    fun impostazioni(): SettingsStore
+    fun orari(): TimetableTemplateStore
+    fun archivio(): SchoolDatabase
+  }
+
+  override fun onReceive(context: Context, intent: Intent) {
+    val cie = intent.getBooleanExtra("cie", false)
+    val pending = goAsync()
+    thread {
+      try {
+        runBlocking { scrivi(EntryPointAccessors.fromApplication(context.applicationContext, Dati::class.java), cie) }
+        android.util.Log.i("Seme7171", "FATTO cie=$cie")
+      } finally {
+        pending.finish()
+      }
+    }
+  }
+
+  private suspend fun scrivi(app: Dati, cie: Boolean) {
+    val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
+    val studente = "990001"
+    val oggi = LocalDate.now()
+    val anno = SchoolYearSelectionPolicy.current(oggi).id
+    val profilo = StudentProfile(id = studente, name = "Alex", surname = "Esempio")
+    val portale = PortalSessionSnapshot("S990001X", studente, "rotta-finta", listOf(StoredPortalCookie("PHPSESSID", "finto")))
+    app.accesso().writeAuthSnapshot(
+      if (cie) {
+        StoredAuthSnapshot(
+          session = UserSession("token-finto", studente, "s990001x", profilo, AuthMethod.CIE, "S990001X"),
+          cie = CieCredentials("pa-finto", "refresh-finto", "S990001X", 1_600_000_000_000),
+          portal = portale,
+          authenticationState = AuthenticationState(RestAuthenticationState.REAUTHENTICATION_REQUIRED, PortalAuthenticationState.REAUTHENTICATION_REQUIRED),
+        )
+      } else {
+        StoredAuthSnapshot(
+          session = UserSession("token-finto", studente, "s990001x", profilo, ident = "S990001X"),
+          credentials = StoredCredentials("s990001x", "password-inventata"),
+          portal = portale,
+        )
+      },
+    )
+    app.impostazioni().update {
+      it.copy(themeMode = ThemeMode.DARK, accentMode = AccentMode.CUSTOM_PRESET, customAccentName = "ember", dynamicColorEnabled = false, hapticsEnabled = false, periodicSyncEnabled = false)
+    }
+    val spostata = TemplateSlot(dayOfWeek = 2, time = "09:00", endTime = "10:00", durationMinutes = 60, subject = "FISICA", room = "Lab 1", confirmed = true)
+    app.orari().writeTemplate(
+      anno,
+      TimetableTemplate(
+        slots = listOf(
+          TemplateSlot(dayOfWeek = 1, time = "08:00", durationMinutes = 60, subject = "ARTE", confidence = .9f, sampleCount = 4),
+          TemplateSlot(dayOfWeek = 2, time = "08:00", durationMinutes = 60, subject = "FISICA", confidence = .9f, sampleCount = 4),
+        ),
+        sampledWeeks = 4,
+        lastComputedAt = System.currentTimeMillis(),
+      ),
+    )
+    app.orari().writeOverride(anno, "2:08:00", spostata)
+    val archivio = app.archivio()
+    listOf(
+      CustomEvent("ev-1", "Gita a Prova", "Portare il pranzo", "ARTE", oggi.plusDays(3).toString(), "08:00", createdAt = "2026-12-01T10:00"),
+      CustomEvent("ev-2", "Ripasso di fisica", "Capitolo 4", "FISICA", oggi.plusDays(5).toString(), "15:30", createdAt = "2026-12-02T10:00"),
+    ).forEach { archivio.customEventDao().upsert(CustomEventEntity(it.id, json.encodeToString(it), it.date, it.time, it.createdAt)) }
+    val punteggio = StudentScoreSnapshot(81.5, "Molto bene", 1_760_000_000_000, listOf(StudentScoreComponent("Media", 8.1, 10.0, .7)), "condividi")
+    archivio.studentScoreDao().upsert(StudentScoreSnapshotEntity("score-1", json.encodeToString(punteggio), punteggio.computedAtEpochMillis))
+    archivio.subjectGoalDao().upsertAll(listOf(SubjectGoalEntity("$studente::FISICA::", studente, "FISICA", null, 8.0, 4L)))
+    archivio.gradeDao().upsertAll(
+      listOf(7.0, 7.9).mapIndexed { i, voto ->
+        GradeEntity(
+          id = "v$i", studentId = studente, schoolYearId = anno, subject = "FISICA", valueLabel = voto.toString().replace('.', ','), numericValue = voto,
+          description = "Verifica $i", date = oggi.minusDays(5L * (i + 1)).toString(), type = "Scritto", weight = 1.0, notes = null,
+          period = "Primo periodo", periodCode = "Q1", teacher = "ESEMPIO", color = null,
+        )
+      },
+    )
+  }
+}

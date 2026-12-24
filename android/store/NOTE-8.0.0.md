@@ -3,16 +3,17 @@
 
 L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versione che hai: accesso, orari personalizzati, eventi, obiettivi e punteggi restano.
 
+**Prima di aggiornare esporta un backup**, da Impostazioni › Dati e backup nella versione che hai adesso: dalla 8.0 non si torna indietro senza disinstallare.
+
 ## Novità
 
 - **Aspetto nuovo.** Vetro, colori e movimenti rifatti in tutta l'app, anche su tablet. In Impostazioni scegli il colore, il nero assoluto e quanto è trasparente il vetro.
-- **Voti.** Il simulatore «E se…» ti dice come cambia la media. Ogni materia ha la sua scheda, con andamento e obiettivo.
+- **Voti.** Il simulatore ti dice come cambia la media. Ogni materia ha la sua scheda, con andamento e obiettivo.
 - **Compiti.** Li spunti quando li hai fatti.
 - **Agenda e Orario.** «Oggi» ti riporta alla settimana in corso.
 - **Bacheca.** Aderisci o rifiuti, firmi o rifiuti la firma direttamente dall'app, e la risposta data resta scritta. Puoi segnare più circolari come lette insieme.
 - **Assenze.** Una stima delle ore perse rispetto al limite del 25%.
 - **Allegati dentro l'app.** PDF, immagini e documenti Office si aprono senza passare da un'altra app.
-- **Account Pampa, se lo vuoi.** Eventi, obiettivi, orario e colori delle materie passano cifrati da un tuo dispositivo all'altro. Le password di ClasseViva non partono mai.
 - **Blocco dell'app** con impronta o PIN, se lo attivi.
 
 ## Cambia
@@ -27,5 +28,4 @@ L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versio
 
 ## Da sapere
 
-- Tornare alla 7.17.1 richiede di disinstallare l'app. Se vuoi una copia dei tuoi dati, esportala da Impostazioni › Dati e backup.
-- Nella scheda di una materia il tasto «Imposta obiettivo» può apparire vuoto, ma funziona. <!-- togliere se si corregge; che funzioni è da provare su un dispositivo -->
+- Per tornare alla 7.17.1 bisogna disinstallare l'app, reinstallarla e reimportare il backup.
