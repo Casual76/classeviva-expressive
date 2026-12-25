@@ -13,10 +13,12 @@ import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
 import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
 import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SeenGradeDao
+import dev.antigravity.classevivaexpressive.core.database.database.SeenGradeEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
 import dev.antigravity.classevivaexpressive.core.database.database.StudentScoreDao
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalDao
+import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
@@ -24,6 +26,7 @@ import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStor
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.OtherStudentBackupException
 import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
@@ -50,6 +53,9 @@ import java.util.concurrent.Executors
 import java.util.Collections
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -422,20 +428,95 @@ class AppBackupRepositoryTest {
   }
 
   @Test
-  fun importReportsGradesFromAnotherStudent() = runTest {
+  fun exportTakesOnlyTheStudentWhoSignedInAndNamesThemAsOwner() = runTest {
     stubEmptyStores()
-    coEvery { gradeDao.getAll() } returns listOf(
-      grade("g1", studentId = "student-1"),
-      grade("g2", studentId = "student-2"),
-      grade("g3", studentId = "student-2"),
-    )
+    fun history(id: String, student: String, kind: String) =
+      ChangeHistoryEntity(id, student, "2024-2025", kind, "item-$id", 1L, "{}")
+    val students = listOf("student-2", "student-1")
+    // Il primo voto e' di chi usava il telefono prima: era lui, per errore, il proprietario del file.
+    coEvery { gradeDao.getAll() } returns students.map { grade("grade-$it", studentId = it) }
+    coEvery { seenGradeDao.getAll() } returns students.map { SeenGradeEntity("seen-$it", it, "grade-$it", 1L) }
+    coEvery { subjectGoalDao.getAll() } returns students.map { SubjectGoalEntity("goal-$it", it, "STORIA", null, 7.0, 1L) }
+    coEvery { homeworkCompletionDao.getAll() } returns students.map { HomeworkCompletionEntity(it, "2024-2025", "hw-$it", true, 1L) }
+    listOf(HistoryKindGrade, HistoryKindAgenda, HistoryKindHomework).forEach { kind ->
+      coEvery { changeHistoryDao.getAllByKind(kind) } returns students.map { history("$kind-$it", it, kind) }
+    }
+
     val payload = repository().exportBackup().getOrThrow()
 
-    val summary = repository().importBackup(payload).getOrThrow()
-
-    assertEquals(3, summary.grades)
-    assertEquals(2, summary.skippedForeignStudentGrades)
+    assertFalse("nel file ci sono dati di un altro studente", "student-2" in payload)
+    val root = json.parseToJsonElement(payload).jsonObject
+    assertEquals("student-1", root.getValue("exportedByStudentId").jsonPrimitive.content)
+    listOf("grades", "seenGrades", "subjectGoals", "homeworkCompletions", "gradeHistory", "agendaHistory", "homeworkHistory")
+      .forEach { section -> assertEquals(section, 1, root.getValue(section).jsonArray.size) }
   }
+
+  @Test
+  fun aBackupOfAnotherStudentWritesNothingUntilTheUserAgrees() = runTest {
+    stubEmptyStores()
+    val payload = """
+      {
+        "version": 3,
+        "settings": { "subjectColors": { "STORIA": -65536 } },
+        "exportedByStudentId": "student-2",
+        "grades": [${legacyGrade("g1", "student-2")}, ${legacyGrade("g2", "student-2")}],
+        "homeworkCompletions": []
+      }
+    """.trimIndent()
+
+    val refused = repository().importBackup(payload).exceptionOrNull()
+
+    assertFalse((refused as OtherStudentBackupException).includesActiveStudent)
+    coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
+    coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+    coVerify(exactly = 0) { customEventDao.upsertAll(any()) }
+    assertEquals(0, transactionRunner.started)
+
+    val summary = repository().importBackup(payload, acceptOtherStudents = true).getOrThrow()
+
+    // Il file e' tutto del suo proprietario, ma chi importa non ne vedra' nessun voto: va detto.
+    assertEquals(2, summary.grades)
+    assertEquals(2, summary.skippedForeignStudentGrades)
+    coVerify(exactly = 1) { settingsStore.writeSettings(any()) }
+  }
+
+  @Test
+  fun aBackupOfThePublishedVersionWithMoreStudentsStillImportsAfterTheQuestion() = runTest {
+    // Come lo scrive la 7.17.1 su un telefono usato da due studenti: tutti i voti, e il proprietario preso dal primo.
+    stubEmptyStores()
+    val payload = """
+      {
+        "version": 3,
+        "settings": {},
+        "exportedByStudentId": "student-2",
+        "grades": [${legacyGrade("g1", "student-2")}, ${legacyGrade("g2", "student-1")}, ${legacyGrade("g3", "student-1")}]
+      }
+    """.trimIndent()
+    val restored = slot<List<GradeEntity>>()
+    coEvery { gradeDao.upsertAll(capture(restored)) } returns Unit
+
+    val question = repository().importBackup(payload).exceptionOrNull()
+    val summary = repository().importBackup(payload, acceptOtherStudents = true).getOrThrow()
+
+    assertTrue((question as OtherStudentBackupException).includesActiveStudent)
+    assertEquals(listOf("g1", "g2", "g3"), restored.captured.map { it.id })
+    assertEquals(3, summary.grades)
+    assertEquals(1, summary.skippedForeignStudentGrades)
+  }
+
+  @Test
+  fun withoutASignedInStudentNothingIsExportedOrImported() = runTest {
+    val signedOut = repository(testSessionStore(session = null))
+
+    assertTrue(signedOut.exportBackup().isFailure)
+    assertTrue(signedOut.importBackup("""{"version":3,"settings":{}}""").isFailure)
+
+    coVerify(exactly = 0) { gradeDao.getAll() }
+    coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
+  }
+
+  private fun legacyGrade(id: String, studentId: String) =
+    """{"id":"$id","studentId":"$studentId","schoolYearId":"2025-2026","subject":"STORIA","valueLabel":"7","date":"2026-03-14","type":"Orale"}"""
 
   @Test
   fun exportCarriesPeriodsAndSubjectsOfEveryYearWithGrades() = runTest {

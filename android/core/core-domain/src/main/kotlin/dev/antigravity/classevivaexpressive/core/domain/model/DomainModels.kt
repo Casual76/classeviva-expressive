@@ -1255,6 +1255,13 @@ interface StudentScoreRepository {
   suspend fun importPayload(payload: String): Result<StudentScoreComparison>
 }
 
+/**
+ * Il file di backup contiene i dati di altri studenti: prima di mescolarli al profilo attivo decide chi importa.
+ * [includesActiveStudent] distingue un file fatto quando il backup prendeva tutti gli studenti del telefono.
+ */
+class OtherStudentBackupException(val includesActiveStudent: Boolean) :
+  IllegalStateException("Il backup contiene i dati di un altro studente.")
+
 interface AppBackupRepository {
   /**
    * Captures the owning account before I/O and admits the complete file write with logout.
@@ -1263,12 +1270,19 @@ interface AppBackupRepository {
    */
   suspend fun exportBackupTo(expectedAuthenticationEpoch: Long, write: suspend (String) -> Unit): Result<Unit>
 
-  /** Reads outside the gate, retaining the account epoch captured before opening the picker. */
-  suspend fun importBackupFrom(expectedAuthenticationEpoch: Long, read: suspend () -> String): Result<AppBackupImportSummary>
+  /**
+   * Reads outside the gate, retaining the account epoch captured before opening the picker.
+   * Fails with [OtherStudentBackupException], writing nothing, unless [acceptOtherStudents] says the user agreed.
+   */
+  suspend fun importBackupFrom(
+    expectedAuthenticationEpoch: Long,
+    acceptOtherStudents: Boolean = false,
+    read: suspend () -> String,
+  ): Result<AppBackupImportSummary>
 
   /** In-memory payload only; file exports must use [exportBackupTo] to retain account ownership. */
   suspend fun exportBackup(): Result<String>
-  suspend fun importBackup(payload: String): Result<AppBackupImportSummary>
+  suspend fun importBackup(payload: String, acceptOtherStudents: Boolean = false): Result<AppBackupImportSummary>
 }
 
 @Serializable

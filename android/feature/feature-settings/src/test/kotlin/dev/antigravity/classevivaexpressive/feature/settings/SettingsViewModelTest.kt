@@ -6,6 +6,7 @@ import android.net.Uri
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupImportSummary
+import dev.antigravity.classevivaexpressive.core.domain.model.OtherStudentBackupException
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityResolver
@@ -384,8 +385,8 @@ class SettingsViewModelTest {
     val allowRead = CompletableDeferred<Unit>()
     every { context.contentResolver } returns resolver
     every { resolver.openInputStream(uri) } returns ByteArrayInputStream("backup-payload".encodeToByteArray())
-    coEvery { appBackupRepository.importBackupFrom(any(), any()) } coAnswers {
-      val read = secondArg<suspend () -> String>()
+    coEvery { appBackupRepository.importBackupFrom(any(), any(), any()) } coAnswers {
+      val read = thirdArg<suspend () -> String>()
       repositoryEntered.complete(Unit)
       allowRead.await()
       assertEquals("backup-payload", read())
@@ -402,15 +403,43 @@ class SettingsViewModelTest {
       assertTrue(awaitItem().lastMessage.orEmpty().isNotBlank())
       cancelAndIgnoreRemainingEvents()
     }
-    coVerify(exactly = 1) { appBackupRepository.importBackupFrom(42L, any()) }
+    coVerify(exactly = 1) { appBackupRepository.importBackupFrom(42L, any(), any()) }
     coVerify(exactly = 0) { appBackupRepository.importBackup(any()) }
+  }
+
+  @Test
+  fun aBackupOfAnotherStudentIsImportedOnlyAfterAnExplicitYes() = runTest {
+    val uri = mockk<Uri>()
+    coEvery { appBackupRepository.importBackupFrom(42L, false, any()) } returns
+      Result.failure(OtherStudentBackupException(includesActiveStudent = false))
+    coEvery { appBackupRepository.importBackupFrom(42L, true, any()) } returns
+      Result.success(AppBackupImportSummary(settingsImported = true, grades = 2, skippedForeignStudentGrades = 2))
+    val vm = buildViewModel()
+
+    vm.importBackup(uri, 42L)
+    val question = checkNotNull(vm.otherStudentBackup.value)
+    assertEquals("Questo backup è di un altro studente", question.title)
+    // Tema e analisi studente non passano dall'Account Pampa: la finestra non lo promette.
+    assertTrue("l’Account Pampa, colori, orario, eventi e notifiche cambiano anche sugli altri tuoi dispositivi." in question.message)
+    vm.answerOtherStudentBackup(accepted = false)
+
+    assertEquals(null, vm.otherStudentBackup.value)
+    assertEquals(null, vm.backupConfirmation.value)
+    coVerify(exactly = 0) { appBackupRepository.importBackupFrom(any(), true, any()) }
+
+    vm.importBackup(uri, 42L)
+    vm.answerOtherStudentBackup(accepted = true)
+
+    assertEquals(null, vm.otherStudentBackup.value)
+    assertEquals("Backup ripristinato", vm.backupConfirmation.value?.title)
+    coVerify(exactly = 1) { appBackupRepository.importBackupFrom(42L, true, any()) }
   }
 
   @Test
   fun backupErrorsAreSanitizedAndNeverExposeProviderDetails() = runTest {
     val uri = mockk<Uri>()
     coEvery { appBackupRepository.exportBackupTo(any(), any()) } returns Result.failure(java.io.IOException("content://private/personal-data"))
-    coEvery { appBackupRepository.importBackupFrom(any(), any()) } throws java.io.IOException("private-payload-details")
+    coEvery { appBackupRepository.importBackupFrom(any(), any(), any()) } throws java.io.IOException("private-payload-details")
     val vm = buildViewModel()
     vm.state.test {
       awaitItem()
@@ -427,7 +456,7 @@ class SettingsViewModelTest {
   fun backupCancellationDoesNotProduceAnErrorMessageOrOpenSaf() = runTest {
     val uri = mockk<Uri>()
     coEvery { appBackupRepository.exportBackupTo(any(), any()) } throws kotlinx.coroutines.CancellationException("cancelled")
-    coEvery { appBackupRepository.importBackupFrom(any(), any()) } returns Result.failure(kotlinx.coroutines.CancellationException("cancelled"))
+    coEvery { appBackupRepository.importBackupFrom(any(), any(), any()) } returns Result.failure(kotlinx.coroutines.CancellationException("cancelled"))
     val vm = buildViewModel()
     vm.state.test {
       awaitItem()
@@ -451,7 +480,7 @@ class SettingsViewModelTest {
     testDispatcher.scheduler.advanceUntilIdle()
 
     coVerify(exactly = 0) { appBackupRepository.exportBackupTo(any(), any()) }
-    coVerify(exactly = 0) { appBackupRepository.importBackupFrom(any(), any()) }
+    coVerify(exactly = 0) { appBackupRepository.importBackupFrom(any(), any(), any()) }
     verify(exactly = 0) { context.contentResolver }
   }
 
@@ -468,16 +497,16 @@ class SettingsViewModelTest {
     assertEquals(42L, pickerEpoch)
     every { authRepository.authenticationEpoch() } returns 99L
     coEvery { appBackupRepository.exportBackupTo(42L, any()) } returns Result.failure(IllegalStateException("stale"))
-    coEvery { appBackupRepository.importBackupFrom(42L, any()) } returns Result.failure(IllegalStateException("stale"))
+    coEvery { appBackupRepository.importBackupFrom(42L, any(), any()) } returns Result.failure(IllegalStateException("stale"))
 
     vm.exportBackup(uri, pickerEpoch)
     vm.importBackup(uri, pickerEpoch)
     testDispatcher.scheduler.advanceUntilIdle()
 
     coVerify(exactly = 1) { appBackupRepository.exportBackupTo(42L, any()) }
-    coVerify(exactly = 1) { appBackupRepository.importBackupFrom(42L, any()) }
+    coVerify(exactly = 1) { appBackupRepository.importBackupFrom(42L, any(), any()) }
     coVerify(exactly = 0) { appBackupRepository.exportBackupTo(99L, any()) }
-    coVerify(exactly = 0) { appBackupRepository.importBackupFrom(99L, any()) }
+    coVerify(exactly = 0) { appBackupRepository.importBackupFrom(99L, any(), any()) }
     verify(exactly = 0) { context.contentResolver }
   }
 
