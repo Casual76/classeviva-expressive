@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreCompon
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectSummary
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -26,11 +27,11 @@ internal fun GradeBand.legendLabel(): String = when (this) {
 }
 
 /**
- * Quanti voti cadono in ogni fascia, in ordine di fascia, fasce vuote escluse. Solo i voti
- * numerici: un «giudizio» non sta su una scala.
+ * Quanti voti cadono in ogni fascia, in ordine di fascia, fasce vuote escluse. Solo i voti che
+ * fanno media: un «giudizio» non sta su una scala.
  */
 internal fun gradeBandCounts(grades: List<Grade>): List<Pair<GradeBand, Int>> {
-  val counts = grades.mapNotNull { grade -> grade.numericValue?.takeIf(Double::isFinite)?.let(::gradeBand) }
+  val counts = grades.mapNotNull { grade -> grade.averageValue()?.let(::gradeBand) }
     .groupingBy { it }
     .eachCount()
   return GradeBand.entries.mapNotNull { band -> counts[band]?.takeIf { it > 0 }?.let { band to it } }

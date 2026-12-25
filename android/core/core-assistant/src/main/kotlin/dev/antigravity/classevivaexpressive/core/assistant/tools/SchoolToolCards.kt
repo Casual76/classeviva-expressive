@@ -9,6 +9,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataPage
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataQuery
+import dev.antigravity.classevivaexpressive.core.domain.model.effectiveGradeWeight
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.fluidengine.ai.tools.ToolCard
 import java.time.LocalDate
@@ -290,12 +291,7 @@ object SchoolToolCards {
     val date = isoDate(row.strOrNull("date")) ?: return null
     val valueLabel = cleanText(row.strOrNull("valueLabel"), 24) ?: return null
     val numeric = row.doubleOrNull("numericValue")?.takeIf { it.isFinite() && it in 0.0..10.0 }
-    val rawWeight = row.doubleOrNull("weight") ?: 1.0
-    val effectiveWeight = when {
-      rawWeight <= 0.0 -> 0.0
-      rawWeight > 5.0 -> rawWeight / 100.0
-      else -> rawWeight
-    }
+    val effectiveWeight = effectiveGradeWeight(row.doubleOrNull("weight"), row.strOrNull("color"))
     val countsInAverage = numeric != null && effectiveWeight > 0.0
     val description = cleanText(row.strOrNull("description")?.takeIf { it.isNotBlank() } ?: row.strOrNull("notes"), 240)
     val kind = gradeKind(row.strOrNull("type"))

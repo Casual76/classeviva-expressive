@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.core.assistant.tools
 
 import dev.antigravity.classevivaexpressive.core.assistant.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.double
@@ -187,9 +188,9 @@ class MediaSimulaTool : AiTool<AssistantToolContext> {
     }
   }
 
-  /** La media semplice con in piu' [times] voti da [value]: solo i voti con un numero contano. */
+  /** La media semplice con in piu' [times] voti da [value]: solo i voti che fanno media contano. */
   private fun simulate(grades: List<dev.antigravity.classevivaexpressive.core.domain.model.Grade>, value: Double, times: Int): Double {
-    val values = grades.mapNotNull { it.numericValue } + List(times) { value }
+    val values = grades.mapNotNull { it.averageValue() } + List(times) { value }
     return values.average()
   }
 }

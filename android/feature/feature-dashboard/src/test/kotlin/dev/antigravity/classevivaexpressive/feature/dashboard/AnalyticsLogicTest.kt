@@ -28,6 +28,12 @@ class AnalyticsLogicTest {
   }
 
   @Test
+  fun bandsLeaveOutGradesThatDoNotCount() {
+    val counts = gradeBandCounts(listOf(grade(8.0), grade(4.0).copy(color = "blue"), grade(3.0).copy(weight = 0.0)))
+    assertEquals(listOf(GradeBand.Eccellente to 1), counts)
+  }
+
+  @Test
   fun rankingSplitsBestAndToRecoverWithoutOverlap() {
     val summaries = listOf(
       summary("MATEMATICA", 5.2),

@@ -63,6 +63,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepositor
 import dev.antigravity.classevivaexpressive.core.domain.model.ProfessorStats
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -358,7 +359,7 @@ private fun buildProfessorStats(
   // ── Voti & Indice di rigore ─────────────────────────────────────────────
   val gradeCount = teacherGrades.size
   val averageGrade = teacherGrades
-    .mapNotNull { it.numericValue }
+    .mapNotNull { it.averageValue() }
     .takeIf { it.isNotEmpty() }
     ?.average()
   val mostFrequentType = teacherGrades

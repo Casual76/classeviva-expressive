@@ -66,8 +66,8 @@ object SchoolDataPaging {
     put("count", records.size)
     val grades = records.mapNotNull { r ->
       val value = (r["numericValue"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
-      val raw = (r["weight"] as? JsonPrimitive)?.doubleOrNull ?: 1.0
-      value to when { raw <= 0 -> 0.0; raw > 5 -> raw / 100; else -> raw }
+      val weight = effectiveGradeWeight((r["weight"] as? JsonPrimitive)?.doubleOrNull, (r["color"] as? JsonPrimitive)?.contentOrNull)
+      if (weight > 0.0) value to weight else null
     }
     val weight = grades.sumOf { it.second }
     if (weight > 0) put("weightedAverage", grades.sumOf { it.first * it.second } / weight)

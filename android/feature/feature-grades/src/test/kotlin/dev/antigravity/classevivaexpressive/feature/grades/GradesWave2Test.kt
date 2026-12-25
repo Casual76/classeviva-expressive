@@ -242,6 +242,8 @@ class GradesWave2Test {
     assertEquals("Peso 50%", gradeWeightLabel(grade("1", 7.0, weight = 50.0)))
     assertEquals("Peso 50%", gradeWeightLabel(grade("1", 7.0, weight = 0.5)))
     assertEquals("Non fa media", gradeWeightLabel(grade("1", 7.0, weight = 0.0)))
+    assertEquals("Non fa media", gradeWeightLabel(grade("1", 7.0, weight = 100.0).copy(color = "blue")))
+    assertEquals("Non fa media", gradeWeightLabel(grade("1", 7.0, weight = null).copy(color = "red+canceled")))
   }
 
   // ─── Grafici ───────────────────────────────────────────────────────────────
@@ -304,6 +306,22 @@ class GradesWave2Test {
     assertEquals(2, distribution.first().count)
     assertTrue(distribution.all { it.label.isNotBlank() })
     assertTrue(gradeBandDistribution(listOf(grade("x", null))).isEmpty())
+  }
+
+  @Test
+  fun aGradeOutOfTheAverageStaysOutOfTheChartsTheCategoriesTheGoalAndTheSimulator() {
+    val counted = grade("1", 8.0, date = "2026-10-12")
+    val grades = listOf(
+      counted,
+      grade("2", 4.0, date = "2026-10-12", weight = 100.0).copy(color = "blue"),
+      grade("3", 3.0, date = "2026-10-20", weight = 0.0),
+    )
+    assertEquals(listOf(8.0 to 1), gradeTrendPoints(grades).map { it.value to it.count })
+    assertEquals(listOf(GradeBand.Eccellente to 1), gradeBandDistribution(grades).map { it.band to it.count })
+    assertEquals(listOf(CategoryAverage("Scritto", 8.0, 1)), subjectCategoryAverages(grades))
+    assertEquals(goalNeededLabel(listOf(counted), 9.0), goalNeededLabel(grades, 9.0))
+    val next = listOf(HypotheticalGrade(6.0))
+    assertEquals(simulateSubject(listOf(counted), next, 9.0), simulateSubject(grades, next, 9.0))
   }
 
   // ─── Anno scolastico ───────────────────────────────────────────────────────

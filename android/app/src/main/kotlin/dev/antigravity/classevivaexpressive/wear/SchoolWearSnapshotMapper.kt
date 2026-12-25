@@ -20,6 +20,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearKeys
@@ -250,7 +251,7 @@ object SchoolWearSnapshotMapper {
 
   fun average(input: SchoolWearInput): FluidWearStatus {
     val average = overallAverage(input.grades)
-    val counted = input.grades.count { it.numericValue?.isFinite() == true }
+    val counted = input.grades.count { it.averageValue() != null }
     if (average == null) {
       return status(
         input = input,

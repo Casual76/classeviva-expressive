@@ -94,6 +94,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AppearancePatch
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityResolver
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
@@ -1965,9 +1966,9 @@ class SchoolDataRepository @Inject constructor(
 }
 
 private fun buildStats(grades: List<Grade>, absences: List<AbsenceRecord>, agenda: List<AgendaItem>): StatsSnapshot {
-  val numericValues = grades.mapNotNull { it.numericValue?.takeIf(Double::isFinite) }
+  val numericValues = grades.mapNotNull { it.averageValue() }
   val subjectSummaries = grades.groupBy { it.subject }.map { (subject, items) ->
-    val values = items.mapNotNull { it.numericValue }
+    val values = items.mapNotNull { it.averageValue() }
     SubjectSummary(
       subject = subject,
       average = dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage(items),
@@ -1978,7 +1979,7 @@ private fun buildStats(grades: List<Grade>, absences: List<AbsenceRecord>, agend
     )
   }.sortedBy { it.subject }
   val timeline = grades.sortedBy { it.date }.mapNotNull { grade ->
-    grade.numericValue?.let { TimelinePoint(label = grade.subject.take(3).uppercase(), value = it) }
+    grade.averageValue()?.let { TimelinePoint(label = grade.subject.take(3).uppercase(), value = it) }
   }.takeLast(8)
   return StatsSnapshot(
     overallAverage = overallGradeAverage(grades),

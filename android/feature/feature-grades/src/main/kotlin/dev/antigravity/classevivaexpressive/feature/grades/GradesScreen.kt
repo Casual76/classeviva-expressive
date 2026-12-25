@@ -57,6 +57,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
 import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
@@ -143,9 +144,8 @@ data class GradesUiState(
 internal fun buildGradesFacets(grades: List<Grade>, seenGradeIds: Set<String>): List<String> = buildList {
   val unseen = grades.count { it.id !in seenGradeIds }
   if (unseen > 0) add(if (unseen == 1) "1 voto nuovo" else "$unseen voti nuovi")
-  val numeric = grades.mapNotNull { it.numericValue }
   calculateOverallAverage(grades)?.let { add("Media ${it.format2()}") }
-  val insufficient = numeric.count { it < 6.0 }
+  val insufficient = grades.mapNotNull { it.averageValue() }.count { it < 6.0 }
   if (insufficient > 0) {
     add(if (insufficient == 1) "1 insufficienza" else "$insufficient insufficienze")
   }
@@ -778,10 +778,11 @@ fun GradesRoute(
       }
 
       TAB_TREND -> {
-        if (filteredGrades.isEmpty()) {
+        // I grafici contano solo i voti che fanno media: con soli voti esclusi la scheda resterebbe bianca.
+        if (filteredGrades.none { it.averageValue() != null }) {
           item {
             FluidEmptyState(
-              title = "Nessun voto in questo periodo",
+              title = if (filteredGrades.isEmpty()) "Nessun voto in questo periodo" else "Nessun voto che fa media",
               detail = "L'andamento compare con i primi voti.",
             )
           }

@@ -36,6 +36,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.StatsSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectSummary
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.fluidengine.ui.fluid.FluidBarChart
 import dev.antigravity.fluidengine.ui.fluid.FluidBarGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidChartEntry
@@ -159,7 +160,7 @@ fun AnalyticsRoute(
     item(key = "analytics:overview") {
       OverviewCard(
         average = stats.overallAverage,
-        gradeCount = state.grades.count { it.numericValue != null },
+        gradeCount = state.grades.count { it.averageValue() != null },
         score = state.studentScore,
         onOpenStudentScore = onOpenStudentScore,
       )

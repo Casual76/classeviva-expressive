@@ -263,6 +263,20 @@ class SchoolWearSnapshotMapperTest {
   }
 
   @Test
+  fun averageCountsOnlyTheGradesThatMakeIt() {
+    val grades = listOf(
+      grade("g1", "MATEMATICA", 8.0),
+      grade("blue", "MATEMATICA", 4.0).copy(weight = 100.0, color = "blue"),
+      grade("canceled", "MATEMATICA", 3.0).copy(weight = 100.0, color = "red+canceled"),
+      grade("zero", "MATEMATICA", 3.0).copy(weight = 0.0),
+    )
+    val status = SchoolWearSnapshotMapper.average(input(thursday.atTime(10, 0), grades = grades))
+
+    assertEquals("8", status.value)
+    assertEquals("1 voto", status.detail)
+  }
+
+  @Test
   fun averageWithoutGradesShowsADash() {
     val status = SchoolWearSnapshotMapper.average(input(thursday.atTime(10, 0)))
 
