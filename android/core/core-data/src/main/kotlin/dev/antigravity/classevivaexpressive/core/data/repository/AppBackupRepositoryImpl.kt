@@ -290,7 +290,8 @@ class DefaultAppBackupRepository @Inject constructor(
     settingsStore.writeSettings(backup.settings)
     backup.selectedSchoolYearId?.toSchoolYearRefOrNull()?.let { schoolYearStore.selectSchoolYear(it) }
     val mergedTemplates = timetableTemplateStore.readAllTemplates() + backup.timetableTemplates
-    timetableTemplateStore.writeAllTemplates(mergedTemplates)
+    // Una mappa vuota li' vorrebbe dire «lo studente e' uscito»: un file senza orari non tocca niente.
+    if (backup.timetableTemplates.isNotEmpty()) timetableTemplateStore.writeAllTemplates(mergedTemplates)
 
     val gradeEntities = backup.grades.map(GradeBackupEntry::toEntity)
 

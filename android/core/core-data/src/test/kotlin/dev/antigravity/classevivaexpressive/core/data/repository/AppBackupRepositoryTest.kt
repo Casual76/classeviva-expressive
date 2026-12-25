@@ -208,6 +208,16 @@ class AppBackupRepositoryTest {
     assertEquals(mapOf("1:08:00" to "09:00", "1:09:00" to "10:00"), today.mapValues { it.value.time })
   }
 
+  /** Scrivere un orario vuoto vuol dire «lo studente e' uscito», e cancella la copia di un file rovinato. */
+  @Test
+  fun aFileWithoutTimetablesLeavesTheTimetableAlone() = runTest {
+    stubEmptyStores()
+
+    repository().importBackup("""{"version":1,"settings":{}}""").getOrThrow()
+
+    coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+  }
+
   @Test
   fun homeworkCompletionEntryDecodesWithoutTimestamp() {
     val entry = json.decodeFromString<HomeworkCompletionBackupEntry>(
