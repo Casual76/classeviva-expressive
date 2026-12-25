@@ -12,7 +12,7 @@ class GradeMathTest {
     Grade(id = "$value-$weight-$date", subject = "MATEMATICA", valueLabel = label, numericValue = value, date = date, type = "Scritto", weight = weight)
 
   @Test
-  fun `la media semplice e' quella dell'app e ignora i voti senza valore`() {
+  fun `la media semplice ignora i voti senza valore`() {
     val grades = listOf(grade(6.0), grade(8.0), grade(null), grade(7.0))
     assertEquals(7.0, GradeMath.simpleAverage(grades)!!, 1e-9)
     assertNull(GradeMath.simpleAverage(listOf(grade(null))))

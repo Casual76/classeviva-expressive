@@ -11,14 +11,14 @@ import kotlinx.serialization.json.*
 class RegistroDatiTool : AiTool<AssistantToolContext> {
   override val name = "registro_dati"
   override val group = RegistroToolGroup.APP
-  override val description = "Dati tipizzati paginati dalla cache locale del registro, anche storici, senza cambiare anno/account ne' effettuare richieste di rete. Riusa nextCursor con gli stessi filtri; per aggiornare dalla rete usa aggiorna_dati."
+  override val description = "Dati tipizzati paginati dalla cache locale del registro, anche storici, senza cambiare anno/account ne' effettuare richieste di rete. Per i voti aggregate.appAverage e' la media che mostra l'app. Riusa nextCursor con gli stessi filtri; per aggiornare dalla rete usa aggiorna_dati."
   override val parameters = Schema.obj(mapOf(
     "sezione" to Schema.str("fonte", SchoolDataQuery.Sections.sorted()),
     "anno" to Schema.str("anno scolastico YYYY-YYYY; default selezione corrente"),
     "account" to Schema.str("username autenticato; altri account non disponibili"),
     "studente" to Schema.str("ID studente autenticato"),
     "da" to Schema.str("inizio ISO yyyy-MM-dd"), "a" to Schema.str("fine ISO yyyy-MM-dd"),
-    "materia" to Schema.str("nome esatto della materia"), "periodo" to Schema.str("codice periodo, solo voti"),
+    "materia" to Schema.str("nome esatto della materia"), "periodo" to Schema.str("solo voti: primo, secondo, corrente, codice o nome; per un anno diverso da quello scelto, solo il nome scritto sui voti"),
     "cerca" to Schema.str("testo da cercare nei record"),
     "cursore" to Schema.str("nextCursor precedente"), "limite" to Schema.int("massimo righe per pagina; le pagine lunghe si leggono in blocchi recuperabili", 1, 100),
     "dettaglio_offset" to Schema.int("offset caratteri della stessa pagina; usa il valore restituito", 0, Int.MAX_VALUE),
@@ -33,9 +33,13 @@ class RegistroDatiTool : AiTool<AssistantToolContext> {
         require(Regex("^[0-9]{4}-[0-9]{4}$").matches(it)) { "invalid_year" }
         SchoolYearRef(it.take(4).toInt(), it.takeLast(4).toInt())
       } ?: ctx.schoolYear.observeSelectedSchoolYear().first()
+      // I periodi che l'app conosce sono quelli dell'anno scelto: per un altro resta quello scritto sul voto.
+      val asked = args.str("periodo")
+      val period = if (asked != null && year == ctx.schoolYear.observeSelectedSchoolYear().first()) ctx.matchPeriod(asked) else null
       val query = SchoolDataQuery(args.str("sezione")!!, year, args.str("account"), args.str("studente"),
-        args.str("da"), args.str("a"), args.str("materia"), args.str("periodo"), args.str("cursore"),
-        args.int("limite") ?: 20, (args["aggiorna"] as? JsonPrimitive)?.booleanOrNull == true, args.str("cerca"))
+        args.str("da"), args.str("a"), args.str("materia"), period?.code ?: asked, args.str("cursore"),
+        args.int("limite") ?: 20, (args["aggiorna"] as? JsonPrimitive)?.booleanOrNull == true, args.str("cerca"),
+        if (period != null) ctx.grades.observePeriods().first() else emptyList())
       // F8.123 via Binder: `RemoteTools` non trasmette `awaitsConfirmation` del gruppo ne'
       // `FluidUntrusted` cross-process, quindi sia `registro_dati` sia `source_read` restano
       // strettamente di sola lettura dalla cache locale (per il refresh di rete esiste `aggiorna_dati`,
@@ -66,7 +70,7 @@ class RegistroDatiTool : AiTool<AssistantToolContext> {
         (if (moreDetail) "Pagina suddivisa: ripeti stessi filtri/cursore/limite, aggiorna=false, dettaglio_offset=$end, dettaglio_hash=$hash. Non avanzare pagina prima di completarla.\n"
         else nextCursor?.let { "Prossima pagina: cursore=$it; dettaglio_offset=0 (stessi filtri).\n" } ?: "Fine elenco disponibile.\n") +
         "JSON pagina, caratteri $offset..$end di ${raw.length}:\n" + raw.substring(offset, end)
-      val card = if (offset == 0) SchoolToolCards.fromSchoolDataPage(query, page) else null
+      val card = if (offset == 0) SchoolToolCards.fromSchoolDataPage(query.copy(period = period?.name ?: asked), page) else null
       ToolOutput(text,
         result = ToolResultDetails(if(page.complete == true && !page.stale && nextCursor == null && !moreDetail) ToolOutcome.COMPLETED else ToolOutcome.PARTIAL,
           data = data, entities = page.records.mapNotNull { row -> (row["id"] as? JsonPrimitive)?.contentOrNull?.let { ToolEntityRef("cv", page.section, it) } },

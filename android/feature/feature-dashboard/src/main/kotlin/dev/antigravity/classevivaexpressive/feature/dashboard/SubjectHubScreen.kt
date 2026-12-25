@@ -50,6 +50,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialAsset
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
@@ -110,7 +111,12 @@ internal data class SubjectHubUiState(
   val message: String? = null,
 )
 
-private data class SubjectGradeInputs(val grades: List<Grade>, val subjects: List<Subject>, val goals: List<SubjectGoal>)
+private data class SubjectGradeInputs(
+  val grades: List<Grade>,
+  val subjects: List<Subject>,
+  val goals: List<SubjectGoal>,
+  val periods: List<Period>,
+)
 private data class SubjectTimeInputs(val lessons: List<Lesson>, val homeworks: List<Homework>, val agenda: List<AgendaItem>)
 private data class SubjectHubLocal(
   val subjectKey: String? = null,
@@ -137,7 +143,8 @@ class SubjectHubViewModel @Inject constructor(
       gradesRepository.observeGrades(),
       gradesRepository.observeSubjects(),
       gradesRepository.observeSubjectGoals(),
-    ) { grades, subjects, goals -> SubjectGradeInputs(grades, subjects, goals) },
+      gradesRepository.observePeriods(),
+    ) { grades, subjects, goals, periods -> SubjectGradeInputs(grades, subjects, goals, periods) },
     combine(
       lessonsRepository.observeLessons(),
       homeworkRepository.observeHomeworks(),
@@ -161,6 +168,7 @@ class SubjectHubViewModel @Inject constructor(
           materials = materials,
           subjects = g.subjects,
           goals = g.goals,
+          periods = g.periods,
           today = l.today,
         ),
         materialTransfers = l.materialTransfers,
@@ -260,9 +268,8 @@ fun SubjectHubRoute(
           kind = "subject_hub",
           lines = listOfNotNull(
             "Materia: ${h.title}",
-            h.average?.let { "Media: ${GradeMath.format(it)}" } ?: "Media: nessun voto",
-            h.target?.let { "Obiettivo: ${GradeMath.format(it)}" },
-            neededForTarget(h.grades, h.target)?.let { "Per l'obiettivo serve al prossimo voto: ${GradeMath.format(it)}" },
+            h.average?.let { "Media annua: ${GradeMath.format(it)}" } ?: "Media annua: nessun voto che fa media",
+          ) + h.goal?.let(::goalAriaLines).orEmpty() + listOfNotNull(
             h.nextAssessment?.let { "Prossima verifica: ${it.date.take(10)} · ${it.title}" },
             "Compiti aperti: ${h.openHomework.size}",
             h.teacherNames.takeIf { it.isNotEmpty() }?.let { "Docenti: ${it.joinToString()}" },
@@ -502,7 +509,6 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
   }
   var showSimulator by rememberSaveable(hub.subjectKey) { mutableStateOf(false) }
   val simulation = remember(hub.grades, simulated) { simulateNextGrade(hub.grades, simulated.toDouble()) }
-  val needed = remember(hub.grades, hub.target) { neededForTarget(hub.grades, hub.target) }
 
   FluidCard(modifier = Modifier.fillMaxWidth(), glass = true) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -514,7 +520,7 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
         valueText = remember(average) { averageGaugeText(average) },
         minLabel = "0",
         maxLabel = "10",
-        thresholds = hub.target?.let { listOf(FluidGaugeThreshold(it.toFloat(), "Obiettivo", primary)) }
+        thresholds = hub.yearTarget?.let { listOf(FluidGaugeThreshold(it.toFloat(), "Obiettivo", primary)) }
           ?: listOf(FluidGaugeThreshold(6f, "Sufficienza", MaterialTheme.colorScheme.outline)),
         size = 140.dp,
       )
@@ -540,13 +546,9 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
         }
       }
     }
-    if (needed != null && hub.target != null) {
+    hub.goal?.let(::goalLabel)?.let { label ->
       Text(
-        text = when {
-          average != null && average >= hub.target -> "Obiettivo ${gradeText(hub.target)} raggiunto"
-          needed > 10.0 -> "Per il ${gradeText(hub.target)} non basta un voto solo"
-          else -> "Per il ${gradeText(hub.target)} serve almeno ${gradeText(needed.coerceAtLeast(1.0))}"
-        },
+        text = label,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 8.dp),
@@ -557,7 +559,7 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
         Column(modifier = Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text(
             text = buildString {
-              append("Con un ${gradeText(simulated.toDouble())} la media va a ")
+              append("Con un ${gradeText(simulated.toDouble())} la media annua va a ")
               append(simulation.simulatedAverage?.let(::formatAverage) ?: "—")
               simulation.delta?.let { delta ->
                 append(" (")

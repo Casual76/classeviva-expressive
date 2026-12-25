@@ -244,7 +244,9 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
 
   override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): dev.antigravity.fluidengine.ai.tools.ConfirmationText? {
     val target = args.double("obiettivo") ?: return null
-    return dev.antigravity.fluidengine.ai.tools.ConfirmationText("Salvare l'obiettivo?", "${args.str("materia")}: media ${GradeMath.format(target)}")
+    val asked = args.str("periodo")
+    val period = (ctx.matchPeriod(asked)?.name ?: asked.takeUnless(::isWholeYear))?.let { ", $it" }.orEmpty()
+    return dev.antigravity.fluidengine.ai.tools.ConfirmationText("Salvare l'obiettivo?", "${args.str("materia")}$period: media ${GradeMath.format(target)}")
   }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
@@ -253,9 +255,12 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
     val subjectArg = args.str("materia") ?: return ToolOutput.error("materia mancante")
     val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
     val subject = Subjects.match(subjectArg, known) ?: return ToolOutput.error("materia \"$subjectArg\" non trovata")
-    val period = ctx.matchPeriod(args.str("periodo"))
-    val result = ctx.actions.perform(AssistantAction.SaveGoal(subject, period?.code, period?.label, target))
-    return ToolOutput(result.toolText("fatto: obiettivo ${GradeMath.format(target)} salvato per $subject${period?.let { " (${it.label})" } ?: ""}"))
+    val asked = args.str("periodo")
+    val period = ctx.matchPeriod(asked)
+    // Senza il periodo chiesto l'obiettivo finirebbe su tutto l'anno.
+    if (period == null && !isWholeYear(asked)) return ToolOutput.error("periodo \"$asked\" non trovato")
+    val result = ctx.actions.perform(AssistantAction.SaveGoal(subject, period?.code, period?.name, target))
+    return ToolOutput(result.toolText("fatto: obiettivo ${GradeMath.format(target)} salvato per $subject${period?.let { " (${it.name})" } ?: ""}"))
   }
 }
 
