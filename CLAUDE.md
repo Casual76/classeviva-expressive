@@ -38,7 +38,7 @@ app  →  feature-*  →  core-data  →  core-domain (pure Kotlin)
          (all UI)  →  core-designsystem
 
 wear                                    (watch app, reads snapshots sent by the phone)
-wear-delivery, wear-delivery-phone      (install the watch app from the phone)
+wear-delivery, wear-delivery-phone      (install the watch app from the phone; frozen, Pampa Store takes over)
 macrobenchmark
 ```
 
