@@ -196,6 +196,26 @@ class CieAuthenticationNetworkTest {
     assertEquals("1234567", storage.readCurrentSession()?.studentId)
   }
 
+  /** Dietro il filtro di rete della scuola ogni indirizzo risponde 403 con una pagina: non si manda nessuno a rifare la CIE. */
+  @Test fun aWebPageInsteadOfTheRegisterDoesNotAskForANewCieLogin() = runBlocking {
+    val pages = listOf(403 to "<html><body>Accesso al sito bloccato</body></html>", 403 to "\n <!doctype html><html></html>")
+    for ((code, page) in pages) {
+      repeat(2) { server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "text/html").setBody(page)) }
+      assertEquals("1234567", manager.restoreValidSession()?.studentId)
+      assertEquals(page, RestAuthenticationState.READY, storage.readAuthSnapshot()?.authenticationState?.rest)
+      assertEquals("refresh-1", storage.readAuthSnapshot()?.cie?.refreshToken)
+    }
+    // Fuori dal filtro si riprende da soli, e un no vero resta un no.
+    server.enqueue(ok(loginResponse()))
+    assertEquals("fresh-token", manager.refreshTokenBlocking("stale-token"))
+    for (code in listOf(401, 403)) {
+      storage.writeAuthSnapshot(cieSnapshot())
+      server.enqueue(MockResponse().setResponseCode(code).setBody("""{"statusCode":$code}"""))
+      assertNull(manager.refreshTokenBlocking("stale-token"))
+      assertEquals("$code", RestAuthenticationState.REAUTHENTICATION_REQUIRED, storage.readAuthSnapshot()?.authenticationState?.rest)
+    }
+  }
+
   @Test fun authRedirectCannotForwardSecretPostBody() = runBlocking {
     val external = MockWebServer().also { it.start() }
     try {
