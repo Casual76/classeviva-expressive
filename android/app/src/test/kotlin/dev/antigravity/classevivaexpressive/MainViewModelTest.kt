@@ -931,6 +931,35 @@ class MainViewModelTest {
     assertEquals("$seen", listOf("Adesso · Fisica"), seen.map { it.nextLessonLabel }.distinct())
   }
 
+  /** «Altro» riceve dalla Home le chiusure, e non da' per certa un'ora che e' da confermare. */
+  @Test
+  fun altroFollowsTheClosedDaysOfHome() = runTest(testDispatcher) {
+    val lesson = Lesson(id = "l1", subject = "FISICA", date = "2026-12-10", time = "09:00", durationMinutes = 60)
+    val thursdays = dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate(
+      slots = listOf(dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot(dayOfWeek = 4, time = "09:00", durationMinutes = 60, subject = "FISICA")),
+    )
+    val closed = dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar.of(
+      emptyList(),
+      listOf(dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem(
+        id = "c", title = "Scuola chiusa", subtitle = "", date = "2026-12-10", category = dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory.EVENT,
+      )),
+    )
+    fun labels(snapshot: DashboardSnapshot, timetable: dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate): List<String?> {
+      val dashboard = FakeDashboardRepository().also { it.publish(snapshot) }
+      val viewModel = MainViewModel(
+        FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+        FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
+        MoreHubSources(timetable = flowOf(timetable), clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+      )
+      return listOf(openAltro(viewModel).last().nextLessonLabel)
+    }
+    assertEquals(listOf<String?>("Gio 17 dic 09:00 · Fisica"), labels(DashboardSnapshot(calendar = closed), thursdays))
+    assertEquals(
+      listOf<String?>(null),
+      labels(DashboardSnapshot(todayLessons = listOf(lesson), lessonsToConfirm = setOf("l1")), dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate()),
+    )
+  }
+
   /** Quello che la pagina «Altro» vede ogni volta che la si apre, da quando la si apre. */
   private fun kotlinx.coroutines.test.TestScope.openAltro(viewModel: MainViewModel): MutableList<MoreHubSummary> {
     val seen = mutableListOf<MoreHubSummary>()

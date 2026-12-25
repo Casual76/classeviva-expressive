@@ -79,6 +79,7 @@ class MoreHubSummaryTest {
       },
     )
     assertNull(nextLessonLabel(christmasEve.atTime(8, 15), emptyList(), week, holidays))
+    assertNull(summary(christmasEve.atTime(8, 15), MoreHubInputs(timetable = week, calendar = holidays)).nextLessonLabel)
     assertEquals("Domani 08:00 · Inglese", nextLessonLabel(LocalDate.of(2027, 1, 6).atTime(9, 0), emptyList(), week, holidays))
     // Di giovedi', per il giovedi' dopo: senza la data sembrerebbe oggi.
     assertEquals("Gio 7 gen 08:00 · Inglese", nextLessonLabel(LocalDate.of(2026, 12, 31).atTime(9, 0), emptyList(), week, holidays))

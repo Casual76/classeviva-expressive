@@ -535,8 +535,9 @@ class SchoolWearSnapshotMapperTest {
     assertTrue(SchoolWearSnapshotMapper.todayWindows(input(now, agenda = listOf(closed))).isEmpty())
     val christmas = LocalDate.of(2026, 12, 25).atTime(8, 0)
     assertTrue(SchoolWearSnapshotMapper.todayWindows(input(christmas)).isEmpty())
-    val ended = Period("q", 1, "", "", false, "2026-09-10", "2026-12-09")
-    assertTrue(SchoolWearSnapshotMapper.todayWindows(input(now, periods = listOf(ended))).isEmpty())
+    val ended = Period("q", 1, "", "", false, "2026-09-10", "2027-06-08")
+    val june = LocalDate.of(2027, 6, 10).atTime(8, 25)
+    assertTrue(SchoolWearSnapshotMapper.todayWindows(input(june, periods = listOf(ended))).isEmpty())
   }
 
   @Test fun personalAndRecategorizedHomeworkMatchTheAgenda() {
@@ -617,13 +618,13 @@ class SchoolWearSnapshotMapperTest {
     val election = event("2026-12-10", "Sospensione delle lezioni per elezioni")
     val back = event("2027-01-07", "Ripresa delle lezioni")
     for (agenda in listOf(listOf(election, back), listOf(back, election))) {
-      assertTrue(windows("2026-12-10", agenda).isEmpty())
+      assertTrue(windows("2026-12-10", agenda).all { it.uncertain })
       val slots = windows("2026-12-11", agenda)
       assertTrue(slots.isNotEmpty() && slots.none { it.uncertain })
     }
     for (dates in listOf("dal 10/12 al 14/12", "dal 10 al 14 dicembre")) {
       val range = event("2026-12-10", "Sospensione delle lezioni $dates")
-      assertTrue(windows("2026-12-14", listOf(range, back)).isEmpty())
+      assertTrue(windows("2026-12-14", listOf(range, back)).all { it.uncertain })
       assertTrue(windows("2026-12-17", listOf(range, back)).isNotEmpty())
     }
   }

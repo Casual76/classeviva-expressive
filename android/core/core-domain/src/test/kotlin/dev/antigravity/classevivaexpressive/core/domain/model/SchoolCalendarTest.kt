@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.core.domain.model
 
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class SchoolCalendarTest {
@@ -74,9 +75,9 @@ class SchoolCalendarTest {
   @Test
   fun aSuspensionLastsOneDayUnlessItsTitleSaysMore() {
     val one = SchoolCalendar.of(emptyList(), listOf(event("2027-03-08", "Sospensione delle lezioni per elezioni")))
-    assertEquals(mapOf("2027-03-08" to SchoolDay.Closed, "2027-03-09" to SchoolDay.Regular), days(one, "2027-03-08", "2027-03-09"))
+    assertEquals(mapOf("2027-03-08" to SchoolDay.Uncertain, "2027-03-09" to SchoolDay.Regular), days(one, "2027-03-08", "2027-03-09"))
     val range = SchoolCalendar.of(emptyList(), listOf(event("2027-03-08", "Sospensione delle lezioni dal 8 al 10 marzo")))
-    assertEquals(mapOf("2027-03-10" to SchoolDay.Closed, "2027-03-11" to SchoolDay.Regular), days(range, "2027-03-10", "2027-03-11"))
+    assertEquals(mapOf("2027-03-10" to SchoolDay.Uncertain, "2027-03-11" to SchoolDay.Regular), days(range, "2027-03-10", "2027-03-11"))
   }
 
   @Test
@@ -107,9 +108,55 @@ class SchoolCalendarTest {
     )
     for (title in closures) {
       val calendar = SchoolCalendar.of(emptyList(), listOf(event("2027-02-08", title)))
-      val expected = mapOf("2027-02-08" to SchoolDay.Closed, "2027-02-09" to SchoolDay.Uncertain)
+      val first = if (title == "Vacanze di Carnevale") SchoolDay.Closed else SchoolDay.Uncertain
+      val expected = mapOf("2027-02-08" to first, "2027-02-09" to SchoolDay.Uncertain)
       assertEquals(title, expected, days(calendar, "2027-02-08", "2027-02-09"))
     }
+  }
+
+  /** Un periodo che manca, senza date o con l'anno sbagliato non toglie dalla Home mesi di lezioni vere. */
+  @Test
+  fun aMissingOrWrongPeriodDoesNotCloseHalfTheYear() {
+    val first = period("2026-09-14", "2027-01-23")
+    val second = period("2027-02-15", "2027-06-08")
+    val days = arrayOf("2026-12-10", "2027-01-29", "2027-02-10", "2027-05-10")
+    for (periods in listOf(
+      listOf(first), listOf(second), listOf(first, second), listOf(first, period("2026-12-10", "2026-12-10")),
+      listOf(first, period("2026-02-01", "2026-06-08")), listOf(period("2026-09-14", "2026-11-30")),
+    )) assertEquals("$periods", all(SchoolDay.Regular, *days), days(SchoolCalendar.of(periods, emptyList()), *days))
+    // Senza date, letto ai primi di giugno: il giorno dopo si va ancora a scuola.
+    val read = SchoolCalendar.of(listOf(first, period("2027-06-03", "2027-06-03")), emptyList())
+    assertEquals(all(SchoolDay.Regular, "2027-06-04"), days(read, "2027-06-04"))
+  }
+
+  /** L'agenda si scrive anche giorni prima, e «rientro» non e' sempre quello dalle vacanze: da sole non nascondono una lezione. */
+  @Test
+  fun freeTextNeverHidesASchoolDay() {
+    val christmas = event("2026-12-23", "Vacanze di Natale")
+    val agendas = listOf(
+      "2026-12-11" to listOf(event("2026-12-10", "Vacanze di Natale dal 23/12 al 06/01")),
+      "2026-12-10" to listOf(event("2026-12-10", "Vacanze di Natale dal 23/12 al 06/01")),
+      "2027-01-07" to listOf(christmas, event("2027-01-12", "Rientro pomeridiano")),
+      "2027-01-07" to listOf(event("2027-01-07", "Inizio delle lezioni dopo le vacanze di Natale")),
+      "2027-01-08" to listOf(event("2027-01-08", "Consegna lavori vacanze")),
+      "2026-10-30" to listOf(event("2026-10-30", "Lunedì 2 novembre scuola chiusa")),
+    )
+    for ((day, agenda) in agendas) {
+      assertNotEquals("$day ${agenda.map { it.title }}", SchoolDay.Closed, SchoolCalendar.of(emptyList(), agenda).on(LocalDate.parse(day), today))
+    }
+  }
+
+  /** Chiude solo il titolo che dice la chiusura e nient'altro: una frase più lunga può parlare di un altro giorno o di altre persone. */
+  @Test
+  fun onlyAPlainTitleHidesTheHours() {
+    fun dayOf(title: String) = SchoolCalendar.of(emptyList(), listOf(event("2027-03-08", title))).on(LocalDate.of(2027, 3, 8), today)
+    val plain = listOf("Sospensione delle lezioni", "SOSPENSIONE LEZIONI", "Scuola chiusa.", "Sospensione delle attività didattiche", "Vacanze di Pasqua")
+    val maybe = listOf(
+      "Sospensione delle lezioni 3A e 3B", "Domani scuola chiusa", "Sospensione delle lezioni per gli alunni in PCTO",
+      "Sospensione delle attività didattiche per il referendum",
+    )
+    assertEquals(plain.associateWith { SchoolDay.Closed }, plain.associateWith(::dayOf))
+    assertEquals(maybe.associateWith { SchoolDay.Uncertain }, maybe.associateWith(::dayOf))
   }
 
   @Test
