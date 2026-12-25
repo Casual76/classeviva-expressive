@@ -763,7 +763,7 @@ internal fun normalizeMaterialFolder(folder: JsonObject, teacherId: String, teac
         CapabilityState(
           status = CapabilityStatus.EXTERNAL_ONLY,
           label = "Apri link",
-          detail = "Il materiale e disponibile come link web esterno sicuro.",
+          detail = "Il materiale è disponibile come link web esterno sicuro.",
         )
       !sourceUrl.isNullOrBlank() && !isOfficialRestUrl(sourceUrl) ->
         CapabilityState(
@@ -781,7 +781,7 @@ internal fun normalizeMaterialFolder(folder: JsonObject, teacherId: String, teac
         CapabilityState(
           status = CapabilityStatus.AVAILABLE,
           label = "Contenuto disponibile",
-          detail = "Il materiale puo essere aperto con il dettaglio nativo.",
+          detail = "Il materiale può essere aperto con il dettaglio nativo.",
         )
     }
     MaterialItem(
@@ -820,17 +820,17 @@ internal fun normalizeMaterialAsset(
         mimeType?.startsWith("image/") == true -> "Anteprima immagine"
         else -> "File pronto"
       },
-      detail = "Il contenuto e disponibile per anteprima o apertura locale.",
+      detail = "Il contenuto è disponibile per anteprima o apertura locale.",
     )
     !externalLinkUrl.isNullOrBlank() -> CapabilityState(
       status = CapabilityStatus.EXTERNAL_ONLY,
       label = "Apri link",
-      detail = "Il materiale e disponibile come link web esterno sicuro.",
+      detail = "Il materiale è disponibile come link web esterno sicuro.",
     )
     !effectiveSourceUrl.isNullOrBlank() && isOfficialRestUrl(effectiveSourceUrl) -> CapabilityState(
       status = CapabilityStatus.EXTERNAL_ONLY,
       label = "Download disponibile",
-      detail = "Il materiale e disponibile tramite endpoint REST ufficiale.",
+      detail = "Il materiale è disponibile tramite endpoint REST ufficiale.",
     )
     !effectiveSourceUrl.isNullOrBlank() -> CapabilityState(
       status = CapabilityStatus.UNAVAILABLE,
@@ -882,9 +882,9 @@ fun normalizeDocumentAsset(
       mimeType?.startsWith("image/") == true ->
         CapabilityState(CapabilityStatus.AVAILABLE, "Anteprima immagine", "Apri, visualizza o esporta direttamente.")
       mimeType == "text/html" ->
-        CapabilityState(CapabilityStatus.AVAILABLE, "Anteprima web", "Il contenuto puo essere letto nel viewer autenticato.")
+        CapabilityState(CapabilityStatus.AVAILABLE, "Anteprima web", "Il contenuto può essere letto nel viewer autenticato.")
       mimeType?.startsWith("text/") == true ->
-        CapabilityState(CapabilityStatus.AVAILABLE, "Anteprima testuale", "Il contenuto testuale e disponibile in app.")
+        CapabilityState(CapabilityStatus.AVAILABLE, "Anteprima testuale", "Il contenuto testuale è disponibile in app.")
       mimeType == "application/pdf" ->
         CapabilityState(CapabilityStatus.EXTERNAL_ONLY, "PDF pronto", "Apribile tramite app esterna o download locale.")
       else ->
@@ -937,7 +937,7 @@ private fun normalizeDocument(data: JsonElement, kind: DocumentKind): DocumentIt
       else -> CapabilityState(
         CapabilityStatus.UNAVAILABLE,
         "Documento non disponibile",
-        "Il link diretto non e disponibile.",
+        "Il link diretto non è disponibile.",
       )
     },
   )

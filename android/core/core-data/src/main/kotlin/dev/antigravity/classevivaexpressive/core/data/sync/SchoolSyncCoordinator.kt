@@ -184,7 +184,7 @@ class SchoolSyncCoordinator @Inject constructor(
 
   private fun ensureSessionUnchanged(operation: SessionOperation) {
     if (!sessionStore.accountGuard.isCurrent(operation.lease, requireReady = operation.requireReady)) {
-      throw ClassevivaNetworkException("La sessione e cambiata; il risultato precedente e stato scartato.")
+      throw ClassevivaNetworkException("La sessione è cambiata; il risultato precedente è stato scartato.")
     }
   }
 

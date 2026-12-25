@@ -1667,7 +1667,7 @@ class SchoolDataRepository @Inject constructor(
 
   override suspend fun openAsset(item: MaterialItem): Result<MaterialAsset> = runCatching {
     syncCoordinator.openMaterial(item).getOrThrow().also { asset ->
-      require(!asset.contentUri.isNullOrBlank()) { "Il materiale non e stato salvato nella cache privata." }
+      require(!asset.contentUri.isNullOrBlank()) { "Il materiale non è stato salvato nella cache privata." }
     }
   }
 

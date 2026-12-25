@@ -37,7 +37,7 @@ class DefaultCapabilityResolver @Inject constructor(
           mode = FeatureCapabilityMode.UNSUPPORTED,
           enabled = false,
           label = "Non supportato",
-          detail = "La funzione richiesta non e presente nella matrice capability.",
+          detail = "La funzione richiesta non è presente nella matrice capability.",
         )
     }
   }
@@ -88,7 +88,7 @@ class DefaultCapabilityResolver @Inject constructor(
       add(direct(RegistroFeature.SCHOOLBOOKS, "Disponibile", "Libri di testo disponibili nel client."))
       add(direct(RegistroFeature.NOTIFICATIONS, "Disponibile", "Notifiche e deep link gestiti nativamente da Android."))
       add(direct(RegistroFeature.PREVIOUS_SCHOOL_YEAR, "Disponibile", "Anno precedente via REST con filtro data client-side. Nessuna configurazione richiesta."))
-      add(optional(RegistroFeature.SPORTELLO, "Opzionale", "Sportello scuola varia per tenant e verra attivato solo se il modulo esiste."))
+      add(optional(RegistroFeature.SPORTELLO, "Opzionale", "Sportello scuola varia per tenant e verrà attivato solo se il modulo esiste."))
       add(optional(RegistroFeature.QUESTIONNAIRES, "Opzionale", "Questionari e sondaggi dipendono dai moduli abilitati per la scuola."))
     }
   }
