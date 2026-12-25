@@ -903,7 +903,7 @@ class PortalClient private constructor(
         }
       }
     }
-    throw lastFailure ?: ClassevivaNetworkException("La sezione Compiti non e' raggiungibile.")
+    throw lastFailure ?: ClassevivaNetworkException("La sezione Compiti non è raggiungibile.")
   }
 
   /**

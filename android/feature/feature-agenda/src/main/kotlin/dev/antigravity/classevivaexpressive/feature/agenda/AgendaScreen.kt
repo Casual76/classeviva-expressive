@@ -1004,7 +1004,7 @@ fun AgendaRoute(
       FluidAlert(
         onDismissRequest = { deletingEvent = null },
         title = "Eliminare l'evento?",
-        message = "«${event.title.ifBlank { "Evento personale" }}» sparira' dalla tua agenda.",
+        message = "«${event.title.ifBlank { "Evento personale" }}» sparirà dalla tua agenda.",
         actions = listOf(
           FluidAlertAction("Annulla", { deletingEvent = null }),
           FluidAlertAction(
@@ -2427,7 +2427,7 @@ fun AgendaDetailRoute(
     FluidAlert(
       onDismissRequest = { confirmDelete = false },
       title = "Eliminare l'evento?",
-      message = "«${customEvent.title.ifBlank { "Evento personale" }}» sparira' dalla tua agenda.",
+      message = "«${customEvent.title.ifBlank { "Evento personale" }}» sparirà dalla tua agenda.",
       actions = listOf(
         FluidAlertAction("Annulla", { confirmDelete = false }),
         FluidAlertAction(

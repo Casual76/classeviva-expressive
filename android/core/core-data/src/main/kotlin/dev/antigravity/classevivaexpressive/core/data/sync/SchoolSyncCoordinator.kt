@@ -1543,7 +1543,7 @@ class SchoolSyncCoordinator @Inject constructor(
       viaPortal.exceptionOrNull()
         ?: viaToken.exceptionOrNull()
         ?: viaRest.exceptionOrNull()
-        ?: ClassevivaNetworkException("La sezione Compiti non e' raggiungibile."),
+        ?: ClassevivaNetworkException("La sezione Compiti non è raggiungibile."),
     )
   }
 
