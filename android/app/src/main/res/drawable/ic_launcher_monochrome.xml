@@ -1,24 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Il segno dell'icona per le icone a tema: la stessa sagoma del tocco, nello stesso posto. Il colore lo mette il telefono. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-  <group android:translateX="54" android:translateY="54">
-    <path
-        android:fillColor="?android:attr/colorForeground"
-        android:pathData="M-30,-7 L0,-23 L30,-7 L0,9 Z" />
-    <path
-        android:fillColor="?android:attr/colorForeground"
-        android:pathData="M-18,0 Q0,10 18,0 L18,13 Q18,20 0,23 Q-18,20 -18,13 Z" />
-    <path
-        android:strokeColor="?android:attr/colorForeground"
-        android:strokeWidth="3"
-        android:fillColor="#00000000"
-        android:strokeLineCap="round"
-        android:pathData="M20,-10 Q25,-2 23,9" />
-    <path
-        android:fillColor="?android:attr/colorForeground"
-        android:pathData="M18,9 Q23,5 28,9 L26,19 Q23,23 20,19 Z" />
-  </group>
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M54.15,35.13 L24.92,46.18 L24.6,46.43 L24.5,46.61 L24.43,48.27 L24.67,48.63 L24.86,48.74 L53.95,59.97 L70.51,53.51 L70.51,58.16 L69.88,58.6 L69.59,58.95 L69.25,59.77 L69.25,60.67 L69.38,61.1 L69.71,61.64 L67.5,70.89 L68.4,71.74 L69.29,72.37 L70.19,72.79 L71.08,73 L71.97,73 L72.85,72.79 L73.73,72.37 L74.62,71.74 L75.5,70.88 L73.29,61.64 L73.62,61.1 L73.75,60.67 L73.75,59.77 L73.4,58.95 L73.12,58.6 L72.58,58.22 L72.58,52.69 L83.33,48.43 L83.57,48.07 L83.59,47.85 L83.54,46.71 L83.4,46.33 L83.08,46.08 Z" />
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M34.93,65.37 L37.49,66.9 L38.86,67.6 L40.3,68.25 L43.35,69.42 L46.64,70.42 L48.37,70.85 L53.95,71.89 L59.65,70.92 L64.79,69.7 L66.52,69.19 L68.27,61.87 L67.92,60.8 L67.87,60.09 L67.97,59.38 L68.41,58.32 L69.17,57.45 L69.17,55.87 L54.83,61.51 L54.27,61.65 L53.64,61.65 L53.08,61.52 L34.17,54.18 L33.74,64.55 Z" />
 </vector>
