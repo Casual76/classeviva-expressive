@@ -496,7 +496,7 @@ class SchoolSyncCoordinator @Inject constructor(
   suspend fun submitHomework(submission: HomeworkSubmission): Result<HomeworkSubmissionReceipt> = sessionResult { operation ->
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
     val submitUrl = submission.submitUrl
-      ?: throw ClassevivaNetworkException("URL consegna compito non disponibile per questo tenant.")
+      ?: throw ClassevivaNetworkException("Questo compito non si consegna dall'app: fallo sul sito di ClasseViva.")
     portalClient.submitHomework(
       submitUrl = submitUrl,
       text = submission.text,

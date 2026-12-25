@@ -4,11 +4,13 @@ import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapability
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSource
 import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -101,17 +103,25 @@ class HomeworkLogicTest {
   }
 
   @Test
-  fun submitButtonOnlyWhenTheSchoolEnablesIt() {
+  fun submitButtonOnlyWithAnAddressOtherwiseTheSite() {
     val homework = hw("a")
-    val enabled = detail(homework, FeatureCapability(RegistroFeature.HOMEWORKS, FeatureCapabilityMode.GATEWAY, enabled = true))
-    val disabled = detail(homework, FeatureCapability(RegistroFeature.HOMEWORKS, FeatureCapabilityMode.GATEWAY, enabled = false))
+    val address = "https://web.spaggiari.eu/consegna"
+    // La capacità è sempre dichiarata attiva: da sola non basta, la consegna non saprebbe dove andare.
+    val enabled = detail(homework, FeatureCapability(RegistroFeature.HOMEWORKS, FeatureCapabilityMode.DIRECT_PORTAL, enabled = true))
+    val disabled = detail(homework, FeatureCapability(RegistroFeature.HOMEWORKS, FeatureCapabilityMode.DIRECT_PORTAL, enabled = false))
+      .copy(submitUrl = address)
     val unsupported = detail(homework, FeatureCapability(RegistroFeature.HOMEWORKS, FeatureCapabilityMode.UNSUPPORTED, enabled = true))
+      .copy(submitUrl = address)
+    val section = enabled.copy(homework = homework.copy(source = HomeworkSource.DEDICATED))
     val portal = detail(
       homework.copy(attachments = listOf(RemoteAttachment(id = "p", name = "Consegna", url = "https://web.spaggiari.eu/x", portalOnly = true))),
       capability = null,
     )
 
-    assertEquals(HomeworkSubmitMode.InApp, enabled.submitMode())
+    assertEquals(HomeworkSubmitMode.None, enabled.submitMode())
+    assertEquals(HomeworkSubmitMode.Portal, section.submitMode())
+    assertNull(section.portalSubmitUrl())
+    assertEquals(HomeworkSubmitMode.InApp, section.copy(submitUrl = address).submitMode())
     assertEquals(HomeworkSubmitMode.None, disabled.submitMode())
     assertEquals(HomeworkSubmitMode.None, unsupported.submitMode())
     assertEquals(HomeworkSubmitMode.None, (null as HomeworkDetail?).submitMode())

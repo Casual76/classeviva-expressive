@@ -48,6 +48,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
 import dev.antigravity.classevivaexpressive.core.domain.model.GradeVersion
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSource
+import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSubmission
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearFallbackEvent
@@ -504,6 +505,14 @@ class SchoolSyncCoordinatorTest {
     }
     // Il portale e' un ripiego: con ClasseViva che risponde non si tocca.
     coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any()) }
+  }
+
+  @Test
+  fun homeworkWithoutAnAddressSaysToUseTheSite() = runTest {
+    val result = buildCoordinator().submitHomework(HomeworkSubmission(homeworkId = "hw-1", text = "Svolto"))
+
+    assertEquals("Questo compito non si consegna dall'app: fallo sul sito di ClasseViva.", result.exceptionOrNull()?.message)
+    coVerify(exactly = 0) { portalClient.submitHomework(any(), any(), any()) }
   }
 
   @Test
