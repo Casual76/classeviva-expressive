@@ -8,7 +8,7 @@ L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versio
 ## Novità
 
 - **Aspetto nuovo.** Vetro, colori e movimenti rifatti in tutta l'app, anche su tablet. In Impostazioni scegli il colore, il nero assoluto e quanto è trasparente il vetro.
-- **Voti.** Il simulatore ti dice come cambia la media. Ogni materia ha la sua scheda, con andamento e obiettivo.
+- **Voti.** Il simulatore ti dice come cambia la media. Ogni materia ha la sua scheda, con andamento e obiettivo. Un voto tra 5 e 6 resta arancione, non rosso.
 - **Compiti.** Li spunti quando li hai fatti.
 - **Agenda e Orario.** «Oggi» ti riporta alla settimana in corso.
 - **Bacheca.** Aderisci o rifiuti, firmi o rifiuti la firma direttamente dall'app, e la risposta data resta scritta. Puoi segnare più circolari come lette insieme.
@@ -26,8 +26,19 @@ L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versio
 ## Corretto
 
 - Adesioni e firme in Bacheca arrivano davvero al registro.
+- Ritardi e uscite anticipate non contano più come assenze. Le giustificazioni da fare sono lo stesso numero in tutta l'app, e «Apri ClasseViva» porta al sito quando dall'app non si può.
+- «Consegna» non compare più sui compiti che dall'app non si possono consegnare.
+- I voti blu, annullati o segnati «non fa media» restano fuori dalla media. «8-» e «7½» si leggono come li ha scritti il docente.
+- La media si calcola e si scrive allo stesso modo in Home, in Voti, in Andamento e nelle risposte di Aria. In Home è quella di tutto l'anno, e ora c'è scritto.
+- Una nota disciplinare si vede come tale. Un semplice avviso del docente non ha più il segno di attenzione.
+- In vacanza e d'estate non compaiono più lezioni previste. Le correzioni fatte all'orario valgono anche in Home e nel widget.
+- Se la password del registro non vale più, l'app lo dice e chiede di rientrare, invece di restare ferma ai dati vecchi. Quando l'accesso non riesce, dice perché.
+- Il backup contiene solo i dati dello studente che ha fatto l'accesso.
 - Se l'archivio protetto dell'accesso non si apre, l'app riprova senza cancellare niente. Prima si potevano perdere orari personalizzati, eventi e punteggi.
 
 ## Da sapere
 
+- È un'app non ufficiale: non è fatta né approvata dal Gruppo Spaggiari.
+- Si entra con utente e password o con la CIE. Se la tua scuola ha spento le password, serve la CIE. **SPID non è ancora supportato.** Con la CIE entra solo il profilo di uno studente, non i genitori.
+- Se cambi telefono, i dati scolastici non passano da soli: per portarli esporta un backup. L'Account Pampa porta solo quello che scrivi tu: eventi, obiettivi, orario corretto, colori, compiti fatti.
 - Per tornare alla 7.17.1 bisogna disinstallare l'app, reinstallarla e reimportare il backup.

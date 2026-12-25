@@ -1,6 +1,18 @@
 # Collaudo CIE su Android reale
 
-Questo collaudo richiede un dispositivo reale con CieID e un'identità collegata a un profilo studente. Non è stato eseguito: il proprietario non ha attualmente un telefono disponibile.
+Questo collaudo richiede un dispositivo reale con CieID e un'identità collegata a un profilo studente.
+
+## Che cosa risulta già provato
+
+| Caso | Versione | Esito | Fonte |
+|---|---|---|---|
+| Compiti letti con l'accesso CIE, senza il portale | 7.17.1-beta.2 | riuscito: 25 compiti letti | `docs/releases/7.17.1-beta.2.md` |
+| Portale riaperto da solo quando la sua sessione scade, con controllo dell'identità | 7.17.1-beta.2 | riuscito, meno di un secondo | `docs/releases/7.17.1-beta.2.md` |
+| Aggiornamento dalla 7.17.1 alla 8.0 di prova con dati veri | 8.0.0-beta.1 | accesso, orario, eventi e punteggi al loro posto | `android/STATO.md`, 24/12/2026 |
+
+Modello del telefono e versione di CieID non sono stati annotati.
+
+**Da rifare con la build definitiva della 8.0.0:** tutto l'elenco qui sotto. Restano senza una prova scritta il rinnovo dopo la scadenza vera, le interruzioni e l'isolamento tra account.
 
 Non raccogliere PIN, password, cookie o token nei report. L'autenticazione viene completata personalmente dal titolare nelle schermate del fornitore dell'identità e in CieID.
 
@@ -19,7 +31,7 @@ Non raccogliere PIN, password, cookie o token nei report. L'autenticazione viene
 - Annullare, riaprire e verificare che non rimanga materiale del tentativo annullato.
 - Provare CieID assente: l'app deve offrire un messaggio e un'azione esplicita per installarla.
 - Interrompere la rete durante sincronizzazione/rinnovo: i dati offline devono restare visibili.
-- Verificare scadenza del solo portale: le funzioni REST devono continuare e i colloqui già salvati non devono sparire.
+- Verificare scadenza del solo portale: le funzioni REST devono continuare e i dati già salvati non devono sparire.
 - Eseguire logout da A e accesso a B mentre una sincronizzazione è in corso: nessun risultato, file, notifica o lavoro successivo deve appartenere ad A.
 - Durante una riautenticazione, selezionare un'identità diversa: non deve sostituire l'account corrente.
 - Verificare nelle Informazioni il credito «Leone» e la frase con «[omissis]».
