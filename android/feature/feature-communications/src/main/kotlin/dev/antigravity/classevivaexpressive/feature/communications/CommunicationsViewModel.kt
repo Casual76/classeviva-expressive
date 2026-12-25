@@ -224,10 +224,10 @@ class CommunicationsViewModel @Inject constructor(
       isRefreshing,
       pendingOpenAttachment,
       interactionState,
-      dashboardRepository.observeDashboard(),
+      dashboardRepository.observeSyncStatus(),
       isLoadingDetail,
-    ) { refreshing, openAttachment, interaction, dashboard, loadingDetail ->
-      CommunicationsRuntimeState(refreshing, openAttachment, interaction, dashboard.syncStatus, loadingDetail)
+    ) { refreshing, openAttachment, interaction, syncStatus, loadingDetail ->
+      CommunicationsRuntimeState(refreshing, openAttachment, interaction, syncStatus, loadingDetail)
     },
   ) { content, note, message, submitting, runtime ->
     val (communications, notes, communication) = content

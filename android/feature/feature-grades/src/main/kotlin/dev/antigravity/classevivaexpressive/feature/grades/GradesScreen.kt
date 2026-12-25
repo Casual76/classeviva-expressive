@@ -210,8 +210,8 @@ class GradesViewModel @Inject constructor(
     selectedPeriodCode,
     selectedGradeId,
     isRefreshing,
-    dashboardRepository.observeDashboard(),
-  ) { content, periodCode, gradeId, refreshing, dashboard ->
+    dashboardRepository.observeSyncStatus(),
+  ) { content, periodCode, gradeId, refreshing, syncStatus ->
     GradesUiState(
       grades = content.grades,
       periods = content.periods,
@@ -220,7 +220,7 @@ class GradesViewModel @Inject constructor(
       selectedPeriodCode = periodCode,
       selectedGradeId = gradeId,
       isRefreshing = refreshing,
-      syncStatus = dashboard.syncStatus,
+      syncStatus = syncStatus,
       selectedSchoolYear = content.selectedSchoolYear,
       availableSchoolYears = content.availableSchoolYears,
     )
