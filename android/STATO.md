@@ -33,6 +33,13 @@
     4. **Codice di periodo vuoto e annuale si sovrascrivono** (dalla 4.0.0), `Repositories.kt` e `UserLocalSync.kt`.
     5. **Scritture non insieme** (dalla 7.15.0): storico e copia dei Compiti in una transazione sola; l'uscita di un obiettivo verso l'account nella stessa transazione che lo cancella.
     6. **Arretrati annunciati come nuovi** (dalla 7.15.0) dopo un falso `[]` nel segno delle notifiche.
+  - **Un database rovinato sparisce in silenzio** (segnalato da Pampa Archive il 25/12, c'era già nella 7.17.1; viene subito dopo i due difetti sui compiti). `DatabaseModule` apre Room senza gestire `onCorruption`: quando SQLite dice che il file è rovinato, la libreria lo cancella e l'app riparte vuota. Voti, agenda e assenze si riscaricano; eventi personali, obiettivi, punteggi, categorie corrette a mano, «Fatto» dei compiti e storico no. L'orario corretto a mano sta altrove (`TimetableTemplateStore`): lì il file rovinato si conserva già, ma a schermo non lo dice nessuno. **Giusto è:**
+    - il file rovinato si mette da parte insieme a `-wal` e `-shm`, che hanno le ultime scritture, e una seconda rottura non copre la prima copia;
+    - l'app riparte, riscarica dal registro e dice una volta che cosa manca, che il file è conservato e che si può importare un backup; lo stesso avviso vale per l'orario;
+    - le cose vecchie riscaricate non arrivano come notifiche nuove;
+    - la copia se ne va con gli stessi gesti che cancellano i dati dello studente, e nel registro degli errori non finisce niente di suo.
+
+    Si prova con un file rovinato davvero, all'apertura e a metà uso. Recuperare le righe ancora leggibili dalla copia è un passo in più, da valutare dopo.
   - DataStore 1.3.0 insieme all'engine (E-308, #54). Chiave di voti, agenda e assenze con studente e anno, quando il database cambia per altro. #41, #43 e #51 solo se rifatte: le ragioni sono qui sopra.
 - **Prima di questa:** versione **`8.0.0-beta.1`** — telefono `versionCode 2026120801`, orologio `2026120851` (NN+50). Non rilasciata, per decisione di Alessio (2026-12-09). R36 e i 4 fix visivi sono stati visti sul Tab S9; restano da vedere su dispositivo reale le rifiniture del 2026-12-09, l'app orologio con la sua consegna dal telefono e Aria dopo l'aggiornamento di PampAI, e va allineato `apps.json` di Pampa-account (`CV-01`).
 
