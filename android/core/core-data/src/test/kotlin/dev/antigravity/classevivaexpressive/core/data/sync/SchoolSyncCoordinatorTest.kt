@@ -1156,7 +1156,30 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getHomeworksIndex() } returns listOf(dedicatedHomework())
     coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
 
-    assertEquals(listOf("hw-1"), buildCoordinator().refreshHomeworks(force = true).map { it.id })
+    val coordinator = buildCoordinator()
+    assertTrue(coordinator.refreshHomeworks(force = true).isEmpty())
+    coVerify(exactly = 0) { restClient.getHomeworksIndex() }
+    assertEquals(listOf("hw-1"), coordinator.refreshHomeworks(force = true).map { it.id })
+    coVerify(exactly = 1) { portalClient.getHomeworksIndex(any()) }
+    coVerify(exactly = 1) { restClient.getHomeworksIndex() }
+  }
+
+  @Test fun anUnknownFirstRestIndexDoesNotRepeatV1OrBypassTheTwentyMinuteWait() = runTest {
+    homeworkTestCache()
+    coEvery { portalClient.getHomeworksIndex(any()) } throws ClassevivaNetworkException("Portale non disponibile")
+    coEvery { restClient.getHomeworksIndex() } throws ClassevivaUnrecognizedPayloadException()
+    coEvery { restClient.getHomeworks() } throws ClassevivaNetworkException("v1 non disponibile")
+    coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
+    val coordinator = buildCoordinator()
+    repeat(2) {
+      coordinator.refreshCurrentSchoolYearForNotifications(
+        force = true, sections = setOf(HomeworkSection), mode = BackgroundSyncMode.FAST,
+      )
+    }
+    coVerify(exactly = 1) { restClient.getHomeworksSection() }
+    coVerify(exactly = 1) { portalClient.getHomeworksIndex(any()) }
+    coVerify(exactly = 1) { restClient.getHomeworksIndex() }
+    coVerify(exactly = 0) { restClient.getHomeworks() }
   }
 
   @Test

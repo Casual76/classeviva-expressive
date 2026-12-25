@@ -177,6 +177,7 @@ class SchoolSyncCoordinator @Inject constructor(
   private val authenticationMutex = Mutex()
   private val lastInteractiveRefreshAttempts = java.util.concurrent.ConcurrentHashMap<String, Long>()
   private val lastDedicatedHomeworkFetch = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  private val tryHomeworkRestNext = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
   /** L'orologio della pausa dopo un 429, sostituibile nelle prove. */
   internal var requestPauseClock: () -> Long = System::currentTimeMillis
 
@@ -417,6 +418,7 @@ class SchoolSyncCoordinator @Inject constructor(
     attempt { userLocalSync.onClassevivaAccountCleared() }
     lastInteractiveRefreshAttempts.clear()
     lastDedicatedHomeworkFetch.clear()
+    tryHomeworkRestNext.clear()
     syncStatus.value = SyncStatus()
     failure?.let { throw it }
   }
@@ -1550,6 +1552,7 @@ class SchoolSyncCoordinator @Inject constructor(
       // Una scuola che i Compiti non li usa: la sezione risponde qualcosa che non si capisce e non ha mai avuto niente.
       fun neverUsed(cause: Throwable) = cause is ClassevivaUnrecognizedPayloadException && previousDedicated.isNullOrEmpty()
 
+      val tryRest = throttleKey in tryHomeworkRestNext
       var dedicatedFetchFailed = false
       var dedicatedRefreshed = false
       val dedicated: List<Homework> = when {
@@ -1558,7 +1561,7 @@ class SchoolSyncCoordinator @Inject constructor(
         isPastYear -> previousDedicated.orEmpty()
         // In sottofondo non a ogni giro: la strada del portale puo' voler dire un accesso nuovo.
         mode == BackgroundSyncMode.FAST && recentlyFetched -> previousDedicated.orEmpty()
-        else -> fetchDedicatedHomeworks().fold(
+        else -> fetchDedicatedHomeworks(throttleKey, previousDedicated.isNullOrEmpty(), tryRest).fold(
           onSuccess = { fetched ->
             val inYear = filterHomeworksForYear(fetched, schoolYear)
             recordDedicatedHomeworkHistory(operation, schoolYear, previousDedicated, inYear, now)
@@ -1568,7 +1571,7 @@ class SchoolSyncCoordinator @Inject constructor(
             inYear
           },
           onFailure = { cause ->
-            if (neverUsed(cause)) {
+            if (neverUsed(cause) || (tryRest && previousDedicated.isNullOrEmpty() && requestsStoppedBy() == null)) {
               // Niente da dire e niente da salvare, ma nemmeno da richiedere a ogni giro.
               commitOperation(operation) { lastDedicatedHomeworkFetch[throttleKey] = now }
               return@fold emptyList()
@@ -1650,13 +1653,27 @@ class SchoolSyncCoordinator @Inject constructor(
    * del portale, che con la CIE scade senza una password per rientrare. Il portale resta il primo
    * ripiego (30 set 2026: `w1` col token 401, coi cookie 200); `w1` col token chiude la fila.
    */
-  private suspend fun fetchDedicatedHomeworks(): Result<List<Homework>> {
+  private suspend fun fetchDedicatedHomeworks(
+    key: String, noRows: Boolean, tryRest: Boolean,
+  ): Result<List<Homework>> {
     val viaToken = runSyncCatching { restClient.getHomeworksSection() }
-    if (viaToken.isSuccess) return viaToken
+    if (viaToken.isSuccess || requestsStoppedBy() != null) return viaToken
+    // Se il portale non ha dato una prima risposta leggibile, al giro successivo sostituiscilo
+    // con il token w1. Nessuna chiamata in più e nessun nuovo lavoro programmato.
+    if (tryRest && noRows) {
+      val result = runSyncCatching { restClient.getHomeworksIndex() }
+      if (result.isFailure) tryHomeworkRestNext.remove(key)
+      return result
+    }
+    tryHomeworkRestNext.remove(key)
     val viaPortal = runSyncCatching { portalClient.getHomeworksIndex(restClient.currentStudentId()) }
-    if (viaPortal.isSuccess) return viaPortal
+    if (viaPortal.isSuccess || requestsStoppedBy() != null) return viaPortal
+    if (noRows && viaPortal.exceptionOrNull() is ClassevivaUnrecognizedPayloadException) {
+      tryHomeworkRestNext.add(key)
+      return viaPortal
+    }
     val viaRest = runSyncCatching { restClient.getHomeworksIndex() }
-    if (viaRest.isSuccess) return viaRest
+    if (viaRest.isSuccess || (noRows && viaRest.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)) return viaRest
     return Result.failure(
       viaPortal.exceptionOrNull()
         ?: viaToken.exceptionOrNull()
