@@ -51,7 +51,9 @@ kotlin {
 dependencies {
   // Il download dell'APK (AndroidAppUpdateInstaller.download, EngineHttp) e il permesso REQUEST_INSTALL_PACKAGES.
   api project(":engine-update")
-  implementation libs.play.services.wearable
+  // Come engine-wear-sync: si compila contro il Data Layer senza portarlo. Lo porta l'app che lo usa (:wear, e :app col ponte acceso).
+  compileOnly libs.play.services.wearable
+  testImplementation libs.play.services.wearable
   implementation libs.serialization.json
   implementation libs.work.runtime
   implementation libs.androidx.core.ktx

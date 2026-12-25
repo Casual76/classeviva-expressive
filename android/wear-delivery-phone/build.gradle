@@ -50,7 +50,9 @@ dependencies {
   api project(":wear-delivery")
   // La coda dei download (ripresa con Range, solo Wi-Fi per gli aggiornamenti automatici, servizio dataSync).
   api project(":engine-transfer")
-  implementation libs.play.services.wearable
+  // Come engine-wear-sync: si compila contro il Data Layer senza portarlo. Lo porta l'app che lo usa (:wear, e :app col ponte acceso).
+  compileOnly libs.play.services.wearable
+  testImplementation libs.play.services.wearable
   implementation libs.work.runtime
   implementation libs.androidx.core.ktx
   implementation libs.kotlinx.coroutines.android

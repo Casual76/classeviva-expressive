@@ -2,8 +2,13 @@ package dev.antigravity.classevivaexpressive
 
 import android.content.pm.PackageManager
 import android.os.Bundle
+import dev.antigravity.classevivaexpressive.wear.NoWatchTransport
+import dev.antigravity.classevivaexpressive.wear.SchoolWearModule
+import dev.antigravity.classevivaexpressive.wear.watchapp.WatchAppDestination
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,6 +42,16 @@ class PhoneManifestTest {
   /** Queste prove girano sulla copia di prova: accanto all'app vera si deve riconoscere dal nome. */
   @Test fun theTestCopyHasItsOwnName() {
     assertEquals("Classeviva Expressive prova", app.applicationInfo.loadLabel(app.packageManager).toString())
+  }
+
+  /** Finche' l'app per l'orologio non esce il telefono non la cerca, non l'ascolta e non la nomina: Play services non c'e'. */
+  @Test fun withTheWatchBridgeOffNothingAsksForPlayServices() {
+    assumeFalse(BuildConfig.WATCH_BRIDGE)
+    val services = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SERVICES).services.orEmpty().map { it.name }
+    assertTrue("il manifest unito non si legge", services.isNotEmpty())
+    assertEquals(emptyList<String>(), services.filter { "wear" in it.lowercase() || "gms" in it })
+    assertTrue(SchoolWearModule.provideWearStatusTransport(app) === NoWatchTransport)
+    assertFalse(WatchAppDestination.Available)
   }
 
   /** Pampa Store rifiuta un APK del telefono che porta uno dei segni dell'orologio, anche messo a `false`. */

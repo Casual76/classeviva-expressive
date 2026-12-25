@@ -20,6 +20,12 @@ interface WearStatusTransport {
   suspend fun withdraw(key: String): Boolean
 }
 
+/** Il ponte spento (`BuildConfig.WATCH_BRIDGE`): non c'e' nessun orologio a cui mandare o da cui ritirare. */
+object NoWatchTransport : WearStatusTransport {
+  override suspend fun publish(status: FluidWearStatus): Boolean = true
+  override suspend fun withdraw(key: String): Boolean = true
+}
+
 /**
  * Il trasporto vero, sul Data Layer di Wear OS (`:engine-wear-sync` + `play-services-wearable`).
  *

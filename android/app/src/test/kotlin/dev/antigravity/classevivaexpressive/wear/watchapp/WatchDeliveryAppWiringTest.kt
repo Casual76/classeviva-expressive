@@ -9,19 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
 
-/** Il telefono riceve davvero i messaggi della consegna, e il suo versionCode sta nello schema. */
+/** Col ponte acceso il telefono riceve davvero i messaggi della consegna; il suo versionCode sta nello schema. */
 class WatchDeliveryAppWiringTest {
   private val android = "http://schemas.android.com/apk/res/android"
 
   @Test
   fun `il servizio del Data Layer riceve i messaggi sotto il prefisso della consegna`() {
     val document = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
-      .parse(File("src/main/AndroidManifest.xml"))
+      .parse(File("src/orologio/AndroidManifest.xml"))
     val services = document.getElementsByTagName("service")
     val prefixes = mutableListOf<Pair<String, String>>()
     for (i in 0 until services.length) {
       val service = services.item(i) as Element
-      if (service.getAttributeNS(android, "name") != ".wear.SchoolWearListenerService") continue
+      if (service.getAttributeNS(android, "name") != "dev.antigravity.classevivaexpressive.wear.SchoolWearListenerService") continue
       val filters = service.getElementsByTagName("intent-filter")
       for (j in 0 until filters.length) {
         val filter = filters.item(j) as Element

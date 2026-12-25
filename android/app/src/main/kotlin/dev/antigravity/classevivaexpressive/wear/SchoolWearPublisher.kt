@@ -6,6 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dev.antigravity.classevivaexpressive.BuildConfig
 import dev.antigravity.classevivaexpressive.core.data.repository.SchoolDataRepository
 import dev.antigravity.classevivaexpressive.core.data.repository.WearSchoolData
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
@@ -265,5 +266,5 @@ object SchoolWearModule {
   @Provides
   @Singleton
   fun provideWearStatusTransport(@ApplicationContext context: Context): WearStatusTransport =
-    PlayServicesWearTransport(context)
+    if (BuildConfig.WATCH_BRIDGE) PlayServicesWearTransport(context) else NoWatchTransport
 }

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.work.ForegroundInfo
+import dev.antigravity.classevivaexpressive.BuildConfig
 import dev.antigravity.classevivaexpressive.R
 import dev.antigravity.classevivaexpressive.wear.delivery.phone.WatchDeliveryNotifier
 import dev.antigravity.classevivaexpressive.wear.delivery.phone.WatchDeliveryRetryReceiver
@@ -105,8 +106,8 @@ object WatchAppDestination {
   const val DeepLink: String = "classevivaexpressive://open/settings/watch"
 
   /**
-   * Se la voce sta nelle Impostazioni. No finche' l'app per l'orologio non esce: la pagina prometterebbe un invio dal
-   * telefono che non c'e'. La pagina resta raggiungibile dalle sue notifiche.
+   * Se la pagina c'e', nelle Impostazioni e nella navigazione. No finche' l'app per l'orologio non esce: prometterebbe un
+   * invio dal telefono che non c'e', e aprendola chiederebbe a Play services, che non c'e' nemmeno lui.
    */
-  const val InSettings: Boolean = false
+  const val Available: Boolean = BuildConfig.WATCH_BRIDGE
 }

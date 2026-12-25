@@ -164,11 +164,13 @@ open class ClassevivaExpressiveApp : Application(), Configuration.Provider, Flui
       quarantineScope = notifyQuarantineScope,
     )
     startupEntryPoint.widgetAppearanceWatcher().start(applicationScope)
-    // Ponte Wear OS: pubblica lezione, media, scadenze e bacheca per Tile e complicazioni; ritira
-    // tutto all'uscita. Senza Play services o senza orologio non fa niente (errori assorbiti).
-    applicationScope.launch(Dispatchers.IO) { startupEntryPoint.schoolWearPublisher().start(applicationScope) }
-    // Segue un download dell'orologio finito ad app chiusa e chiede all'orologio la sua versione.
-    startupEntryPoint.watchDeliveryPhone().start()
+    if (BuildConfig.WATCH_BRIDGE) {
+      // Ponte Wear OS: pubblica lezione, media, scadenze e bacheca per Tile e complicazioni; ritira
+      // tutto all'uscita. Senza Play services o senza orologio non fa niente (errori assorbiti).
+      applicationScope.launch(Dispatchers.IO) { startupEntryPoint.schoolWearPublisher().start(applicationScope) }
+      // Segue un download dell'orologio finito ad app chiusa e chiede all'orologio la sua versione.
+      startupEntryPoint.watchDeliveryPhone().start()
+    }
     registerFeedbackDiagnosticsSection()
     // Integrazione Pampa Account (`:engine-account` + `:engine-sync`):
     // - su uscita remota dall'Account Pampa ripulisce il registro locale di sync senza toccare Classeviva;

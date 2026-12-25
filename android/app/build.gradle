@@ -17,6 +17,11 @@ def configuredApplicationId = providers.gradleProperty("releaseApplicationId")
   .orElse(defaultApplicationId)
   .get()
 
+// L'app per l'orologio esce dopo quella del telefono. Fino ad allora il telefono non porta con se' Play services, che
+// serve solo a parlarle: niente servizio in ascolto, niente trasporto, niente pagina «Orologio». Un interruttore solo:
+// per riaccendere tutto, `true` qui, oppure `-Porologio=true` per una build di prova.
+def watchBridge = providers.gradleProperty("orologio").map { it.toBoolean() }.orElse(false).get()
+
 android {
   namespace "dev.antigravity.classevivaexpressive"
   compileSdk 36
@@ -29,6 +34,7 @@ android {
     versionName rootProject.ext.phoneVersionName
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true
+    buildConfigField "boolean", "WATCH_BRIDGE", "$watchBridge"
   }
 
   signingConfigs {
@@ -52,6 +58,7 @@ android {
       minifyEnabled true
       shrinkResources true
       proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+      if (watchBridge) proguardFile "src/orologio/proguard-rules.pro"
     }
     debug {
       // Le build di prova hanno un pacchetto a parte («.debug»), uguale su telefono e orologio, così il Data Layer
@@ -104,6 +111,27 @@ android {
   }
 }
 
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    if (watchBridge) variant.sources.manifests.addStaticManifestFile("src/orologio/AndroidManifest.xml")
+  }
+}
+
+// Senza orologio nessuna libreria proprietaria di Google entra nell'APK, nemmeno portata da un'altra: se succede, la
+// build di rilascio si ferma.
+tasks.register("checkSenzaPlayServices") {
+  def bridge = watchBridge
+  def modules = provider {
+    configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult.allComponents
+      .collect { it.moduleVersion }.findAll { it != null }.collect { "${it.group}:${it.name}:${it.version}".toString() }
+  }
+  doLast {
+    def found = modules.get().findAll { it ==~ /com\.google\.(android\.gms|firebase|mlkit|ar|android\.libraries)[.:].*/ }
+    if (!bridge && !found.isEmpty()) throw new GradleException("Librerie proprietarie di Google nell'APK del telefono: ${found}")
+  }
+}
+tasks.matching { it.name in ["preReleaseBuild", "check"] }.configureEach { dependsOn "checkSenzaPlayServices" }
+
 dependencies {
   implementation project(":core:core-domain")
   implementation project(":core:core-designsystem")
@@ -137,7 +165,8 @@ dependencies {
   implementation project(":engine-wear-sync")
   // La consegna dell'app orologio dal telefono: aggiornamenti via Data Layer e prima installazione via debug wireless.
   implementation project(":wear-delivery-phone")
-  implementation libs.play.services.wearable
+  if (watchBridge) implementation libs.play.services.wearable else compileOnly libs.play.services.wearable
+  testImplementation libs.play.services.wearable
 
   implementation platform(libs.compose.bom)
   implementation libs.androidx.appcompat

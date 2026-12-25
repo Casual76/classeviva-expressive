@@ -2191,19 +2191,21 @@ private fun AuthenticatedApp(
             onLogout = onLogout,
             additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian + WatchDeliveryLicensesItalian,
             notifyCenter = notifyCenter,
-            onOpenWatch = { navController.navigate(WatchAppDestination.Name) }.takeIf { WatchAppDestination.InSettings },
+            onOpenWatch = { navController.navigate(WatchAppDestination.Name) }.takeIf { WatchAppDestination.Available },
             onBack = navController::navigateUp,
             update = update,
             currentVersion = BuildConfig.VERSION_NAME,
             onSkipUpdate = onSkipUpdate,
           )
         }
-        composable(
-          route = WatchAppDestination.Name,
-          transition = FluidPageTransition.Expand,
-          deepLinks = listOf(navDeepLink { uriPattern = WatchAppDestination.DeepLink }),
-        ) {
-          WatchAppRoute(onBack = navController::navigateUp)
+        if (WatchAppDestination.Available) {
+          composable(
+            route = WatchAppDestination.Name,
+            transition = FluidPageTransition.Expand,
+            deepLinks = listOf(navDeepLink { uriPattern = WatchAppDestination.DeepLink }),
+          ) {
+            WatchAppRoute(onBack = navController::navigateUp)
+          }
         }
         composable(
           route = AssistantHistoryRouteName,
