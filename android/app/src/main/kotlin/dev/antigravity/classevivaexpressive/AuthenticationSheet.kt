@@ -3,6 +3,8 @@ package dev.antigravity.classevivaexpressive
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +109,7 @@ internal fun AuthenticationSheet(
       if (error != null) {
         FluidInlineMessage(message = error, tone = FluidTone.Danger)
       }
+      Text(LoginMethodsNote, style = MaterialTheme.typography.bodySmall)
     }
   }
 }

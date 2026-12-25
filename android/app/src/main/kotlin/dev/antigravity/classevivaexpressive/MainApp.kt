@@ -1001,6 +1001,11 @@ internal fun LoginScreen(
           enabled = !isLoading,
           fillWidth = true,
         )
+        Text(
+          LoginMethodsNote,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
     }
   }

@@ -155,7 +155,7 @@ enum class CieLoginOutcome(val message: String?) {
   Cancelled(null),
   Interrupted("L’accesso è stato interrotto. Riapri la CIE per ricominciare."),
   TimedOut("Accesso con la CIE non completato in 15 minuti. Riprova."),
-  Failed("Accesso con la CIE non riuscito. Verifica la connessione e l’abilitazione della scuola, poi riprova."),
+  Failed("Accesso con la CIE non riuscito. Controlla la connessione e riprova. Se succede ancora, chiedi in segreteria se il tuo codice fiscale è convalidato per l’accesso con la CIE."),
   UnsupportedNavigation("Il portale ha richiesto un collegamento non previsto. Riprova l’accesso con la CIE."),
   Busy("È già in corso un accesso con la CIE."),
 }

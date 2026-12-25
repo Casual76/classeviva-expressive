@@ -40,6 +40,8 @@ data class LoginResponseDto(
   @SerializedName("firstName") val firstName: String? = null,
   @SerializedName("lastName") val lastName: String? = null,
   @SerializedName("expire") val expiresAt: String? = null,
+  /** Al posto del token, quando alle credenziali sono collegati piu' profili. */
+  @SerializedName("choices") val choices: JsonElement? = null,
 ) {
   override fun toString(): String = "LoginResponseDto(redacted)"
 }

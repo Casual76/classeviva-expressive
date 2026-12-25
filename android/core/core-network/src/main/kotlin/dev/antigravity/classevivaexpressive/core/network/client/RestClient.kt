@@ -98,17 +98,18 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun login(username: String, password: String): LoginResult = withContext(Dispatchers.IO) {
     val response = runCatching {
       authService.login(LoginRequestDto(uid = username, password = password)).execute()
-    }.getOrElse { throwable ->
-      throw ClassevivaNetworkException("Login Classeviva non riuscito.", throwable)
-    }
+    }.getOrElse { throwable -> throw ClassevivaLoginException(loginFailureReason(throwable), throwable) }
 
     if (!response.isSuccessful) {
-      throw httpError(response.code(), response.errorBody()?.string().orEmpty())
+      val payload = response.errorBody()?.string().orEmpty()
+      throw loginFailureReason(response.code(), payload)?.let(::ClassevivaLoginException)
+        ?: httpError(response.code(), payload)
     }
 
     val body = response.body() ?: throw ClassevivaNetworkException("Classeviva non ha restituito un payload di login valido.")
     val token = body.token?.takeIf(String::isNotBlank)
-      ?: throw ClassevivaNetworkException("Classeviva non ha restituito un token valido.")
+      ?: throw if (body.choices?.isJsonArray == true) ClassevivaLoginException(LoginFailureReason.SEVERAL_PROFILES)
+      else ClassevivaNetworkException("Classeviva non ha restituito un token valido.")
     val serverIdentity = listOf(body.ident, body.userId, body.alternateUserId).firstOrNull { !it.isNullOrBlank() }
     val studentId = (if (serverIdentity != null) normalizeStudentId(serverIdentity) else normalizeStudentId(username))
       ?: throw ClassevivaNetworkException("Studente non identificato dopo il login.")
