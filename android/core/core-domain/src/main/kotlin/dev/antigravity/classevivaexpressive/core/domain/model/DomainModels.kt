@@ -251,6 +251,8 @@ data class SyncStatus(
    * error to report so much as a cue to read the previous year instead.
    */
   val schoolYearNotStarted: Boolean = false,
+  /** ClasseViva ha chiesto di rallentare: il giro si e' fermato li', e in sottofondo si aspetta. */
+  val tooManyRequests: Boolean = false,
 )
 
 @Serializable
@@ -1190,6 +1192,8 @@ interface CommunicationsRepository {
   suspend fun refreshCommunications(force: Boolean = false): Result<List<Communication>>
   suspend fun markAllAsRead(): Result<Unit>
   suspend fun markCommunicationRead(id: String): Result<Unit>
+  /** Segna lette quelle scelte: senza rete solo sul telefono. Se il registro ne rifiuta qualcuna, il risultato dice quante. */
+  suspend fun markCommunicationsRead(ids: Set<String>): Result<Unit>
   suspend fun getCommunicationDetail(pubId: String, evtCode: String): Result<CommunicationDetail>
   suspend fun getNoteDetail(id: String, categoryCode: String): Result<NoteDetail>
   suspend fun queueDownload(attachment: RemoteAttachment): Result<Long>

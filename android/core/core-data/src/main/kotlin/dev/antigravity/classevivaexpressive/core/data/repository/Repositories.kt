@@ -1440,18 +1440,21 @@ class SchoolDataRepository @Inject constructor(
     }
   }
 
-  override suspend fun markCommunicationRead(id: String): Result<Unit> = runCatching {
+  override suspend fun markCommunicationRead(id: String): Result<Unit> = markCommunicationsRead(setOf(id))
+
+  override suspend fun markCommunicationsRead(ids: Set<String>): Result<Unit> = runCatching {
     val work = sessionStore.captureAccountWork(allowOffline = true)
     withAccountWork(work) {
       val studentId = work.session.studentId
       val yearId = schoolYearStore.observeSelectedSchoolYear().first().id
-      val entity = communicationDao.getById(studentId, yearId, id)
-      if (entity != null && entity.pubId.isNotBlank() && entity.evtCode.isNotBlank()) {
-        syncCoordinator.markCommunicationReadRemotely(entity)
-      }
-      sessionStore.commitAccountWork(work) {
-        communicationDao.markRead(studentId, yearId, id)
-        notifyExternalDashboardInvalidators()
+      val chosen = ids.mapNotNull { id -> communicationDao.getById(studentId, yearId, id) }
+      try {
+        syncCoordinator.markCommunicationsReadRemotely(chosen).getOrThrow()
+      } finally {
+        // Anche se il registro si ferma a meta' o si lascia la Bacheca, quelle gia' segnate cambiano il numero del widget.
+        withContext(kotlinx.coroutines.NonCancellable) {
+          sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
+        }
       }
     }
   }
