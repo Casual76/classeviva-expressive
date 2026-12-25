@@ -12,11 +12,17 @@ android {
 
   defaultConfig {
     minSdk 26
-    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  testOptions {
+    unitTests {
+      // Gli schemi esportati arrivano alle prove come asset.
+      includeAndroidResources = true
+    }
   }
 
   sourceSets {
-    androidTest.assets.srcDirs += files("$projectDir/schemas")
+    test.assets.srcDirs += files("$projectDir/schemas")
   }
 
   compileOptions {
@@ -43,12 +49,13 @@ dependencies {
 
   ksp libs.room.compiler
   ksp libs.hilt.compiler
-  kspAndroidTest libs.room.compiler
+  kspTest libs.room.compiler
 
   testImplementation libs.junit4
-  androidTestImplementation libs.androidx.test.ext.junit
-  androidTestImplementation libs.androidx.test.runner
-  androidTestImplementation libs.room.testing
-  androidTestImplementation libs.kotlinx.coroutines.test
-  androidTestImplementation libs.turbine
+  testImplementation libs.robolectric
+  testImplementation libs.androidx.test.core
+  testImplementation libs.androidx.test.ext.junit
+  testImplementation libs.room.testing
+  testImplementation libs.kotlinx.coroutines.test
+  testImplementation libs.turbine
 }
