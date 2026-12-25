@@ -17,6 +17,18 @@ import org.junit.Test
 
 class SettingsSummariesTest {
 
+  // --- Uscita ----------------------------------------------------------------------------------------------------
+
+  @Test
+  fun disconnectingSaysWhatStaysAndHowToRemoveIt() {
+    val (removed, kept) = DisconnectDeviceMessage.split("\n\n")
+    listOf("l’accesso", "i file scaricati", "l’orario personalizzato", "gli eventi", "l’analisi studente", "i «Fatto» dei compiti", "backup")
+      .forEach { assertTrue(it, it in removed) }
+    listOf("Voti", "obiettivi", "agenda", "comunicazioni", "restano", "cancellando i dati dell’app dalle impostazioni di Android", "disinstallala")
+      .forEach { assertTrue(it, it in kept) }
+    assertFalse("i dati scaricati non si cancellano tutti", "dati scaricati" in removed)
+  }
+
   // --- Testo grande ---------------------------------------------------------------------------------------------
 
   @Test
