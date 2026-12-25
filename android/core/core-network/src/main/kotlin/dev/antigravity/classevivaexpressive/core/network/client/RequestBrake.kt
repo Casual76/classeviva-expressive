@@ -41,8 +41,26 @@ internal fun rateLimited(header: (String) -> String?, cause: Throwable? = null):
     retryAfterMillis(header("Retry-After"), header("Date"), System.currentTimeMillis()),
     cause,
   )
+  return rememberLimit(error)
+}
+
+internal fun rememberLimit(error: ClassevivaRateLimitedException): ClassevivaRateLimitedException {
   currentBrake.get()?.let { brake -> if (brake.stoppedBy == null) brake.stoppedBy = error }
   return error
+}
+
+/** Il rinnovo è sincrono sul filo di OkHttp. Riporta il suo 429 alla coroutine al posto del 401 iniziale. */
+internal fun <T> checkingRenewalLimit(block: () -> T): T {
+  val previous = currentBrake.get()
+  if (previous == null) currentBrake.set(RequestBrake())
+  try {
+    ensureRequestsAllowed()
+    val result = block()
+    ensureRequestsAllowed()
+    return result
+  } finally {
+    if (previous == null) currentBrake.remove()
+  }
 }
 
 /** Lo stesso freno per il portale, che le richieste le fa sul filo di chi le chiede. */

@@ -664,6 +664,8 @@ class ClassevivaRestClient @Inject constructor(
     } catch (exception: HttpException) {
       val payload = runCatching { exception.response()?.errorBody()?.string().orEmpty() }.getOrDefault("")
       throw httpError(exception.code(), payload, exception)
+    } catch (exception: ClassevivaRateLimitedException) {
+      throw rememberLimit(exception)
     } catch (exception: ClassevivaUnrecognizedPayloadException) {
       // La rete ha funzionato: e' un IOException solo per parentela.
       throw exception

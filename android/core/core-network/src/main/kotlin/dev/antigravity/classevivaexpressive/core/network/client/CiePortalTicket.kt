@@ -20,6 +20,7 @@ private fun usableTicket(value: String): Boolean = value.length in 8..4096 && va
 /** Never logs the ticket: only the HTTP code and the JSON shape. */
 internal suspend fun fetchPortalTicket(api: ClassevivaApiService): String? {
   val response = runCatching { api.getPortalTicket() }.getOrElse { error ->
+    if (error is ClassevivaRateLimitedException) rememberLimit(error)
     logCieDiag("ticket: ${error.javaClass.simpleName}")
     return null
   }

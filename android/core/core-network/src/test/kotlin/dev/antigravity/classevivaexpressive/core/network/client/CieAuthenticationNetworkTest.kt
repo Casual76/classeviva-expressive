@@ -183,6 +183,21 @@ class CieAuthenticationNetworkTest {
     } finally { release.countDown(); pool.shutdownNow() }
   }
 
+  @Test fun renewal429StopsTheRoundButKeepsTheSession() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(401))
+    server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1800"))
+    server.enqueue(ok("""{"grades":[]}"""))
+    withRequestBrake {
+      val first = runCatching { rest.getGrades() }.exceptionOrNull()
+      assertTrue(first is ClassevivaRateLimitedException)
+      assertEquals(1_800_000L, requestsStoppedBy()?.retryAfterMillis)
+      assertTrue(runCatching { rest.getGrades() }.exceptionOrNull() is ClassevivaRateLimitedException)
+      assertEquals(2, server.requestCount)
+    }
+    assertEquals(RestAuthenticationState.READY, storage.readAuthSnapshot()?.authenticationState?.rest)
+    assertTrue(rest.getGrades().isEmpty())
+  }
+
   @Test fun transientRefreshErrorsKeepSessionAndTerminalErrorsKeepOfflineIdentity() {
     for ((code, body) in listOf(429 to "{}", 500 to "{}", 503 to "{}", 422 to "{\"error\":\"PATokenNotYetExpired\"}")) {
       server.enqueue(MockResponse().setResponseCode(code).setBody(body))

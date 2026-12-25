@@ -152,7 +152,9 @@ internal class SessionAuthenticator(
 
     val failedToken = response.request.header("Z-Auth-Token")
     // Siamo sul filo di OkHttp: un archivio che non si scrive (telefono pieno) qui chiuderebbe l'app.
-    val refreshedToken = runCatching { apiSessionManager.refreshTokenBlocking(failedToken = failedToken) }.getOrNull() ?: return null
+    val refreshedToken = checkingRenewalLimit {
+      runCatching { apiSessionManager.refreshTokenBlocking(failedToken = failedToken) }.getOrNull()
+    } ?: return null
     if (!apiSessionManager.isCurrentAccount(account.lease)) return null
     if (refreshedToken == failedToken) return null
 
@@ -229,6 +231,7 @@ object NetworkModule {
       // 307/308 can forward a POST body, even when a network interceptor strips its headers.
       .followRedirects(false)
       .followSslRedirects(false)
+      .addInterceptor(RequestBrakeInterceptor)
       .addNetworkInterceptor(headersInterceptor)
       .addInterceptor(loggingInterceptor)
       .build()
