@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeBand
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -132,13 +133,13 @@ private val gradeCategories: List<Pair<String, (String) -> Boolean>> = listOf(
 )
 
 /**
- * Le medie per categoria, **solo** per le categorie che hanno almeno un voto numerico: la piastrella
+ * Le medie per categoria, **solo** per le categorie che hanno almeno un voto che fa media: la piastrella
  * «Pratico · -- · Media» di una materia senza prove pratiche era una casella vuota che occupava un
  * terzo della riga.
  */
 internal fun subjectCategoryAverages(grades: List<Grade>): List<CategoryAverage> =
   gradeCategories.mapNotNull { (label, matches) ->
-    val matching = grades.filter { it.numericValue != null && matches(it.type) }
+    val matching = grades.filter { it.averageValue() != null && matches(it.type) }
     val average = calculateSubjectAverage(matching) ?: return@mapNotNull null
     CategoryAverage(label, average, matching.size)
   }
@@ -207,9 +208,8 @@ internal fun gradeImpactLabel(impact: Double?): String? = when {
 
 /** Il peso come lo dice il registro: «Peso 100%», «Peso 50%», o «Non fa media». Null se il registro tace. */
 internal fun gradeWeightLabel(grade: Grade): String? {
-  if (grade.weight == null) return null
   val weight = grade.effectiveWeight()
-  return if (weight <= 0.0) "Non fa media" else "Peso ${(weight * 100).roundToInt()}%"
+  return if (weight <= 0.0) "Non fa media" else grade.weight?.let { "Peso ${(weight * 100).roundToInt()}%" }
 }
 
 // ─── Grafici ────────────────────────────────────────────────────────────────
@@ -226,7 +226,7 @@ internal data class TrendPoint(val date: LocalDate, val value: Double, val count
  */
 internal fun gradeTrendPoints(grades: List<Grade>, limit: Int = 15): List<TrendPoint> =
   grades.mapNotNull { grade ->
-    val value = grade.numericValue?.takeIf { it.isFinite() && it in 0.0..10.0 } ?: return@mapNotNull null
+    val value = grade.averageValue()?.takeIf { it in 0.0..10.0 } ?: return@mapNotNull null
     val date = runCatching { LocalDate.parse(grade.date) }.getOrNull() ?: return@mapNotNull null
     date to (value to grade.valueLabel)
   }.groupBy({ it.first }, { it.second })
@@ -246,7 +246,7 @@ internal fun trendAxisLabel(date: LocalDate): String = date.format(trendAxisForm
 internal data class BandCount(val band: GradeBand, val label: String, val count: Int)
 
 internal fun gradeBandDistribution(grades: List<Grade>): List<BandCount> {
-  val bands = grades.mapNotNull { grade -> grade.numericValue?.takeIf { it.isFinite() }?.let(::gradeBand) }
+  val bands = grades.mapNotNull { grade -> grade.averageValue()?.let(::gradeBand) }
   return GradeBand.entries.mapNotNull { band ->
     val count = bands.count { it == band }
     if (count == 0) null else BandCount(band, bandLabel(band), count)

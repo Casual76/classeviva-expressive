@@ -44,4 +44,31 @@ class GradeWeightsTest {
     assertEquals(4.0, subjectGradeAverage(grades.take(2))!!, 0.0)
     assertEquals(7.0, overallGradeAverage(grades)!!, 0.0)
   }
+
+  @Test
+  fun blueCanceledAndNoAverageGradesDoNotCountWhateverTheirWeight() {
+    val marks = listOf(
+      "blue", "Blue",
+      markedGradeColor("red", canceled = true, noAverage = false),
+      markedGradeColor(null, canceled = false, noAverage = true),
+      markedGradeColor("green", canceled = true, noAverage = true),
+    )
+    marks.forEach { color ->
+      listOf(null, 1.0, 100.0).forEach { weight ->
+        val excluded = grade(4.0, weight).copy(color = color)
+        assertEquals("$color $weight", 0.0, excluded.effectiveWeight(), 0.0)
+        assertNull(excluded.averageValue())
+        assertEquals(8.0, subjectGradeAverage(listOf(excluded, grade(8.0)))!!, 0.0)
+      }
+    }
+  }
+
+  @Test
+  fun theOtherColorsStayAsTheyArrivedAndDoNotExcludeAnything() {
+    listOf("green", "yellow", "red", "#0000ff", null).forEach { color ->
+      assertEquals(color, markedGradeColor(color, canceled = false, noAverage = false))
+      assertEquals(4.0, grade(4.0, 100.0).copy(color = color).averageValue()!!, 0.0)
+    }
+    assertNull(grade(Double.NaN).averageValue())
+  }
 }

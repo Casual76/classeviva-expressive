@@ -84,4 +84,36 @@ class GradeMathTest {
     assertEquals("7", GradeMath.format(7.0))
     assertEquals("—", GradeMath.format(null))
   }
+
+  @Test
+  fun `un voto che non fa media resta fuori da ogni conto`() {
+    val blue = grade(2.0, 100.0, id = "blu", date = "2026-05-01").copy(color = "blue")
+    val grades = listOf(
+      grade(5.0, 1.0, id = "1", date = "2026-01-01"), grade(7.0, 1.0, id = "2", date = "2026-02-01"),
+      grade(3.0, 0.0, id = "peso zero", date = "2026-02-02"),
+      grade(3.0, 1.0, id = "annullato", date = "2026-02-03").copy(color = "red+canceled"),
+      grade(8.0, 1.0, id = "3", date = "2026-03-01"), grade(8.0, 1.0, id = "4", date = "2026-04-01"), blue,
+    )
+    val summary = GradeMath.summary(grades)
+    assertEquals(7, summary.count)
+    assertEquals(4, summary.counted)
+    assertEquals(7.0, summary.simple!!, 1e-9)
+    assertEquals(7.0, GradeMath.simpleAverage(grades)!!, 1e-9)
+    assertEquals(7.0, summary.weighted!!, 1e-9)
+    assertEquals(5.0, summary.min!!, 1e-9)
+    assertEquals(1, summary.insufficient)
+    // l'ultimo preso resta quello, anche se non fa media
+    assertEquals(2.0, summary.last!!, 1e-9)
+
+    val trend = GradeMath.trend(grades)!!
+    assertEquals(4, trend.counted)
+    assertEquals(2.0, trend.delta, 1e-9)
+    // (8 * 5) - 28 = 12
+    assertEquals(12.0, GradeMath.neededForSimple(grades, 8.0)!!, 1e-9)
+    assertEquals(12.0, GradeMath.neededForWeighted(grades, 8.0)!!, 1e-9)
+    assertEquals(2, GradeMath.countNeeded(grades, 8.0, 10.0))
+    assertEquals(7.0, GradeMath.simulateAverage(grades, listOf(7.0 to 1.0))!!, 1e-9)
+    assertNull(GradeMath.gradeImpact(grades, blue))
+    assertNull(GradeMath.simpleAverage(listOf(blue)))
+  }
 }

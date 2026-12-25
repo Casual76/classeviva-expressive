@@ -343,6 +343,23 @@ class SchoolDashboardRepositoryTest {
   }
 
   @Test
+  fun gradesSavedBlueByAnOlderVersionLeaveHomeAndStatsRightAway() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(
+      grade("ok").copy(numericValue = 8.0, weight = 100.0, color = "green"),
+      grade("blue").copy(numericValue = 4.0, weight = 100.0, color = "blue"),
+      grade("zero").copy(numericValue = 2.0, weight = 0.0, color = "red"),
+    ))
+    assertEquals(8.0, repository().observeDashboard().first().averageNumeric!!, 0.0001)
+
+    val stats = repository().observeStats().first()
+    assertEquals(8.0, stats.overallAverage!!, 0.0001)
+    assertEquals(0, stats.gradeDistribution.insufficient)
+    assertEquals(1, stats.gradeDistribution.veryGood)
+    assertEquals(listOf(8.0), stats.gradeTrend.map { it.value })
+    assertEquals(listOf(8.0), stats.subjectSummaries.single().recentValues)
+  }
+
+  @Test
   fun manualAgendaAndHomeworkRefreshesReconcileSchoolRemindersFromCache() = runTest {
     io.mockk.coEvery { sync.refreshSections(any(), any(), any()) } returns SyncStatus()
     io.mockk.coEvery { sync.refreshHomeworks(any()) } returns emptyList()

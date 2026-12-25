@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.core.domain.math
 
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
 import java.util.Locale
 
@@ -10,7 +11,8 @@ import java.util.Locale
  *
  * La **media semplice** e' quella dei valori numerici (come in `buildStats`); la **ponderata** usa
  * il peso del registro ([effectiveWeight]): peso zero o non valido non conta, le percentuali
- * diventano frazioni.
+ * diventano frazioni. Un voto che non fa media resta fuori anche dalla semplice, dalle insufficienze
+ * e dall'andamento ([averageValue]).
  */
 object GradeMath {
 
@@ -38,7 +40,7 @@ object GradeMath {
   }
 
   fun trend(grades: List<Grade>, minimum: Int = 4): Trend? {
-    val values = grades.sortedBy { it.date }.mapNotNull { it.numericValue }
+    val values = grades.sortedBy { it.date }.mapNotNull { it.averageValue() }
     if (values.size < minimum) return null
     val half = values.size / 2
     val first = values.take(half)
@@ -48,7 +50,7 @@ object GradeMath {
   }
 
   fun simpleAverage(grades: List<Grade>): Double? {
-    val values = grades.mapNotNull { it.numericValue }
+    val values = grades.mapNotNull { it.averageValue() }
     return values.takeIf { it.isNotEmpty() }?.average()
   }
 
@@ -59,7 +61,7 @@ object GradeMath {
 
   fun summary(grades: List<Grade>): Summary {
     val sorted = grades.sortedBy { it.date }
-    val values = sorted.mapNotNull { it.numericValue }
+    val values = sorted.mapNotNull { it.averageValue() }
     return Summary(
       count = grades.size,
       counted = values.size,
@@ -77,7 +79,7 @@ object GradeMath {
    * numerici. Puo' uscire dalla scala: sta a chi lo legge dire "non basta un voto solo".
    */
   fun neededForSimple(grades: List<Grade>, target: Double): Double? {
-    val values = grades.mapNotNull { it.numericValue }
+    val values = grades.mapNotNull { it.averageValue() }
     if (values.isEmpty()) return null
     return target * (values.size + 1) - values.sum()
   }
@@ -92,7 +94,7 @@ object GradeMath {
 
   /** Quanti voti da [value] servono, uno dopo l'altro, per portare la media semplice a [target]; null se non ci si arriva in 20. */
   fun countNeeded(grades: List<Grade>, target: Double, value: Double): Int? {
-    val values = grades.mapNotNull { it.numericValue }
+    val values = grades.mapNotNull { it.averageValue() }
     if (values.isEmpty()) return null
     if (value < target) return null
     var sum = values.sum()

@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaExpressiveTheme
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -64,5 +65,28 @@ class SubjectGoalButtonTest {
     compose.onNode(hasText("Obiettivo 8,0") and hasClickAction()).assertIsDisplayed().performClick()
     compose.onNode(hasText("Ti manca 1,0")).assertIsDisplayed()
     assertEquals(1, taps)
+  }
+
+  @Test
+  fun withOnlyABlueGradeTheGoalDoesNotSayThereAreNoGrades() {
+    compose.setContent {
+      ClassevivaExpressiveTheme(AppSettings()) {
+        GoalContent(
+          subject = "FISICA",
+          grades = listOf(
+            Grade(id = "v1", subject = "FISICA", valueLabel = "4", numericValue = 4.0, date = "2026-09-20", type = "Scritto", color = "blue"),
+          ),
+          initialValue = 7.0,
+          hasGoal = false,
+          periodLabel = "Trimestre",
+          actionState = FluidActionState.Idle,
+          onEdit = {},
+          onDismiss = {},
+          onClear = {},
+          onSave = {},
+        )
+      }
+    }
+    compose.onNode(hasText("Nessun voto che fa media: l'obiettivo vale dal primo.")).assertIsDisplayed()
   }
 }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
@@ -155,6 +156,29 @@ class SchoolToolCardsTest {
     assertFalse(nonCounted.fields["countsInAverage"]!!.jsonPrimitive.boolean)
     assertEquals("oral", nonCounted.fields["kind"]!!.jsonPrimitive.content)
     assertNull(SchoolToolCards.grade(grade.copy(date = "2026-02-30")))
+  }
+
+  @Test fun theCardOfASingleBlueGradeSaysItDoesNotCount() = runTest {
+    val ctx = mockk<AssistantToolContext>(relaxed = true)
+    val access = mockk<SchoolDataAccess>()
+    every { ctx.schoolData } returns access
+    every { ctx.schoolYear.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2026, 2027))
+    suspend fun counts(color: String): Boolean {
+      val row = buildJsonObject {
+        put("id", "g1"); put("subject", "Fisica"); put("date", "2026-10-10")
+        put("valueLabel", "4"); put("numericValue", 4.0); put("weight", 100.0); put("color", color)
+      }
+      coEvery { access.read(any()) } returns SchoolDataPage(
+        listOf(row), 1, null, JsonObject(emptyMap()), "student-acc", "s1", "2026-2027", "grades",
+        100L, 200L, false, false, true, true, "2026-09-01", "2027-08-31",
+      )
+      val out = RegistroDatiTool().run(buildJsonObject { put("sezione", "grades"); put("anno", "2026-2027") }, ctx)
+      return requireNotNull(out.result?.card).fields["countsInAverage"]!!.jsonPrimitive.boolean
+    }
+
+    assertTrue(counts("red"))
+    assertFalse(counts("blue"))
+    assertFalse(counts("red+canceled"))
   }
 
   @Test fun averageCardFromRegistroDatiDoesNotMisattributePartialPageSubjectOrPeriod() = runTest {

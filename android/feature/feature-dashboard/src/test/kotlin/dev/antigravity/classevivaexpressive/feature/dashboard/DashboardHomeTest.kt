@@ -203,6 +203,8 @@ class DashboardHomeTest {
     val (average, second) = buildDashboardKpis(snapshot, today)
 
     assertEquals("--", average.value)
+    // Un voto può esserci e non fare media (un blu, un giudizio): «nessun voto ancora» sarebbe falso.
+    assertEquals("nessun voto che fa media", average.detail)
     assertNull(average.badge)
     assertEquals("Assenze", second.label)
     assertEquals("30 nov", second.value)

@@ -25,6 +25,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionT
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerSign
 import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerJoin
+import dev.antigravity.classevivaexpressive.core.domain.model.markedGradeColor
 import dev.antigravity.classevivaexpressive.core.domain.model.readableGradeLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
@@ -266,7 +267,7 @@ internal fun normalizeGrade(data: JsonElement): Grade {
     period = sanitizeRegisterText(obj.string("periodDesc", "periodLabel", "period")),
     periodCode = obj.string("periodCode", "periodCd", "periodId"),
     teacher = sanitizeRegisterText(obj.string("teacherName", "teacher")),
-    color = obj.string("color"),
+    color = markedGradeColor(obj.string("color"), canceled = obj.bool("canceled") == true, noAverage = obj.bool("noAverage") == true),
   )
 }
 
