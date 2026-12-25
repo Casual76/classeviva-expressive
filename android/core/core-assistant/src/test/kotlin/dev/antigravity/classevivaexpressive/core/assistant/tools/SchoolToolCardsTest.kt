@@ -202,6 +202,7 @@ class SchoolToolCardsTest {
     assertBridgeRoundTrip(partialOut)
 
     // Quando invece il filtro esplicito materia+periodo c'e', lo usa anche su pagina parziale.
+    coEvery { ctx.matchPeriod(any()) } returns null
     val filteredOut = RegistroDatiTool().run(
       buildJsonObject {
         put("sezione", "grades"); put("anno", "2026-2027"); put("materia", "Fisica"); put("periodo", "1° Quadrimestre"); put("limite", 1)

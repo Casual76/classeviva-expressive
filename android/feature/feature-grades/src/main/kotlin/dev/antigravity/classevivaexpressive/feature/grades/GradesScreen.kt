@@ -57,8 +57,10 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearReposito
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
+import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
 import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
+import dev.antigravity.classevivaexpressive.core.domain.model.selectCurrentPeriodCode
 import dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
@@ -1025,57 +1027,6 @@ internal fun initialGradeRequestToOpen(
   ?.takeIf(String::isNotBlank)
   ?.takeIf { requested -> availableGrades.any { grade -> grade.id == requested } }
 
-internal fun selectCurrentPeriodCode(
-  periods: List<Period>,
-  selectedCode: String?,
-  today: LocalDate = LocalDate.now(),
-): String? {
-  if (!selectedCode.isNullOrBlank() && periods.any { it.code == selectedCode }) return selectedCode
-  return periods
-    .sortedBy { it.order }
-    .firstOrNull { period ->
-      val start = period.startDate.toLocalDateOrNull()
-      val end = period.endDate.toLocalDateOrNull()
-      start != null && end != null && !today.isBefore(start) && !today.isAfter(end)
-    }?.code
-    ?: periods
-      .sortedBy { it.order }
-      .lastOrNull { period ->
-        val start = period.startDate.toLocalDateOrNull()
-        start != null && !today.isBefore(start)
-      }?.code
-    ?: periods.sortedBy { it.order }.firstOrNull()?.code
-}
-
-internal fun filterGradesByPeriod(
-  grades: List<Grade>,
-  periods: List<Period>,
-  periodCode: String?,
-): List<Grade> {
-  if (periodCode.isNullOrBlank()) return grades
-  val period = periods.firstOrNull { it.code == periodCode } ?: return grades
-  val start = period.startDate.toLocalDateOrNull()
-  val end = period.endDate.toLocalDateOrNull()
-  return grades.filter { grade ->
-    // The register's declared period wins over its registration date. Teachers can publish a
-    // first-period mark after the next period has started; it must not count in both periods.
-    val declaredPeriod = periods.firstOrNull { it.code == grade.periodCode }
-      ?: grade.period?.takeIf(String::isNotBlank)?.let { label ->
-        periods.filter {
-          label.equals(it.label, ignoreCase = true) || label.equals(it.description, ignoreCase = true)
-        }.singleOrNull()
-      }
-    when {
-      declaredPeriod != null -> declaredPeriod.code == periodCode
-      start != null && end != null -> {
-        val date = grade.date.toLocalDateOrNull()
-        date != null && !date.isBefore(start) && !date.isAfter(end)
-      }
-      else -> false
-    }
-  }
-}
-
 internal fun calculateRequiredGradeMessage(
   grades: List<Grade>,
   targetAverage: Double,
@@ -1124,10 +1075,6 @@ private fun Long.toReadableDateTime(): String {
     .atZone(ZoneId.systemDefault())
     .toLocalDateTime()
     .format(historyDateTimeFormatter)
-}
-
-private fun String.toLocalDateOrNull(): LocalDate? {
-  return runCatching { LocalDate.parse(this) }.getOrNull()
 }
 
 private fun shareGrade(context: android.content.Context, grade: Grade) {

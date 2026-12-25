@@ -8,10 +8,13 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
+import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
+import dev.antigravity.classevivaexpressive.core.domain.model.selectCurrentPeriodCode
 import dev.antigravity.classevivaexpressive.core.domain.model.subjectGradeAverage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -88,6 +91,68 @@ internal fun neededForTarget(grades: List<Grade>, target: Double?): Double? =
 /** Un voto o un obiettivo com'e' scritto in pagina: «8», «7,5». */
 internal fun gradeText(value: Double): String = GradeMath.format(value).replace('.', ',')
 
+/** L'obiettivo della materia, con la media dei voti di cui parla. */
+internal data class SubjectHubGoal(
+  val target: Double,
+  /** Il periodo dell'obiettivo, col nome del registro; null se vale per tutto l'anno. */
+  val periodLabel: String?,
+  val average: Double?,
+  /** Il voto che serve al prossimo, o null se non ci sono ancora voti che fanno media. */
+  val needed: Double?,
+)
+
+/**
+ * L'obiettivo che vale oggi: come in Voti, quello del periodo in corso o, se manca, quello senza periodo. Uno di un
+ * periodo diverso non conta. Ognuno si confronta con la media dei suoi voti: del periodo, o di tutto l'anno.
+ */
+internal fun currentGoal(
+  goals: List<SubjectGoal>,
+  grades: List<Grade>,
+  periods: List<Period>,
+  today: LocalDate,
+): SubjectHubGoal? {
+  val currentCode = selectCurrentPeriodCode(periods, null, today)
+  val goal = goals.firstOrNull { it.periodCode == currentCode }
+    ?: goals.firstOrNull { it.periodCode == null }
+    ?: return null
+  val period = periods.firstOrNull { it.code == goal.periodCode }
+  val measured = filterGradesByPeriod(grades, periods, period?.code)
+  return SubjectHubGoal(
+    target = goal.targetAverage,
+    periodLabel = period?.let { it.label.ifBlank { it.description } },
+    average = subjectGradeAverage(measured),
+    needed = neededForTarget(measured, goal.targetAverage),
+  )
+}
+
+/**
+ * La riga sotto il quadrante. Il quadrante e' la media dell'anno: un obiettivo di periodo dice quale periodo e con
+ * che media, «Media 2° PERIODO 6,50 · per il 7 serve almeno 7,5».
+ */
+internal fun goalLabel(goal: SubjectHubGoal): String? {
+  val target = gradeText(goal.target)
+  if (goal.average == null || goal.needed == null) {
+    return goal.periodLabel?.let { "$it · obiettivo $target, ancora senza media" }
+  }
+  val state = when {
+    goal.average >= goal.target - 1e-9 -> "obiettivo $target raggiunto"
+    goal.needed > 10.0 -> "per il $target non basta un voto solo"
+    else -> "per il $target serve almeno ${gradeText(goal.needed.coerceAtLeast(1.0))}"
+  }
+  return goal.periodLabel?.let { "Media $it ${formatAverage(goal.average)} · $state" }
+    ?: state.replaceFirstChar { it.uppercase() }
+}
+
+/** Lo stesso obiettivo per Aria: ogni numero dice di che voti parla. */
+internal fun goalAriaLines(goal: SubjectHubGoal): List<String> {
+  val span = goal.periodLabel ?: "tutto l'anno"
+  return listOfNotNull(
+    "Obiettivo ($span): ${GradeMath.format(goal.target)}",
+    goal.periodLabel?.let { "Media ($span): ${goal.average?.let(GradeMath::format) ?: "nessun voto che fa media"}" },
+    goal.needed?.let { "Per l'obiettivo serve al prossimo voto: ${GradeMath.format(it)}" },
+  )
+}
+
 /** Il quadrante scrive con la stessa funzione la media e la soglia: i due decimali vanno solo alla media. */
 internal fun averageGaugeText(average: Double?): (Float) -> String = { value ->
   when {
@@ -105,7 +170,7 @@ internal data class SubjectHubSnapshot(
   val subjectName: String,
   val grades: List<Grade>,
   val average: Double?,
-  val target: Double?,
+  val goal: SubjectHubGoal?,
   val trend: List<SubjectTrendPoint>,
   val nextAssessment: AgendaItem?,
   val openHomework: List<Homework>,
@@ -115,6 +180,10 @@ internal data class SubjectHubSnapshot(
 ) {
   val isEmpty: Boolean
     get() = grades.isEmpty() && openHomework.isEmpty() && recentTopics.isEmpty() && nextAssessment == null
+
+  /** La soglia del quadrante «Media annua»: solo un obiettivo che vale per tutto l'anno. */
+  val yearTarget: Double?
+    get() = goal?.takeIf { it.periodLabel == null }?.target
 }
 
 internal const val SubjectHubTopics = 5
@@ -129,6 +198,7 @@ internal fun buildSubjectHub(
   materials: List<MaterialItem>,
   subjects: List<Subject>,
   goals: List<SubjectGoal>,
+  periods: List<Period>,
   today: LocalDate,
 ): SubjectHubSnapshot {
   val key = canonicalSubjectKey(subjectKey)
@@ -177,17 +247,13 @@ internal fun buildSubjectHub(
     .sortedByDescending { it.sharedAt }
     .take(SubjectHubMaterials)
 
-  val target = goals.filter { matchesSubject(it.subject, key) }
-    .let { list -> list.firstOrNull { it.periodCode == null } ?: list.firstOrNull() }
-    ?.targetAverage
-
   return SubjectHubSnapshot(
     subjectKey = key,
     title = title,
     subjectName = rawName,
     grades = subjectGrades.sortedByDescending { it.date },
     average = subjectGradeAverage(subjectGrades),
-    target = target,
+    goal = currentGoal(goals.filter { matchesSubject(it.subject, key) }, subjectGrades, periods, today),
     trend = runningAverage(subjectGrades),
     nextAssessment = nextAssessment,
     openHomework = openHomework,

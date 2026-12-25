@@ -8,7 +8,7 @@ import java.util.Locale
  * La matematica dei voti, in Kotlin puro: la usano Aria (che non deve calcolare a mano: una media
  * sbagliata e' la cosa piu' grave che possa dire) e le schermate che simulano voti.
  *
- * La **media semplice** e' quella dei valori numerici (come in `buildStats`); la **ponderata** usa
+ * La **media semplice** e' quella dei valori numerici; la **ponderata**, quella che l'app mostra, usa
  * il peso del registro ([effectiveWeight]): peso zero o non valido non conta, le percentuali
  * diventano frazioni.
  */

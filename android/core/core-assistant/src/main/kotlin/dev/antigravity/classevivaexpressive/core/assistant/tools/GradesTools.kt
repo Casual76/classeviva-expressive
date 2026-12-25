@@ -37,18 +37,7 @@ internal suspend fun AssistantToolContext.filteredGrades(
   if (periodArg != null && period == null) return Triple(emptyList(), subject, "periodo \"$periodArg\" non trovato")
   var list = all
   if (subject != null) list = list.filter { Text.normalize(it.subject) == Text.normalize(subject) }
-  if (period != null) {
-    val start = Dates.parseAppDate(period.startDate)
-    val end = Dates.parseAppDate(period.endDate)
-    list = list.filter { grade ->
-      val code = grade.periodCode
-      if (code != null) code == period.code
-      else {
-        val date = Dates.parseAppDate(grade.date)
-        date != null && start != null && end != null && !date.isBefore(start) && !date.isAfter(end)
-      }
-    }
-  }
+  if (period != null) list = list.ofPeriod(period.code, grades.observePeriods().first())
   if (from != null || to != null) {
     val range = Dates.range(from, to ?: if (from != null) "oggi" else null, today, defaultDays = 0)
     list = list.filter { grade -> Dates.parseAppDate(grade.date)?.let { it in range } == true }
@@ -88,7 +77,7 @@ class VotiElencoTool : AiTool<AssistantToolContext> {
 class VotiMediaTool : AiTool<AssistantToolContext> {
   override val name = "voti_media"
   override val group: AiToolGroup = RegistroToolGroup.VOTI
-  override val description = "La media dei voti calcolata dall'app: generale e per materia, o di una materia (semplice e ponderata, minimo, massimo, ultimo), in un periodo"
+  override val description = "La media dei voti come la mostra l'app: generale e per materia, o di una materia (anche semplice e ponderata, minimo, massimo, ultimo), in un periodo"
   override val parameters = Schema.obj(
     mapOf(
       "materia" to Schema.str("nome della materia, vuoto per la media generale con il dettaglio per materia"),
@@ -102,24 +91,29 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
     if (grades.isEmpty()) return ToolOutput("nessun voto${subject?.let { " in $it" } ?: ""} nel periodo richiesto")
     val goals = ctx.grades.observeSubjectGoals().first()
     val overall = GradeMath.summary(grades)
+    val shown = if (subject == null) GradeMath.overallAverage(grades) else GradeMath.subjectAverage(grades)
+    val period = ctx.periodName(args.str("periodo"))
     return ToolText.output {
+      line("periodo", period)
       if (subject == null) {
         val summary = GradeMath.summary(grades)
-        line("media generale (semplice, come nell'app)", GradeMath.format(summary.simple))
+        line("media generale (come nell'app: la media delle materie)", GradeMath.format(shown))
+        line("media semplice dei voti, senza pesi", GradeMath.format(summary.simple))
         if (summary.weightedDiffers) line("media generale ponderata col peso dei voti", GradeMath.format(summary.weighted))
         line("voti con valore numerico", "${summary.counted} su ${summary.count}")
         line("insufficienze", summary.insufficient)
         blank()
-        line("per materia (media semplice · n. voti · ultimo):")
+        line("per materia (media come nell'app · n. voti · ultimo):")
         grades.groupBy { it.subject }.toSortedMap().forEach { (name, list) ->
           val s = GradeMath.summary(list)
           val goal = goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(name) }
-          line("$name: ${GradeMath.format(s.simple)} · ${s.counted} · ultimo ${GradeMath.format(s.last)}" + (goal?.let { " · obiettivo ${GradeMath.format(it.targetAverage)}" } ?: ""))
+          line("$name: ${GradeMath.format(GradeMath.subjectAverage(list))} · ${s.counted} · ultimo ${GradeMath.format(s.last)}" + (goal?.let { " · obiettivo ${GradeMath.format(it.targetAverage)}" } ?: ""))
         }
       } else {
         val summary = GradeMath.summary(grades)
         line("materia", subject)
-        line("media semplice (quella dell'app)", GradeMath.format(summary.simple))
+        line("media (come nell'app)", GradeMath.format(shown))
+        line("media semplice, senza pesi", GradeMath.format(summary.simple))
         if (summary.weightedDiffers) line("media ponderata col peso dei voti", GradeMath.format(summary.weighted))
         line("voti", "${summary.counted} con valore numerico su ${summary.count}")
         line("minimo", GradeMath.format(summary.min))
@@ -133,12 +127,12 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
       }
     }.withCard(
       // W5-B · La media (generale o della materia) anche come scheda `school/average`.
-      overall.simple?.let { average ->
+      shown?.let { average ->
         SchoolToolCards.average(
           subject = subject ?: "Media generale",
           average = average,
-          // Il periodo solo se richiesto e se i voti filtrati ne hanno uno solo (mai il codice grezzo).
-          period = if (args.str("periodo") != null) grades.mapNotNull { it.period?.takeIf(String::isNotBlank) }.distinct().singleOrNull() else null,
+          // Il periodo solo se richiesto, col nome del registro (mai il codice grezzo).
+          period = period.takeIf { args.str("periodo") != null },
           gradesCount = overall.counted,
         )
       },
@@ -217,22 +211,23 @@ class VotiServeTool : AiTool<AssistantToolContext> {
     if (subject == null) return ToolOutput.error("serve la materia")
     if (grades.none { it.numericValue != null }) return ToolOutput("nessun voto numerico in $subject: qualsiasi voto fara' media da solo")
     val summary = GradeMath.summary(grades)
-    val neededSimple = GradeMath.neededForSimple(grades, target)
-    val neededWeighted = GradeMath.neededForWeighted(grades, target, weight)
+    val average = GradeMath.subjectAverage(grades) ?: return ToolOutput("nessun voto che fa media in $subject: il prossimo la fara' da solo")
+    val needed = GradeMath.neededForWeighted(grades, target, weight) ?: return ToolOutput.error("il peso deve essere maggiore di zero")
+    val period = ctx.periodName(args.str("periodo"))
     return ToolText.output {
       line("materia", subject)
-      line("media attuale (semplice)", GradeMath.format(summary.simple))
+      line("periodo", period)
+      line("media attuale (come nell'app)", GradeMath.format(average))
       line("obiettivo", GradeMath.format(target))
-      line("voto necessario al prossimo (media semplice)", GradeMath.format(neededSimple))
-      if (summary.weightedDiffers || weight != 1.0) line("voto necessario al prossimo (ponderata, peso ${GradeWeights.format(weight)})", GradeMath.format(neededWeighted))
-      val needed = neededSimple ?: 0.0
+      line("voto necessario al prossimo (peso ${GradeWeights.format(weight)})", GradeMath.format(needed))
+      if (summary.weightedDiffers) line("con la media semplice, senza pesi", "media ${GradeMath.format(summary.simple)}, voto necessario ${GradeMath.format(GradeMath.neededForSimple(grades, target))}")
       when {
-        (summary.simple ?: 0.0) >= target -> line("nota", "la media e' gia' all'obiettivo: basta non scendere")
-        needed <= 10.0 -> line("nota", "ci si arriva con un voto solo")
+        average >= target - 1e-9 -> line("nota", "la media e' gia' all'obiettivo: basta non scendere")
+        needed <= 10.0 + 1e-9 -> line("nota", "ci si arriva con un voto solo")
         else -> {
           line("nota", "un voto solo non basta (servirebbe ${GradeMath.format(needed)})")
           listOf(7.0, 8.0, 9.0, 10.0).forEach { v ->
-            GradeMath.countNeeded(grades, target, v)?.let { count -> line("con voti da ${GradeMath.format(v)}", "ne servono $count di fila") }
+            GradeMath.countNeededWeighted(grades, target, v, weight)?.let { count -> line("con voti da ${GradeMath.format(v)}", "ne servono $count di fila") }
           }
         }
       }
@@ -288,7 +283,7 @@ class MaterieTool : AiTool<AssistantToolContext> {
       names.forEach { (name, teachers) ->
         val own = grades.filter { Text.normalize(it.subject) == Text.normalize(name) }
         val teacherLabel = teachers.ifEmpty { own.mapNotNull { it.teacher }.distinct() }.joinToString(", ")
-        line("$name: ${own.size} voti, media ${GradeMath.format(GradeMath.simpleAverage(own))}" + (if (teacherLabel.isNotBlank()) " · $teacherLabel" else ""))
+        line("$name: ${own.size} voti, media ${GradeMath.format(GradeMath.subjectAverage(own))}" + (if (teacherLabel.isNotBlank()) " · $teacherLabel" else ""))
       }
     }
   }
@@ -304,12 +299,14 @@ class ObiettiviTool : AiTool<AssistantToolContext> {
     val goals = ctx.grades.observeSubjectGoals().first()
     if (goals.isEmpty()) return ToolOutput("nessun obiettivo salvato (si aggiunge con obiettivo_salva, se le azioni sono attive)")
     val grades = ctx.grades.observeGrades().first()
+    val periods = ctx.grades.observePeriods().first()
     return ToolText.output {
       goals.forEach { goal ->
-        val own = grades.filter { Text.normalize(it.subject) == Text.normalize(goal.subject) && (goal.periodCode == null || it.periodCode == goal.periodCode) }
-        val current = GradeMath.simpleAverage(own)
+        val ofSubject = grades.filter { Text.normalize(it.subject) == Text.normalize(goal.subject) }
+        val own = goal.periodCode?.let { ofSubject.ofPeriod(it, periods) } ?: ofSubject
+        val current = GradeMath.subjectAverage(own)
         val gap = current?.let { goal.targetAverage - it }
-        line("${goal.subject}${goal.periodCode?.let { " ($it)" } ?: ""}: obiettivo ${GradeMath.format(goal.targetAverage)}, media ${GradeMath.format(current)}" + (gap?.let { if (it > 0) ", mancano ${GradeMath.format(it)}" else ", raggiunto" } ?: ""))
+        line("${goal.subject}${goal.periodCode?.let { " ($it)" } ?: ""}: obiettivo ${GradeMath.format(goal.targetAverage)}, media ${GradeMath.format(current)}" + (gap?.let { if (it > 1e-9) ", mancano ${GradeMath.format(it)}" else ", raggiunto" } ?: ""))
       }
     }
   }
