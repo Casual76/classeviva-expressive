@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
+import dev.antigravity.classevivaexpressive.core.data.sync.syncStatusCacheKey
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.*
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
@@ -9,10 +10,13 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
+import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import io.mockk.Called
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -25,10 +29,12 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -157,6 +163,96 @@ class SchoolDashboardRepositoryTest {
     // Home resta leggera com'era: la chiedono anche i widget, piu' volte al giorno.
     assertTrue(repository.refreshDashboard(force = true).isSuccess)
     assertEquals(setOf(AbsencesSection, MaterialsSection, DocumentsSection), asked[0] - asked[1])
+  }
+
+  /** Voti, Agenda e Bacheca prendono solo lo stato: deve essere quello che scriverebbe la Home, passo per passo. */
+  @Test
+  fun theSyncStatusAloneIsTheOneShownByHome() = runTest {
+    val runtime = MutableStateFlow(SyncStatus())
+    val selected = MutableStateFlow(currentYear)
+    val nextYear = SchoolYearRef(2027, 2028)
+    every { sync.syncStatus } returns runtime
+    every { schoolYears.observeSelectedSchoolYear() } returns selected
+    every { schoolYears.lastSelectedSchoolYear } answers { selected.value }
+    // Anna e' stata sincronizzata per intero, poi solo nei voti; Bruno una volta, l'anno dopo.
+    val saved = MutableStateFlow(mapOf(
+      syncStatusCacheKey("student-1") to SnapshotCacheEntity(syncStatusCacheKey("student-1"), "1000", 1L),
+      yearScopedCacheKey("student-1", GradesSection, currentYear).let { it to SnapshotCacheEntity(it, "[]", 2_000L) },
+      yearScopedCacheKey("student-2", GradesSection, nextYear).let { it to SnapshotCacheEntity(it, "[]", 500L) },
+    ))
+    every { cache.observeByKey(any()) } answers { firstArg<String>().let { key -> saved.map { it[key] } } }
+    val repository = repository()
+
+    suspend fun bothSay(step: String, expected: SyncStatus) {
+      assertEquals(step, expected, repository.observeSyncStatus().first())
+      assertEquals("$step, sulla Home", expected, repository.observeDashboard().first().syncStatus)
+    }
+
+    bothSay("il piu' recente fra le sezioni", SyncStatus(lastSuccessfulSyncEpochMillis = 2_000L))
+
+    val running = SyncStatus(state = SyncState.SYNCING, message = "Sincronizzazione in corso", lastSuccessfulSyncEpochMillis = 1_500L)
+    runtime.value = running
+    bothSay("mentre sincronizza", running.copy(lastSuccessfulSyncEpochMillis = 2_000L))
+    runtime.value = SyncStatus()
+
+    val access = checkNotNull(store.readAuthSnapshot())
+    store.writeAuthSnapshot(access.copy(authenticationState = access.authenticationState.copy(rest = RestAuthenticationState.REAUTHENTICATION_REQUIRED)))
+    bothSay(
+      "da rientrare",
+      SyncStatus(SyncState.ERROR, 2_000L, "Accedi di nuovo per aggiornare. I dati salvati restano disponibili."),
+    )
+
+    store.clear()
+    bothSay("uscito dall'account", SyncStatus())
+
+    store.writeSession(UserSession("token-2", "student-2", "student-2", StudentProfile(id = "student-2")))
+    bothSay("un altro studente non eredita l'ora di prima", SyncStatus())
+    selected.value = nextYear
+    bothSay("un altro anno", SyncStatus(lastSuccessfulSyncEpochMillis = 500L))
+  }
+
+  /** A pagina aperta: chi esce e chi entra non passano mai dall'ora di un altro. */
+  @Test
+  fun theOpenSyncStatusFollowsTheAccountWithoutMixingStudents() = runTest {
+    every { cache.observeByKey(any()) } answers {
+      val key = firstArg<String>()
+      val at = mapOf(syncStatusCacheKey("student-1") to 1_000L, syncStatusCacheKey("student-2") to 2_000L)[key]
+      flowOf(at?.let { SnapshotCacheEntity(key, it.toString(), it) })
+    }
+    val repository = repository()
+    val shown = Channel<Long?>(Channel.UNLIMITED)
+    val page = launch { repository.observeSyncStatus().collect { shown.send(it.lastSuccessfulSyncEpochMillis) } }
+
+    assertEquals(1_000L, shown.receive())
+    store.clear()
+    assertNull(shown.receive())
+    store.writeSession(UserSession("token-2", "student-2", "student-2", StudentProfile(id = "student-2")))
+    assertEquals(2_000L, shown.receive())
+    page.cancel()
+  }
+
+  /** Il motivo per cui esiste: nessun voto, impegno, assenza o circolare letto per un segno nella barra. */
+  @Test
+  fun theSyncStatusAloneReadsNothingElseOfHome() = runTest {
+    val read = mutableListOf<String>()
+    every { cache.observeByKey(any()) } answers { read += firstArg<String>(); flowOf(null) }
+
+    assertEquals(SyncStatus(), repository().observeSyncStatus().first())
+
+    verify(exactly = 0) {
+      grades.observeByYear(any(), any())
+      agenda.observeByYear(any(), any())
+      absences.observeByYear(any(), any())
+      communications.observeByYear(any(), any())
+      documents.observeByYear(any(), any())
+      history.observeByYearAndKind(any(), any(), any())
+      seen.observeByStudent(any())
+      customEvents.observeAll()
+      overrides.observeByYear(any(), any())
+      completions.observeForScope(any(), any())
+    }
+    verify { timetable wasNot Called }
+    assertEquals("ogni riga dello stato una volta sola", read.distinct(), read)
   }
 
   @Test

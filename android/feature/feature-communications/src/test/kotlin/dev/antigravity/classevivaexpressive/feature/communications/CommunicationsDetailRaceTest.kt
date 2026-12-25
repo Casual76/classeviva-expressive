@@ -6,11 +6,11 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -46,7 +46,7 @@ class CommunicationsDetailRaceTest {
     Dispatchers.setMain(dispatcher)
     every { communications.observeCommunications() } returns flowOf(emptyList())
     every { communications.observeNotes() } returns flowOf(emptyList())
-    every { dashboard.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboard.observeSyncStatus() } returns flowOf(SyncStatus())
     every { dashboard.latestDashboard() } returns null
     coEvery { communications.refreshCommunications(any()) } returns Result.success(emptyList())
   }

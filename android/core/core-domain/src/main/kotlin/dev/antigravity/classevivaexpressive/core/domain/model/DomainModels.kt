@@ -1116,6 +1116,12 @@ interface DashboardRepository {
    */
   fun latestDashboard(): DashboardSnapshot? = null
 
+  /**
+   * Solo lo stato della sincronizzazione, lo stesso di [observeDashboard]. Per la pagina che mostra il segno nella
+   * barra e basta: il repository vero lo da' senza ricalcolare la Home.
+   */
+  fun observeSyncStatus(): Flow<SyncStatus> = observeDashboard().map { it.syncStatus }.distinctUntilChanged()
+
   suspend fun refreshDashboard(force: Boolean = false): Result<DashboardSnapshot>
 
   /** [refreshDashboard] con in piu' quello che mostra solo la scheda «Altro»: assenze, materiali e documenti. */
