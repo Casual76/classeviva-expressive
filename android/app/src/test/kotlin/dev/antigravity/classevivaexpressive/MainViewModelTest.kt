@@ -4,6 +4,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.studentIdent
 import android.os.SystemClock
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.data.sync.AccountSyncScheduler
+import dev.antigravity.classevivaexpressive.core.datastore.SecureSessionStorageException
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
@@ -34,6 +35,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaLoginException
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaNetworkException
+import dev.antigravity.classevivaexpressive.core.network.client.LoginFailureReason
 import dev.antigravity.fluidengine.foundation.AppUpdateInstallState
 import dev.antigravity.fluidengine.foundation.AppUpdater
 import dev.antigravity.fluidengine.foundation.AvailableAppUpdate
@@ -429,6 +433,36 @@ class MainViewModelTest {
       assertSame(saved, model.uiState.value.session)
       assertEquals(null, model.uiState.value.authError)
       assertEquals(false, model.uiState.value.isAuthenticating)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  /** Ogni causa dice che cosa fare: controllare le credenziali serve solo quando il registro le ha rifiutate. */
+  @Test fun aFailedPasswordLoginSaysWhatToDo() = runTest {
+    val expected = listOf(
+      ClassevivaLoginException(LoginFailureReason.CREDENTIALS_REJECTED) to
+        "Classeviva non ha accettato username e password. Controllali, oppure entra con la CIE: molte scuole li hanno disattivati.",
+      ClassevivaLoginException(LoginFailureReason.UNREACHABLE) to
+        "Non riesco a raggiungere Classeviva. Controlla la connessione e riprova.",
+      ClassevivaLoginException(LoginFailureReason.SERVICE_UNAVAILABLE) to
+        "Classeviva non è disponibile in questo momento: non dipende dalle tue credenziali. Riprova tra qualche minuto.",
+      ClassevivaLoginException(LoginFailureReason.SEVERAL_PROFILES) to
+        "A queste credenziali sono collegati più profili. Entra con il codice studente, quello che inizia per S.",
+      ClassevivaNetworkException("Per cambiare studente, esci prima dall'account corrente.") to
+        "Per cambiare studente, esci prima dall'account corrente.",
+      SecureSessionStorageException() to "Impossibile leggere o salvare l'accesso protetto. Riprova.",
+      ClassevivaNetworkException("secret-payload") to "Accesso non riuscito. Riprova tra qualche minuto.",
+    )
+    val auth = FakeAuthRepository()
+    val model = mainViewModel(auth)
+    model.uiState.test {
+      for ((failure, message) in expected) {
+        testScheduler.advanceUntilIdle()
+        auth.loginGate = CompletableDeferred(Result.failure(failure))
+        model.login("studente", "private-password")
+        testScheduler.advanceUntilIdle()
+        assertEquals(message, model.uiState.value.authError)
+      }
       cancelAndIgnoreRemainingEvents()
     }
   }

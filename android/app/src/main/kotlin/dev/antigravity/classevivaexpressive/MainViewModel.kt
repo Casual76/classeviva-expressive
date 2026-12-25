@@ -617,13 +617,7 @@ class MainViewModel private constructor(
             authenticationSuccessVersion.value += 1
             _pendingAuthConfirmation.value = session.profile.confirmationName()
           }
-          .onFailure {
-            authError.value = when (it.message) {
-              "Per cambiare studente, esci prima dall'account corrente.",
-              "Impossibile leggere o salvare l'accesso protetto. Riprova." -> it.message
-              else -> "Accesso non riuscito. Controlla le credenziali e la connessione, poi riprova."
-            }
-          }
+          .onFailure { authError.value = loginErrorMessage(it) }
       } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
       } catch (_: Exception) {
