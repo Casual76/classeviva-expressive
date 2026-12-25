@@ -9,7 +9,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -116,6 +118,36 @@ class SchoolWidgetMapperTest {
     assertEquals(WidgetStatus.CONTENT, model.status)
     assertEquals("Offline", model.syncLabel)
     assertTrue(model.syncWarning)
+  }
+
+  @Test
+  fun map_syncLabelSaysTheDayWhenItIsNotToday() {
+    // Oggi e' martedi' 23 giugno.
+    fun label(lastSync: String): String {
+      val millis = LocalDateTime.parse(lastSync).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+      return SchoolWidgetMapper.map(
+        snapshot = DashboardSnapshot(syncStatus = SyncStatus(lastSuccessfulSyncEpochMillis = millis)),
+        preferences = SchoolWidgetPreferences(),
+        hasSession = true,
+        today = today,
+      ).syncLabel
+    }
+
+    assertEquals("Aggiornato 14:05", label("2026-06-23T14:05"))
+    assertEquals("Aggiornato 00:00", label("2026-06-23T00:00"))
+    val otherDays = listOf(
+      "2026-06-22T23:59" to "Aggiornato ieri",
+      "2026-06-21T14:05" to "Aggiornato dom",
+      "2026-06-17T09:05" to "Aggiornato mer",
+      // Un martedi' non e' quello di oggi.
+      "2026-06-16T14:05" to "Aggiornato 16/06",
+      "2025-12-31T14:05" to "Aggiornato 31/12",
+    )
+    otherDays.forEach { (lastSync, expected) ->
+      assertEquals(expected, label(lastSync))
+      // La riga e' una sola: piu' lunga di quella di oggi, col carattere grande perderebbe un pezzo.
+      assertTrue(expected.length <= "Aggiornato 14:05".length)
+    }
   }
 
   @Test
