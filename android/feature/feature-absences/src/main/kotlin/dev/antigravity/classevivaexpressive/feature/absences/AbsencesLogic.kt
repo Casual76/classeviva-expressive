@@ -271,18 +271,21 @@ internal fun absenceKindLabel(absence: AbsenceRecord): String {
 }
 
 internal fun hoursLabel(type: AbsenceType, hour: Int): String = when (type) {
+  AbsenceType.ABSENCE -> if (hour == 1) "1 ora di assenza" else "$hour ore di assenza"
   // L'ora di lezione, non l'ora dell'orologio: "Ingresso alla 3" si leggeva come le tre.
-  AbsenceType.ABSENCE -> "${hour}ª ora"
   AbsenceType.LATE -> "Ingresso alla ${hour}ª ora"
   AbsenceType.EXIT -> "Uscita alla ${hour}ª ora"
 }
 
 /** Lo stato di una registrazione, detto una volta (nel dettaglio), non su ogni riga. */
 internal fun absenceStatusLabel(absence: AbsenceRecord): String = when {
-  absence.justified -> "Giustificata"
+  absence.justified -> absence.justifiedLabel()
   absence.canJustify -> "Da giustificare"
   else -> "Solo portale"
 }
+
+/** Un ritardo e' «giustificato», un'assenza e un'uscita «giustificata». */
+private fun AbsenceRecord.justifiedLabel(): String = if (type == AbsenceType.LATE) "Giustificato" else "Giustificata"
 
 internal fun absenceTone(absence: AbsenceRecord): FluidTone = when {
   absence.justified -> FluidTone.Neutral
@@ -293,9 +296,9 @@ internal fun absenceTone(absence: AbsenceRecord): FluidTone = when {
 /** Il dettaglio di una registrazione: stato, ora, motivo e quando e' stata giustificata. */
 internal fun absenceDetailLines(absence: AbsenceRecord): List<String> = listOfNotNull(
   absenceStatusLabel(absence),
-  absence.hours?.let { hoursLabel(absence.type, it) },
+  absence.hours?.takeIf { it > 0 }?.let { hoursLabel(absence.type, it) },
   absence.justificationReason?.takeIf(String::isNotBlank)?.let { "Motivo: $it" },
-  absence.justificationDate?.takeIf(String::isNotBlank)?.let { "Giustificata il ${it.toReadableDate()}" },
+  absence.justificationDate?.takeIf(String::isNotBlank)?.let { "${absence.justifiedLabel()} il ${it.toReadableDate()}" },
   if (!absence.justified && !absence.canJustify) "Si giustifica dal portale della scuola." else null,
 )
 

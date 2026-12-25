@@ -354,14 +354,7 @@ class SyncNotificationDispatcher @Inject constructor(
     after: List<AbsenceRecord>,
     scope: NotificationScope?,
   ): Result<Unit> {
-    val newItems = after.filterNot { candidate ->
-      before.any { existing ->
-        existing.id == candidate.id &&
-          existing.date == candidate.date &&
-          existing.type == candidate.type
-      }
-    }
-    return postSchoolMessages(context, buildAbsenceNotificationMessages(newItems, scope))
+    return postSchoolMessages(context, buildAbsenceNotificationMessages(absencesToNotify(before, after), scope))
   }
 
   private fun dispatchNotes(

@@ -527,6 +527,73 @@ class NetworkParsersTest {
     assertNull(agenda.detail)
   }
 
+  /** I codici veri del registro (open-viva/endpoints): prima ABR0, ABR1 e ABU0 finivano tutti fra le assenze. */
+  @Test
+  fun normalizeAbsence_readsTheRegisterCodes() {
+    fun type(code: String) =
+      normalizeAbsence(Json.parseToJsonElement("""{ "evtId": 1, "evtCode": "$code", "evtDate": "2026-10-11" }""")).type
+
+    assertEquals(
+      mapOf(
+        "ABA0" to AbsenceType.ABSENCE,
+        "ABR0" to AbsenceType.LATE,
+        "ABR1" to AbsenceType.LATE,
+        "ABU0" to AbsenceType.EXIT,
+        // I codici di prima restano come ripiego.
+        "RTD" to AbsenceType.LATE,
+        "UXC" to AbsenceType.EXIT,
+        "USC" to AbsenceType.EXIT,
+        "ABA" to AbsenceType.ABSENCE,
+        "AB0" to AbsenceType.ABSENCE,
+      ),
+      listOf("ABA0", "ABR0", "ABR1", "ABU0", "RTD", "UXC", "USC", "ABA", "AB0").associateWith(::type),
+    )
+  }
+
+  @Test
+  fun normalizeAbsence_readsTheMissedHoursOnlyFromTheList() {
+    fun absence(fields: String) = normalizeAbsence(
+      Json.parseToJsonElement("""{ "evtId": 1, "evtCode": "ABA0", "evtDate": "2026-10-11", $fields }"""),
+    )
+
+    // L'elenco delle ore perse: cinque lezioni, non «la quinta ora».
+    assertEquals(
+      5,
+      absence(
+        """"evtHPos": null, "hoursAbsence": [
+          {"hPos": 2, "subject": "ARTE"}, {"hPos": 3, "subject": "SCIENZE"}, {"hPos": 4, "subject": "FILOSOFIA"},
+          {"hPos": 5, "subject": "MATEMATICA"}, {"hPos": 6, "subject": "INGLESE"}
+        ]""",
+      ).hours,
+    )
+    // La stessa ora scritta due volte e' un'ora sola.
+    assertEquals(1, absence(""""hoursAbsence": [{"hPos": 2, "subject": "ARTE"}, {"hPos": 2, "subject": "STORIA"}]""").hours)
+    // Un elenco vuoto e' un'assenza di tutto il giorno: le ore le dice l'orario tipico.
+    assertNull(absence(""""evtHPos": null, "hoursAbsence": []""").hours)
+    // Il posto dell'ora nella giornata non e' un numero di ore perse.
+    assertNull(absence(""""evtHPos": 3, "hoursAbsence": []""").hours)
+    // La forma a numero resta letta.
+    assertEquals(4, absence(""""hoursAbsence": 4""").hours)
+  }
+
+  @Test
+  fun normalizeAbsence_keepsTheLessonHourOfLateEntriesAndExits() {
+    fun hours(code: String, position: String) = normalizeAbsence(
+      Json.parseToJsonElement(
+        """{ "evtId": 1, "evtCode": "$code", "evtDate": "2026-10-11", "evtHPos": $position, "evtValue": 1, "hoursAbsence": [] }""",
+      ),
+    ).hours
+
+    assertEquals(3, hours("ABR0", "3"))
+    assertNull(hours("ABR0", "null"))
+    assertEquals(5, hours("ABU0", "5"))
+    assertNull(hours("ABU0", "null"))
+    // Un ritardo breve non fa perdere un'ora, a meno che il registro dica che si e' entrati dopo la prima.
+    assertEquals(0, hours("ABR1", "null"))
+    assertEquals(0, hours("ABR1", "1"))
+    assertEquals(2, hours("ABR1", "2"))
+  }
+
   @Test
   fun normalizeAbsence_mapsLateAndExitSeparately() {
     val late = normalizeAbsence(

@@ -30,7 +30,16 @@ private fun typeOf(raw: String?): AbsenceType? {
 
 private fun AbsenceRecord.toolLine(): String = buildString {
   append(Dates.label(date)).append(" · ").append(type.label())
-  hours?.let { append(" · ").append(it).append(if (it == 1) " ora" else " ore") }
+  // Solo di un'assenza sono ore perse: di un ritardo e di un'uscita e' l'ora di lezione.
+  hours?.takeIf { it > 0 }?.let {
+    append(" · ").append(
+      when (type) {
+        AbsenceType.ABSENCE -> if (it == 1) "1 ora" else "$it ore"
+        AbsenceType.LATE -> "entrata alla ${it}ª ora"
+        AbsenceType.EXIT -> "uscita alla ${it}ª ora"
+      },
+    )
+  }
   append(" · ").append(if (justified) "giustificata" else if (canJustify) "DA GIUSTIFICARE" else "non giustificata")
   justificationReason?.takeIf { it.isNotBlank() }?.let { append(" · ").append(Text.clip(it, 60)) }
   append(" · id ").append(id)
@@ -86,8 +95,13 @@ class AssenzeRiepilogoTool : AiTool<AssistantToolContext> {
           line("${type.label()}: ${own.size}" + (if (pending > 0) ", $pending da giustificare" else ", tutte giustificate"))
         }
       }
-      val hours = records.filter { it.type == AbsenceType.ABSENCE }.sumOf { it.hours ?: 0 }
-      if (hours > 0) line("ore di assenza", hours)
+      // Una giornata intera non ha ore: la somma delle altre non e' il totale dell'anno.
+      val absences = records.filter { it.type == AbsenceType.ABSENCE }
+      val hours = absences.mapNotNull { record -> record.hours?.takeIf { it > 0 } }
+      if (hours.isNotEmpty()) {
+        val partial = if (hours.size < absences.size) " (solo ${hours.size} su ${absences.size}: delle altre il registro non dice le ore)" else ""
+        line("ore di assenza$partial", hours.sum())
+      }
       line("da giustificare in tutto", records.count { !it.justified })
       records.maxByOrNull { it.date }?.let { line("ultima", it.toolLine()) }
       val byMonth = records.groupingBy { it.date.take(7) }.eachCount().toSortedMap()

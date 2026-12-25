@@ -142,6 +142,30 @@ class SchoolNotifyConfigTest {
     assertTrue(hwMessages.single().open.orEmpty().contains("homeworkId=hw1"))
   }
 
+  /** Il primo aggiornamento che legge ABR0 come ritardo non deve riannunciare i ritardi di tutto l'anno. */
+  @Test fun anAbsenceReadAgainAsLateOrExitIsNotANewOne() {
+    fun record(id: String, type: AbsenceType, date: String = "2026-11-10") =
+      AbsenceRecord(id = id, date = date, type = type, justified = false)
+    val before = listOf(record("1", AbsenceType.ABSENCE), record("2", AbsenceType.ABSENCE), record("3", AbsenceType.ABSENCE))
+
+    val reread = listOf(record("1", AbsenceType.LATE), record("2", AbsenceType.EXIT), record("3", AbsenceType.ABSENCE))
+    assertEquals(emptyList<AbsenceRecord>(), absencesToNotify(before, reread))
+
+    val fresh = record("4", AbsenceType.LATE)
+    val moved = record("3", AbsenceType.ABSENCE, date = "2026-11-11")
+    assertEquals(listOf(moved, fresh), absencesToNotify(before, reread.dropLast(1) + moved + fresh))
+  }
+
+  @Test fun absenceWordsAgreeWithTheKindOfEvent() {
+    val messages = AbsenceType.entries.map { type ->
+      buildAbsenceNotificationMessages(
+        listOf(AbsenceRecord(id = "a1", date = "2026-12-07", type = type, justified = true)), scope,
+      ).single()
+    }
+    assertEquals(listOf("Assenza registrata", "Ritardo registrato", "Uscita anticipata registrata"), messages.map { it.title })
+    assertEquals(listOf("Giustificata", "Giustificato", "Giustificata"), messages.map { it.text.orEmpty().substringAfter(" · ") })
+  }
+
   @Test fun agendaSeparatesUrgentAssessmentsFromDigestibleAgendaHomeworks() {
     val testItem = AgendaItem(
       id = "ag1", title = "Verifica", subtitle = "Derivate", date = "2026-12-11",

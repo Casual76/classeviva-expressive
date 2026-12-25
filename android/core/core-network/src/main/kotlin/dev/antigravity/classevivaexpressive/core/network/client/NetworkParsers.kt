@@ -380,9 +380,10 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     obj["tipo"].obj().string("desc"),
   ).joinToString(" ").lowercase()
   val type = when {
-    evtCode == "RTD" -> AbsenceType.LATE
-    evtCode in setOf("UXC", "USC") -> AbsenceType.EXIT
-    evtCode in setOf("ABA", "AB0") -> AbsenceType.ABSENCE
+    // ABA0 assenza, ABR0 ritardo, ABR1 ritardo breve, ABU0 uscita; gli altri codici sono un ripiego.
+    evtCode.startsWith("ABR") || evtCode == "RTD" -> AbsenceType.LATE
+    evtCode.startsWith("ABU") || evtCode in setOf("UXC", "USC") -> AbsenceType.EXIT
+    evtCode.startsWith("ABA") || evtCode == "AB0" -> AbsenceType.ABSENCE
     typeSource.contains("ritard") || typeSource.contains("late") || typeSource.contains("ingresso post") -> AbsenceType.LATE
     typeSource.contains("uscita") || typeSource.contains("exit") || typeSource.contains("permesso") -> AbsenceType.EXIT
     else -> AbsenceType.ABSENCE
@@ -399,7 +400,7 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     id = rawId,
     date = rawDate,
     type = type,
-    hours = obj.int("hoursAbsence", "ore", "hours", "hour", "evtHPos"),
+    hours = absenceHours(obj, type, evtCode),
     justified = obj.bool("isJustified", "giustificata", "justified") ?: false,
     canJustify = justifyUrl != null,
     justificationDate = normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")),
@@ -407,6 +408,23 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     justifyUrl = justifyUrl,
     detailUrl = detailUrl,
   )
+}
+
+/**
+ * Le ore di una registrazione, con il significato che hanno per il suo tipo.
+ *
+ * Di un'assenza sono le ore perse: il registro le elenca in `hoursAbsence` (`[{hPos, subject}]`), e un elenco vuoto
+ * e' un'assenza di tutto il giorno. Di un ritardo e di un'uscita e' l'ora di lezione, `evtHPos`: contarla come ore
+ * perse darebbe un'altra cosa. Un ritardo breve (ABR1) non dice l'ora, perche' si entra comunque alla prima: vale
+ * zero, non l'ora intera che si suppone per un ritardo senza ora.
+ */
+private fun absenceHours(obj: JsonObject, type: AbsenceType, evtCode: String): Int? {
+  if (type == AbsenceType.ABSENCE) {
+    return obj["hoursAbsence"].array().distinctBy { it.obj().int("hPos") ?: it }.size.takeIf { it > 0 }
+      ?: obj.int("hoursAbsence", "ore", "hours", "hour")
+  }
+  val lessonHour = obj.int("evtHPos", "ore", "hours", "hour")?.takeIf { it > 0 }
+  return if (evtCode == "ABR1") lessonHour?.takeIf { it > 1 } ?: 0 else lessonHour
 }
 
 internal fun normalizeCommunication(data: JsonElement): Communication {

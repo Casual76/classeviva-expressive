@@ -66,8 +66,12 @@ fun calculateAttendanceBudget(
       AbsenceType.ABSENCE ->
         if (hours != null && hours in 1..10) hours.toDouble() else hoursOn(record.date)
       // Per un ritardo il registro da' l'ora di entrata: entrare alla terza vuol dire averne perse due.
-      AbsenceType.LATE ->
-        if (hours != null && hours in 2..8) (hours - 1).coerceAtLeast(1).toDouble() else 1.0
+      // Zero e' un ritardo breve: si conta fra i ritardi, ma non toglie un'ora.
+      AbsenceType.LATE -> when {
+        hours == 0 -> 0.0
+        hours != null && hours in 2..8 -> (hours - 1).toDouble()
+        else -> 1.0
+      }
       // Per un'uscita da' l'ora in cui si esce: da quella in poi, fino alla fine della giornata.
       AbsenceType.EXIT ->
         if (hours != null && hours in 1..10) (hoursOn(record.date) - (hours - 1)).coerceAtLeast(1.0) else 1.0
