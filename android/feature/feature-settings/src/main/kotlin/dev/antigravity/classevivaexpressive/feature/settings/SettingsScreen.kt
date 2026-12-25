@@ -1433,6 +1433,7 @@ fun SettingsRoute(
             }
           }
         }
+        item(key = "about:unofficial") { UnofficialAppNotice() }
         // Le opere di terze parti che il Fluid Engine porta dentro l'APK. L'Apache-2.0 del vetro e
         // la OFL di Inter chiedono che l'avviso viaggi con la distribuzione: un file di licenza in
         // un repository non e' la distribuzione. L'elenco vive nell'engine, quindi non puo' restare
