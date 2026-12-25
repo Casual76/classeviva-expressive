@@ -522,6 +522,12 @@ fun TimetableTemplate.newSlotFingerprint(added: TemplateSlot): String {
   return if (hour !in manualOverrides) hour else generateSequence(1) { it + 1 }.map { "$hour+$it" }.first { it !in manualOverrides }
 }
 
+/** Se questa correzione ha aula e docente di un'altra delle lezioni mostrate alla stessa ora, e non quelli di [lesson]. */
+private fun TemplateSlot.belongsToAnother(lesson: TemplateSlot, shown: List<TemplateSlot>): Boolean {
+  fun sameClass(other: TemplateSlot) = subject == other.subject && room == other.room && teacher == other.teacher
+  return !sameClass(lesson) && shown.any(::sameClass)
+}
+
 @Serializable
 data class TimetableTemplate(
   val slots: List<TemplateSlot> = emptyList(),
@@ -581,24 +587,24 @@ data class TimetableTemplate(
    *
    * La 7.17.1 salvava la seconda correzione di una lezione già spostata sotto l'ora mostrata: «8 → 9» e poi «9 → 10». È la
    * stessa lezione, che sta alle 10. Da qui in poi conta una correzione sola, «8 → 10». Non se alle 9 il registro ha
-   * un'altra lezione, o se la materia è diversa.
+   * un'altra lezione, se la materia è diversa, o se è di un'altra lezione mostrata alle 9 ([belongsToAnother]).
+   *
+   * Un passo solo: la 7.17.1 continuava a mostrare la lezione alle 9, quindi una correzione salvata sotto le 10 non è sua.
    *
    * Solo per quei dati: con la 8.0 le stesse due correzioni sono due lezioni vere, spostate tutte e due di un'ora.
    */
   fun withPublishedMovesFolded(): TimetableTemplate {
     if (slots.isEmpty() || manualOverrides.size < 2) return this
-    val inferred = slots.mapTo(HashSet()) { it.slotFingerprint() }
+    val inferred = slots.mapTo(LinkedHashSet()) { it.slotFingerprint() }
+    val shownAt = inferred.mapNotNull(manualOverrides::get).groupBy { it.slotFingerprint() }
     val followed = HashSet<String>()
     val folded = LinkedHashMap(manualOverrides)
     for (key in inferred) {
-      var slot = manualOverrides[key] ?: continue
-      while (true) {
-        val shown = slot.slotFingerprint()
-        val next = manualOverrides[shown] ?: break
-        if (shown in inferred || next.subject != slot.subject || !followed.add(shown)) break
-        slot = next
-      }
-      folded[key] = slot
+      val slot = manualOverrides[key] ?: continue
+      val hour = slot.slotFingerprint()
+      val next = manualOverrides[hour] ?: continue
+      if (hour in inferred || next.subject != slot.subject || next.belongsToAnother(slot, shownAt.getValue(hour))) continue
+      if (followed.add(hour)) folded[key] = next
     }
     return copy(manualOverrides = folded - followed)
   }

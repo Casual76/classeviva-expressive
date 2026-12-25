@@ -113,6 +113,58 @@ class TimetableTemplateTest {
     assertEquals(stale, stale.withPublishedMovesFolded())
   }
 
+  /**
+   * Quattro correzioni incrociate nella 7.17.1: matematica 9 → 8 e poi 8 → 10, fisica 11 → 10 e poi 10 → 12 dicendo che e'
+   * matematica. Quella salvata sotto le 10 e' della seconda lezione: seguendola, la prima finiva alle 12 con l'aula
+   * dell'altra, e la sua spariva.
+   */
+  @Test
+  fun aLessonDoesNotTakeTheRoomOfAnotherOne() {
+    val maths = slot(1, "09:00", "MATEMATICA").copy(room = "A1")
+    val physics = slot(1, "11:00", "FISICA").copy(room = "B2")
+    val mathsAtTen = maths.copy(time = "10:00")
+    val physicsAtTen = physics.copy(time = "10:00")
+    val renamed = physics.copy(time = "12:00", subject = "MATEMATICA")
+    val published = TimetableTemplate(
+      slots = listOf(maths, physics),
+      manualOverrides = mapOf(
+        "1:09:00" to maths.copy(time = "08:00"),
+        "1:08:00" to mathsAtTen,
+        "1:11:00" to physicsAtTen,
+        "1:10:00" to renamed,
+      ),
+    )
+
+    val folded = published.withPublishedMovesFolded()
+
+    assertEquals(mapOf("1:09:00" to mathsAtTen, "1:11:00" to physicsAtTen, "1:10:00" to renamed), folded.manualOverrides)
+    assertEquals(setOf(mathsAtTen, physicsAtTen, renamed), folded.withOverridesApplied().slots.toSet())
+  }
+
+  /** Due ore di arte messe tutte e due alle 9, e poi una spostata alle 10: si sposta quella giusta, in qualunque ordine siano. */
+  @Test
+  fun ofTwoLessonsAtTheSameHourTheOneThatWasMovedIsFollowed() {
+    val first = slot(1, "08:00", "ARTE").copy(room = "A1")
+    val second = slot(1, "11:00", "ARTE").copy(room = "B2")
+    val shown = mapOf("1:08:00" to first.copy(time = "09:00"), "1:11:00" to second.copy(time = "09:00"))
+    for ((key, moved) in listOf("1:08:00" to first.copy(time = "10:00"), "1:11:00" to second.copy(time = "10:00"))) {
+      val published = TimetableTemplate(slots = listOf(first, second), manualOverrides = shown + ("1:09:00" to moved))
+      assertEquals(shown + (key to moved), published.withPublishedMovesFolded().manualOverrides)
+    }
+  }
+
+  /** L'aula cambiata insieme all'ora non e' di nessun'altra lezione: la correzione resta di chi si e' spostato. */
+  @Test
+  fun aLessonMovedAgainWithANewRoomIsStillFollowed() {
+    val art = slot(1, "08:00", "ARTE").copy(room = "A1")
+    val last = art.copy(time = "10:00", room = "PALESTRA")
+    val published = TimetableTemplate(
+      slots = listOf(art),
+      manualOverrides = mapOf("1:08:00" to art.copy(time = "09:00"), "1:09:00" to last),
+    )
+    assertEquals(mapOf("1:08:00" to last), published.withPublishedMovesFolded().manualOverrides)
+  }
+
   /** Due ore spostate avanti di una: l'ora nuova della prima e' la chiave della seconda, e non deve confonderle nessuno. */
   @Test
   fun lessonsPushedForwardByOneHourStayTwoHoweverManyTimesTheyAreRead() {
