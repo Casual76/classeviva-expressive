@@ -47,7 +47,7 @@ import android.util.Base64
 private const val PortalLoginUrl = "https://web.spaggiari.eu/home/app/default/login.php"
 private const val PortalBaseUrl = "https://web.spaggiari.eu"
 private const val PortalNoticeboardUrl = "$PortalBaseUrl/sif/app/default/bacheca_personale.php"
-private const val PortalUserAgent = "CVVS/std/4.1.7 Android/10"
+private const val PortalUserAgent = UserAgent
 private const val PortalAuthApiPath = "/auth-p7/app/default/AuthApi4.php"
 private const val PortalAuthApiLoginQuery = "a=aLoginPwd"
 private val PortalLoggedInPattern = Regex("\"loggedIn\"\\s*:\\s*true")

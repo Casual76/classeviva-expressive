@@ -89,8 +89,9 @@ class RestClientNetworkTest {
     assertEquals("312345", result.studentId)
     assertEquals("/rest/v1/auth/login", request.path)
     assertEquals("POST", request.method)
-    assertEquals(UserAgent, request.getHeader("User-Agent"))
-    assertEquals(DevApiKey, request.getHeader("Z-Dev-ApiKey"))
+    // Scritti per intero: confrontati con le costanti, un valore cambiato per sbaglio non si vedrebbe.
+    assertEquals("CVVS/std/4.1.7 Android/10", request.getHeader("User-Agent"))
+    assertEquals("Tg1NWEwNGIgIC0K", request.getHeader("Z-Dev-ApiKey"))
     val body = request.body.readUtf8()
     assertTrue(body.contains("\"uid\":\"312345\""))
     assertTrue(body.contains("\"pass\":\"secret\""))

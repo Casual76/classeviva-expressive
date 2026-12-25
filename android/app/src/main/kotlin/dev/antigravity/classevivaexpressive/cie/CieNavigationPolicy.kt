@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.cie
 
+import dev.antigravity.classevivaexpressive.core.network.client.RegistroAppPackage
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -7,9 +8,9 @@ import java.util.Locale
 
 /** Only the providers participating in this CIE flow may own its main document. */
 internal object CieNavigationPolicy {
-  const val StartUrl = "https://web.spaggiari.eu/home/app/default/loginsp.php?act=spidLogin&is_app=true&app_package=eu.spaggiari.classevivastudente"
+  const val StartUrl = "https://web.spaggiari.eu/home/app/default/loginsp.php?act=spidLogin&is_app=true&app_package=$RegistroAppPackage"
   const val PortalOrigin = "https://web.spaggiari.eu/"
-  const val CallbackScheme = "eu.spaggiari.classevivastudente"
+  const val CallbackScheme = RegistroAppPackage
   private val documentHosts = setOf("web.spaggiari.eu", "eid.istruzione.it", "idserver.servizicie.interno.gov.it")
   /**
    * The federation spans more hosts than the three entry points: the Ministry's ID Gateway and

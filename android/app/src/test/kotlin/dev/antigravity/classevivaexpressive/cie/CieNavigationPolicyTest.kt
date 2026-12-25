@@ -8,6 +8,15 @@ class CieNavigationPolicyTest {
   private val callback = "eu.spaggiari.classevivastudente://spid-callback?spidToken=$token"
   private val portal = "https://web.spaggiari.eu/home/app/default/loginsp.php"
 
+  @Test
+  fun thePortalIsAskedToComeBackToThePackageItKnows() {
+    assertEquals(
+      "https://web.spaggiari.eu/home/app/default/loginsp.php?act=spidLogin&is_app=true&app_package=eu.spaggiari.classevivastudente",
+      CieNavigationPolicy.StartUrl,
+    )
+    assertEquals("eu.spaggiari.classevivastudente", CieNavigationPolicy.CallbackScheme)
+  }
+
   @Test fun callbackRequiresTrustedMainDocumentAndExactAuthority() {
     assertEquals(token, CieNavigationPolicy.callbackPa(callback, portal, true))
     for (source in listOf(null, "https://web.spaggiari.eu.evil.example/", "https://evil.example/?web.spaggiari.eu", "http://web.spaggiari.eu.evil.example/", "https://eid.istruzione.it/")) {
