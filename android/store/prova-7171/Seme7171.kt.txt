@@ -10,6 +10,7 @@ import dagger.hilt.components.SingletonComponent
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventEntity
 import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SchoolDatabase
+import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
 import dev.antigravity.classevivaexpressive.core.database.database.StudentScoreSnapshotEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalEntity
 import dev.antigravity.classevivaexpressive.core.datastore.CieCredentials
@@ -24,6 +25,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthMethod
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.PortalAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
@@ -34,7 +36,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.ThemeMode
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -43,6 +47,7 @@ import kotlinx.serialization.json.Json
 /**
  * SOLO PER LA PROVA DI AGGIORNAMENTO, da mettere nel codice della 7.17.1. Mai in una versione che esce.
  * Tutto inventato. Con `--ez cie true` l'accesso e' con la CIE e scaduto, altrimenti con la password e valido.
+ * Con `--ez scambio true` ci sono anche mercoledi' e giovedi', corretti a mano: vedi «Le ore scambiate» nel copione.
  */
 class Seme7171 : BroadcastReceiver() {
   @EntryPoint
@@ -56,18 +61,19 @@ class Seme7171 : BroadcastReceiver() {
 
   override fun onReceive(context: Context, intent: Intent) {
     val cie = intent.getBooleanExtra("cie", false)
+    val scambio = intent.getBooleanExtra("scambio", false)
     val pending = goAsync()
     thread {
       try {
-        runBlocking { scrivi(EntryPointAccessors.fromApplication(context.applicationContext, Dati::class.java), cie) }
-        android.util.Log.i("Seme7171", "FATTO cie=$cie")
+        runBlocking { scrivi(EntryPointAccessors.fromApplication(context.applicationContext, Dati::class.java), cie, scambio) }
+        android.util.Log.i("Seme7171", "FATTO cie=$cie scambio=$scambio")
       } finally {
         pending.finish()
       }
     }
   }
 
-  private suspend fun scrivi(app: Dati, cie: Boolean) {
+  private suspend fun scrivi(app: Dati, cie: Boolean, scambio: Boolean) {
     val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
     val studente = "990001"
     val oggi = LocalDate.now()
@@ -93,20 +99,49 @@ class Seme7171 : BroadcastReceiver() {
     app.impostazioni().update {
       it.copy(themeMode = ThemeMode.DARK, accentMode = AccentMode.CUSTOM_PRESET, customAccentName = "ember", dynamicColorEnabled = false, hapticsEnabled = false, periodicSyncEnabled = false)
     }
-    val spostata = TemplateSlot(dayOfWeek = 2, time = "09:00", endTime = "10:00", durationMinutes = 60, subject = "FISICA", room = "Lab 1", confirmed = true)
-    app.orari().writeTemplate(
-      anno,
-      TimetableTemplate(
-        slots = listOf(
-          TemplateSlot(dayOfWeek = 1, time = "08:00", durationMinutes = 60, subject = "ARTE", confidence = .9f, sampleCount = 4),
-          TemplateSlot(dayOfWeek = 2, time = "08:00", durationMinutes = 60, subject = "FISICA", confidence = .9f, sampleCount = 4),
-        ),
-        sampledWeeks = 4,
-        lastComputedAt = System.currentTimeMillis(),
-      ),
+    // Ogni aula ha il suo docente: con uno solo la 7.17.1 unirebbe le ore vicine in un blocco, e le aule non si vedrebbero.
+    fun ora(giorno: Int, inizio: Int, materia: String, docente: String, aula: String? = null) = TemplateSlot(
+      dayOfWeek = giorno, time = "%02d:00".format(inizio), endTime = "%02d:00".format(inizio + 1), durationMinutes = 60,
+      subject = materia, teacher = docente, room = aula, confidence = 1f, sampleCount = 4,
     )
-    app.orari().writeOverride(anno, "2:08:00", spostata)
+    fun giornata(giorno: Int) = listOf(
+      ora(giorno, 8, "FISICA", "ROSSI", "Aula A"), ora(giorno, 10, "FISICA", "VERDI", "Aula B"),
+      ora(giorno, 11, "ARTE", "BIANCHI", "Aula C"), ora(giorno, 12, "FISICA", "NERI", "Aula D"),
+    )
+    val orario = listOf(ora(1, 8, "ARTE", "BIANCHI"), ora(2, 8, "FISICA", "ROSSI")) +
+      if (scambio) giornata(3) + giornata(4) else emptyList()
+    app.orari().writeTemplate(anno, TimetableTemplate(slots = orario, sampledWeeks = 4, lastComputedAt = System.currentTimeMillis()))
+    app.orari().writeOverride(
+      anno, "2:08:00",
+      TemplateSlot(dayOfWeek = 2, time = "09:00", endTime = "10:00", durationMinutes = 60, subject = "FISICA", room = "Lab 1", confirmed = true),
+    )
+    if (scambio) {
+      // Quello che scrive la pagina Orario della 7.17.1: la chiave e' l'ora che si vedeva quando si e' toccata la riga.
+      suspend fun sposta(giorno: Int, vista: Int, nuova: Int, docente: String, aula: String) =
+        app.orari().writeOverride(anno, "%d:%02d:00".format(giorno, vista), ora(giorno, nuova, "FISICA", docente, aula))
+      sposta(3, 10, 13, "VERDI", "Aula B")
+      sposta(3, 13, 14, "VERDI", "Aula B")
+      sposta(3, 8, 14, "ROSSI", "Aula A")
+      sposta(3, 14, 9, "ROSSI", "Aula A")
+      sposta(4, 8, 9, "ROSSI", "Aula A")
+      sposta(4, 10, 8, "VERDI", "Aula B")
+      sposta(4, 12, 13, "NERI", "Aula D")
+    }
     val archivio = app.archivio()
+    // Alla prima apertura l'orario si ricalcola dalle lezioni, anche senza rete: senza queste resterebbe vuoto.
+    val lezioni = orario.flatMap { slot ->
+      val ultima = oggi.with(TemporalAdjusters.previous(DayOfWeek.of(slot.dayOfWeek)))
+      (0L..3L).map { settimana ->
+        val data = ultima.minusWeeks(settimana).toString()
+        Lesson(
+          id = "seme-$data-${slot.time}", subject = slot.subject, date = data, time = slot.time, durationMinutes = 60,
+          teacher = slot.teacher, room = slot.room, endTime = slot.endTime, isSigned = true,
+        )
+      }
+    }
+    val adesso = System.currentTimeMillis()
+    archivio.snapshotCacheDao().upsert(SnapshotCacheEntity("$studente::$anno::lessons", json.encodeToString(lezioni), adesso))
+    archivio.snapshotCacheDao().upsert(SnapshotCacheEntity("$studente::profile", json.encodeToString(profilo), adesso))
     listOf(
       CustomEvent("ev-1", "Gita a Prova", "Portare il pranzo", "ARTE", oggi.plusDays(3).toString(), "08:00", createdAt = "2026-12-01T10:00"),
       CustomEvent("ev-2", "Ripasso di fisica", "Capitolo 4", "FISICA", oggi.plusDays(5).toString(), "15:30", createdAt = "2026-12-02T10:00"),

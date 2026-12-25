@@ -48,7 +48,7 @@ Serve un emulatore con `adb root` (immagine Google APIs): l'APK di rilascio non 
 - `/data/data/$P/files/datastore/` esiste e contiene almeno un file. Se è vuota non c'è stata nessuna prima scrittura, e quell'apertura non prova niente: va scritto nella tabella.
 
 ## Per la 8.0.1
-I giri 1, 2, 3 e 5 valgono uguali con la **8.0.1 firmata** al posto della 8.0.0; il giro 4 si fa con la 8.0.0 vera sopra la 8.0.1 (deve rifiutarla). In più:
+I giri 1, 2, 3 e 5 valgono uguali con la **8.0.1 firmata** al posto della 8.0.0; il giro 4 si fa con la 8.0.0 vera sopra la 8.0.1 (deve rifiutarla). In più i giri 6 e 7.
 
 **Giro 6: dalla 8.0.0.**
 1. 7.17.1 con il seme, poi sopra la **8.0.0 vera** da GitHub (50.863.569 byte, SHA-256 `96dab67230ffdb1f53c02097e6eeeb2c86c7f192fcdf7131cb205c104e2388bd`). Apri.
@@ -63,5 +63,22 @@ I giri 1, 2, 3 e 5 valgono uguali con la **8.0.1 firmata** al posto della 8.0.0;
 - Anno passato: aprire Voti non segna «Aggiornato adesso».
 - Android 16, se c'è un'ora in corso: l'orario nelle notifiche si toglie con un gesto e quel giorno non torna.
 
+**Giro 7: le ore scambiate.** Due strade, ognuna su un emulatore ripulito: **a)** 7.17.1 → 8.0.1; **b)** 7.17.1 → 8.0.0 vera → 8.0.1.
+
+Il seme si lancia con `--ez scambio true`: scrive mercoledì e giovedì (Fisica Aula A alle 8, Fisica Aula B alle 10, Arte Aula C alle 11, Fisica Aula D alle 12) e poi le correzioni, con la stessa funzione e le stesse chiavi della pagina Orario della 7.17.1.
+- **Mercoledì, il caso che si rompeva:** Aula B 10 → 13 e poi 13 → 14; Aula A 8 → 14 e poi 14 → 9. Servono due ore della stessa materia corrette due volte ciascuna: con meno di quattro correzioni la 8.0.0 non sbaglia.
+- **Giovedì, il controllo:** Aula A 8 → 9, Aula B 10 → 8 (il posto appena liberato), Aula D 12 → 13. È giusto in tutte le versioni.
+
+Senza rete. In ogni versione apri Orario, fotografa i due giorni, chiudi, riapri e confronta:
+
+| Versione | Mercoledì | Giovedì |
+|---|---|---|
+| 7.17.1 vera | 11 Arte C · 12 Fisica D · 13 Fisica B · 14 Fisica A (la seconda correzione di un'ora non si vedeva: difetto suo) | 8 Fisica B · 9 Fisica A · 11 Arte C · 13 Fisica D |
+| 8.0.0, strada b | 9 Fisica A · 11 Arte C · 12 Fisica D · 14 **Fisica A**: l'Aula B è sparita | uguale |
+| 8.0.1, strada a | 9 Fisica A · 11 Arte C · 12 Fisica D · 14 **Fisica B** | uguale |
+| 8.0.1, strada b | come la 8.0.0: **non si ripara**, ed è quello che dicono le note | uguale |
+
+Se nella 7.17.1 mancano mercoledì o giovedì, il seme non ha preso: ci si ferma, perché il resto non proverebbe niente.
+
 ## Alla fine
-Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella dei cinque giri con le foto prima e dopo.
+Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella di tutti i giri con le foto prima e dopo.
