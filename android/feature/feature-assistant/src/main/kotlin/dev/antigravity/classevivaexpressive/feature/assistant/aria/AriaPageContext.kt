@@ -245,11 +245,11 @@ object AriaRouteContexts {
 
       "studentScore" -> AriaPageContext(
         page = AiAssistPage(
-          title = "Punteggio studente",
+          title = "Punteggio",
           kind = "student_score",
           address = null,
           lines = listOfNotNull(
-            "Riepilogo andamento e punteggio scolastico",
+            "Punteggio da 0 a 100 calcolato dall'app, non dal registro",
             profileLine,
           ),
         ),

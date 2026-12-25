@@ -143,6 +143,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreCompar
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreComponent
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.studentScoreQuality
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectSummary
@@ -1785,9 +1786,10 @@ class SchoolDataRepository @Inject constructor(
     sessionStore.commitAccountWork(work) { schoolYearStore.acknowledgeFallbackEvent(id) }
   }
 
+  // Si calcola sempre dai dati di adesso: l'ultimo salvato può essere di prima dei voti, o di un altro anno.
   override fun observeCurrentScore(): Flow<StudentScoreSnapshot?> {
-    return combine(observeStats(), observeAbsences(), studentScoreDao.observeLatest()) { stats, absences, cached ->
-      cached?.let { json.decodeFromString<StudentScoreSnapshot>(it.payload) } ?: computeStudentScore(stats, absences)
+    return combine(observeStats(), observeAbsences()) { stats, absences ->
+      computeStudentScore(stats, absences)
     }.flowOn(Dispatchers.Default)
   }
 
@@ -1795,11 +1797,11 @@ class SchoolDataRepository @Inject constructor(
     entries.map { json.decodeFromString<StudentScoreSnapshot>(it.payload) }
   }.flowOn(Dispatchers.Default)
 
-  override suspend fun refreshStudentScore(force: Boolean): Result<StudentScoreSnapshot> = runCatching {
+  override suspend fun refreshStudentScore(force: Boolean): Result<StudentScoreSnapshot?> = runCatching {
     val work = sessionStore.captureAccountWork()
     withAccountWork(work) {
     syncCoordinator.refreshSections(force = force, sections = StudentScoreRefreshSections)
-    val snapshot = computeStudentScore(observeStats().firstValue(), observeAbsences().firstValue())
+    val snapshot = computeStudentScore(observeStats().firstValue(), observeAbsences().firstValue()) ?: return@withAccountWork null
     val id = "score-${snapshot.computedAtEpochMillis}"
     sessionStore.commitAccountWork(work) {
       studentScoreDao.upsert(StudentScoreSnapshotEntity(id, json.encodeToString(snapshot), snapshot.computedAtEpochMillis))
@@ -1809,7 +1811,7 @@ class SchoolDataRepository @Inject constructor(
   }
 
   override suspend fun exportCurrentPayload(): Result<String> = runCatching {
-    val current = observeCurrentScore().firstValue() ?: computeStudentScore(observeStats().firstValue(), observeAbsences().firstValue())
+    val current = observeCurrentScore().firstValue() ?: error(NoStudentScoreMessage)
     Base64.getUrlEncoder().withoutPadding().encodeToString(json.encodeToString(current).encodeToByteArray())
   }
 
@@ -1818,7 +1820,7 @@ class SchoolDataRepository @Inject constructor(
       val raw = Base64.getUrlDecoder().decode(payload).decodeToString()
       json.decodeFromString<StudentScoreSnapshot>(raw)
     }.getOrElse { json.decodeFromString<StudentScoreSnapshot>(payload) }
-    val current = observeCurrentScore().firstValue() ?: computeStudentScore(observeStats().firstValue(), observeAbsences().firstValue())
+    val current = observeCurrentScore().firstValue() ?: error(NoStudentScoreMessage)
     StudentScoreComparison(current = current, imported = decoded, difference = current.score - decoded.score)
   }
 
@@ -2107,20 +2109,20 @@ private fun epochMillisToCreatedAt(value: Long): String {
     .take(16)
 }
 
-internal fun computeStudentScore(stats: StatsSnapshot, absences: List<AbsenceRecord>): StudentScoreSnapshot {
-  val averageScore = ((stats.overallAverage ?: 6.0) / 10.0) * 60.0
+internal const val NoStudentScoreMessage = "Il tuo punteggio non c'è ancora: arriva con i primi voti."
+
+/** Null senza una media: un punteggio fatto solo di assenze sembrerebbe un risultato. */
+internal fun computeStudentScore(stats: StatsSnapshot, absences: List<AbsenceRecord>): StudentScoreSnapshot? {
+  val average = stats.overallAverage ?: return null
+  val averageScore = (average / 10.0) * 60.0
   val attendancePenalty = absences.size.coerceAtMost(20) * 1.5
   val attendanceScore = (25.0 - attendancePenalty).coerceAtLeast(0.0)
   val consistencyScore = ((stats.gradeDistribution.good + stats.gradeDistribution.veryGood + stats.gradeDistribution.excellent) * 2.5).coerceAtMost(15.0)
   val total = (averageScore + attendanceScore + consistencyScore).coerceIn(0.0, 100.0)
+  val score = (total * 10.0).roundToInt() / 10.0
   val snapshot = StudentScoreSnapshot(
-    score = (total * 10.0).roundToInt() / 10.0,
-    label = when {
-      total >= 85 -> "Elite"
-      total >= 70 -> "Solido"
-      total >= 55 -> "In crescita"
-      else -> "Da rilanciare"
-    },
+    score = score,
+    label = studentScoreQuality(score),
     computedAtEpochMillis = System.currentTimeMillis(),
     components = listOf(
       StudentScoreComponent("Media", averageScore, 60.0, 0.6),

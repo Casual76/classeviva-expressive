@@ -26,7 +26,7 @@ Su un emulatore del PC, dentro la finestra data dall'engine. Mai su un dispositi
 | Agenda | «Gita a Prova» fra 3 giorni alle 8:00, «Ripasso di fisica» fra 5 alle 15:30 |
 | Orario | Lunedì 8:00 Arte · martedì **9:00** Fisica, Lab 1 (spostata a mano) |
 | Voti › Fisica | 7,0 e 7,9, media 7,45, obiettivo 8,0 |
-| Analisi studente | Punteggio 81,5 |
+| Analisi studente | Punteggio 81,5. Nelle versioni dopo la 8.0.0 è 75: si calcola dai due voti, e l'81,5 resta nello storico |
 | Aspetto | Scuro, arancio, vibrazioni spente |
 | Widget | Sempre al suo posto, si apre |
 

@@ -98,13 +98,13 @@ class ProfessoreTool : AiTool<AssistantToolContext> {
 class PunteggioStudenteTool : AiTool<AssistantToolContext> {
   override val name = "punteggio_studente"
   override val group: AiToolGroup = RegistroToolGroup.STATISTICHE
-  override val description = "Il punteggio studente dell'app (un indice giocoso su voti, presenze e regolarita') con le sue componenti"
+  override val description = "Il punteggio da 0 a 100 che l'app calcola su voti e presenze, con le sue componenti: e' un indice giocoso dell'app, non un dato del registro"
   override val parameters = Schema.obj(emptyMap())
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
-    val score = ctx.studentScore.observeCurrentScore().first() ?: return ToolOutput("punteggio non ancora calcolato: si apre dalla pagina Punteggio studente")
+    val score = ctx.studentScore.observeCurrentScore().first() ?: return ToolOutput("nessun punteggio: l'app lo calcola solo quando ci sono voti che fanno media")
     return ToolText.output {
-      line("punteggio", "${GradeMath.format(score.score)} · ${score.label}")
+      line("punteggio (calcolato dall'app, non e' del registro)", "${GradeMath.format(score.score)} su 100 · ${score.label}")
       score.components.forEach { c -> line("${c.title}: ${GradeMath.format(c.value)} su ${GradeMath.format(c.maxValue)} (peso ${GradeMath.format(c.weight)})") }
     }
   }

@@ -5,6 +5,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.GradeDistribution
 import dev.antigravity.classevivaexpressive.core.domain.model.StatsSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,10 +25,10 @@ class StudentScoreCalculatorTest {
         AbsenceRecord(id = "1", date = "2026-03-01", type = AbsenceType.ABSENCE, justified = true),
         AbsenceRecord(id = "2", date = "2026-03-15", type = AbsenceType.LATE, justified = true),
       ),
-    )
+    )!!
 
-    assertEquals("Elite", snapshot.label)
-    assertTrue(snapshot.score >= 86.0)
+    assertEquals("Eccellente", snapshot.label)
+    assertEquals(86.2, snapshot.score, 0.0)
     assertEquals(3, snapshot.components.size)
     assertTrue(snapshot.sharePayload.isNotBlank())
   }
@@ -47,9 +48,14 @@ class StudentScoreCalculatorTest {
           justified = false,
         )
       },
-    )
+    )!!
 
-    assertEquals("Da rilanciare", snapshot.label)
-    assertTrue(snapshot.score < 55.0)
+    assertEquals("Da migliorare", snapshot.label)
+    assertEquals(38.4, snapshot.score, 0.0)
+  }
+
+  @Test
+  fun computeStudentScore_needsAnAverage() {
+    assertNull(computeStudentScore(StatsSnapshot(), absences = emptyList()))
   }
 }

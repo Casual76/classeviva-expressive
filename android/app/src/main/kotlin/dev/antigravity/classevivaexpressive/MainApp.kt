@@ -2716,7 +2716,7 @@ private fun MoreHubArchiveSection(
         onClick = onOpenProfessors,
       )
       FluidListDivider()
-      // Andamento e Media studente una sotto l'altra: tutte e due rispondono a «come sto andando?».
+      // Andamento e Punteggio uno sotto l'altro: tutti e due rispondono a «come sto andando?».
       MoreHubArchiveRow(
         title = "Andamento",
         icon = FluidIcons.Insights,
@@ -2725,7 +2725,7 @@ private fun MoreHubArchiveSection(
       )
       FluidListDivider()
       MoreHubArchiveRow(
-        title = "Media studente",
+        title = "Punteggio",
         icon = FluidIcons.Speed,
         badge = summary.studentScoreLabel,
         badgeTone = FluidTone.Primary,

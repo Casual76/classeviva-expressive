@@ -15,7 +15,7 @@ import java.time.temporal.ChronoUnit
 //  - Didattica        → MaterialsScreens.kt
 //  - Compiti          → HomeworkScreens.kt + HomeworkLogic.kt
 //  - Documenti/Libri  → DocumentsScreens.kt + SchoolbookLogic.kt
-//  - Media studente   → StudentScoreScreen.kt
+//  - Punteggio        → StudentScoreScreen.kt
 //  - Scheda materia   → SubjectHubScreen.kt + SubjectHubLogic.kt
 //  - Andamento        → AnalyticsScreen.kt + AnalyticsLogic.kt
 // Qui resta quello che piu' schermate usano: toni, scadenze, ricerca.
