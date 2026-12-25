@@ -37,7 +37,7 @@ Tranne l’accesso, questi dati non hanno una cifratura in più oltre a quella d
 
 ## Come si cancella
 
-- **Disconnetti**, in Impostazioni › Account, cancella l’accesso, i file scaricati, gli eventi personali, i punteggi, l’orario corretto a mano e i compiti segnati come fatti. I dati del registro già letti (voti, agenda, assenze, comunicazioni), gli obiettivi e le preferenze **restano** nell’archivio dell’app, anche se non si vedono più.
+- **Disconnetti**, in Impostazioni › Account, cancella l’accesso, i file scaricati, gli eventi personali, i colori delle materie, i punteggi, l’orario corretto a mano e i compiti segnati come fatti. I dati del registro già letti (voti, agenda, assenze, comunicazioni), gli obiettivi e le altre preferenze **restano** nell’archivio dell’app, anche se non si vedono più.
 - **Per togliere tutto**, per esempio prima di dare il telefono a un’altra persona: Impostazioni di Android › App › Classeviva Expressive › Spazio di archiviazione › Cancella dati, oppure disinstalla l’app.
 - I backup esportati e i file che hai salvato altrove vanno cancellati a mano.
 - Quello che hai mandato all’Account Pampa si gestisce da Pampa Store.
