@@ -165,26 +165,34 @@ class MediaSimulaTool : AiTool<AssistantToolContext> {
     val value = args.double("voto")
     val target = args.double("obiettivo")
     if (value == null && target == null) return ToolOutput.error("dimmi il voto ipotetico (voto) o la media da raggiungere (obiettivo)")
+    val average = GradeMath.subjectAverage(grades)
+    val period = ctx.periodName(args.str("periodo"))
     return ToolText.output {
       line("materia", subject)
-      line("media di adesso", GradeMath.format(summary.simple))
+      line("periodo", period)
+      line("media di adesso (come nell'app)", GradeMath.format(average))
       line("voti contati", summary.counted)
       if (value != null) {
         val times = args.int("quanti") ?: 1
-        val simulated = simulate(grades, value, times)
+        val simulated = GradeMath.simulateAverage(grades, List(times) { value to 1.0 }) ?: value
         line("con $times ${if (times == 1) "voto" else "voti"} da ${GradeMath.format(value)}", "media ${GradeMath.format(simulated)}")
-        val delta = simulated - (summary.simple ?: simulated)
+        val delta = simulated - (average ?: simulated)
         line("differenza", (if (delta >= 0) "+" else "") + String.format(java.util.Locale.ROOT, "%.2f", delta))
       }
       if (target != null) {
-        val needed = GradeMath.neededForSimple(grades, target)
-        line("per arrivare a ${GradeMath.format(target)} con un voto solo", needed?.let { GradeMath.format(it) } ?: "non basta un voto solo")
+        // Senza voti che fanno media il prossimo la fa da solo.
+        val needed = GradeMath.neededForWeighted(grades, target) ?: target
+        line("per arrivare a ${GradeMath.format(target)} con un voto solo", if (needed > 10.0 + 1e-9) "non basta un voto solo" else GradeMath.format(needed))
         value?.let { v ->
-          val count = GradeMath.countNeeded(grades, target, v)
+          val count = GradeMath.countNeededWeighted(grades, target, v)
           line("quanti voti da ${GradeMath.format(v)} servono", count?.toString() ?: "con quel voto la media non arriva all'obiettivo")
         }
       }
-      line("nota", "la simulazione usa la media semplice, quella che l'app mostra")
+      if (summary.weightedDiffers) {
+        val after = value?.let { " → ${GradeMath.format(simulate(grades, it, args.int("quanti") ?: 1))}" }.orEmpty()
+        line("media semplice, senza pesi", GradeMath.format(summary.simple) + after)
+      }
+      line("nota", "la simulazione usa la media dell'app, coi pesi dei voti; i voti ipotetici pesano 1")
     }
   }
 

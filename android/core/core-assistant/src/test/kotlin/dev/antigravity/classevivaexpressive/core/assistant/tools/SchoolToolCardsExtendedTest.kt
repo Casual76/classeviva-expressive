@@ -251,7 +251,10 @@ class SchoolToolCardsExtendedTest {
     assertNull(subjectCard.fields["period"])
 
     val overall = VotiMediaTool().run(buildJsonObject {}, ctx)
-    assertEquals("Media generale", assertValidSchoolCard(overall, "average").fields["subject"]!!.jsonPrimitive.content)
+    val overallCard = assertValidSchoolCard(overall, "average")
+    assertEquals("Media generale", overallCard.fields["subject"]!!.jsonPrimitive.content)
+    // La media delle due materie (7 e 9), non quella dei tre voti (7,67).
+    assertEquals(8.0, overallCard.fields["average"]!!.jsonPrimitive.double, 0.001)
   }
 
   @Test fun communicationsPageWithManyRowsShowsThePriorityNotice() = runTest {

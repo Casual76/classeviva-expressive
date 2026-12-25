@@ -262,7 +262,8 @@ object SchoolToolCards {
     if (page.records.size == 1 && page.total == 1) {
       gradeFromJson(page.records.single())?.let { return it }
     }
-    val weighted = page.aggregate.doubleOrNull("weightedAverage") ?: return null
+    // La media dell'app, non quella di tutti i voti insieme: con piu' materie non e' lo stesso numero.
+    val average = page.aggregate.doubleOrNull("appAverage") ?: page.aggregate.doubleOrNull("weightedAverage") ?: return null
     val numericCount = page.aggregate.intOrNull("numericCount")
     // L'aggregato copre tutte le righe corrispondenti, non solo la pagina corrente: dedurre materia
     // o periodo dalle righe della pagina e' lecito solo quando la pagina contiene l'intero insieme.
@@ -283,7 +284,7 @@ object SchoolToolCards {
       null
     }
     val period = cleanText(query.period, 60) ?: inferredPeriod
-    return average(subject = subject, average = weighted, period = period, gradesCount = numericCount)
+    return average(subject = subject, average = average, period = period, gradesCount = numericCount)
   }
 
   private fun gradeFromJson(row: JsonObject): ToolCard? {

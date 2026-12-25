@@ -10,6 +10,8 @@ data class SchoolDataQuery(
   val student: String? = null, val from: String? = null, val to: String? = null,
   val subject: String? = null, val period: String? = null, val cursor: String? = null,
   val limit: Int = 20, val refresh: Boolean = false, val search: String? = null,
+  /** I periodi di [year], se si conoscono: [period] e' il codice di uno di questi e i voti si dividono come in Voti. */
+  val periods: List<Period> = emptyList(),
 ) {
   fun validate() {
     require(section in Sections) { "unsupported_section" }
@@ -41,15 +43,24 @@ object SchoolDataPaging {
   fun matching(query: SchoolDataQuery, records: List<JsonObject>): List<JsonObject> {
     query.validate()
     val dateKey = when(query.section) { "materials" -> "sharedAt"; else -> "date" }
-    fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
     return records.filter { r ->
       val date = r.text(dateKey)?.take(10)
       (query.from == null || (date != null && date >= query.from)) &&
       (query.to == null || (date != null && date <= query.to)) &&
       (query.search == null || r.toString().contains(query.search, ignoreCase = true)) &&
       (query.subject == null || r.text("subject").orEmpty().equals(query.subject, true)) &&
-      (query.period == null || r.text("periodCode") == query.period || r.text("period") == query.period)
+      (query.period == null || r.isInPeriod(query))
     }.sortedWith(compareByDescending<JsonObject> { it.text(dateKey).orEmpty() }.thenBy { it.text("id").orEmpty() }.thenBy { it.toString() })
+  }
+  private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+  private val gradeJson = Json { ignoreUnknownKeys = true }
+  /** La riga come voto, per usare le stesse funzioni della pagina Voti; null per le altre sezioni. */
+  private fun JsonObject.toGrade(): Grade? =
+    if ("valueLabel" in this) runCatching { gradeJson.decodeFromJsonElement<Grade>(this) }.getOrNull() else null
+  private fun JsonObject.isInPeriod(query: SchoolDataQuery): Boolean {
+    val grade = toGrade()?.takeIf { query.periods.any { it.code == query.period } }
+      ?: return text("periodCode") == query.period || text("period") == query.period
+    return filterGradesByPeriod(listOf(grade), query.periods, query.period).isNotEmpty()
   }
   fun page(query: SchoolDataQuery, records: List<JsonObject>, snapshot: String): Triple<List<JsonObject>, Int, String?> {
     val matching = matching(query, records)
@@ -72,5 +83,7 @@ object SchoolDataPaging {
     val weight = grades.sumOf { it.second }
     if (weight > 0) put("weightedAverage", grades.sumOf { it.first * it.second } / weight)
     put("numericCount", grades.size)
+    // La media come la mostra l'app: con piu' materie ognuna conta una volta.
+    overallGradeAverage(records.mapNotNull { it.toGrade() })?.let { put("appAverage", it) }
   }
 }

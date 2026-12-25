@@ -9,6 +9,11 @@ class SchoolDataPagingTest {
   private fun row(id: String, value: Double = 6.0, subject: String = "Math") = buildJsonObject {
     put("id", id); put("date", "2026-11-01"); put("subject", subject); put("periodCode", "1"); put("numericValue", value)
   }
+  /** Una riga com'e' salvata: tutti i campi di [Grade]. */
+  private fun gradeRow(id: String, value: Double?, subject: String = "Math", date: String = "2026-11-01", period: String? = null) =
+    Json { encodeDefaults = true }.encodeToJsonElement(
+      Grade(id = id, subject = subject, valueLabel = "$value", numericValue = value, date = date, type = "Orale", period = period),
+    ) as JsonObject
   @Test fun tiedDatesUseStableIdsAndCursorCanBeRepeated() {
     val rows = listOf(row("b"), row("a"), row("c"))
     val first = SchoolDataPaging.page(query, rows, "v1")
@@ -52,5 +57,28 @@ class SchoolDataPagingTest {
     assertThrows(IllegalArgumentException::class.java) {
       SchoolDataPaging.page(query.copy(cursor = cursor), listOf(row("a", 10.0), row("b")), "same-timestamp")
     }
+  }
+  @Test fun severalSubjectsCarryTheAverageShownByTheApp() {
+    val rows = listOf(gradeRow("a", 4.0), gradeRow("b", 8.0), gradeRow("c", 10.0, "Italian"))
+    // Matematica 6 e Italiano 10: 8, mentre i tre voti insieme fanno 7,33.
+    assertEquals(8.0, SchoolDataPaging.aggregates(rows)["appAverage"]!!.jsonPrimitive.double, 1e-9)
+    assertEquals(6.0, SchoolDataPaging.aggregates(rows.take(2))["appAverage"]!!.jsonPrimitive.double, 1e-9)
+    assertNull(SchoolDataPaging.aggregates(listOf(JsonObject(emptyMap()), gradeRow("a", null)))["appAverage"])
+  }
+  @Test fun aPeriodHoldsTheGradesOfTheGradesPage() {
+    val periods = listOf(
+      Period("Q1", 1, "", "1° PERIODO", false, "2026-09-10", "2026-12-31"),
+      Period("Q2", 2, "", "2° PERIODO", true, "2027-01-01", "2027-06-10"),
+    )
+    val rows = listOf(
+      gradeRow("a", 6.0, date = "2026-11-01"),
+      gradeRow("late", 8.0, date = "2027-01-20", period = "1° Periodo"),
+      gradeRow("b", 9.0, date = "2027-02-01"),
+    )
+    fun ids(query: SchoolDataQuery) = SchoolDataPaging.matching(query, rows).map { it["id"]!!.jsonPrimitive.content }.toSet()
+    assertEquals(setOf("a", "late"), ids(query.copy(period = "Q1", periods = periods)))
+    assertEquals(setOf("b"), ids(query.copy(period = "Q2", periods = periods)))
+    // Senza i periodi dell'anno resta quello che il voto porta scritto.
+    assertEquals(setOf("late"), ids(query.copy(period = "1° Periodo")))
   }
 }
