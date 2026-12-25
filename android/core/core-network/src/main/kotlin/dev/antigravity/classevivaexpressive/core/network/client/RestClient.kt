@@ -44,6 +44,12 @@ open class ClassevivaNetworkException(message: String, cause: Throwable? = null)
 internal fun ClassevivaNetworkException.isHttpNotFound(): Boolean =
   generateSequence<Throwable>(this) { it.cause }.take(8).any { it is HttpException && it.code() == 404 }
 
+/** ClasseViva ha risposto 429. Tipato a parte: chi sta mandando una serie di richieste deve fermarsi, non insistere. */
+open class ClassevivaTooManyRequestsException(
+  message: String,
+  cause: Throwable? = null,
+) : ClassevivaNetworkException(message, cause)
+
 /**
  * Classeviva refuses every request for a school year the school has not opened yet, answering 422
  * with `school year not started yet`. It is not a failure so much as an instruction: read last year
@@ -215,7 +221,7 @@ class ClassevivaRestClient @Inject constructor(
     }
     if (!response.isSuccessful) {
       logHomeworksIndexAttempt("rest", response.code(), contentType, null)
-      throw httpError(response.code(), text)
+      throw httpError(response.code(), text, HttpException(response))
     }
     if (!looksLikeJsonPayload(text)) {
       logHomeworksIndexAttempt("rest", response.code(), contentType, null)
@@ -313,13 +319,22 @@ class ClassevivaRestClient @Inject constructor(
     val session = requireSession()
     val base = findCommunication(pubId, evtCode)
       ?: fallbackCommunication(pubId = pubId, evtCode = evtCode)
+    markNoticeboardRead(session, base)
+  }
+
+  /** Come sopra, per chi ha gia' la riga dell'elenco: una richiesta sola, senza riscaricare tutta la bacheca. */
+  suspend fun markNoticeboardRead(communication: Communication): NoticeboardServerReplies? = withContext(Dispatchers.IO) {
+    markNoticeboardRead(requireSession(), communication)
+  }
+
+  private suspend fun markNoticeboardRead(session: UserSession, communication: Communication): NoticeboardServerReplies? =
     try {
       apiCall {
         val root = apiService.readNoticeboard(
           studentId = session.studentId,
-          evtCode = evtCode,
-          pubId = pubId,
-          body = noticeboardDetailPayload(base),
+          evtCode = communication.evtCode,
+          pubId = communication.pubId,
+          body = noticeboardDetailPayload(communication),
         ).toPayload()
         (root["reply"] as? kotlinx.serialization.json.JsonObject)?.takeIf { it.isNotEmpty() }?.let { reply ->
           NoticeboardServerReplies(
@@ -339,7 +354,6 @@ class ClassevivaRestClient @Inject constructor(
       if (!isAlreadyReadError(e.message)) throw e
       null
     }
-  }
 
   /**
    * Risponde a una richiesta di bacheca che si accetta o si rifiuta: l'adesione ([join]) o la firma
@@ -631,6 +645,7 @@ class ClassevivaRestClient @Inject constructor(
   }
 
   private suspend fun <T> apiCall(block: suspend () -> T): T {
+    ensureRequestsAllowed()
     return try {
       block()
     } catch (exception: HttpException) {
@@ -655,11 +670,13 @@ class ClassevivaRestClient @Inject constructor(
         cause,
       )
     }
+    if (code == TooManyRequestsCode) {
+      return rateLimited({ name -> (cause as? HttpException)?.response()?.headers()?.get(name) }, cause)
+    }
     val message = when (code) {
       401 -> "Sessione scaduta o credenziali non più valide."
       403 -> "Questa sezione non è abilitata per il tuo profilo Classeviva."
       404 -> "Risorsa Classeviva non trovata."
-      429 -> "Troppe richieste a Classeviva: riprova tra qualche minuto."
       500, 502, 503 -> "Classeviva ha restituito un errore server ($code)."
       // The body is Classeviva's own error text and is worth showing, but it is unbounded and
       // occasionally a whole HTML page — truncate it so a failure never turns into a wall of markup.

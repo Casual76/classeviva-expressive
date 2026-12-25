@@ -26,6 +26,7 @@ internal suspend fun fetchPortalTicket(api: ClassevivaApiService): String? {
   val text = runCatching { (response.body() ?: response.errorBody())?.use { it.string() }.orEmpty() }.getOrDefault("")
   if (!response.isSuccessful) {
     logCieDiag("ticket: ${response.code()}")
+    if (response.code() == TooManyRequestsCode) rateLimited({ response.headers()[it] })
     return null
   }
   val payload = runCatching { Json.parseToJsonElement(text) }.getOrNull()

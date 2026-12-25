@@ -1,0 +1,242 @@
+package dev.antigravity.classevivaexpressive.core.data.sync
+
+import android.util.Log
+import dev.antigravity.classevivaexpressive.core.data.repository.AgendaSection
+import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
+import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
+import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
+import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
+import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
+import dev.antigravity.classevivaexpressive.core.database.database.CommunicationDao
+import dev.antigravity.classevivaexpressive.core.database.database.CommunicationEntity
+import dev.antigravity.classevivaexpressive.core.database.database.GradeDao
+import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
+import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
+import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataDao
+import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
+import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
+import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaApiService
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaAuthService
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
+import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkClass
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+
+/** Un 429 vero, da un server vero, fino alla pausa del sottofondo. */
+class RequestPauseTest {
+  private val server = MockWebServer()
+  private val year = SchoolYearRef(2026, 2027)
+  private val store = testSessionStore()
+  private val cache = ConcurrentHashMap<String, SnapshotCacheEntity>()
+  private val metadata = ConcurrentHashMap<String, SyncMetadataEntity>()
+  private val gradeDao = mockk<GradeDao>(relaxed = true)
+  private val agendaDao = mockk<AgendaDao>(relaxed = true)
+  private val communicationDao = mockk<CommunicationDao>(relaxed = true)
+  private val portal = mockk<PortalClient>(relaxed = true)
+  private val sections = setOf(GradesSection, LessonsSection, HomeworkSection, AgendaSection, NotesSection)
+  private var limited: MockResponse? = null
+  private var offline = false
+  private var now = 1_800_000_000_000L
+
+  @Before fun start() {
+    mockkStatic(Log::class)
+    every { Log.i(any(), any()) } returns 0
+    every { Log.w(any(), any<String>()) } returns 0
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse =
+        if (offline) MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)
+        else limited?.takeIf { request.path.orEmpty().let { "/lessons/" in it || "/noticeboard/read/" in it } } ?: MockResponse().setBody(
+          """{"grades":[],"lessons":[],"agenda":[],"items":[],"NTTE":[],"NTCL":[],"NTWN":[],"NTST":[]}""",
+        )
+    }
+    server.start()
+  }
+
+  @After fun stop() {
+    unmockkStatic(Log::class)
+    server.shutdown()
+  }
+
+  @Test fun theRoundEndsAtTheFirst429AndWhatWasNotAskedIsNotCalledUpdated() = runBlocking {
+    limited = tooMany("1800")
+    val status = background(coordinator())
+
+    // Voti e il 429 delle lezioni: compiti (con tre strade), agenda e note non partono nemmeno.
+    assertEquals(2, server.requestCount)
+    coVerify(exactly = 0) { agendaDao.replaceByYear(any(), any(), any()) }
+    assertTrue(status.tooManyRequests)
+    assertEquals(sections - GradesSection, status.failedSections.toSet())
+    assertNotNull(metadata.getValue(GradesSection).lastSuccessAtEpochMillis)
+    for (section in sections - GradesSection) {
+      assertNull(section, metadata.getValue(section).lastSuccessAtEpochMillis)
+      assertNotNull(section, metadata.getValue(section).lastError)
+    }
+  }
+
+  @Test fun theBackgroundWaitsAsLongAsAskedEvenAfterARestart() = runBlocking {
+    limited = tooMany("1800")
+    background(coordinator())
+    limited = null
+    val sent = server.requestCount
+
+    now += TimeUnit.MINUTES.toMillis(29)
+    assertTrue(background(coordinator()).tooManyRequests)
+    coordinator().refreshSections(force = false, sections = sections)
+    assertTrue(coordinator().refreshCurrentSchoolYearMaintenance(force = true).tooManyRequests)
+    assertEquals(sent, server.requestCount)
+
+    now += TimeUnit.MINUTES.toMillis(2)
+    assertEquals(SyncState.IDLE, background(coordinator()).state)
+    assertTrue(server.requestCount > sent)
+  }
+
+  @Test fun refreshByHandStillGoesAndSaysWhyItFailed() = runBlocking {
+    limited = tooMany("600")
+    background(coordinator())
+    val sent = server.requestCount
+    val coordinator = coordinator()
+
+    coordinator.refreshSections(force = true, sections = sections)
+    assertTrue(server.requestCount > sent)
+    assertTrue(
+      coordinator.syncStatus.value.message.orEmpty(),
+      coordinator.syncStatus.value.message.orEmpty().startsWith("ClasseViva riceve troppe richieste, riprova tra 10 minuti: "),
+    )
+
+    // Se a mano va, il registro ha smesso di frenare: riparte anche il sottofondo.
+    limited = null
+    coordinator.refreshSections(force = true, sections = sections)
+    assertFalse(background(coordinator).tooManyRequests)
+  }
+
+  /** Un tentativo a mano senza rete non dice che il registro ha smesso di frenare. */
+  @Test fun refreshByHandWithoutNetworkDoesNotEndTheWait() = runBlocking {
+    limited = tooMany("1800")
+    background(coordinator())
+    limited = null
+    offline = true
+    coordinator().refreshSections(force = true, sections = sections)
+    offline = false
+
+    assertTrue(background(coordinator()).tooManyRequests)
+  }
+
+  /** Il registro frena anche mentre si segnano lette le circolari: fra due minuti il sottofondo non deve ripartire. */
+  @Test fun tooManyRequestsWhileMarkingNoticesReadAlsoStopTheBackground() = runBlocking {
+    coEvery { communicationDao.getUnread(any(), any()) } returns listOf(notice())
+    limited = tooMany("1800")
+    assertTrue(coordinator().markAllCommunicationsReadRemotely().isFailure)
+    assertEquals(1, server.requestCount)
+    limited = null
+
+    now += TimeUnit.MINUTES.toMillis(29)
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(1, server.requestCount)
+    now += TimeUnit.MINUTES.toMillis(2)
+    assertFalse(background(coordinator()).tooManyRequests)
+  }
+
+  @Test fun withoutAReadableWaitItIsAQuarterOfAnHourAndNeverMoreThanSixHours() = runBlocking {
+    limited = tooMany(null)
+    background(coordinator())
+    limited = null
+    now += TimeUnit.MINUTES.toMillis(14)
+    assertTrue(background(coordinator()).tooManyRequests)
+    now += TimeUnit.MINUTES.toMillis(2)
+    assertFalse(background(coordinator()).tooManyRequests)
+
+    limited = tooMany("864000")
+    background(coordinator())
+    limited = null
+    now += TimeUnit.MINUTES.toMillis(359)
+    assertTrue(background(coordinator()).tooManyRequests)
+    now += TimeUnit.MINUTES.toMillis(2)
+    assertFalse(background(coordinator()).tooManyRequests)
+  }
+
+  private fun notice() = CommunicationEntity(
+    id = "c1", studentId = checkNotNull(store.session.value).studentId, schoolYearId = year.id, pubId = "1", evtCode = "CF",
+    title = "Circolare", contentPreview = "", sender = "Scuola", date = "2026-10-20", read = false, attachments = "[]",
+    category = null, needsAck = false, needsReply = false, needsJoin = false, needsFile = false, actions = "[]",
+    noticeboardAttachments = "[]", capabilityState = """{"status":"AVAILABLE","label":"Dettaglio"}""",
+  )
+
+  private fun tooMany(retryAfter: String?) = MockResponse().setResponseCode(429).apply {
+    retryAfter?.let { addHeader("Retry-After", it) }
+  }
+
+  private suspend fun background(coordinator: SchoolSyncCoordinator) =
+    coordinator.refreshCurrentSchoolYearForNotifications(force = true, sections = sections, mode = BackgroundSyncMode.FAST)
+
+  private fun coordinator(): SchoolSyncCoordinator {
+    val retrofit = Retrofit.Builder().baseUrl(server.url("/rest/")).client(OkHttpClient())
+      .addConverterFactory(GsonConverterFactory.create()).build()
+    val auth = retrofit.create(ClassevivaAuthService::class.java)
+    val json = Json { ignoreUnknownKeys = true }
+    val snapshotCacheDao = mockk<SnapshotCacheDao>(relaxed = true) {
+      coEvery { getByKey(any()) } answers { cache[firstArg()] }
+      coEvery { upsert(any()) } answers { firstArg<SnapshotCacheEntity>().let { cache[it.cacheKey] = it } }
+    }
+    val syncMetadataDao = mockk<SyncMetadataDao>(relaxed = true) {
+      coEvery { get(any(), any(), any()) } answers { metadata[thirdArg()] }
+      coEvery { upsert(any()) } answers { firstArg<SyncMetadataEntity>().let { metadata[it.section] = it } }
+    }
+    coEvery { gradeDao.getByYearOnce(any(), any()) } returns emptyList()
+    coEvery { agendaDao.getByYearOnce(any(), any()) } returns emptyList()
+    val schoolYearStore = mockk<SchoolYearStore>(relaxed = true) {
+      every { observeSelectedSchoolYear() } returns flowOf(year)
+      every { currentSchoolYearRef() } returns year
+    }
+    val timetables = mockk<TimetableTemplateStore>(relaxed = true) {
+      every { observeTemplate(any()) } returns flowOf(TimetableTemplate())
+    }
+    val parts = listOf(
+      json, portal, store, schoolYearStore, snapshotCacheDao, syncMetadataDao, gradeDao, agendaDao, communicationDao,
+      timetables,
+      PredictiveTimetableUseCase(),
+      ClassevivaRestClient(json, retrofit.create(ClassevivaApiService::class.java), auth, ApiSessionManager(store, auth)),
+    )
+    // Quello che qui non conta e' finto, qualunque cosa sia: la prova non dipende dall'elenco delle dipendenze.
+    val constructor = SchoolSyncCoordinator::class.java.constructors.single { !it.isSynthetic }
+    val arguments = constructor.parameterTypes.map { type ->
+      parts.firstOrNull(type::isInstance) ?: mockkClass(type.kotlin, relaxed = true)
+    }
+    return (constructor.newInstance(*arguments.toTypedArray()) as SchoolSyncCoordinator).also {
+      it.attachSession(store.readCurrentSession())
+      it.requestPauseClock = { now }
+    }
+  }
+}
