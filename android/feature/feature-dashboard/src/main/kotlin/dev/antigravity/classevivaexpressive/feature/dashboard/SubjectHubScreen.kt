@@ -520,6 +520,7 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
       )
       Column(modifier = Modifier.weight(1f)) {
         if (hub.trend.size >= 2) {
+          val labels = remember(hub.trend) { hub.trend.associate { it.average.toFloat() to formatAverage(it.average) } }
           FluidLineChart(
             series = listOf(FluidChartSeries("Media", primary)),
             points = listOf(hub.trend.map { it.average.toFloat() }),
@@ -527,7 +528,7 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
             startAtZero = false,
             showLegend = false,
             height = 110.dp,
-            valueText = { formatAverage(it.toDouble()) },
+            valueText = { labels[it] ?: formatAverage(it.toDouble()) },
             contentDescription = "Andamento della media di ${hub.title}",
           )
         } else {

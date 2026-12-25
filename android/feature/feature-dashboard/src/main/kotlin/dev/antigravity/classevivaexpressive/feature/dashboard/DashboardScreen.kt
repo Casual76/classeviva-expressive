@@ -848,11 +848,12 @@ private fun TodoRow(todo: DashboardTodo, onClick: () -> Unit) {
 // ─── Bento ───────────────────────────────────────────────────────────────────────────────────────
 
 /** Da questa scala del testo le tessere si impilano: affiancate a 2,0 si spezzavano a ogni parola. */
-private const val KpiStackFontScale = 1.5f
+private const val KpiStackFontScale = 1.3f
 
 @Composable
 private fun DashboardKpiBento(kpis: List<DashboardKpi>, onOpen: (DashboardTarget) -> Unit) {
-  if (LocalDensity.current.fontScale >= KpiStackFontScale) {
+  // Con "100 nuovi" il bollino prende anche lo spazio che restava al numero.
+  if (LocalDensity.current.fontScale >= KpiStackFontScale || kpis.any { (it.badge?.length ?: 0) > 8 }) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       kpis.forEach { kpi -> KpiTile(kpi, Modifier.fillMaxWidth(), stacked = true) { onOpen(kpi.target) } }
     }
@@ -885,7 +886,7 @@ private fun KpiTile(kpi: DashboardKpi, modifier: Modifier, stacked: Boolean, onC
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f, fill = false),
         // Col bollino accanto e il testo ingrandito «7,46» non ci sta a 360 dp: si stringe, non si tronca.
-        autoSize = if (kpi.badge == null) null else TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.headlineSmall.fontSize),
+        autoSize = if (kpi.target != DashboardTarget.Grades) null else TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.headlineSmall.fontSize),
       )
       kpi.badge?.let { FluidStatusBadge(label = it, tone = FluidTone.Primary) }
     }
