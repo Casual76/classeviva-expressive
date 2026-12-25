@@ -21,6 +21,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import io.mockk.*
+import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -60,6 +61,40 @@ class SchoolSyncWorkerNotificationTest {
     fixture.run()
     assertNull(fixture.dispatches.single().first.grades)
     assertEquals("historical-records", fixture.dispatches.single().second.grades)
+  }
+
+  @Test fun aClosedDayIsReadFromTheSavedCopyBeforeTheNextRound() = runTest {
+    val fixture = Fixture()
+    // Un mercoledi' di scuola: di domenica o a Natale la prova passerebbe senza leggere l'agenda.
+    val today = LocalDate.of(2026, 11, 11)
+    SyncWorkScheduler.today = { today }
+    fun cache(section: String, payload: String) {
+      val key = yearScopedCacheKey(fixture.scope.studentId, section, fixture.year)
+      fixture.rows[key] = SnapshotCacheEntity(key, payload, 1L)
+    }
+    cache("agenda", """[{"id":"1","title":"Scuola chiusa","subtitle":"","date":"$today","category":"EVENT"}]""")
+    try {
+      fixture.run()
+      assertEquals(today, SyncWorkScheduler.closedDay)
+      // Compare una lezione: non era chiusa davvero, e il giro dopo torna al ritmo di sempre.
+      cache("lessons", """[{"id":"1","subject":"Storia","date":"$today","time":"08:00","durationMinutes":60}]""")
+      fixture.run()
+      assertNull(SyncWorkScheduler.closedDay)
+    } finally {
+      SyncWorkScheduler.today = LocalDate::now
+      SyncWorkScheduler.closedDay = null
+    }
+  }
+
+  @Test fun theClosedDayOfWhoLeavesDoesNotSlowDownWhoSignsInNext() {
+    SyncWorkScheduler.closedDay = LocalDate.now()
+    try {
+      // Qui WorkManager non c'e', e annullare il lavoro fallisce: il giorno se ne va comunque.
+      runCatching { SyncWorkScheduler.cancel(mockk<Context>(relaxed = true)) }
+      assertNull(SyncWorkScheduler.closedDay)
+    } finally {
+      SyncWorkScheduler.closedDay = null
+    }
   }
 
   @Test fun blockedOrFailedNotificationCheckpointSurvivesUntilTheNextWorker() = runTest {
