@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.settings
 
+import androidx.compose.ui.graphics.toArgb
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatches
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapability
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
@@ -7,6 +9,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.PortalAuthenticati
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.ThemeMode as EngineThemeMode
+import dev.antigravity.fluidengine.revisions.FluidVersionLabels
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 
 /**
@@ -172,3 +175,18 @@ internal fun notificationHealthPills(
 
 private fun countWord(count: Int, singular: String, plural: String): String =
   "$count " + if (count == 1) singular else plural
+
+/**
+ * Le parole del foglio dei conflitti. Il foglio scrive sempre una data: un dato che non ne ha una uscirebbe come
+ * «1 gen 1970». Dove due versioni non possono stare insieme ([canKeepBoth] falso) il tasto lo dice.
+ */
+internal fun conflictLabels(canKeepBoth: Boolean): FluidVersionLabels {
+  val labels = FluidVersionLabels(
+    onDay = { day, time -> if (day.contains("1970") || day.contains("1969")) "Senza data" else "$day, $time" },
+  )
+  return if (canKeepBoth) labels else labels.copy(keepAll = { "Scegline una sola" })
+}
+
+/** Il nome del colore, per la versione di un colore materia («#2F6FDE» diventa «Blu»); ogni altro testo resta com'e'. */
+internal fun swatchLabelOrSame(text: String): String =
+  SubjectSwatches.firstOrNull { "#%06X".format(it.color.toArgb() and 0xFFFFFF) == text }?.label ?: text
