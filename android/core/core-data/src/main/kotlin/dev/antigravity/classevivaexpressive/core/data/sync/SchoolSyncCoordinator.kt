@@ -1568,7 +1568,7 @@ class SchoolSyncCoordinator @Inject constructor(
         isPastYear -> previousDedicated.orEmpty()
         // In sottofondo non a ogni giro: la strada del portale puo' voler dire un accesso nuovo.
         mode == BackgroundSyncMode.FAST && recentlyFetched -> previousDedicated.orEmpty()
-        else -> fetchDedicatedHomeworks(throttleKey, previousDedicated.isNullOrEmpty(), tryRest).fold(
+        else -> fetchDedicatedHomeworks(operation, throttleKey, previousDedicated.isNullOrEmpty(), tryRest).fold(
           onSuccess = { fetched ->
             val inYear = filterHomeworksForYear(fetched, schoolYear)
             recordDedicatedHomeworkHistory(operation, schoolYear, previousDedicated, inYear, now)
@@ -1614,7 +1614,9 @@ class SchoolSyncCoordinator @Inject constructor(
       if (!dedicatedRefreshed && agendaResult.isFailure && legacyResult?.isSuccess != true) {
         // None of the sources answered. Preserve the complete last snapshot, including links
         // between its sources, and never turn an unknown first load into a saved empty list.
-        return@runSyncCatching errors.skip(HomeworkSection)
+        // Un guasto vero e' gia' scritto: non e' anche una risposta che non si capisce.
+        if (HomeworkSection !in errors) errors.skip(HomeworkSection)
+        return@runSyncCatching
       }
       val previousAgendaSide = previousMerged.filter { it.source == HomeworkSource.AGENDA }
       val agendaSide = agendaResult.fold(
@@ -1661,22 +1663,22 @@ class SchoolSyncCoordinator @Inject constructor(
    * ripiego (30 set 2026: `w1` col token 401, coi cookie 200); `w1` col token chiude la fila.
    */
   private suspend fun fetchDedicatedHomeworks(
-    key: String, noRows: Boolean, tryRest: Boolean,
+    operation: SessionOperation,
+    key: String,
+    noRows: Boolean,
+    tryRest: Boolean,
   ): Result<List<Homework>> {
+    // Vale una volta sola, qualunque cosa risponda: una lista vuota da `w1` non deve escludere il portale per sempre.
+    if (tryRest) commitOperation(operation) { tryHomeworkRestNext.remove(key) }
     val viaToken = runSyncCatching { restClient.getHomeworksSection() }
     if (viaToken.isSuccess || requestsStoppedBy() != null) return viaToken
     // Se il portale non ha dato una prima risposta leggibile, al giro successivo sostituiscilo
     // con il token w1. Nessuna chiamata in più e nessun nuovo lavoro programmato.
-    if (tryRest && noRows) {
-      val result = runSyncCatching { restClient.getHomeworksIndex() }
-      if (result.isFailure) tryHomeworkRestNext.remove(key)
-      return result
-    }
-    tryHomeworkRestNext.remove(key)
+    if (tryRest && noRows) return runSyncCatching { restClient.getHomeworksIndex() }
     val viaPortal = runSyncCatching { portalClient.getHomeworksIndex(restClient.currentStudentId()) }
     if (viaPortal.isSuccess || requestsStoppedBy() != null) return viaPortal
     if (noRows && viaPortal.exceptionOrNull() is ClassevivaUnrecognizedPayloadException) {
-      tryHomeworkRestNext.add(key)
+      commitOperation(operation) { tryHomeworkRestNext.add(key) }
       return viaPortal
     }
     val viaRest = runSyncCatching { restClient.getHomeworksIndex() }

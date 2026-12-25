@@ -158,13 +158,12 @@ class PeriodAverageToolsTest {
       ObiettivoRimuoviTool().say(context(goals = goals, actions = sink), "materia" to "Matematica", *args)
 
     val both = listOf(goal(null, 8.0), goal("Q2", 7.0))
-    assertSays(remove(both).text, "Indica il periodo")
-    assertSays(remove(both, "periodo" to "primo").text, "Indica il periodo")
-    // A mezzanotte del cambio periodo «corrente» sarebbe un altro obiettivo fra la conferma e l'esecuzione.
-    assertSays(remove(both, "periodo" to "corrente").text, "Indica il periodo")
+    assertSays(remove(both).text, "anno (tutto l'anno): 8", "Q2 (2° QUADRIMESTRE): 7", "Indica il codice")
+    // Fra la conferma e l'esecuzione «corrente» e «ultimo» possono diventare un altro periodo: vale solo il codice.
+    for (vague in listOf("Q1", "corrente", "ultimo", "secondo")) assertSays(remove(both, "periodo" to vague).text, "Indica il codice")
     assertEquals(emptyList<AssistantAction>(), removed)
 
-    remove(both, "periodo" to "secondo")
+    remove(both, "periodo" to "q2")
     remove(both, "periodo" to "tutto l'anno")
     remove(listOf(goal("Q1", 6.0)))
     assertEquals(listOf("Q2", null, "Q1"), removed.map { (it as AssistantAction.RemoveGoal).periodCode })

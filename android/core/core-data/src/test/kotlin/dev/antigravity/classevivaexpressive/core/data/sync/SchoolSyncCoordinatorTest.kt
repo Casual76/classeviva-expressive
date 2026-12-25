@@ -1166,6 +1166,37 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 1) { restClient.getHomeworksIndex() }
   }
 
+  /** Al giro dopo una risposta non capita si prova `w1` al posto del portale: una volta, anche se risponde una lista vuota. */
+  @Test fun anEmptyListFromTheOtherWayDoesNotShutThePortalOut() = runTest {
+    homeworkTestCache()
+    coEvery { portalClient.getHomeworksIndex(any()) } throws ClassevivaUnrecognizedPayloadException()
+    coEvery { restClient.getHomeworksIndex() } returns emptyList()
+    coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
+    val coordinator = buildCoordinator()
+    coordinator.refreshHomeworks(force = true)
+    coEvery { portalClient.getHomeworksIndex(any()) } returns listOf(dedicatedHomework())
+
+    assertTrue(coordinator.refreshHomeworks(force = true).isEmpty())
+    assertEquals(listOf("hw-1"), coordinator.refreshHomeworks(force = true).map { it.id })
+    coVerify(exactly = 1) { restClient.getHomeworksIndex() }
+  }
+
+  /** Tutte le fonti in errore di rete: e' un guasto, non una risposta che non si capisce. */
+  @Test fun aRealFailureOfHomeworkIsNotAlsoAnUnknownAnswer() = runTest {
+    val cache = homeworkTestCache()
+    val offline = ClassevivaNetworkException("Nessuna connessione a Internet.")
+    coEvery { portalClient.getHomeworksIndex(any()) } throws offline
+    coEvery { restClient.getHomeworksIndex() } throws offline
+    coEvery { restClient.getHomeworks() } throws offline
+    coEvery { restClient.getAgenda(any(), any()) } throws offline
+
+    val status = buildCoordinator().refreshSections(force = true, sections = setOf(HomeworkSection))
+
+    assertEquals(listOf(HomeworkSection), status.failedSections)
+    assertTrue(status.message.orEmpty(), "Dati non verificati" !in status.message.orEmpty())
+    assertTrue(cache.values.none { it.payload == "unknown" })
+  }
+
   @Test fun anUnknownFirstRestIndexDoesNotRepeatV1OrBypassTheTwentyMinuteWait() = runTest {
     homeworkTestCache()
     coEvery { portalClient.getHomeworksIndex(any()) } throws ClassevivaNetworkException("Portale non disponibile")
