@@ -466,7 +466,8 @@ class SchoolSyncCoordinator @Inject constructor(
       refreshProfile = false,
       sections = setOf(AbsencesSection),
     )
-    if (status.state == SyncState.PARTIAL) {
+    // Solo se sono le assenze a non essere arrivate: quando non serve chiedere, questo e' lo stato di tutta l'app.
+    if (status.state == SyncState.PARTIAL && AbsencesSection in status.failedSections) {
       // Il motivo vero, quando il livello di rete l'ha scritto: "verificare la connessione" detto a
       // chi e' connesso e vede aggiornarsi tutto il resto non aiuta nessuno a capire cosa non va.
       throw ClassevivaNetworkException(
@@ -1259,7 +1260,8 @@ class SchoolSyncCoordinator @Inject constructor(
         lastSuccessfulSyncEpochMillis = previous.lastSuccessfulSyncEpochMillis,
       )
     } else {
-      copy(message = "Aggiornamento in background non riuscito.")
+      // Un fallimento gia' detto tiene le sue parole: cambiarle lo annuncerebbe una seconda volta.
+      copy(message = previous.message?.takeIf { previous.state == SyncState.PARTIAL } ?: "Aggiornamento in background non riuscito.")
     }
   }
 
