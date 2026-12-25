@@ -115,6 +115,36 @@ class SchoolDatabaseUpgradeTest {
     }
   }
 
+  /** I dati del registro, nelle tabelle che le migrazioni dalla 10 alla 16 rifanno o puliscono: ogni colonna di prima resta uguale. */
+  @Test fun registerDataSurvivesEveryUpgrade() {
+    for (from in 10 until CurrentVersion) {
+      context.deleteDatabase(dbName)
+      val before = context.openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null).use { sqlite ->
+        createFromExportedSchema(sqlite, from)
+        val rows = RegisterRows.filterValues { from >= it.since }
+        rows.values.forEach { row -> row.inserts.forEach(sqlite::execSQL) }
+        if (from >= 15) sqlite.execSQL("UPDATE communications SET joinReply = 'YES', signReply = 'NO'")
+        sqlite.version = from
+        rows.keys.associateWith { table -> sqlite.rawQuery("SELECT * FROM $table", null).use { it.rows() } }
+      }
+      val upgraded = Room.databaseBuilder(context, SchoolDatabase::class.java, dbName)
+        .addMigrations(*SchoolDatabaseMigrations)
+        .allowMainThreadQueries()
+        .build()
+      try {
+        val db = upgraded.openHelper.writableDatabase
+        for ((table, old) in before) {
+          // La 14→15 toglie i colloqui, e soltanto quelli.
+          val kept = if (from < 15) old.filterNot { row -> row.values.any { it.orEmpty().contains("meeting_") } }.toSet() else old
+          val columns = old.first().keys
+          assertEquals("$table dalla versione $from", kept, db.rowsOf(table).map { row -> row.filterKeys { it in columns } }.toSet())
+        }
+      } finally {
+        upgraded.close()
+      }
+    }
+  }
+
   private fun createFromExportedSchema(db: SQLiteDatabase, version: Int, except: Set<String> = emptySet()) {
     val schema = context.assets.open("${SchoolDatabase::class.java.name}/$version.json").bufferedReader().use { it.readText() }
     Json.parseToJsonElement(schema).jsonObject.getValue("database").jsonObject.getValue("entities").jsonArray
@@ -143,6 +173,44 @@ class SchoolDatabaseUpgradeTest {
     const val CurrentVersion = 16
     val AddedBetween6And10 = setOf("attachment_cache", "change_history", "sync_metadata")
     val ChangedBetween6And10 = setOf("grades", "materials", "documents")
+
+    val RegisterRows = mapOf(
+      "grades" to UserRows(
+        10,
+        "INSERT INTO grades (id, studentId, schoolYearId, subject, valueLabel, numericValue, description, date, type, " +
+          "weight, periodCode, teacher, color, firstSeenAtMs) VALUES ('voto-1', 'studente-a', '2024-2025', 'MATEMATICA', " +
+          "'8', 8.0, 'Verifica', '2025-05-10', 'Scritto', 100.0, 'P2', 'ROSSI', 'green', 12345)",
+      ),
+      "change_history" to UserRows(
+        10,
+        "INSERT INTO change_history (id, studentId, schoolYearId, itemKind, itemId, recordedAtEpochMillis, payload) VALUES " +
+          "('storia-1', 'studente-a', '2024-2025', 'GRADE', 'voto-1', 1000, '{\"valueLabel\":\"7\"}')",
+      ),
+      "communications" to UserRows(
+        10,
+        "INSERT INTO communications (id, studentId, schoolYearId, pubId, evtCode, title, contentPreview, sender, date, " +
+          "read, attachments, category, needsAck, needsReply, needsJoin, needsFile, actions, noticeboardAttachments, " +
+          "capabilityState) VALUES ('circolare-1', 'studente-a', '2025-2026', 'p1', 'CF', 'Uscita', 'Testo', 'Segreteria', " +
+          "'2026-03-01', 1, '[]', NULL, 1, 0, 1, 0, '[]', '[]', '{}')",
+      ),
+      "snapshot_cache" to UserRows(
+        10,
+        "INSERT INTO snapshot_cache (cacheKey, payload, updatedAtEpochMillis) VALUES ('studente-a::2025-2026::grades', '[1]', 1000)",
+        "INSERT INTO snapshot_cache (cacheKey, payload, updatedAtEpochMillis) VALUES ('studente-a::2025-2026::meeting_teachers', '[]', 1000)",
+      ),
+      "sync_metadata" to UserRows(
+        10,
+        "INSERT INTO sync_metadata (studentId, schoolYearId, section, lastAttemptAtEpochMillis, lastSuccessAtEpochMillis) VALUES " +
+          "('studente-a', '2025-2026', 'grades', 1000, 1000)",
+        "INSERT INTO sync_metadata (studentId, schoolYearId, section, lastAttemptAtEpochMillis, lastSuccessAtEpochMillis) VALUES " +
+          "('studente-a', '2025-2026', 'meeting_slots', 1000, 1000)",
+      ),
+      "assistant_conversations" to UserRows(
+        12,
+        "INSERT INTO assistant_conversations (id, studentId, title, createdAtEpochMillis, updatedAtEpochMillis, lastProvider) VALUES " +
+          "(1, 'studente-a', 'Aiuto in fisica', 1000, 2000, 'openai')",
+      ),
+    )
 
     val UserTables = mapOf(
       "custom_events" to UserRows(
