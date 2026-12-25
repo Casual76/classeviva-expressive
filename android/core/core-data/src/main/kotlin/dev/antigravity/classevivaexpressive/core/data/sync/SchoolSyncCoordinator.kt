@@ -93,6 +93,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaTooManyRequestsException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaNetworkException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
@@ -102,6 +103,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.withExpectedAcco
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.async
@@ -111,7 +113,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -125,6 +129,9 @@ private const val InteractiveRefreshCacheMaxAgeMillis = 5L * 60L * 1000L
 
 /** Ogni quanto la sincronizzazione in sottofondo rilegge la sezione Compiti. */
 private const val DedicatedHomeworkFastIntervalMillis = 20L * 60L * 1000L
+
+/** Quante circolari «Segna tutte lette» manda insieme. */
+private const val MarkReadsAtOnce = 4
 
 /** Separate from content and from successful background reads of a limited date window. */
 internal fun fullRefreshFreshnessCacheKey(studentId: String, section: String, schoolYear: SchoolYearRef): String =
@@ -583,6 +590,10 @@ class SchoolSyncCoordinator @Inject constructor(
     val session = operation.session
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
     val unread = communicationDao.getUnread(session.studentId, selectedYear.id)
+    // Poche alla volta, con la riga gia' salvata. Al primo «troppe richieste» non ne parte un'altra: insistere farebbe
+    // rifiutare anche voti e agenda.
+    val slots = Semaphore(MarkReadsAtOnce)
+    val refused = AtomicBoolean(false)
     val failures = coroutineScope {
       unread.map { entity ->
         async {
@@ -590,15 +601,25 @@ class SchoolSyncCoordinator @Inject constructor(
             commitOperation(operation) { communicationDao.markRead(session.studentId, selectedYear.id, entity.id) }
             null
           } else {
-            runSyncCatching {
-              val server = restClient.markNoticeboardRead(pubId = entity.pubId, evtCode = entity.evtCode)
-              commitOperation(operation) { saveServerReplies(entity, server) }
-            }.exceptionOrNull()?.let { entity.title.ifBlank { entity.id } }
+            slots.withPermit {
+              if (refused.get()) return@withPermit entity.id
+              runSyncCatching {
+                val server = restClient.markNoticeboardRead(entity.toCommunication(json))
+                commitOperation(operation) { saveServerReplies(entity, server) }
+              }.exceptionOrNull()?.let { error ->
+                if (error is ClassevivaTooManyRequestsException) refused.set(true)
+                entity.id
+              }
+            }
           }
         }
       }.map { it.await() }.filterNotNull()
     }
 
+    if (refused.get()) {
+      val left = if (failures.size == 1) "resta una comunicazione" else "restano ${failures.size} comunicazioni"
+      throw ClassevivaTooManyRequestsException("Troppe richieste a Classeviva: $left da leggere. Riprova tra qualche minuto.")
+    }
     if (failures.isNotEmpty()) {
       val message = when (failures.size) {
         1 -> "Una comunicazione non è stata segnata come letta sul registro."

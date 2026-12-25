@@ -573,6 +573,37 @@ class RestClientNetworkTest {
     assertNull(withoutReplies)
   }
 
+  /** Con la riga gia' in mano la bacheca non si riscarica, e a ClasseViva arriva lo stesso `cntId` di prima. */
+  @Test
+  fun markNoticeboardRead_ofAKnownRowIsASingleRequest() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    server.enqueue(jsonResponse("""{ "items": [ { "pubId": "24510451", "cntId": "9357479", "evtCode": "CF", "cntTitle": "Gita" } ] }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": true } }"""))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replJoin": false, "replSign": true } }"""))
+
+    val known = restClient.getCommunications().single()
+    val replies = restClient.markNoticeboardRead(known)
+    server.takeRequest()
+    val read = server.takeRequest()
+
+    assertEquals(NoticeboardServerReplies(joined = false, signed = true), replies)
+    assertEquals("POST", read.method)
+    assertEquals("/rest/v1/students/312345/noticeboard/read/CF/24510451/101", read.path)
+    assertEquals("""{"pubId":24510451,"cntId":9357479,"evtCode":"CF"}""", read.body.readUtf8())
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun tooManyRequestsIsNotAnyNetworkError() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    server.enqueue(MockResponse().setResponseCode(429))
+
+    val error = runCatching { restClient.getCommunications() }.exceptionOrNull()
+
+    assertTrue("$error", error is ClassevivaTooManyRequestsException)
+    assertEquals("Troppe richieste a Classeviva: riprova tra qualche minuto.", error?.message)
+  }
+
   @Test
   fun getProfile_retriesAfter401WithStatusReloginAndRetry() = runBlocking {
     setActiveSession(token = "stale-token", studentId = "312345", username = "312345", password = "secret")
