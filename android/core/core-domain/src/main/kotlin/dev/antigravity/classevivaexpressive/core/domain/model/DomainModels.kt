@@ -1153,6 +1153,7 @@ interface AgendaRepository {
 }
 
 interface LessonsRepository {
+  /** Le lezioni dell'anno scelto, gia' in ordine di giorno e ora. */
   fun observeLessons(): Flow<List<Lesson>>
   fun observeTimetableTemplate(): Flow<TimetableTemplate>
 

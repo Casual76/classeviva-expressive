@@ -92,10 +92,12 @@ internal fun upcomingOpenAgendaItems(agenda: List<AgendaItem>, today: String): L
     .sortedBy { "${it.date}-${it.time.orEmpty()}" }
 }
 
+private val Whitespace = Regex("\\s+")
+
 internal fun agendaHomeworkKey(date: String, subject: String?, text: String): String {
   return listOf(date, subject.orEmpty(), text)
     .joinToString("|")
     .lowercase()
-    .replace(Regex("\\s+"), " ")
+    .replace(Whitespace, " ")
     .trim()
 }

@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -53,6 +54,27 @@ class LessonsViewModelTest {
       val state = awaitItem()
       assertEquals(1, state.lessons.size)
       assertEquals("Matematica", state.lessons.first().subject)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  /** L'ordine lo da' gia' il registro letto dall'app: un tocco su una cella non riordina tutto l'anno. */
+  @Test
+  fun tappingASlotKeepsTheSameLessons() = runTest {
+    val lessons = listOf("08:00", "09:00", "10:00").map { time ->
+      Lesson(id = "l$time", subject = "Matematica", date = "2026-12-10", time = time, durationMinutes = 60)
+    }
+    val slot = TemplateSlot(dayOfWeek = 4, time = "08:00", durationMinutes = 60, subject = "Matematica")
+    every { lessonsRepository.observeLessons() } returns flowOf(lessons)
+    every { lessonsRepository.observeTimetableTemplate() } returns flowOf(TimetableTemplate(slots = listOf(slot)))
+    val vm = buildViewModel()
+
+    vm.state.test {
+      assertSame(lessons, awaitItem().lessons)
+      vm.openSlot(slot)
+      val opened = awaitItem()
+      assertEquals(slot, opened.inspectingSlot)
+      assertSame(lessons, opened.lessons)
       cancelAndIgnoreRemainingEvents()
     }
   }

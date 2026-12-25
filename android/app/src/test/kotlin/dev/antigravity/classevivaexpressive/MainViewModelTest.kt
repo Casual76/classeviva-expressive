@@ -64,7 +64,10 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -909,7 +912,7 @@ class MainViewModelTest {
     val viewModel = MainViewModel(
       FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
       FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
-      MoreHubSources(clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+      MoreHubSources(clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)), computeOn = testDispatcher),
     )
     val seen = openAltro(viewModel)
     assertEquals("$seen", listOf<String?>(null), seen.map { it.nextLessonLabel }.distinct())
@@ -924,7 +927,7 @@ class MainViewModelTest {
     val viewModel = MainViewModel(
       FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
       FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
-      MoreHubSources(clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+      MoreHubSources(clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)), computeOn = testDispatcher),
     )
     openAltro(viewModel)
     val seen = openAltro(viewModel)
@@ -949,7 +952,7 @@ class MainViewModelTest {
       val viewModel = MainViewModel(
         FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
         FakeSchoolYearRepository(), dashboard, accountSyncScheduler,
-        MoreHubSources(timetable = flowOf(timetable), clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+        MoreHubSources(timetable = flowOf(timetable), clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)), computeOn = testDispatcher),
       )
       return listOf(openAltro(viewModel).last().nextLessonLabel)
     }
@@ -987,6 +990,7 @@ class MainViewModelTest {
         absences = slowly(listOf(absence("a1", justified = false), absence("a2", justified = false))),
         notes = slowly(listOf(note("n1", read = false))),
         clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)),
+        computeOn = testDispatcher,
       ),
     )
     openAltro(viewModel)
@@ -1007,7 +1011,7 @@ class MainViewModelTest {
     val viewModel = MainViewModel(
       auth, FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), FakeSchoolYearRepository(),
       FakeDashboardRepository(), accountSyncScheduler,
-      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)), computeOn = testDispatcher),
     )
     assertEquals(7, openAltro(viewModel).last().pendingAbsencesCount)
 
@@ -1033,7 +1037,7 @@ class MainViewModelTest {
     val viewModel = MainViewModel(
       FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), years,
       FakeDashboardRepository(), accountSyncScheduler,
-      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)), computeOn = testDispatcher),
     )
     assertEquals(7, openAltro(viewModel).last().pendingAbsencesCount)
 
@@ -1089,7 +1093,7 @@ class MainViewModelTest {
     val viewModel = MainViewModel(
       FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), years,
       FakeDashboardRepository(), accountSyncScheduler,
-      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)), computeOn = testDispatcher),
     )
     val seen = mutableListOf<MoreHubSummary>()
     // La pagina resta aperta (o chiusa da meno di 5 s: Impostazioni e ritorno, tablet a due pannelli).
@@ -1115,7 +1119,7 @@ class MainViewModelTest {
     val viewModel = MainViewModel(
       auth, FakeSettingsRepository(AppSettings()), RecordingAppUpdater(), FakeSchoolYearRepository(),
       FakeDashboardRepository(), accountSyncScheduler,
-      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+      MoreHubSources(absences = absences, clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)), computeOn = testDispatcher),
     )
     val seen = mutableListOf<MoreHubSummary>()
     val page = backgroundScope.launch { viewModel.moreHubSummary.collect { seen += it } }
@@ -1262,6 +1266,7 @@ class MainViewModelTest {
         documents = flowOf(listOf(DocumentItem(id = "d1", title = "Pagella", detail = "", kind = DocumentKind.SCHOOL_REPORT))),
         studentScore = flowOf(StudentScoreSnapshot(84.4, "Ottimo", 0L, emptyList(), "")),
         clock = flowOf(now),
+        computeOn = testDispatcher,
       ),
     )
     testScheduler.advanceUntilIdle()
@@ -1312,6 +1317,7 @@ class MainViewModelTest {
         // Una sorgente che non risponde mai non deve tenere ferma la pagina.
         materials = kotlinx.coroutines.flow.flow { CompletableDeferred<Unit>().await() },
         clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30)),
+        computeOn = testDispatcher,
       ),
     )
     val observer = backgroundScope.launch { viewModel.moreHubSummary.collect {} }
@@ -1330,6 +1336,32 @@ class MainViewModelTest {
     assertEquals(false, viewModel.moreHubSummary.value.isSyncHealthy)
     assertEquals(1, viewModel.moreHubSummary.value.unreadNotesCount)
     observer.cancel()
+  }
+
+  /** Tutto l'anno di lezioni si rilegge fuori dal thread principale, che intanto anima l'apertura di «Altro». */
+  @Test
+  fun moreHubSummary_isComputedOffTheMainThread() = runTest(testDispatcher) {
+    val main = Thread.currentThread()
+    val readOn = CopyOnWriteArrayList<Thread>()
+    val year = listOf(Lesson(id = "l1", subject = "FISICA", date = "2026-12-10", time = "09:00", durationMinutes = 60))
+    val lessons = object : AbstractList<Lesson>() {
+      override val size: Int get() = year.size
+      override fun get(index: Int): Lesson = year[index].also { readOn += Thread.currentThread() }
+    }
+    val viewModel = MainViewModel(
+      FakeAuthRepository(session()), FakeSettingsRepository(AppSettings()), RecordingAppUpdater(),
+      FakeSchoolYearRepository(), FakeDashboardRepository(), accountSyncScheduler,
+      MoreHubSources(lessons = flowOf(lessons), clock = flowOf(java.time.LocalDateTime.of(2026, 12, 10, 9, 30))),
+    )
+    val page = backgroundScope.launch { viewModel.moreHubSummary.collect {} }
+    // Il calcolo sta su un thread vero, che l'orologio finto di runTest non aspetta.
+    val label = withContext(Dispatchers.Default) {
+      withTimeout(10_000) { viewModel.moreHubSummary.first { it.nextLessonLabel != null }.nextLessonLabel }
+    }
+    page.cancel()
+    assertEquals("Adesso · Fisica", label)
+    assertEquals("letture sul thread principale", emptyList<Thread>(), readOn.filter { it === main })
+    assertEquals(true, readOn.isNotEmpty())
   }
 
   private fun absence(id: String, justified: Boolean) = AbsenceRecord(
