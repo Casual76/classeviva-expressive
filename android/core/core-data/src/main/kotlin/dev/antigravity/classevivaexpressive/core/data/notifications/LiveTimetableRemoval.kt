@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.core.data.notifications
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,6 +14,7 @@ import dagger.hilt.components.SingletonComponent
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -60,7 +62,23 @@ class LiveTimetableRemovedReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val day = intent.getStringExtra(ExtraDay) ?: return
     if (SystemClock.elapsedRealtime() < intent.getLongExtra(ExtraExpiresAt, 0L)) {
+      if (!LiveTimetableMemory.wasAnnounced(context, day)) return
       LiveTimetableMemory.markDismissed(context, day)
+      val pending = goAsync()
+      CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+          withTimeoutOrNull(RefreshTimeoutMillis) {
+            withSchoolNotificationDeliveryLock {
+              // Un giro può averla rimessa fra il gesto e la consegna del segnale.
+              if (LiveTimetableMemory.wasAnnounced(context, day) && LiveTimetableMemory.isDismissed(context, day)) {
+                runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(LiveTimetableNotificationId) }
+              }
+            }
+          }
+        } finally {
+          pending?.finish()
+        }
+      }
       return
     }
     val pending = goAsync()

@@ -105,6 +105,7 @@ class LiveTimetableAndroid16Test {
     val removed = shown()!!
     refresh("2026-11-17T08:22")
     receive(removed)
+    assertNull("Non deve servire un altro giro", shown())
     refresh("2026-11-17T08:24")
     assertNull(shown())
   }
