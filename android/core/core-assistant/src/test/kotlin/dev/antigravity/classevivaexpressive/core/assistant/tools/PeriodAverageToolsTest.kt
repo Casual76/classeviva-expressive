@@ -1,5 +1,9 @@
 package dev.antigravity.classevivaexpressive.core.assistant.tools
 
+import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionOutcome
+import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionResult
+import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantAction
+import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantActionSink
 import dev.antigravity.classevivaexpressive.core.assistant.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
@@ -26,6 +30,7 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,6 +55,13 @@ class PeriodAverageToolsTest {
     period = period, periodCode = code,
   )
 
+  private val performed = mutableListOf<AssistantAction>()
+  private val sink = object : AssistantActionSink {
+    override suspend fun perform(action: AssistantAction) = ActionResult(ActionOutcome.DONE).also { performed += action }
+  }
+
+  private fun goal(target: Double, code: String?) = SubjectGoal(studentId = "me", subject = "Matematica", periodCode = code, targetAverage = target)
+
   private fun context(today: String = "2027-03-01", goals: List<SubjectGoal> = emptyList(), periods: List<Period> = listOf(second, first)): AssistantToolContext {
     val repository = mockk<GradesRepository>(relaxed = true)
     every { repository.observeGrades() } returns flowOf(grades)
@@ -61,7 +73,7 @@ class PeriodAverageToolsTest {
       agenda = mockk(), homework = mockk(), lessons = mockk(), communications = mockk(), absences = mockk(), stats = mockk(),
       studentScore = mockk(), materials = mockk(), documents = mockk(), dashboard = mockk(), settings = mockk(), timetable = mockk(),
       schoolYear = mockk { every { observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2026, 2027)) },
-      schoolData = SavedGrades(grades), capabilities = mockk(), attachments = mockk(), actions = mockk(), deepCapabilities = mockk(),
+      schoolData = SavedGrades(grades), capabilities = mockk(), attachments = mockk(), actions = sink, deepCapabilities = mockk(),
     )
   }
 
@@ -116,11 +128,11 @@ class PeriodAverageToolsTest {
   }
 
   @Test fun aGoalIsMeasuredOnTheGradesOfItsPeriod() = runTest {
-    fun goal(target: Double, code: String?) = SubjectGoal(studentId = "me", subject = "MATEMATICA", periodCode = code, targetAverage = target)
     val goals = listOf(goal(6.0, "Q1"), goal(8.0, "Q2"), goal(6.5, null))
     assertSays(
       ObiettiviTool().say(context(goals = goals)).text,
-      "obiettivo 6, media 6.33, raggiunto", "obiettivo 8, media 7.5, mancano 0.5", "obiettivo 6.5, media 6.8, raggiunto",
+      "Matematica (1° QUADRIMESTRE): obiettivo 6, media 6.33, raggiunto", "Matematica (2° QUADRIMESTRE): obiettivo 8, media 7.5, mancano 0.5",
+      "Matematica: obiettivo 6.5, media 6.8, raggiunto",
     )
     // Un periodo che il registro non elenca non diventa tutto l'anno.
     assertSays(ObiettiviTool().say(context(goals = listOf(goal(8.0, "Q9")))).text, "obiettivo 8, media —")
@@ -148,5 +160,88 @@ class PeriodAverageToolsTest {
     // Uno che non c'e' non diventa il primo.
     for (asked in listOf("terzo", "3° quadrimestre", "4° quadrimestre")) assertEquals(asked, null, ctx.matchPeriod(asked))
     assertSays(VotiMediaTool().say(ctx, "materia" to "Matematica", "periodo" to "2° quadrimestre").text, "periodo: SECONDO QUADRIMESTRE\n", "media (come nell'app): 7.5\n")
+  }
+
+  @Test fun theGoalNextToAnAverageIsTheOneOfItsPeriod() = runTest {
+    suspend fun say(goals: List<SubjectGoal>, period: String?) =
+      VotiMediaTool().say(context(goals = goals), *listOfNotNull("materia" to "Matematica", period?.let { "periodo" to it }).toTypedArray()).text
+    suspend fun sayAll(goals: List<SubjectGoal>) = VotiMediaTool().say(context(goals = goals)).text
+
+    val every = listOf(goal(9.0, "Q1"), goal(7.0, "Q2"), goal(8.0, null))
+    assertSays(say(every, null), "obiettivo salvato: 8\n")
+    assertSays(say(every, "primo"), "obiettivo salvato: 9\n")
+    assertSays(say(every, "secondo"), "obiettivo salvato: 7\n")
+
+    // Senza quello dell'anno vale quello del periodo in corso, detto col suo nome; e il contrario.
+    val periods = listOf(goal(9.0, "Q1"), goal(7.0, "Q2"))
+    assertSays(say(periods, null), "obiettivo salvato: 7 (2° QUADRIMESTRE)\n")
+    assertSays(sayAll(periods), "· obiettivo 7 (2° QUADRIMESTRE)\n")
+    assertSays(say(listOf(goal(8.0, null)), "primo"), "obiettivo salvato: 8 (tutto l'anno)\n")
+
+    // Quello di un periodo finito non riguarda ne' l'anno ne' il secondo periodo.
+    val old = listOf(goal(9.0, "Q1"))
+    listOf(say(old, null), say(old, "secondo"), sayAll(old)).forEach { assertFalse(it, it.contains("obiettivo")) }
+  }
+
+  @Test fun onlyTheGoalOfTheAskedPeriodIsRemovedAndTheQuestionNamesIt() = runTest {
+    val ctx = context(goals = listOf(goal(9.0, "Q1"), goal(7.0, "Q2"), goal(8.0, null)))
+    for ((asked, detail, code) in listOf(
+      Triple("primo", "Matematica, 1° QUADRIMESTRE: media 9", "Q1"),
+      Triple(null, "Matematica, 2° QUADRIMESTRE: media 7", "Q2"),
+      Triple("tutto l'anno", "Matematica: media 8", null),
+    )) {
+      val args = JsonObject(listOfNotNull("materia" to "matematica", asked?.let { "periodo" to it }).associate { it.first to JsonPrimitive(it.second) })
+      assertEquals(detail, ObiettivoRimuoviTool().describe(args, ctx)!!.detail)
+      ObiettivoRimuoviTool().run(args, ctx)
+      val removed = performed.last() as AssistantAction.RemoveGoal
+      assertEquals(code, removed.periodCode)
+      assertEquals(listOf(first, second).firstOrNull { it.code == code }?.label, removed.periodLabel)
+    }
+    val old = context(goals = listOf(goal(9.0, "Q1"), goal(5.0, "Q9")))
+    assertSays(ObiettivoRimuoviTool().say(old, "materia" to "Matematica", "periodo" to "secondo").text, "nel periodo «secondo»")
+    assertEquals(3, performed.size)
+    // Uno di un periodo che il registro non elenca piu' si toglie col codice che `obiettivi` mostra.
+    ObiettivoRimuoviTool().say(old, "materia" to "Matematica", "periodo" to "Q9")
+    assertEquals(AssistantAction.RemoveGoal("Matematica", "Q9", "Q9"), performed.last())
+    // Senza periodo e senza quello in corso: quello dell'anno, poi quello che c'e', sempre col suo nome.
+    for ((goals, detail) in listOf(
+      listOf(goal(9.0, "Q1"), goal(8.0, null)) to "Matematica: media 8",
+      listOf(goal(9.0, "Q1")) to "Matematica, 1° QUADRIMESTRE: media 9",
+    )) assertEquals(detail, ObiettivoRimuoviTool().describe(JsonObject(mapOf("materia" to JsonPrimitive("Matematica"))), context(goals = goals))!!.detail)
+  }
+
+  /** Il registro puo' chiamare tutti i periodi «Quadrimestre»: con due obiettivi uguali nel nome si toglierebbe quello sbagliato. */
+  @Test fun periodsWithTheSameNameAreToldApart() = runTest {
+    val periods = listOf(second.copy(label = "Quadrimestre"), first.copy(label = "Quadrimestre"))
+    val ctx = context(goals = listOf(goal(6.0, "Q1"), goal(9.0, "Q2")), periods = periods)
+    val list = ObiettiviTool().say(ctx).text
+    assertSays(list, "Matematica (1° Quadrimestre): obiettivo 6", "Matematica (2° Quadrimestre): obiettivo 9")
+    for ((name, target) in listOf("1° Quadrimestre" to "6", "2° Quadrimestre" to "9")) {
+      val args = JsonObject(mapOf("materia" to JsonPrimitive("Matematica"), "periodo" to JsonPrimitive(name)))
+      assertEquals("Matematica, $name: media $target", ObiettivoRimuoviTool().describe(args, ctx)!!.detail)
+    }
+    assertSays(VotiMediaTool().say(ctx, "periodo" to "secondo").text, "2° Quadrimestre")
+    // I voti restano divisi col nome che il registro scrive su ognuno: il numero e' solo per chi legge.
+    val named = context(goals = listOf(goal(6.0, "Q1")), periods = listOf(second, first))
+    assertSays(ObiettiviTool().say(named).text, "Matematica (1° QUADRIMESTRE): obiettivo 6")
+  }
+
+  @Test fun aGoalForAPeriodIsNeverSavedForTheWholeYear() = runTest {
+    suspend fun save(period: String): Pair<String, String> {
+      val args = mapOf("materia" to "Matematica", "obiettivo" to "8", "periodo" to period)
+      val question = ObiettivoSalvaTool().describe(JsonObject(args.mapValues { JsonPrimitive(it.value) }), context())!!.detail!!
+      return question to ObiettivoSalvaTool().say(context(), *args.toList().toTypedArray()).text
+    }
+    assertEquals("Matematica, 1° QUADRIMESTRE: media 8", save("primo").first)
+    save("quarto").let { (question, answer) ->
+      assertEquals("Matematica, quarto: media 8", question)
+      assertSays(answer, "periodo \"quarto\" non trovato")
+    }
+    // «tutto l'anno» detto a parole non e' un periodo che manca.
+    assertEquals("Matematica: media 8", save("tutto l'anno").first)
+    assertEquals(
+      listOf<AssistantAction>(AssistantAction.SaveGoal("Matematica", "Q1", first.label, 8.0), AssistantAction.SaveGoal("Matematica", null, null, 8.0)),
+      performed,
+    )
   }
 }

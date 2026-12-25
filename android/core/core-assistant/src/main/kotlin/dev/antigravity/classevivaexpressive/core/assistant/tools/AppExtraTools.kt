@@ -115,24 +115,37 @@ class ObiettivoRimuoviTool : AiTool<AssistantToolContext> {
   override val name = "obiettivo_rimuovi"
   override val group: AiToolGroup = RegistroToolGroup.APP
   override val description = "Toglie l'obiettivo di media salvato per una materia. L'app chiede conferma"
-  override val parameters = Schema.obj(mapOf("materia" to Schema.str("nome della materia"), "periodo" to Schema.str("primo, secondo, corrente; vuoto = quello salvato")), required = listOf("materia"))
+  override val parameters = Schema.obj(mapOf("materia" to Schema.str("nome della materia"), "periodo" to Schema.str("primo, secondo, corrente, tutto l'anno; vuoto = quello del periodo in corso, o quello che c'e'")), required = listOf("materia"))
   override val needsConfirmation = true
   override val isAction = true
 
   private suspend fun find(args: JsonObject, ctx: AssistantToolContext) = args.str("materia")?.let { raw ->
     val goals = ctx.grades.observeSubjectGoals().first()
-    goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(raw) } ?: goals.firstOrNull { Text.matches(raw, it.subject) }
+    val name = (goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(raw) } ?: goals.firstOrNull { Text.matches(raw, it.subject) })?.subject
+    val own = goals.filter { it.subject == name }
+    val asked = args.str("periodo")
+    if (asked != null) {
+      // Mai quello di un altro periodo al posto di quello chiesto.
+      val code = ctx.matchPeriod(asked)?.code ?: asked.takeUnless(::isWholeYear)
+      own.firstOrNull { it.periodCode == code }
+    } else {
+      val current = ctx.currentPeriod()
+      own.firstOrNull { current != null && it.periodCode == current.code } ?: own.firstOrNull { it.periodCode == null } ?: own.firstOrNull()
+    }
   }
 
   override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText? =
-    find(args, ctx)?.let { ConfirmationText("Togliere l'obiettivo?", "${it.subject}: media ${GradeMath.format(it.targetAverage)}") }
+    find(args, ctx)?.let { goal ->
+      val period = goal.periodName(ctx.namedPeriods())?.let { ", $it" }.orEmpty()
+      ConfirmationText("Togliere l'obiettivo?", "${goal.subject}$period: media ${GradeMath.format(goal.targetAverage)}")
+    }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val goal = find(args, ctx) ?: return ToolOutput.error("nessun obiettivo salvato per quella materia: guarda obiettivi")
-    val period = ctx.matchPeriod(args.str("periodo")) ?: goal.periodCode?.let { code -> ctx.grades.observePeriods().first().firstOrNull { it.code == code } }
-    val result = ctx.actions.perform(AssistantAction.RemoveGoal(goal.subject, goal.periodCode, period?.label))
-    return ToolOutput(result.toolText("fatto: obiettivo di ${goal.subject} rimosso"))
+    val goal = find(args, ctx) ?: return ToolOutput.error("nessun obiettivo salvato per quella materia${args.str("periodo")?.let { " nel periodo «$it»" }.orEmpty()}: guarda obiettivi")
+    val period = goal.periodName(ctx.namedPeriods())
+    val result = ctx.actions.perform(AssistantAction.RemoveGoal(goal.subject, goal.periodCode, period))
+    return ToolOutput(result.toolText("fatto: obiettivo di ${goal.subject}${period?.let { " ($it)" }.orEmpty()} rimosso"))
   }
 }
 

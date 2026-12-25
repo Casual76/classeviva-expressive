@@ -93,6 +93,8 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
     val overall = GradeMath.summary(grades)
     val shown = if (subject == null) GradeMath.overallAverage(grades) else GradeMath.subjectAverage(grades)
     val period = ctx.periodName(args.str("periodo"))
+    val asked = ctx.matchPeriod(args.str("periodo"))
+    val current = ctx.currentPeriod()
     return ToolText.output {
       line("periodo", period)
       if (subject == null) {
@@ -106,8 +108,8 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
         line("per materia (media come nell'app · n. voti · ultimo):")
         grades.groupBy { it.subject }.toSortedMap().forEach { (name, list) ->
           val s = GradeMath.summary(list)
-          val goal = goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(name) }
-          line("$name: ${GradeMath.format(GradeMath.subjectAverage(list))} · ${s.counted} · ultimo ${GradeMath.format(s.last)}" + (goal?.let { " · obiettivo ${GradeMath.format(it.targetAverage)}" } ?: ""))
+          val goal = goals.textFor(name, asked, current)
+          line("$name: ${GradeMath.format(GradeMath.subjectAverage(list))} · ${s.counted} · ultimo ${GradeMath.format(s.last)}" + (goal?.let { " · obiettivo $it" } ?: ""))
         }
       } else {
         val summary = GradeMath.summary(grades)
@@ -120,7 +122,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
         line("massimo", GradeMath.format(summary.max))
         line("ultimo voto", GradeMath.format(summary.last))
         line("insufficienze", summary.insufficient)
-        goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(subject) }?.let { line("obiettivo salvato", GradeMath.format(it.targetAverage)) }
+        goals.textFor(subject, asked, current)?.let { line("obiettivo salvato", it) }
         blank()
         line("ultimi voti:")
         grades.take(6).forEach { line(it.toolLine(withSubject = false)) }
@@ -300,13 +302,14 @@ class ObiettiviTool : AiTool<AssistantToolContext> {
     if (goals.isEmpty()) return ToolOutput("nessun obiettivo salvato (si aggiunge con obiettivo_salva, se le azioni sono attive)")
     val grades = ctx.grades.observeGrades().first()
     val periods = ctx.grades.observePeriods().first()
+    val names = ctx.namedPeriods()
     return ToolText.output {
       goals.forEach { goal ->
         val ofSubject = grades.filter { Text.normalize(it.subject) == Text.normalize(goal.subject) }
         val own = goal.periodCode?.let { ofSubject.ofPeriod(it, periods) } ?: ofSubject
         val current = GradeMath.subjectAverage(own)
         val gap = current?.let { goal.targetAverage - it }
-        line("${goal.subject}${goal.periodCode?.let { " ($it)" } ?: ""}: obiettivo ${GradeMath.format(goal.targetAverage)}, media ${GradeMath.format(current)}" + (gap?.let { if (it > 1e-9) ", mancano ${GradeMath.format(it)}" else ", raggiunto" } ?: ""))
+        line("${goal.subject}${goal.periodName(names)?.let { " ($it)" } ?: ""}: obiettivo ${GradeMath.format(goal.targetAverage)}, media ${GradeMath.format(current)}" + (gap?.let { if (it > 1e-9) ", mancano ${GradeMath.format(it)}" else ", raggiunto" } ?: ""))
       }
     }
   }
