@@ -77,6 +77,7 @@ class SchoolDataToolsTest {
     val access = mockk<SchoolDataAccess>(); every { ctx.schoolData } returns access
     every { ctx.schoolYear.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2026, 2027))
     coEvery { access.read(any()) } throws SchoolDataUnavailable("filter_reached")
+    coEvery { ctx.matchPeriod(any()) } returns null
     val values = mapOf("anno" to JsonPrimitive("2026-2027"), "account" to JsonPrimitive("account"),
       "studente" to JsonPrimitive("student"), "da" to JsonPrimitive("2026-10-01"), "a" to JsonPrimitive("2026-11-01"),
       "materia" to JsonPrimitive("Math"), "periodo" to JsonPrimitive("1"), "cerca" to JsonPrimitive("algebra"),
