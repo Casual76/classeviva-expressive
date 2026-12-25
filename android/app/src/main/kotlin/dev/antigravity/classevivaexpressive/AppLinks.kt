@@ -17,6 +17,9 @@ internal data class AppLink(
   }
 }
 
+/** Non e' una pagina: apre il foglio per accedere di nuovo sopra quella che c'e' (l'avviso «Accesso da aggiornare»). */
+internal const val AccessLinkRoute = "access"
+
 internal enum class AppLinkScopeMismatch { STUDENT, SCHOOL_YEAR }
 
 /**
@@ -50,6 +53,8 @@ internal fun resolveAppLink(rawUri: String): AppLink? = runCatching {
     "/absences" -> route("absences", "absenceId")
     "/lessons" -> "lessons"
     "/settings" -> "settings"
+    // Senza ambito: con un altro anno passerebbe da «Cambia anno e apri», che cerca una pagina.
+    "/access" -> return AppLink(AccessLinkRoute)
     "/assistant" -> value("conversationId")?.let { "assistant/${encodeAppLinkArgument(it)}" } ?: "assistant"
     "/analytics" -> AnalyticsRouteName
     // La Scheda Materia ha bisogno della sua materia: `/subject/{key}` o `/subject?subjectKey=`.

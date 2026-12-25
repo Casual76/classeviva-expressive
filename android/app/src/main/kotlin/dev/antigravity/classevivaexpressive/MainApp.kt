@@ -1514,6 +1514,8 @@ private fun AuthenticatedApp(
   // Un collegamento di un altro anno dello stesso profilo: non si scarta, si tiene qui finche'
   // l'utente decide («Cambia anno e apri» o «Annulla»). Legato allo studente: cambiando account sparisce.
   var pendingYearSwitchLink by rememberSaveable(studentId) { mutableStateOf<String?>(null) }
+  val currentAuthentication by rememberUpdatedState(authentication)
+  val currentOnReauthenticate by rememberUpdatedState(onReauthenticate)
 
   LaunchedEffect(navController, incomingIntents, studentId, schoolYearId) {
     incomingIntents.collect { intent ->
@@ -1529,6 +1531,10 @@ private fun AuthenticatedApp(
       } else if (mismatch != null) {
         onIncomingIntentHandled(intent)
         onAppLinkRejected(mismatch)
+      } else if (link?.route == AccessLinkRoute) {
+        onIncomingIntentHandled(intent)
+        // Un avviso toccato quando si e' gia' rientrati apre l'app e basta.
+        if (currentAuthentication.rest != RestAuthenticationState.READY) currentOnReauthenticate()
       } else {
         val handled = navController.handleIncomingIntent(intent)
         onIncomingIntentHandled(intent)
