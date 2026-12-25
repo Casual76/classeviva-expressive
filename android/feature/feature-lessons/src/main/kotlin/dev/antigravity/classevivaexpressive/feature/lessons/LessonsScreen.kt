@@ -78,6 +78,8 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRang
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.overrideFingerprint
@@ -143,6 +145,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -222,6 +226,11 @@ class LessonsViewModel @Inject constructor(
       slotSaveState = saveState,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LessonsUiState())
+
+  /** I giorni di chiusura, gli stessi della Home. Null finche' non si sanno: prima di allora non si annuncia «ADESSO». */
+  internal val schoolCalendar: StateFlow<SchoolCalendar?> = lessonsRepository.observeSchoolCalendar()
+    .catch { emit(SchoolCalendar()) }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
   init {
     requestRefresh(force = false, showIndicator = false)
@@ -365,7 +374,9 @@ fun LessonsRoute(
   viewModel: LessonsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val schoolCalendar by viewModel.schoolCalendar.collectAsStateWithLifecycle()
   val today = rememberCurrentDate()
+  val schoolDay = remember(schoolCalendar, today) { schoolCalendar?.on(today, today) }
   var selectedTab by rememberSaveable { mutableStateOf(TAB_TIMETABLE) }
   var selectedTemplateDayKey by rememberSaveable { mutableStateOf<String?>(null) }
   var selectedHistoryDayKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -553,6 +564,7 @@ fun LessonsRoute(
         item(key = "lessons:live", contentType = LessonsContentType.LiveCard) {
           LiveLessonCard(
             blocksForToday = templateByDay[today.dayOfWeek].orEmpty(),
+            schoolDay = schoolDay,
             now = now,
           )
         }
@@ -607,7 +619,7 @@ fun LessonsRoute(
                 DayTimeline(
                   blocks = section.blocks,
                   timetable = state.timetableTemplate,
-                  isToday = section.day == today.dayOfWeek,
+                  isToday = section.day == today.dayOfWeek && schoolDay != SchoolDay.Closed,
                   now = now,
                   onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary) },
                   onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary) },
@@ -1647,25 +1659,31 @@ internal fun remainingLabel(minutesRemaining: Long): String =
  *
  * [now] e' una lambda e non un valore: il `derivedStateOf` la legge dentro il blocco derivato, e la
  * barra la legge al disegno — cosi' la card si ricompone solo quando cambia il *risultato*.
+ *
+ * L'orario tipo non sa le date: a scuola chiusa la card non c'e', e se la scuola potrebbe essere chiusa lo dice.
  */
 @Composable
-private fun LiveLessonCard(
+internal fun LiveLessonCard(
   blocksForToday: List<TemplateSlot>,
+  schoolDay: SchoolDay?,
   now: () -> LocalTime,
   modifier: Modifier = Modifier,
 ) {
+  if (schoolDay == null || schoolDay == SchoolDay.Closed) return
+  val toConfirm = schoolDay == SchoolDay.Uncertain
   val blocks = remember(blocksForToday) { blocksForToday.mergeIntoBlocks() }
   val focus by remember(blocks) { derivedStateOf { dayFocus(blocks, now()) } }
   when (val current = focus) {
     null -> Unit
-    is DayFocus.Now -> NowLessonCard(current, now, modifier)
-    is DayFocus.Next -> NextLessonCard(current, modifier)
+    is DayFocus.Now -> NowLessonCard(current, toConfirm, now, modifier)
+    is DayFocus.Next -> NextLessonCard(current, toConfirm, modifier)
   }
 }
 
 @Composable
 private fun NowLessonCard(
   focus: DayFocus.Now,
+  toConfirm: Boolean,
   now: () -> LocalTime,
   modifier: Modifier = Modifier,
 ) {
@@ -1674,7 +1692,7 @@ private fun NowLessonCard(
   FluidVividCard(colors = subjectPalette().vivid(block.primary.subject), modifier = modifier) {
     val content = LocalContentColor.current
     FocusHeader(
-      caption = "ADESSO",
+      caption = if (toConfirm) "ADESSO · da confermare" else "ADESSO",
       trailing = remainingLabel(live.minutesRemaining),
       liveDot = true,
     )
@@ -1720,13 +1738,14 @@ private fun NowLessonCard(
 @Composable
 private fun NextLessonCard(
   focus: DayFocus.Next,
+  toConfirm: Boolean,
   modifier: Modifier = Modifier,
 ) {
   val block = focus.block
   FluidVividCard(colors = subjectPalette().vivid(block.primary.subject), modifier = modifier) {
     val content = LocalContentColor.current
     FocusHeader(
-      caption = "PROSSIMA",
+      caption = if (toConfirm) "PROSSIMA · da confermare" else "PROSSIMA",
       trailing = startsInLabel(focus.minutesUntil, focus.start),
       liveDot = false,
     )

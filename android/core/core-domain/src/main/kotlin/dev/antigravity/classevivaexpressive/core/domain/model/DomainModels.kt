@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.core.domain.model
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -961,6 +962,11 @@ data class DashboardSnapshot(
   val averageNumeric: Double? = null,
   val stats: List<DashboardStat> = emptyList(),
   val todayLessons: List<Lesson> = emptyList(),
+  /** Gli id delle [todayLessons] solo previste, in un giorno in cui la scuola potrebbe essere chiusa ([SchoolDay.Uncertain]). */
+  val lessonsToConfirm: Set<String> = emptySet(),
+  /** Le chiusure note, per dire quando si torna a scuola. */
+  @Transient
+  val calendar: SchoolCalendar = SchoolCalendar(),
   val recentGrades: List<Grade> = emptyList(),
   val unseenGrades: List<Grade> = emptyList(),
   val upcomingItems: List<AgendaItem> = emptyList(),
@@ -1147,6 +1153,10 @@ interface AgendaRepository {
 interface LessonsRepository {
   fun observeLessons(): Flow<List<Lesson>>
   fun observeTimetableTemplate(): Flow<TimetableTemplate>
+
+  /** I giorni in cui l'orario tipo non vale. Un flusso piccolo: chi mostra l'orario non deve leggere il quadro della Home. */
+  fun observeSchoolCalendar(): Flow<SchoolCalendar> = flowOf(SchoolCalendar())
+
   suspend fun refreshLessons(force: Boolean = false): Result<List<Lesson>>
   suspend fun saveSlotOverride(fingerprint: String, slot: TemplateSlot)
   suspend fun deleteSlotOverride(fingerprint: String)

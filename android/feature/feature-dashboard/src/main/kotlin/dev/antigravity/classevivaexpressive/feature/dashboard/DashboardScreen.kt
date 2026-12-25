@@ -86,6 +86,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
@@ -247,6 +248,7 @@ private const val DashboardLookaheadDays = 7L
 private val ItalianLocale: Locale = Locale.forLanguageTag("it-IT")
 private val HeaderDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", ItalianLocale)
 private val DayMonthFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", ItalianLocale)
+private val WeekdayDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", ItalianLocale)
 
 /** Oltre questo i dati si dicono vecchi anche se l'ultimo aggiornamento e' andato bene. */
 internal const val StaleSyncMillis: Long = 6 * 60 * 60 * 1000L
@@ -323,11 +325,12 @@ internal data class DashboardTodo(
   val target: DashboardTarget,
 )
 
-/** "domani", "oggi", altrimenti il giorno della settimana: "lunedì". */
+/** "domani", "oggi", altrimenti il giorno della settimana: "lunedì". Da sette giorni in su con la data: "giovedì 7 gennaio". */
 internal fun dueDayWord(date: LocalDate, today: LocalDate): String = when (date.toEpochDay() - today.toEpochDay()) {
   0L -> "oggi"
   1L -> "domani"
-  else -> date.dayOfWeek.getDisplayName(TextStyle.FULL, ItalianLocale)
+  in 2L..6L -> date.dayOfWeek.getDisplayName(TextStyle.FULL, ItalianLocale)
+  else -> date.format(WeekdayDateFormatter)
 }
 
 private enum class CommunicationAction(val one: String, val many: String) {
@@ -492,14 +495,19 @@ internal fun meaningfulClock(value: String?): String? {
   return if (minutes == 0) null else minutes.clockLabel()
 }
 
-/** "Domani" o "Lunedì 14 dic": la testata della card di domani. */
-internal fun tomorrowCaption(tomorrow: TodayMoment.Tomorrow): String =
-  if (tomorrow.daysAhead == 1) {
+/** "Domani" o "Lunedì 14 dic": la testata della card di domani. Con «da confermare» se la scuola potrebbe essere chiusa. */
+internal fun tomorrowCaption(tomorrow: TodayMoment.Tomorrow): String {
+  val day = if (tomorrow.daysAhead == 1) {
     "Domani"
   } else {
     "${tomorrow.date.dayOfWeek.getDisplayName(TextStyle.FULL, ItalianLocale).replaceFirstChar { it.titlecase(ItalianLocale) }} " +
       tomorrow.date.format(DayMonthFormatter)
   }
+  return day.toConfirmLabel(tomorrow.toConfirm)
+}
+
+/** «Adesso», «Prossima», «Domani»: con «da confermare» quando l'orario tipo potrebbe non valere, come sull'orologio. */
+internal fun String.toConfirmLabel(toConfirm: Boolean): String = if (toConfirm) "$this · da confermare" else this
 
 /** "1 verifica · 2 compiti", o null quando domani non chiede niente. */
 internal fun tomorrowAgendaSummary(tomorrow: TodayMoment.Tomorrow): String? = listOfNotNull(
@@ -537,8 +545,8 @@ fun DashboardRoute(
   }
   val unreadCommunications = remember(snapshot.unreadCommunications) { snapshot.unreadCommunications.take(3) }
   val unseenGradeIds = remember(snapshot.unseenGrades) { snapshot.unseenGrades.mapTo(mutableSetOf()) { it.id } }
-  val nextDay = remember(today, state.timetable, snapshot.upcomingItems) {
-    nextSchoolDay(today, state.timetable, snapshot.upcomingItems)
+  val nextDay = remember(today, state.timetable, snapshot.upcomingItems, snapshot.calendar) {
+    nextSchoolDay(today, state.timetable, snapshot.upcomingItems, snapshot.calendar)
   }
   val todos = remember(snapshot, today, nextDay) {
     buildDashboardTodos(snapshot, today, nextDay?.date ?: today.plusDays(1))
@@ -582,7 +590,9 @@ fun DashboardRoute(
   }
   val sections = DashboardSections(
     lessons = lessons,
+    lessonsToConfirm = snapshot.lessonsToConfirm,
     timetable = state.timetable,
+    calendar = snapshot.calendar,
     upcomingAll = snapshot.upcomingItems,
     today = today,
     todos = todos,
@@ -646,7 +656,9 @@ fun DashboardRoute(
         item(key = "dashboard:lessons:header") {
           DashboardSectionHeader("Orario di oggi", actionLabel = "Orario", onAction = onNavigateLessons)
         }
-        item(key = "dashboard:lessons") { TodayTimeline(lessons = lessons, onOpen = onNavigateLessons) }
+        item(key = "dashboard:lessons") {
+          TodayTimeline(lessons = lessons, toConfirm = snapshot.lessonsToConfirm, onOpen = onNavigateLessons)
+        }
       }
       // 5. Ultimi voti.
       item(key = "dashboard:grades:header") {
@@ -709,7 +721,10 @@ fun DashboardRoute(
 /** Tutto quello che la home mostra, gia' calcolato: telefono e tablet lo dispongono diversamente. */
 private data class DashboardSections(
   val lessons: List<Lesson>,
+  /** Quelle solo previste in un giorno in cui la scuola potrebbe essere chiusa. */
+  val lessonsToConfirm: Set<String>,
   val timetable: TimetableTemplate,
+  val calendar: SchoolCalendar,
   val upcomingAll: List<AgendaItem>,
   val today: LocalDate,
   val todos: List<DashboardTodo>,
@@ -894,7 +909,7 @@ private fun KpiTile(kpi: DashboardKpi, modifier: Modifier, stacked: Boolean, onC
 @Composable
 private fun TodayHeroHost(sections: DashboardSections, onOpen: () -> Unit) {
   val nowState = rememberMinuteTicker()
-  val moment by remember(sections.lessons, sections.timetable, sections.upcomingAll, sections.today) {
+  val moment by remember(sections.lessons, sections.timetable, sections.upcomingAll, sections.today, sections.calendar) {
     derivedStateOf {
       resolveTodayMoment(
         lessons = sections.lessons,
@@ -902,10 +917,17 @@ private fun TodayHeroHost(sections: DashboardSections, onOpen: () -> Unit) {
         today = sections.today,
         template = sections.timetable,
         upcomingItems = sections.upcomingAll,
+        calendar = sections.calendar,
       )
     }
   }
-  TodayHero(lessons = sections.lessons, moment = moment, now = { nowState.value.toLocalTime() }, onOpen = onOpen)
+  TodayHero(
+    lessons = sections.lessons,
+    toConfirm = sections.lessonsToConfirm,
+    moment = moment,
+    now = { nowState.value.toLocalTime() },
+    onOpen = onOpen,
+  )
 }
 
 /**
@@ -916,13 +938,19 @@ private fun TodayHeroHost(sections: DashboardSections, onOpen: () -> Unit) {
  * da portare. Solo in vacanza torna la fascia della sezione.
  */
 @Composable
-private fun TodayHero(lessons: List<Lesson>, moment: TodayMoment, now: () -> LocalTime, onOpen: () -> Unit) {
+private fun TodayHero(
+  lessons: List<Lesson>,
+  toConfirm: Set<String>,
+  moment: TodayMoment,
+  now: () -> LocalTime,
+  onOpen: () -> Unit,
+) {
   when (moment) {
     is TodayMoment.Live -> {
       val target = liveProgress(lessons, moment, now())
       val animated by animateFloatAsState(targetValue = target, label = "live lesson progress")
       LessonMomentCard(
-        caption = "Adesso",
+        caption = "Adesso".toConfirmLabel(lessons[moment.index].id in toConfirm),
         live = true,
         lesson = lessons[moment.index],
         trailing = if (moment.minutesLeft <= 1) "finisce ora" else "ancora ${moment.minutesLeft} min",
@@ -934,7 +962,7 @@ private fun TodayHero(lessons: List<Lesson>, moment: TodayMoment, now: () -> Loc
     is TodayMoment.Next -> {
       val lesson = lessons[moment.index]
       LessonMomentCard(
-        caption = "Prossima",
+        caption = "Prossima".toConfirmLabel(lesson.id in toConfirm),
         live = false,
         lesson = lesson,
         trailing = if (moment.minutesUntil < 60) {
@@ -1109,7 +1137,7 @@ private fun TomorrowCard(tomorrow: TodayMoment.Tomorrow, onOpen: () -> Unit) {
 // ─── Orario di oggi: mini-timeline ───────────────────────────────────────────────────────────────
 
 @Composable
-private fun TodayTimeline(lessons: List<Lesson>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun TodayTimeline(lessons: List<Lesson>, toConfirm: Set<String>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
   val nowState = rememberMinuteTicker()
   val standard = remember(lessons) { lessons.standardDurationMinutes() }
   val now = nowState.value.toLocalTime()
@@ -1118,6 +1146,7 @@ private fun TodayTimeline(lessons: List<Lesson>, onOpen: () -> Unit, modifier: M
       lesson = lesson,
       presentation = remember(lesson, standard) { lesson.toDashboardPresentation(standard) },
       state = lessonTimelineState(lesson, now),
+      toConfirm = lesson.id in toConfirm,
       onClick = onOpen,
     )
   }
@@ -1133,6 +1162,7 @@ private fun TimelineLessonRow(
   lesson: Lesson,
   presentation: DashboardLessonPresentation,
   state: LessonTimelineState,
+  toConfirm: Boolean,
   onClick: () -> Unit,
 ) {
   val scheme = MaterialTheme.colorScheme
@@ -1175,8 +1205,11 @@ private fun TimelineLessonRow(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
-      val detail = listOfNotNull(presentation.subtitle.takeIf(String::isNotBlank), presentation.durationLabel)
-        .joinToString(" · ")
+      val detail = listOfNotNull(
+        "Da confermare".takeIf { toConfirm },
+        presentation.subtitle.takeIf(String::isNotBlank),
+        presentation.durationLabel,
+      ).joinToString(" · ")
       if (detail.isNotBlank()) {
         Text(
           text = detail,
@@ -1349,7 +1382,11 @@ private fun DashboardTabletPanes(
           actionLabel = "Orario",
           onAction = { onOpen(DashboardTarget.Lessons) },
         ) {
-          TodayTimeline(lessons = sections.lessons, onOpen = { onOpen(DashboardTarget.Lessons) })
+          TodayTimeline(
+            lessons = sections.lessons,
+            toConfirm = sections.lessonsToConfirm,
+            onOpen = { onOpen(DashboardTarget.Lessons) },
+          )
         }
       }
     }

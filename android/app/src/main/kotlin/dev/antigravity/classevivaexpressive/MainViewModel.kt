@@ -356,7 +356,9 @@ class MainViewModel private constructor(
             schoolClass = profile?.schoolClass?.trim().orEmpty(),
             schoolYearLabel = year?.label,
             syncStatus = dashboard.syncStatus,
-            todayLessons = dashboard.todayLessons,
+            // Le ore da confermare le rimette l'orario tipo, che sa dire «forse».
+            todayLessons = dashboard.todayLessons.filterNot { it.id in dashboard.lessonsToConfirm },
+            calendar = dashboard.calendar,
           )
         }
         val registro = combine(

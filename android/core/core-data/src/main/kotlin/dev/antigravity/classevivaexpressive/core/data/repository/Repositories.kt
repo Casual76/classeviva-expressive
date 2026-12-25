@@ -130,6 +130,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.RepositoryRefreshM
 import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolbookCourse
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearFallbackEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SeenGradeState
@@ -744,11 +746,13 @@ class SchoolDataRepository @Inject constructor(
       observeCommunications(),
       observeNotes(),
       observeDocuments(),
-    ) { communications, notes, documents ->
+      observeSchoolCalendar(),
+    ) { communications, notes, documents, calendar ->
       DashboardSchoolState(
         communications = communications,
         notes = notes,
         documents = documents,
+        calendar = calendar,
       )
     }
     return combine(
@@ -774,6 +778,10 @@ class SchoolDataRepository @Inject constructor(
             isSigned = slot.isSigned,
         )
       }
+      // Le ore solo previste non si annunciano a scuola chiusa, e sono da confermare quando non si sa. Quelle del registro restano.
+      val predicted = scheduleForToday.zip(todayLessonsList) { slot, lesson -> lesson.id.takeIf { slot.isPredicted } }.filterNotNull().toSet()
+      val schoolDay = school.calendar.on(today, today)
+      val shownLessons = if (schoolDay == SchoolDay.Closed) todayLessonsList.filterNot { it.id in predicted } else todayLessonsList
       val unseenGradeIds = academic.seenGradeStates.map { it.gradeId }.toSet()
       val recentGrades = academic.grades.sortedByDescending { it.date }
       val unseenGrades = recentGrades.filterNot { unseenGradeIds.contains(it.id) }
@@ -790,11 +798,13 @@ class SchoolDataRepository @Inject constructor(
         averageLabel = average?.let(::formatAverage) ?: "--",
         averageNumeric = average,
         stats = listOf(
-          DashboardStat("lessons", "Lezioni", todayLessonsList.size.toString(), "Lezioni visibili oggi"),
+          DashboardStat("lessons", "Lezioni", shownLessons.size.toString(), "Lezioni visibili oggi"),
           DashboardStat("grades", "Voti non visti", unseenGrades.size.toString(), "Valutazioni da aprire"),
           DashboardStat("messages", "Comunicazioni", unreadCommunications.size.toString(), "Messaggi non letti"),
         ),
-        todayLessons = todayLessonsList,
+        todayLessons = shownLessons,
+        lessonsToConfirm = if (schoolDay == SchoolDay.Uncertain) predicted else emptySet(),
+        calendar = school.calendar,
         recentGrades = recentGrades.take(6),
         // Consumers apply their own display limits and category/date preferences. Truncating
         // here loses unseen-grade counts and can hide an entire widget's enabled categories.
@@ -1173,6 +1183,24 @@ class SchoolDataRepository @Inject constructor(
       base.copy(manualOverrides = stored.manualOverrides).withOverridesApplied()
     }.flowOn(Dispatchers.Default)
   }
+
+  /** Solo i periodi e le voci dell'agenda, senza le versioni di prima ne' i compiti: la Home lo usa insieme a tutto il resto. */
+  override fun observeSchoolCalendar(): Flow<SchoolCalendar> =
+    combine(sessionStore.session.map { it?.studentId }, schoolYearStore.observeSelectedSchoolYear(), ::Pair)
+      .distinctUntilChanged()
+      .flatMapLatest { (studentId, schoolYear) ->
+        if (studentId == null) return@flatMapLatest flowOf(SchoolCalendar())
+        combine(
+          observePeriods(),
+          agendaDao.observeByYear(studentId, schoolYear.id),
+          observeCustomEvents(),
+          agendaCategoryOverrideDao.observeByYear(studentId, schoolYear.id),
+        ) { periods, rows, customEvents, overrides ->
+          SchoolCalendar.of(periods, mergedAgenda(rows.map { it.toAgendaItem() }, emptyList(), schoolYear, customEvents, overrides))
+        }
+      }
+      .distinctUntilChanged()
+      .flowOn(Dispatchers.Default)
 
   override suspend fun saveSlotOverride(fingerprint: String, slot: TemplateSlot) {
     val work = sessionStore.captureAccountWork(allowOffline = true)
@@ -1925,6 +1953,7 @@ private data class DashboardSchoolState(
   val communications: List<Communication>,
   val notes: List<Note>,
   val documents: List<DocumentItem>,
+  val calendar: SchoolCalendar,
 )
 
 internal fun buildLessonsWithFallback(

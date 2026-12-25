@@ -8,6 +8,8 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.MinuteSpan
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.fluidengine.ui.fluid.FluidVividColors
@@ -43,6 +45,8 @@ internal sealed interface TodayMoment {
     val lessonCount: Int,
     val assessments: Int,
     val homework: Int,
+    /** L'orario tipo dice lezione, ma la scuola potrebbe essere chiusa (vacanze senza date certe). */
+    val toConfirm: Boolean = false,
   ) : TodayMoment
 
   data object Over : TodayMoment
@@ -117,16 +121,17 @@ internal fun resolveTodayMoment(
   today: LocalDate,
   template: TimetableTemplate,
   upcomingItems: List<AgendaItem>,
+  calendar: SchoolCalendar = SchoolCalendar(),
 ): TodayMoment {
   val moment = todayMoment(lessons, now)
   if (moment != TodayMoment.Over && moment != TodayMoment.Empty) return moment
-  return nextSchoolDay(today, template, upcomingItems) ?: moment
+  return nextSchoolDay(today, template, upcomingItems, calendar) ?: moment
 }
 
 /**
  * Il prossimo giorno con lezioni dopo [today].
  *
- * Prima l'orario tipo: il primo giorno che ha almeno un'ora. Senza orario (primo avvio, anno appena
+ * Prima l'orario tipo: il primo giorno di scuola aperta che ha almeno un'ora. Senza orario (primo avvio, anno appena
  * cominciato) il primo giorno con una verifica o un compito in agenda, per non lasciare la home muta.
  * Oltre [maxDaysAhead] giorni non si cerca: a quella distanza non e' piu' «domani», e' un'altra
  * settimana (vacanze), e la home torna alla fascia della giornata.
@@ -135,6 +140,7 @@ internal fun nextSchoolDay(
   today: LocalDate,
   template: TimetableTemplate,
   upcomingItems: List<AgendaItem>,
+  calendar: SchoolCalendar = SchoolCalendar(),
   maxDaysAhead: Int = NextSchoolDayLookahead,
 ): TodayMoment.Tomorrow? {
   val byDay = template.slotsByDay()
@@ -144,7 +150,8 @@ internal fun nextSchoolDay(
     val items = upcomingItems.filter { it.date.take(10) == iso && !it.done }
     val assessments = items.count { it.category == AgendaCategory.ASSESSMENT }
     val homework = items.count { it.category == AgendaCategory.HOMEWORK }
-    val slots = byDay[date.dayOfWeek].orEmpty()
+    val schoolDay = calendar.on(date, today)
+    val slots = if (schoolDay == SchoolDay.Closed) emptyList() else byDay[date.dayOfWeek].orEmpty()
       .sortedBy { parseClockMinutes(it.time) ?: Int.MAX_VALUE }
     if (slots.isNotEmpty()) {
       val first = slots.first()
@@ -156,6 +163,7 @@ internal fun nextSchoolDay(
         lessonCount = slots.size,
         assessments = assessments,
         homework = homework,
+        toConfirm = schoolDay == SchoolDay.Uncertain,
       )
     }
     if (template.slots.isEmpty() && assessments + homework > 0) {

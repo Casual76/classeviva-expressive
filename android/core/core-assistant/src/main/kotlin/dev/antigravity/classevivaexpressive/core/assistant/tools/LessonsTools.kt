@@ -1,5 +1,8 @@
 package dev.antigravity.classevivaexpressive.core.assistant.tools
 
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.str
@@ -9,8 +12,31 @@ import dev.antigravity.fluidengine.ai.tools.ToolOutput
 import dev.antigravity.fluidengine.ai.tools.ToolResultDetails
 import dev.antigravity.fluidengine.ai.tools.ToolText
 import java.time.DayOfWeek
+import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
+
+/** Le ore di un giorno come le mostra l'app: a scuola chiusa solo quelle vere del registro, mai quelle previste. */
+internal class DaySchedule(val slots: List<PredictiveTimetableUseCase.TimetableSlot>, val schoolDay: SchoolDay) {
+  val whyEmpty: String
+    get() = if (schoolDay == SchoolDay.Closed) "scuola chiusa: domenica, vacanza o fuori dall'anno scolastico" else "giorno libero, o orario non ancora appreso dall'app"
+
+  val doubt: String
+    get() = if (schoolDay == SchoolDay.Uncertain && slots.any { it.isPredicted }) " (da confermare: la scuola potrebbe essere chiusa)" else ""
+
+  fun predictedNote(slot: PredictiveTimetableUseCase.TimetableSlot): String = when {
+    !slot.isPredicted -> ""
+    schoolDay == SchoolDay.Uncertain -> " · prevista, da confermare: la scuola potrebbe essere chiusa"
+    else -> " · prevista"
+  }
+}
+
+internal suspend fun AssistantToolContext.scheduleOn(date: LocalDate): DaySchedule {
+  val schoolDay = SchoolCalendar.of(grades.observePeriods().first(), agenda.observeAgenda().first()).on(date, today)
+  val template = lessons.observeTimetableTemplate().first().withOverridesApplied()
+  val slots = timetable.getScheduleForDate(date, lessons.observeLessons().first(), template)
+  return DaySchedule(slots.filter { !it.isPredicted || schoolDay != SchoolDay.Closed }, schoolDay)
+}
 
 class OrarioGiornoTool : AiTool<AssistantToolContext> {
   override val name = "orario_giorno"
@@ -20,13 +46,12 @@ class OrarioGiornoTool : AiTool<AssistantToolContext> {
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     val date = Dates.parse(args.str("data"), ctx.today) ?: ctx.today
-    val lessons = ctx.lessons.observeLessons().first()
-    val template = ctx.lessons.observeTimetableTemplate().first().withOverridesApplied()
-    val slots = ctx.timetable.getScheduleForDate(date, lessons, template)
+    val schedule = ctx.scheduleOn(date)
+    val slots = schedule.slots
     val text = ToolText.build {
       line("giorno", "${Dates.label(date)}, ${Dates.longDay(date.dayOfWeek)}")
       if (slots.isEmpty()) {
-        line("nessuna lezione in orario (giorno libero, o orario non ancora appreso dall'app)")
+        line("nessuna lezione in orario (${schedule.whyEmpty})")
         return@build
       }
       line("lezioni", slots.size)
@@ -35,7 +60,7 @@ class OrarioGiornoTool : AiTool<AssistantToolContext> {
           "${slot.time} · ${slot.subject}" +
             (slot.teacher?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
             (slot.room?.takeIf { it.isNotBlank() }?.let { " · aula $it" } ?: "") +
-            (if (slot.isPredicted) " · prevista" else "") +
+            schedule.predictedNote(slot) +
             (slot.topic?.takeIf { it.isNotBlank() }?.let { " · argomento: ${Text.clip(it, 80)}" } ?: ""),
         )
       }

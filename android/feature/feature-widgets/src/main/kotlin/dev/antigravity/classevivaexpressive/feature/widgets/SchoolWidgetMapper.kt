@@ -169,7 +169,7 @@ object SchoolWidgetMapper {
     }
     val pendingJustifications = snapshot.pendingAbsenceJustificationsCount.coerceAtLeast(0)
     val signals = buildSignals(snapshot, preferences, privacy, today, pendingJustifications)
-    val lessonLine = lessonLine(snapshot.todayLessons, today, now, privacy)
+    val lessonLine = lessonLine(snapshot.todayLessons, today, now, privacy, snapshot.lessonsToConfirm)
     val hasContent = upcoming.isNotEmpty() || signals.isNotEmpty() || lessonLine != null
 
     return SchoolWidgetModel(
@@ -273,12 +273,14 @@ object SchoolWidgetMapper {
   /**
    * «Ora: Matematica · fino 10:05» se una lezione di oggi e' in corso a [now], altrimenti
    * «Prossima: Fisica · 10:05» per la prima che deve ancora cominciare; niente a giornata finita.
+   * «Forse» per le ore in [toConfirm], come sull'orologio: la scuola potrebbe essere chiusa.
    */
   internal fun lessonLine(
     lessons: List<Lesson>,
     today: LocalDate,
     now: LocalTime,
     privacy: WidgetPrivacyMode = WidgetPrivacyMode.FULL,
+    toConfirm: Set<String> = emptySet(),
   ): WidgetLessonLine? {
     val slots = lessons
       .filter { lesson -> lesson.date.isBlank() || parseDate(lesson.date) == today }
@@ -293,10 +295,11 @@ object SchoolWidgetMapper {
     val current = slots.firstOrNull { (_, start, end) -> !now.isBefore(start) && now.isBefore(end) }
     if (current != null) {
       val (lesson, _, end) = current
+      val maybe = if (lesson.id in toConfirm) "forse " else ""
       val label = if (privacy == WidgetPrivacyMode.FULL) {
-        "Ora: ${readableSubject(lesson.subject).ifBlank { "Lezione" }}"
+        "Ora: $maybe${readableSubject(lesson.subject).ifBlank { "Lezione" }}"
       } else {
-        "Ora: lezione in corso"
+        "Ora: ${maybe}lezione in corso"
       }
       val timeLabel = "fino ${end.format(TimeFormatter)}"
       return WidgetLessonLine(
@@ -311,10 +314,12 @@ object SchoolWidgetMapper {
     }
     val next = slots.firstOrNull { (_, start, _) -> start.isAfter(now) } ?: return null
     val (lesson, start, _) = next
-    val label = if (privacy == WidgetPrivacyMode.FULL) {
-      "Prossima: ${readableSubject(lesson.subject).ifBlank { "Lezione" }}"
-    } else {
-      "Prossima lezione"
+    val maybe = lesson.id in toConfirm
+    val label = when {
+      privacy == WidgetPrivacyMode.FULL ->
+        "Prossima: ${if (maybe) "forse " else ""}${readableSubject(lesson.subject).ifBlank { "Lezione" }}"
+      maybe -> "Forse lezione"
+      else -> "Prossima lezione"
     }
     val timeLabel = start.format(TimeFormatter)
     return WidgetLessonLine(

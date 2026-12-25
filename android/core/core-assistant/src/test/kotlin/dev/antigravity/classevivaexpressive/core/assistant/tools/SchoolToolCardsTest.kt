@@ -281,6 +281,8 @@ class SchoolToolCardsTest {
     every { ctx.today } returns date
     every { ctx.lessons.observeLessons() } returns flowOf(emptyList<Lesson>())
     every { ctx.lessons.observeTimetableTemplate() } returns flowOf(TimetableTemplate())
+    every { ctx.grades.observePeriods() } returns flowOf(emptyList())
+    every { ctx.agenda.observeAgenda() } returns flowOf(emptyList())
     every { ctx.timetable.getScheduleForDate(date, any(), any()) } returns listOf(
       PredictiveTimetableUseCase.TimetableSlot(
         time = LocalTime.of(10, 5),
