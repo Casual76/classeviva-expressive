@@ -217,7 +217,7 @@ class LessonsViewModel @Inject constructor(
     slotSaveState,
   ) { (lessons, timetableTemplate), message, refreshing, action, saveState ->
     LessonsUiState(
-      lessons = lessons.sortedBy { "${it.date}-${it.time}" },
+      lessons = lessons,
       timetableTemplate = timetableTemplate,
       lastMessage = message,
       isRefreshing = refreshing,
