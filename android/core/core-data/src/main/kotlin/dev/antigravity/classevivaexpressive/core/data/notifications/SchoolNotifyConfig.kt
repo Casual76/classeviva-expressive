@@ -386,6 +386,7 @@ fun purgeStaleFluidNotifyFileBeforeInstall(
   if (!needsLogoutPurge && disabledChannels.isEmpty()) return true
   if (effectiveLoggedOut) {
     SchoolDismissedReminders.clear(appContext)
+    LiveTimetableMemory.clear(appContext)
   }
 
   var diskClean = true
@@ -1417,6 +1418,7 @@ fun clearSchoolNotificationsForLogout(context: Context, studentId: String? = nul
   synchronized(ReminderReconcileLock) {
     if (isGlobalClearStillValid(clearGen)) {
       SchoolDismissedReminders.clear(appContext)
+      LiveTimetableMemory.clear(appContext)
       if (notify != null) {
         cancelSchoolRemindersLocked(notify, SchoolReminderPrefix)
       }
