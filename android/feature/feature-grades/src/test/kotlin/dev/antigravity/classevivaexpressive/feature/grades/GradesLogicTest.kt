@@ -2,6 +2,8 @@ package dev.antigravity.classevivaexpressive.feature.grades
 
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
+import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
+import dev.antigravity.classevivaexpressive.core.domain.model.selectCurrentPeriodCode
 import org.junit.Assert.*
 import org.junit.Test
 

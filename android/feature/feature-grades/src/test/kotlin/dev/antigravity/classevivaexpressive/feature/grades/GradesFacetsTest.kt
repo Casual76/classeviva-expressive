@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.feature.grades
 
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
+import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
