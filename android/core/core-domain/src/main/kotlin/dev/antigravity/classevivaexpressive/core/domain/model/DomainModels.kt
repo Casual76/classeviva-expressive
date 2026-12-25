@@ -337,6 +337,8 @@ data class Grade(
   val teacher: String? = null,
   val color: String? = null,
   val history: List<GradeVersion> = emptyList(),
+  /** La posizione del periodo com'è arrivata dal registro. Serve a trovare [periodCode] e non si salva. */
+  @Transient val periodPosition: Int? = null,
 )
 
 @Serializable

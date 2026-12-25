@@ -28,6 +28,8 @@ import dev.antigravity.classevivaexpressive.core.database.database.Communication
 import dev.antigravity.classevivaexpressive.core.database.database.DocumentDao
 import dev.antigravity.classevivaexpressive.core.database.database.GradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
+import dev.antigravity.classevivaexpressive.core.data.repository.PeriodsSection
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.database.database.MaterialDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
@@ -1458,6 +1460,60 @@ class SchoolSyncCoordinatorTest {
       )
     }
     coVerify(exactly = 0) { changeHistoryDao.upsertAll(any()) }
+  }
+
+  @Test
+  fun gradesTakeThePeriodCodeFromThePositionAndKnownOnesStayKnown() = runTest {
+    val cache = homeworkTestCache()
+    coEvery { restClient.getPeriods() } returns listOf(
+      Period("Q1", 1, "1° PERIODO", "1° PERIODO", false, "2025-09-15", "2025-12-22"),
+      Period("Q3", 3, "2° PERIODO", "2° PERIODO", true, "2026-01-07", "2026-06-08"),
+    )
+    // Tre voti senza id quasi uguali: li distingue solo l'impronta, che col codice cambierebbe.
+    fun grade(id: String, name: String? = "1° PERIODO") = Grade(
+      id = id, subject = "Storia", valueLabel = "7", numericValue = 7.0, date = "2026-01-12", type = "Orale", period = name,
+    )
+    var register = listOf(grade("77").copy(subject = "Arte"), grade(""), grade("").copy(notes = "recupero"), grade("", name = null))
+    coEvery { restClient.getGrades() } answers { register }
+    var saved = emptyList<GradeEntity>()
+    coEvery { gradeDao.getByYearOnce(any(), any()) } answers { saved }
+    coEvery { gradeDao.replaceByYear(any(), any(), any()) } answers { saved = thirdArg() }
+    val coordinator = buildCoordinator()
+
+    // Com'e' salvato oggi: nessun codice.
+    coordinator.refreshSections(force = true, sections = setOf(GradesSection, PeriodsSection))
+    val known = saved
+    assertEquals(setOf(null), known.map { it.periodCode }.toSet())
+    assertEquals(4, known.map { it.id }.distinct().size)
+
+    register = register.map { it.copy(periodPosition = 1) }
+    repeat(2) {
+      coordinator.refreshSections(force = true, sections = setOf(GradesSection, PeriodsSection))
+      assertEquals(known.map { it.id to it.firstSeenAtMs }, saved.map { it.id to it.firstSeenAtMs })
+      assertEquals(setOf("Q1"), saved.map { it.periodCode }.toSet())
+    }
+    coVerify(exactly = 0) { changeHistoryDao.upsertAll(any()) }
+    assertFalse(cache.getValue(yearScopedCacheKey(session.studentId, "grades", currentYear)).payload.contains("periodPosition"))
+  }
+
+  /** Un codice mandato dal registro resta nell'impronta: due voti senza id che differiscono solo li' sono due, con gli id di sempre. */
+  @Test
+  fun aPeriodCodeSentByTheRegisterStillTellsTwoGradesApart() = runTest {
+    homeworkTestCache()
+    coEvery { restClient.getGrades() } returns listOf("Q1", "Q3").map { code ->
+      Grade(id = "", subject = "Storia", valueLabel = "7", numericValue = 7.0, date = "2026-01-12", type = "Orale", periodCode = code)
+    }
+    var saved = emptyList<GradeEntity>()
+    coEvery { gradeDao.getByYearOnce(any(), any()) } answers { saved }
+    coEvery { gradeDao.replaceByYear(any(), any(), any()) } answers { saved = thirdArg() }
+    val coordinator = buildCoordinator()
+
+    repeat(2) {
+      coordinator.refreshSections(force = true, sections = setOf(GradesSection))
+      assertEquals(listOf("grade-aeww7c" to "Q1", "grade-aeww7e" to "Q3"), saved.map { it.id to it.periodCode })
+      if (it == 1) assertEquals("gia' visti", listOf(1L, 1L), saved.map(GradeEntity::firstSeenAtMs))
+      saved = saved.map { row -> row.copy(firstSeenAtMs = 1L) }
+    }
   }
 
   @Test

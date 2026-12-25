@@ -1011,6 +1011,10 @@ class SchoolSyncCoordinator @Inject constructor(
       syncGlobal(operation, ProfileSection, errors) { restClient.getProfile() }
     }
 
+    // Prima dei voti, che dai periodi prendono il codice.
+    if (selectedSections.contains(PeriodsSection)) {
+      syncYearScoped(operation, PeriodsSection, selectedYear, errors) { restClient.getPeriods() }
+    }
     if (selectedSections.contains(GradesSection)) {
       if (!isPastYear) {
         syncGrades(selectedYear, errors, operation) {
@@ -1023,9 +1027,6 @@ class SchoolSyncCoordinator @Inject constructor(
         // had silently lost the grades. Leave whatever is cached alone and say why.
         unavailableForYear += GradesSection
       }
-    }
-    if (selectedSections.contains(PeriodsSection)) {
-      syncYearScoped(operation, PeriodsSection, selectedYear, errors) { restClient.getPeriods() }
     }
     if (selectedSections.contains(SubjectsSection)) {
       syncYearScoped(operation, SubjectsSection, selectedYear, errors) { restClient.getSubjects() }
@@ -1323,7 +1324,12 @@ class SchoolSyncCoordinator @Inject constructor(
         },
         fetch = fetch,
       )
+      // Nella tabella puo' esserci il codice ricavato dalla posizione. Se il registro non ne manda, un voto senza id si
+      // riconosce da quello che e' arrivato: senza codice, com'era salvato prima.
+      val codesArrive = grades.any { !it.periodCode.isNullOrBlank() }
       val existingGrades = gradeDao.getByYearOnce(session.studentId, schoolYear.id)
+        .map { if (codesArrive) it else it.copy(periodCode = null) }
+      val periods = readYearScopedValue(operation, PeriodsSection, schoolYear, emptyList<Period>())
       val existingById = existingGrades.associateBy { it.id }
       val existingByIdentity = uniqueByIdentityKeys(existingGrades) { it.gradeIdentityKeys() }
       val incomingIdentityCounts = identityKeyCounts(grades) { it.gradeIdentityKeys() }
@@ -1344,7 +1350,7 @@ class SchoolSyncCoordinator @Inject constructor(
             existingByFingerprint = existingByCoreFingerprint,
           )
         ResolvedGrade(
-          grade = grade,
+          grade = grade.withPeriodCode(periods),
           existing = existing,
           localId = existing?.id ?: grade.fallbackLocalId(incomingIdentityCounts),
         )
