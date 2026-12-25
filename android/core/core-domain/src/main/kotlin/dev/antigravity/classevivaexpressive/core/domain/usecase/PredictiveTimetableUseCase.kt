@@ -151,7 +151,17 @@ class PredictiveTimetableUseCase {
       ?: return emptyList()
     // Una riga non passa la mezzanotte, qualunque durata dichiari.
     val later = 1 until minOf(row.durationMinutes / DefaultDurationMinutes, 24 - row.time.hour)
-    return (listOf(first) + later.mapNotNull { ofSubjectAt(subject, row.time.plusMinutes(it * 60L)) }).distinct()
+    val covered = mutableListOf(first)
+    for (index in later) {
+      val next = ofSubjectAt(subject, row.time.plusMinutes(index * 60L)) ?: break
+      val previous = covered.last().slot
+      // Un buco non allunga la firma. Una previsione più lunga potrebbe continuare dopo il blocco.
+      if (next.slot.time <= previous.time || next.slot.time.minutesFrom(previous.endTime ?: break) > MergeToleranceMinutes ||
+        next.slot.durationMinutes > DefaultDurationMinutes) break
+      if (!first.corrected && !next.corrected && row.endTime != null && next.slot.endTime?.isAfter(row.endTime) == true) break
+      covered += next
+    }
+    return covered
   }
 
   /** L'educazione civica un docente la firma nella sua ora: vale come la sua materia, come quando si ricava l'orario. */

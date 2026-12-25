@@ -353,6 +353,21 @@ class PredictiveTimetableUseCaseTest {
     assertEquals(listOf("08:00 Latino", "09:00 Latino*", "10:00 Greco"), shownOn(twoOfLatin, endless))
   }
 
+  @Test
+  fun aTwoHourRowDoesNotCoverASeparateLessonOrTheRestOfALongerBlock() {
+    val row = signed("08:00", "Arte").copy(durationMinutes = 120, isSigned = true)
+    val first = slot("08:00", "Arte")
+    val next = slot("09:00", "Arte")
+    val later = next.copy(time = "12:00", endTime = "13:00")
+    val moved = TimetableTemplate(slots = listOf(first, next), manualOverrides = mapOf("1:09:00" to later)).withOverridesApplied()
+    val block = TimetableTemplate(slots = listOf(first, next.copy(endTime = "11:00", durationMinutes = 120)))
+    for (template in listOf(moved, block)) {
+      val shown = useCase.getScheduleForDate(monday, listOf(row), template)
+      assertEquals(LocalTime.of(10, 0), shown.single { !it.isPredicted }.endTime)
+      assertEquals(template.slots.last().time, shown.single { it.isPredicted }.time.toString())
+    }
+  }
+
   // --- Helpers ----------------------------------------------------------
 
   private val monday = LocalDate.of(2026, 10, 12)
