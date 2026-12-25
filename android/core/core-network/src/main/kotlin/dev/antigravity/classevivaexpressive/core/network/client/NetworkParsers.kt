@@ -341,7 +341,8 @@ internal fun normalizeHomework(data: JsonElement): Homework {
       normalizeHomeworkLinks(obj["teacherLinks"]),
     teacher = sanitizeRegisterText(obj.string("teacherName", "authorName", "docente")),
     assignedDate = normalizeDateOrNull(obj.string("assignmentDate", "assignedDate")),
-    done = obj.bool("homeworkDone", "done") ?: false,
+    // Il registro tiene separati «svolto» e «segnato come fatto» dallo studente: qui basta uno dei due.
+    done = obj.bool("homeworkDone", "done") == true || obj.bool("homeworkMarkedDone") == true,
   )
 }
 
