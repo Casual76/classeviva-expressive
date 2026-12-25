@@ -25,6 +25,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionT
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerSign
 import dev.antigravity.classevivaexpressive.core.domain.model.mergeServerJoin
+import dev.antigravity.classevivaexpressive.core.domain.model.readableGradeLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
@@ -209,7 +210,10 @@ internal fun normalizeGrade(data: JsonElement): Grade {
     id = obj.string("id", "evtId", "gradeId").orEmpty(),
     subject = sanitizeRegisterText(obj.string("subjectDesc", "subject"))
       ?: sanitizeRegisterText(obj["materia"].obj().string("desc")).orEmpty(),
-    valueLabel = numeric?.let(::trimZero) ?: obj.string("displayValue", "grade", "value", "voto").orEmpty(),
+    // Il voto come l'ha scritto il docente («8-»); il decimale serve ai conti, e da etichetta se manca quello.
+    valueLabel = readableGradeLabel(
+      obj.string("displayValue") ?: numeric?.let(::trimZero) ?: obj.string("grade", "value", "voto").orEmpty(),
+    ),
     numericValue = numeric,
     description = sanitizeRegisterText(obj.string("descrVoto", "description")),
     date = normalizeDate(obj.string("evtDate", "dataRegistrazione", "date")),

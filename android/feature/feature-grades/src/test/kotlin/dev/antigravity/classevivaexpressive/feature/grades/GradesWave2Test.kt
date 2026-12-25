@@ -94,6 +94,12 @@ class GradesWave2Test {
   }
 
   @Test
+  fun subjectRows_showTheLastGradeAsTheTeacherWroteIt() {
+    val grades = listOf(grade("1", 5.0, date = "2026-02-10"), grade("2", 7.75, date = "2026-03-10").copy(valueLabel = "8-"))
+    assertEquals("2 voti · ultimo 8-", buildSubjectRows(grades, emptyList(), null).single().detail)
+  }
+
+  @Test
   fun subjectRows_periodGoalWinsOverTheGeneralOne() {
     val goals = listOf(
       SubjectGoal(studentId = "s1", subject = "Matematica", periodCode = null, targetAverage = 6.0),
@@ -263,6 +269,19 @@ class GradesWave2Test {
     val points = gradeTrendPoints(grades, limit = 15)
     assertEquals(15, points.size)
     assertEquals(LocalDate.of(2026, 10, 20), points.last().date)
+  }
+
+  @Test
+  fun trendPoints_carryTheGradeAsTheTeacherWroteIt() {
+    val points = gradeTrendPoints(
+      listOf(
+        grade("1", 6.0, date = "2026-10-12"),
+        grade("2", 7.5, date = "2026-10-12").copy(valueLabel = "7½"),
+        grade("3", 7.75, date = "2026-10-20").copy(valueLabel = "8-"),
+      ),
+    )
+    // Due voti nello stesso giorno: resta la loro media.
+    assertEquals(listOf("6,75", "8-"), points.map { it.label })
   }
 
   @Test

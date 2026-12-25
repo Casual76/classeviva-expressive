@@ -2244,7 +2244,7 @@ class SchoolSyncCoordinator @Inject constructor(
       "grade:core",
       identityPart(date),
       identityPart(subject),
-      identityPart(valueLabel),
+      coreValueLabel(numericValue, valueLabel),
       numericValue?.toString().orEmpty(),
       identityPart(description),
       identityPart(type),
@@ -2260,7 +2260,7 @@ class SchoolSyncCoordinator @Inject constructor(
       "grade:core",
       identityPart(date),
       identityPart(subject),
-      identityPart(valueLabel),
+      coreValueLabel(numericValue, valueLabel),
       numericValue?.toString().orEmpty(),
       identityPart(description),
       identityPart(type),
@@ -2269,6 +2269,16 @@ class SchoolSyncCoordinator @Inject constructor(
       identityPart(period),
       identityPart(periodCode),
     ).joinToString("|")
+  }
+
+  /**
+   * Con un numero nell'impronta va il decimale, com'era l'etichetta salvata fino alla 8.0.0-beta.1:
+   * «7.75» e «8-» sono lo stesso voto, e l'id di un voto che il registro manda senza non cambia.
+   */
+  private fun coreValueLabel(numericValue: Double?, valueLabel: String): String = when {
+    numericValue == null -> identityPart(valueLabel)
+    numericValue % 1.0 == 0.0 -> numericValue.toInt().toString()
+    else -> numericValue.toString()
   }
 
   private fun AgendaItem.agendaCoreFingerprint(): String {

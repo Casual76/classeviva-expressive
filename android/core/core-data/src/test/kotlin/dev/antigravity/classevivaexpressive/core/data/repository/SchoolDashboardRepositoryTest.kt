@@ -240,6 +240,20 @@ class SchoolDashboardRepositoryTest {
   }
 
   @Test
+  fun decimalsSavedByAnOlderVersionAreShownWithTheComma() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(grade("g1").copy(valueLabel = "7.75", numericValue = 7.75)))
+    every { history.observeByYearAndKind(any(), any(), any()) } returns flowOf(listOf(
+      ChangeHistoryEntity(
+        id = "h1", studentId = "student-1", schoolYearId = currentYear.id, itemKind = "grade", itemId = "g1", recordedAtEpochMillis = 5L,
+        payload = """{"recordedAtEpochMillis":5,"subject":"Matematica","valueLabel":"6.5","numericValue":6.5,"date":"${LocalDate.now()}","type":"Scritto"}""",
+      ),
+    ))
+    val shown = repository().observeGrades().first().single()
+    assertEquals("7,75", shown.valueLabel)
+    assertEquals(listOf("6,5"), shown.history.map { it.valueLabel })
+  }
+
+  @Test
   fun snapshotKeepsLaterCategoriesAfterEightEarlierHomeworkItems() = runTest {
     val today = LocalDate.now()
     val items = (1..8).map { agendaItem("homework-$it", AgendaCategory.HOMEWORK, today) } +

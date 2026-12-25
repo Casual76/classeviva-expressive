@@ -1357,6 +1357,32 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun refreshAll_gradesWithoutRemoteIdKeepTheirIdWhenTheLabelBecomesTheTeachersOne() = runTest {
+    stubLog()
+    // Due voti dello stesso giorno, salvati dalla 7.17.1 col decimale come etichetta.
+    coEvery { gradeDao.getByYearOnce(session.studentId, currentYear.id) } returns listOf(
+      gradeEntity(id = "local-a", subject = "Matematica", valueLabel = "7.75", numericValue = 7.75, date = "2026-03-20", type = "Scritto"),
+      gradeEntity(id = "local-b", subject = "Matematica", valueLabel = "8.5", numericValue = 8.5, date = "2026-03-20", type = "Scritto"),
+    )
+    coEvery { agendaDao.getByYearOnce(session.studentId, currentYear.id) } returns emptyList()
+    stubFullRefresh(
+      grades = listOf(
+        Grade(id = "", subject = "Matematica", valueLabel = "8-", numericValue = 7.75, date = "2026-03-20", type = "Scritto"),
+        Grade(id = "", subject = "Matematica", valueLabel = "8½", numericValue = 8.5, date = "2026-03-20", type = "Scritto"),
+      ),
+    )
+
+    buildCoordinator().refreshAll(force = true)
+
+    coVerify {
+      gradeDao.replaceByYear(any(), any(),
+        match { entities -> entities.map { it.id to it.valueLabel } == listOf("local-a" to "8-", "local-b" to "8½") },
+      )
+    }
+    coVerify(exactly = 0) { changeHistoryDao.upsertAll(any()) }
+  }
+
+  @Test
   fun refreshSections_schoolYearNotStartedFallsBackOnceAndNeverWalksTheArchive() = runTest {
     stubLog()
     val requested = SchoolYearRef(2026, 2027)
