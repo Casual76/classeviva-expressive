@@ -420,8 +420,10 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
  */
 private fun absenceHours(obj: JsonObject, type: AbsenceType, evtCode: String): Int? {
   if (type == AbsenceType.ABSENCE) {
-    return obj["hoursAbsence"].array().distinctBy { it.obj().int("hPos") ?: it }.size.takeIf { it > 0 }
-      ?: obj.int("hoursAbsence", "ore", "hours", "hour")
+    // Un elemento vuoto o zero non dice un'ora: senza ore vale tutto il giorno, non una sola.
+    val lost = obj["hoursAbsence"].array().mapNotNull { it.obj().int("hPos") ?: (it as? JsonPrimitive)?.intOrNull }.filter { it > 0 }
+    return lost.distinct().size.takeIf { it > 0 }
+      ?: obj.int("hoursAbsence", "ore", "hours", "hour")?.takeIf { it > 0 }
   }
   val lessonHour = obj.int("evtHPos", "ore", "hours", "hour")?.takeIf { it > 0 }
   return if (evtCode == "ABR1") lessonHour?.takeIf { it > 1 } ?: 0 else lessonHour

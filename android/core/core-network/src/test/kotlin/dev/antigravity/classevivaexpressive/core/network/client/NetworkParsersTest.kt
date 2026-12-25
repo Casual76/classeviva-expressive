@@ -570,6 +570,9 @@ class NetworkParsersTest {
     assertEquals(1, absence(""""hoursAbsence": [{"hPos": 2, "subject": "ARTE"}, {"hPos": 2, "subject": "STORIA"}]""").hours)
     // Un elenco vuoto e' un'assenza di tutto il giorno: le ore le dice l'orario tipico.
     assertNull(absence(""""evtHPos": null, "hoursAbsence": []""").hours)
+    // Un elemento senza ora non vale un'ora: resta un'assenza di tutto il giorno.
+    for (empty in listOf("[null]", """[{"hPos": null}]""", "[0]")) assertNull(empty, absence(""""hoursAbsence": $empty""").hours)
+    assertEquals(2, absence(""""hoursAbsence": [2, 3, 3]""").hours)
     // Il posto dell'ora nella giornata non e' un numero di ore perse.
     assertNull(absence(""""evtHPos": 3, "hoursAbsence": []""").hours)
     // La forma a numero resta letta.
