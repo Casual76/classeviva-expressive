@@ -1,5 +1,8 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
+import dev.antigravity.classevivaexpressive.core.database.database.AgendaItemEntity
+import dev.antigravity.classevivaexpressive.core.domain.change.ChangeField
+import dev.antigravity.classevivaexpressive.core.domain.change.changeTimeline
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
@@ -29,6 +32,39 @@ class RepositoryHelpersTest {
     assertEquals("Chimica", lessons.first().subject)
     assertEquals("09:00", lessons.first().time)
     assertEquals("Acidi e basi", lessons.first().topic)
+  }
+
+  /** La notifica dal vivo e l'orario tipo partono dalle voci come arrivano dal registro, non da quelle dell'Agenda. */
+  @Test
+  fun buildLessonsWithFallback_leavesOutNoticesAndNothingElse() {
+    fun saved(title: String, date: String, teacher: String? = null, category: AgendaCategory = AgendaCategory.LESSON) = AgendaItem(
+      id = "$date $title", title = title, subtitle = "", date = date, time = "00:00", teacher = teacher, category = category,
+    )
+    for (category in listOf(AgendaCategory.LESSON, AgendaCategory.EVENT)) {
+      val agenda = listOf(
+        saved("Sospensione delle lezioni", "2026-11-03", "Segreteria", category),
+        saved("Ripresa delle lezioni", "2026-11-04", "Segreteria", category),
+        saved("Lezione di chimica", "2026-11-04"), saved("Lezione di fisica", "2026-11-04"),
+        saved("Lezioni sullo sciopero generale", "2026-11-05", "Rossi"),
+        saved("Festa d'istituto", "2026-11-06", "Segreteria", AgendaCategory.EVENT),
+      )
+      assertEquals(
+        listOf("Lezione di chimica", "Lezione di fisica", "Lezioni sullo sciopero generale"),
+        buildLessonsWithFallback(emptyList(), agenda).map { it.subject },
+      )
+    }
+  }
+
+  @Test
+  fun aNoticeReadAsAnEventDoesNotLookChanged() {
+    val row = AgendaItemEntity(
+      id = "n", studentId = "s", schoolYearId = "2026-2027", title = "Sospensione delle lezioni il 3 e il 4", subtitle = "",
+      date = "2026-11-03", time = "00:00", detail = null, subject = null, category = AgendaCategory.LESSON.name, sharePayload = null,
+    )
+    val before = row.copy(title = "Sospensione delle lezioni il 3").toAgendaItemVersion(1L)
+    val item = row.toAgendaItem(history = listOf(before))
+    assertEquals(AgendaCategory.EVENT, item.category)
+    assertEquals(listOf(ChangeField.TITLE), item.changeTimeline().flatMap { it.changes }.map { it.field })
   }
 
   @Test

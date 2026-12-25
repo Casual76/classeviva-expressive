@@ -171,6 +171,99 @@ class SchoolCalendarTest {
     assertEquals(maybe.associateWith { SchoolDay.Uncertain }, maybe.associateWith(::dayOf))
   }
 
+  /** Lo stesso titolo secco scritto in un altro modo chiude; appena dice qualcosa in piu' e' un forse. */
+  @Test
+  fun otherWaysToWriteTheSamePlainTitle() {
+    fun dayOf(title: String) = SchoolCalendar.of(emptyList(), listOf(event("2027-03-08", title))).on(LocalDate.of(2027, 3, 8), today)
+    val plain = listOf(
+      "SOSPENSIONE DELLE ATTIVITA' DIDATTICHE", "Sospensione attivita didattiche", "Sospensione dell'attività didattica",
+      "Sospensione dell’attività didattica.", "Lezioni sospese", "Le lezioni sono sospese", "Attività didattiche sospese",
+    )
+    val maybe = listOf(
+      "Lezioni sospese dalle ore 11", "Lezioni sospese per allerta meteo", "Lezioni sospese per le classi quinte",
+      "Sospensione dell'attività didattica di laboratorio", "Domani lezioni sospese", "Fine sospensione delle lezioni",
+      "Sospensione delle lezioni 3A", "Sospensione delle lezioni pomeridiane",
+    )
+    assertEquals(plain.associateWith { SchoolDay.Closed }, plain.associateWith(::dayOf))
+    assertEquals(maybe.associateWith { SchoolDay.Uncertain }, maybe.associateWith(::dayOf))
+  }
+
+  /** Nella copia salvata l'avviso e' ancora fra le lezioni: chi legge quella vede chiuso lo stesso giorno. Una lezione vera non chiude. */
+  @Test
+  fun aNoticeStillSavedAsALessonCloses() {
+    fun dayOf(title: String) =
+      SchoolCalendar.of(emptyList(), listOf(event("2027-03-08", title, AgendaCategory.LESSON))).on(LocalDate.of(2027, 3, 8), today)
+    assertEquals(SchoolDay.Closed, dayOf("Sospensione delle lezioni"))
+    assertEquals(SchoolDay.Uncertain, dayOf("Sospensione delle lezioni per allerta meteo"))
+    assertEquals(SchoolDay.Regular, dayOf("Storia: la sospensione delle lezioni nel 1943"))
+    assertEquals(SchoolDay.Regular, dayOf("Lezione: le festività romane"))
+  }
+
+  /** Un titolo che parla di rientro non chiude il giorno in cui si torna, qualunque altra parola contenga. */
+  @Test
+  fun noTitleAboutTheReturnClosesASchoolDay() {
+    val returns = listOf(
+      "Ripresa delle lezioni", "Ripresa lezioni dopo le vacanze di Natale", "Inizio delle lezioni", "Rientro dalle vacanze di Natale",
+      "Inizio delle lezioni dopo le vacanze di Natale", "Riprendono le lezioni dopo la sospensione delle attività didattiche",
+      "Le lezioni riprendono dopo le vacanze di Natale", "Le lezioni riprendono dopo la sospensione delle lezioni",
+      "Fine sospensione delle lezioni", "Termine della sospensione delle lezioni", "Fine vacanze di Natale", "Rientro a scuola: scuola chiusa finita",
+      "Scuola chiusa fino a ieri, inizio lezioni", "Sospensione delle lezioni terminata",
+    )
+    val others = listOf(emptyList(), listOf(event("2026-12-23", "Vacanze di Natale")), listOf(event("2026-12-22", "Lezioni sospese per le vacanze di Natale")))
+    for (title in returns) for (before in others) {
+      val calendar = SchoolCalendar.of(emptyList(), before + event("2027-01-07", title))
+      val shown = days(calendar, "2027-01-07", "2027-01-08", "2027-01-11")
+      assertEquals("$title, $shown", emptySet<String>(), shown.filterValues { it == SchoolDay.Closed }.keys)
+    }
+  }
+
+  /** Un avviso sulle lezioni di un giorno non è il rientro: Natale resta chiuso o da confermare, e gennaio resta com'è. */
+  @Test
+  fun aNoticeAboutOneDayDoesNotMoveTheHolidays() {
+    val holidays = arrayOf("2026-12-24", "2027-01-04")
+    val before = listOf(
+      event("2026-12-21", "Sospensione delle lezioni dal 21/12 al 22/12"), event("2026-12-22", "Assemblea, ripresa delle lezioni alle 11"),
+      event("2026-12-22", "Dopo l'assemblea ripresa delle lezioni"),
+    )
+    for (notice in before) {
+      val calendar = SchoolCalendar.of(emptyList(), listOf(event("2026-12-21", "Vacanze di Natale da mercoledì"), notice))
+      assertEquals(notice.title, all(SchoolDay.Uncertain, *holidays), days(calendar, *holidays))
+    }
+    val snow = SchoolCalendar.of(emptyList(), listOf(before.first()))
+    assertEquals(all(SchoolDay.Uncertain, *holidays), days(snow, *holidays))
+    val dates = SchoolCalendar.of(emptyList(), listOf(event("2026-12-21", "Vacanze di Natale dal 23/12 al 06/01"), before[1]))
+    assertEquals(all(SchoolDay.Closed, *holidays), days(dates, *holidays))
+    val late = SchoolCalendar.of(emptyList(), listOf(event("2026-12-23", "Vacanze di Natale"), event("2027-01-20", "Assemblea, inizio lezioni ore 10")))
+    val january = arrayOf("2027-01-07", "2027-01-08", "2027-01-19", "2027-01-20")
+    assertEquals(all(SchoolDay.Regular, *january), days(late, *january))
+  }
+
+  @Test
+  fun aNoticeAboutTheLessonsIsNotALesson() {
+    val notices = listOf(
+      "Sospensione delle lezioni", "SOSPENSIONE LEZIONI", "Sospensione delle lezioni per allerta meteo", "Lezioni sospese per neve",
+      "Le lezioni sono sospese", "Domani sospensione delle lezioni", "Ripresa delle lezioni", "Ripresa lezioni il 7 gennaio",
+      "Ripresa delle lezioni giovedì 7 gennaio", "Inizio delle lezioni anno scolastico 2026/2027", "Inizio delle lezioni dopo le vacanze di Natale", "Inizio lezioni ore 10", "Termine lezioni alle 11", "Fine delle lezioni",
+      "Le lezioni riprendono il 7 gennaio", "Lunedì riprendono le lezioni", "Sospensione delle attività didattiche: le lezioni riprendono lunedì",
+    )
+    // Lezioni vere che parlano di sospensioni, scioperi e vacanze; o frasi in cui non si sa.
+    val lessons = listOf(
+      "Lezione di chimica", "Lezione sulla sospensione delle lezioni nel 1943", "Videolezione: la fine delle lezioni",
+      "Storia: la sospensione delle lezioni nel 1943", "Ed. civica: lo sciopero e la sospensione delle lezioni",
+      "Lezione sullo sciopero del 1904", "Lezioni sullo sciopero generale", "Lezioni sulla sospensione delle attività didattiche",
+      "Lezione: le festività romane", "Lezioni prima delle vacanze di Natale", "Ripresa delle lezioni precedenti", "Ripresa delle lezioni perse", "Fine delle lezioni di Gramsci",
+      "Inizio lezioni di chitarra", "Recupero lezioni sospese", "Recupero della sospensione delle lezioni", "Assemblea, lezioni fino alle 10",
+      // Senza la parola «lezioni» e' gia' salvata come evento.
+      "Sospensione delle attività didattiche",
+    )
+    assertEquals(notices, (notices + lessons).filter { SchoolCalendar.isNotice(it, subject = null) })
+    // Con una materia e' l'argomento di una lezione, a meno che il titolo non dica solo la chiusura.
+    assertEquals(
+      listOf("Sospensione delle lezioni", "SOSPENSIONE LEZIONI", "Le lezioni sono sospese"),
+      notices.filter { SchoolCalendar.isNotice(it, subject = "Storia") },
+    )
+  }
+
   @Test
   fun anotherSchoolYearIsClosed() {
     assertEquals(all(SchoolDay.Closed, "2026-05-14", "2027-09-20"), days(SchoolCalendar(), "2026-05-14", "2027-09-20"))

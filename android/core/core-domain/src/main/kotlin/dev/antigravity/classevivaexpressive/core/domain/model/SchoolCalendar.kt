@@ -44,7 +44,7 @@ data class SchoolCalendar(
 
     // «Rientro dalle vacanze» è un rientro anche se contiene la parola «vacanze».
     val (returns, events) = notices.partition { ReturnToSchool.containsMatchIn(it.title) }
-    val returnDates = returns.mapNotNull { it.date.toLocalDateOrNull() }.sorted()
+    val returnDates = returns.filterNot { LaterStart.containsMatchIn(it.title) }.mapNotNull { it.date.toLocalDateOrNull() }.sorted()
     val christmas = (day.monthValue == 12 && day.dayOfMonth >= 23) || (day.monthValue == 1 && day.dayOfMonth <= 6)
     var christmasEnded = false
     var unconfirmedBreak = false
@@ -74,7 +74,8 @@ data class SchoolCalendar(
           }
           unconfirmedBreak = true
         }
-        if (start.monthValue == 12 && start.dayOfMonth >= 20) christmasEnded = true
+        // Chi torna prima di gennaio torna da una sospensione, non dalle vacanze di Natale.
+        if (start.monthValue == 12 && start.dayOfMonth >= 20 && resume.monthValue != 12) christmasEnded = true
       } else if (day <= start.plusDays(14)) {
         unconfirmedBreak = true
       }
@@ -86,18 +87,40 @@ data class SchoolCalendar(
     fun of(periods: List<Period>, agenda: List<AgendaItem>): SchoolCalendar = SchoolCalendar(
       periods = periods,
       notices = agenda.filter {
-        it.category == AgendaCategory.EVENT && (ReturnToSchool.containsMatchIn(it.title) || announcesClosure(it.title))
+        // Chi legge la copia salvata trova «Sospensione delle lezioni» ancora fra le lezioni.
+        (it.category == AgendaCategory.EVENT || (it.category == AgendaCategory.LESSON && isNotice(it.title, it.subject))) &&
+          (ReturnToSchool.containsMatchIn(it.title) || announcesClosure(it.title))
       },
     )
 
-    private val ReturnToSchool = Regex("""\b(ripresa|rientro|riprendono\s+le\s+lezioni|inizio\s+(delle\s+)?lezioni)\b""", RegexOption.IGNORE_CASE)
-    private val FixedHolidays = setOf("01-01", "01-06", "04-25", "05-01", "06-02", "11-01", "12-08", "12-25", "12-26")
-    private val Closure = Regex(
-      "vacanze|sospensione (delle )?(lezioni|attività didattiche)|scuola chiusa|festività", RegexOption.IGNORE_CASE,
+    /**
+     * «Sospensione delle lezioni», «Ripresa delle lezioni»: per la parola «lezioni» l'app li salva come lezioni, ma sono
+     * avvisi. Nel dubbio resta una lezione: se ha una materia, anche solo nel titolo («Storia: …»), o se il titolo parla
+     * di una lezione o di un recupero.
+     */
+    fun isNotice(title: String, subject: String?): Boolean =
+      title.contains("lezioni", ignoreCase = true) && LessonsNotice.containsMatchIn(title) &&
+        (PlainClosure.matches(title.trim()) || (subject.isNullOrBlank() &&
+          SubjectKeys.familyIn(title.substringBefore(':', "")) == null && !RealLesson.containsMatchIn(title)))
+
+    private const val Teaching = """(lezioni|attivit(à|a['’]?)\s+didattic(he|a))"""
+    private const val Suspension = """(sospensione\s+(delle\s+|dell['’]\s?)?$Teaching|$Teaching\s+(sono\s+)?sospes[ea])"""
+    private val LessonsNotice = Regex(
+      """$Suspension|\ble\s+lezioni\s+riprendono\b|\briprendono\s+le\s+lezioni\b|""" +
+        """\b(ripresa|inizio|termine|fine)\s+(delle\s+)?lezioni\s*""" +
+        """($|[.,:;!()\d–-]|(il|dal|dalle|alle|ore|dopo|per|anno|(lune|marte|mercole|giove|vener)d[iì]|sabato)(?!\p{L}))""",
+      RegexOption.IGNORE_CASE,
     )
+    private val RealLesson = Regex("""\b(video)?lezione\b|^\W*lezioni\s+(su|di)|\brecuper""", RegexOption.IGNORE_CASE)
+
+    private val ReturnToSchool = Regex("""\b(ripresa|rientro|riprendono\s+le\s+lezioni|inizio\s+(delle\s+)?lezioni)\b""", RegexOption.IGNORE_CASE)
+    // «Assemblea, inizio lezioni alle 10»: quel giorno si entra tardi, non si torna dalle vacanze.
+    private val LaterStart = Regex("""\blezioni\b.*\b(alle|ore)\s+\d""", RegexOption.IGNORE_CASE)
+    private val FixedHolidays = setOf("01-01", "01-06", "04-25", "05-01", "06-02", "11-01", "12-08", "12-25", "12-26")
+    private val Closure = Regex("vacanze|$Suspension|scuola chiusa|festività", RegexOption.IGNORE_CASE)
 
     private val PlainClosure = Regex(
-      """(sospensione (delle )?(lezioni|attività didattiche)|scuola chiusa|vacanze (di (natale|pasqua|carnevale)|natalizie|pasquali))[.!]?""",
+      """((le\s+)?$Suspension|scuola chiusa|vacanze (di (natale|pasqua|carnevale)|natalizie|pasquali))[.!]?""",
       RegexOption.IGNORE_CASE,
     )
 
