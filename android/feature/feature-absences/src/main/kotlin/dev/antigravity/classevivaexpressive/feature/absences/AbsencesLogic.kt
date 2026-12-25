@@ -308,10 +308,17 @@ internal fun budgetHeadline(budget: AttendanceBudgetSnapshot): String =
   "${budget.estimatedHoursMissed.roundToInt()} / ${budget.estimatedAnnualHoursLimit.roundToInt()} ore"
 
 internal fun budgetStatusLabel(budget: AttendanceBudgetSnapshot): String = when {
-  budget.isCritical -> "Oltre il limite"
+  budget.isCritical -> "Oltre il 25% stimato"
   budget.isWarning -> "Da tenere d'occhio"
   else -> "Nella norma"
 }
+
+/**
+ * La stima usa l'orario tipico e un numero fisso di settimane, e non sa delle deroghe: da quando si avvicina alla soglia
+ * lo si dice, perche' un «oltre» non sembri una bocciatura decisa.
+ */
+internal fun budgetNote(budget: AttendanceBudgetSnapshot): String? =
+  "Il conto ufficiale è della scuola, che può concedere deroghe.".takeIf { budget.isWarning || budget.isCritical }
 
 internal fun budgetTone(budget: AttendanceBudgetSnapshot): FluidTone = when {
   budget.isCritical -> FluidTone.Danger

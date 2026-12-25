@@ -357,6 +357,14 @@ private fun AttendanceBudgetCard(budget: AttendanceBudgetSnapshot) {
         FluidStatusBadge(label = budgetStatusLabel(budget), tone = budgetTone(budget))
         budget.weekdayHotspot?.let { FluidStatusBadge(label = weekdayHotspotLabel(it), tone = FluidTone.Neutral) }
       }
+      budgetNote(budget)?.let { note ->
+        Text(
+          text = note,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+        )
+      }
     }
   }
 }

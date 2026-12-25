@@ -375,7 +375,9 @@ class AbsencesLogicTest {
     val over = budget(260.0, 0.26f, warning = true, critical = true)
     assertEquals("Nella norma" to FluidTone.Success, budgetStatusLabel(ok) to budgetTone(ok))
     assertEquals("Da tenere d'occhio" to FluidTone.Warning, budgetStatusLabel(watch) to budgetTone(watch))
-    assertEquals("Oltre il limite" to FluidTone.Danger, budgetStatusLabel(over) to budgetTone(over))
+    assertEquals("Oltre il 25% stimato" to FluidTone.Danger, budgetStatusLabel(over) to budgetTone(over))
+    val note = "Il conto ufficiale è della scuola, che può concedere deroghe."
+    assertEquals(listOf(null, note, note), listOf(ok, watch, over).map(::budgetNote))
     assertEquals(148.5f, budgetWarningHours(ok), 0.01f)
   }
 
