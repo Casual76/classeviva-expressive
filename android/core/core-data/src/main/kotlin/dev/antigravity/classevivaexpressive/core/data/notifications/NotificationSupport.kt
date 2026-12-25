@@ -256,35 +256,14 @@ class SyncNotificationDispatcher @Inject constructor(
   ) {
     if (Build.VERSION.SDK_INT < 36) return
 
-    val lessons = buildLessonsWithFallback(
-      lessons = decodeList<Lesson>(current.lessons),
-      agenda = decodeList<AgendaItem>(current.agenda),
-    )
-    val today = LocalDate.now()
-    val todayLessons = lessons
-      .filter { it.date == today.toString() }
-      .filterNot { it.subject.isBlank() && it.teacher.isNullOrBlank() }
-      .sortedBy { it.time }
-
-    if (todayLessons.isEmpty() || todayLessons.none { !it.teacher.isNullOrBlank() }) {
-      NotificationManagerCompat.from(context).cancel(LiveTimetableNotificationId)
-      return
-    }
-
-    val snapshot = LiveTimetableSnapshot.from(today, LocalTime.now(), todayLessons)
-    if (snapshot == null) {
-      NotificationManagerCompat.from(context).cancel(LiveTimetableNotificationId)
-      return
-    }
-
-    notifyCompat(
+    publishLiveTimetable(
       context = context,
-      notificationId = LiveTimetableNotificationId,
-      notification = buildLiveTimetableNotification(
-        context = context,
-        snapshot = snapshot,
-        launchIntent = launchPendingIntent(context, NotificationDestination.Lessons, current.scope),
+      lessons = buildLessonsWithFallback(
+        lessons = decodeList<Lesson>(current.lessons),
+        agenda = decodeList<AgendaItem>(current.agenda),
       ),
+      scope = current.scope,
+      now = LocalDateTime.now(),
     )
   }
 
@@ -376,11 +355,12 @@ private data class LiveTimetableSnapshot(
   val current: ParsedLiveLesson,
   val next: ParsedLiveLesson?,
   val progress: Int,
-  val endAtEpochMillis: Long,
+  /** Dove finisce il conto alla rovescia: l'inizio dell'ora che si aspetta, la fine di quella in corso. */
+  val countdownTo: LocalTime,
+  val countdownToEpochMillis: Long,
   val isWaiting: Boolean,
   val totalLessons: Int,
   val currentPosition: Int,
-  val minutesRemaining: Int,
   val progressSegments: List<LiveProgressSegment>,
   val progressPoints: List<LiveProgressPoint>,
 ) {
@@ -404,25 +384,22 @@ private data class LiveTimetableSnapshot(
       val selectedIndex = if (activeIndex >= 0) activeIndex else parsed.indexOfFirst { now.isBefore(it.start) }
       val selected = parsed.getOrNull(selectedIndex) ?: return null
       val timelineProgress = Duration.between(first.start, now.coerceIn(first.start, last.end)).toMinutes().toInt()
-      val endMillis = LocalDateTime.of(date, selected.end)
+      val countdownTo = if (activeIndex < 0) selected.start else selected.end
+      val countdownToMillis = LocalDateTime.of(date, countdownTo)
         .atZone(ZoneId.systemDefault())
         .toInstant()
         .toEpochMilli()
-      val minutesRemaining = Duration.between(now, selected.end)
-        .toMinutes()
-        .toInt()
-        .coerceAtLeast(0)
       val timeline = buildLiveProgressTimeline(first.start, parsed, selectedIndex)
 
       return LiveTimetableSnapshot(
         current = selected,
         next = parsed.getOrNull(selectedIndex + 1),
         progress = timelineProgress.coerceIn(0, timeline.totalMinutes),
-        endAtEpochMillis = endMillis,
+        countdownTo = countdownTo,
+        countdownToEpochMillis = countdownToMillis,
         isWaiting = activeIndex < 0,
         totalLessons = parsed.size,
         currentPosition = selectedIndex + 1,
-        minutesRemaining = minutesRemaining,
         progressSegments = timeline.segments,
         progressPoints = timeline.points,
       )
@@ -510,6 +487,9 @@ private fun buildLiveTimetableNotification(
   context: Context,
   snapshot: LiveTimetableSnapshot,
   launchIntent: PendingIntent?,
+  day: String,
+  timeoutMillis: Long,
+  silent: Boolean,
 ): Notification {
   val current = snapshot.current.lesson
   val next = snapshot.next?.lesson
@@ -538,16 +518,9 @@ private fun buildLiveTimetableNotification(
     }
   } ?: "Ultima ora della mattinata"
   val subText = "Ora ${snapshot.currentPosition}/${snapshot.totalLessons} / $nextLine"
-  val title = if (snapshot.isWaiting) {
-    "Tra ${snapshot.minutesRemaining} min: ${current.subject}"
-  } else {
-    current.subject
-  }
-  val shortCriticalText = if (snapshot.isWaiting) {
-    "T-${snapshot.minutesRemaining}m"
-  } else {
-    "${snapshot.minutesRemaining}m"
-  }
+  // Niente minuti scritti: resterebbero fermi fino al giro dopo. Li conta il cronometro di sistema, anche nella pillola,
+  // che senza un testo breve mostra quello.
+  val title = if (snapshot.isWaiting) "Alle ${current.time}: ${current.subject}" else current.subject
 
   val style = NotificationCompat.ProgressStyle()
     .setStyledByProgress(true)
@@ -582,13 +555,15 @@ private fun buildLiveTimetableNotification(
     .setContentText(currentLine)
     .setStyle(style)
     .setSubText(subText)
-    .setShortCriticalText(shortCriticalText)
-    .setWhen(snapshot.endAtEpochMillis)
+    .setWhen(snapshot.countdownToEpochMillis)
     .setShowWhen(true)
     .setUsesChronometer(true)
     .setChronometerCountDown(true)
     .setOngoing(true)
     .setOnlyAlertOnce(true)
+    .setSilent(silent)
+    .setTimeoutAfter(timeoutMillis)
+    .setDeleteIntent(LiveTimetableRemovedReceiver.pendingIntent(context, day, snapshot.countdownToEpochMillis, timeoutMillis))
     .setColor(Color.rgb(66, 133, 244))
     .setCategory(Notification.CATEGORY_PROGRESS)
     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -657,6 +632,7 @@ suspend fun refreshLiveTimetableNotification(
   sessionStore: dev.antigravity.classevivaexpressive.core.datastore.SessionStore,
   schoolYearStore: dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore,
   json: Json,
+  now: LocalDateTime = LocalDateTime.now(),
 ) {
   if (Build.VERSION.SDK_INT < 36) return
   val work = runCatching { sessionStore.captureAccountWork(allowOffline = true) }.getOrNull() ?: return
@@ -667,6 +643,8 @@ suspend fun refreshLiveTimetableNotification(
       val prefs = settingsStore.settings.first().notificationPreferences
       if (!prefs.enabled || !prefs.liveTimetable) {
         NotificationManagerCompat.from(context).cancel(LiveTimetableNotificationId)
+        // Riaccendere l'interruttore e' il modo di rivederla oggi dopo averla tolta.
+        LiveTimetableMemory.clear(context)
         return@withSchoolNotificationDeliveryLock
       }
       val runtime = readNotificationRuntimeState(context)
@@ -683,28 +661,47 @@ suspend fun refreshLiveTimetableNotification(
         lessons = runCatching { json.decodeFromString<List<Lesson>>(lessonsPayload ?: "") }.getOrDefault(emptyList()),
         agenda = runCatching { json.decodeFromString<List<AgendaItem>>(agendaPayload ?: "") }.getOrDefault(emptyList()),
       )
-      val today = LocalDate.now()
-      val todayLessons = lessons
-        .filter { it.date == today.toString() }
-        .filterNot { it.subject.isBlank() && it.teacher.isNullOrBlank() }
-        .sortedBy { it.time }
-      if (todayLessons.isEmpty() || todayLessons.none { !it.teacher.isNullOrBlank() }) {
-        NotificationManagerCompat.from(context).cancel(LiveTimetableNotificationId)
-        return@withSchoolNotificationDeliveryLock
-      }
-      val snapshot = LiveTimetableSnapshot.from(today, LocalTime.now(), todayLessons)
-      if (snapshot == null) {
-        NotificationManagerCompat.from(context).cancel(LiveTimetableNotificationId)
-        return@withSchoolNotificationDeliveryLock
-      }
-      val launchIntent = launchPendingIntent(context, NotificationDestination.Lessons, NotificationScope(studentId, currentYear.id))
-      notifyCompat(
-        context = context,
-        notificationId = LiveTimetableNotificationId,
-        notification = buildLiveTimetableNotification(context, snapshot, launchIntent),
-      )
+      publishLiveTimetable(context, lessons, NotificationScope(studentId, currentYear.id), now)
     }
   }
+}
+
+/** L'orario dal vivo di oggi per la notifica: la pubblica, la aggiorna, o la toglie se la giornata non ne ha. */
+@RequiresApi(36)
+private fun publishLiveTimetable(
+  context: Context,
+  lessons: List<Lesson>,
+  scope: NotificationScope?,
+  now: LocalDateTime,
+) {
+  val today = now.toLocalDate()
+  val todayLessons = lessons
+    .filter { it.date == today.toString() }
+    .filterNot { it.subject.isBlank() && it.teacher.isNullOrBlank() }
+    .sortedBy { it.time }
+  val snapshot = todayLessons
+    .takeIf { items -> items.any { !it.teacher.isNullOrBlank() } }
+    ?.let { LiveTimetableSnapshot.from(today, now.toLocalTime(), it) }
+  val day = liveTimetableDayKey(scope, today)
+  // Tolta, si leva comunque: un giro partito nello stesso istante puo' averla appena rimessa.
+  if (snapshot == null || LiveTimetableMemory.isDismissed(context, day)) {
+    NotificationManagerCompat.from(context).cancel(LiveTimetableNotificationId)
+    return
+  }
+  val posted = notifyCompat(
+    context = context,
+    notificationId = LiveTimetableNotificationId,
+    notification = buildLiveTimetableNotification(
+      context = context,
+      snapshot = snapshot,
+      launchIntent = launchPendingIntent(context, NotificationDestination.Lessons, scope),
+      day = day,
+      timeoutMillis = Duration.between(now.toLocalTime(), snapshot.countdownTo).toMillis().coerceAtLeast(1_000L),
+      // Scade a ogni fine ora e torna con la successiva: suona solo la prima della giornata.
+      silent = LiveTimetableMemory.wasAnnounced(context, day),
+    ),
+  )
+  if (posted.isSuccess) LiveTimetableMemory.markAnnounced(context, day)
 }
 
 internal fun gradeEmoji(numericValue: Double?): String = when {

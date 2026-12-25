@@ -1,1 +1,9 @@
-<manifest />
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- L'orario dal vivo tolto dalla persona o scaduto a fine ora. -->
+    <receiver
+      android:name=".notifications.LiveTimetableRemovedReceiver"
+      android:exported="false" />
+  </application>
+</manifest>
