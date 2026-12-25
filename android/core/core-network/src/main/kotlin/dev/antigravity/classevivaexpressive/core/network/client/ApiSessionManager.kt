@@ -92,9 +92,10 @@ class ApiSessionManager @Inject constructor(
     val response = runCatching { authService.spidRefresh(CieProtocol.refreshBody(cie.pa, refresh)).execute() }
       .getOrNull() ?: return null
     if (!response.isSuccessful) {
-      val code = CieProtocol.errorCode(runCatching { response.errorBody()?.string().orEmpty() }.getOrDefault(""))
-      val rejected = response.code() == 401 || response.code() == 403 ||
-        (response.code() == 422 && code in setOf("RFTokenNotValid", "InvalidPAToken"))
+      val payload = runCatching { response.errorBody()?.string().orEmpty() }.getOrDefault("")
+      // Come per la password: una pagina web (un filtro di rete, la manutenzione) non e' il registro che risponde.
+      val rejected = response.code() == 401 || (response.code() == 403 && !payload.trimStart().startsWith("<")) ||
+        (response.code() == 422 && CieProtocol.errorCode(payload) in setOf("RFTokenNotValid", "InvalidPAToken"))
       if (rejected) markReauthenticationRequired(captured, lease)
       return null
     }
