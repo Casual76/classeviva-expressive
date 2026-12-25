@@ -70,8 +70,8 @@ class WatchPageRestoredTest : PageTest() {
     }
     val state = checkNotNull(before.saveState())
     show {
-      after = rememberNavController()
-      remember(after) { after.restoreState(state) }
+      val controller = rememberNavController()
+      after = remember(controller) { controller.apply { restoreState(state) } }
       FluidNavHost(navController = after, startDestination = "home") {
         composable("home") { Text("Home prova") }
         composable("settings") { Text("Impostazioni prova") }
