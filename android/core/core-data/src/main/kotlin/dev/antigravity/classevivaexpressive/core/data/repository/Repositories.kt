@@ -1325,7 +1325,8 @@ class SchoolDataRepository @Inject constructor(
     transaction: suspend (suspend () -> WearWrite) -> WearWrite,
   ): Boolean {
     val work = sessionStore.captureAccountWork(allowOffline = true)
-    return sessionStore.commitAccountWork(work) {
+    var applied = false
+    val accepted = sessionStore.commitAccountWork(work) {
       val student = work.session.studentId
       val year = schoolYearStore.currentSchoolYearRef()
       val id = change.homeworkId
@@ -1357,11 +1358,14 @@ class SchoolDataRepository @Inject constructor(
         }
       }
       if (result == WearWrite.Applied) {
+        applied = true
         userLocalSync.onHomeworkCompletionSaved(student, year.id, id, done)
         notifyExternalDashboardInvalidators()
       }
       result != WearWrite.Refused
-    }.also { runCatching { reminderRefresher.refreshFromCache() } }
+    }
+    if (applied) runCatching { reminderRefresher.refreshFromCache() }
+    return accepted
   }
 
   override fun observeHomeworks(): Flow<List<Homework>> {

@@ -55,6 +55,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -358,10 +359,26 @@ class HomeworkCompletionRepositoryTest {
       coEvery { completions.getForScope(any(), any()) } throws IllegalStateException("archivio pieno")
       assertEquals(current.scope, dispatcher.dispatch(SyncSnapshotPayloads(), current).scope)
       assertEquals(1, planned.size)
+
+      // Una cancellazione del worker non va ingoiata: deve propagarsi.
+      coEvery { completions.getForScope(any(), any()) } throws CancellationException("worker annullato")
+      val caught = runCatching { dispatcher.dispatch(SyncSnapshotPayloads(), current) }.exceptionOrNull()
+      assertTrue("attesa CancellationException, ottenuto $caught", caught is CancellationException)
     } finally {
       unmockkStatic(NotificationManagerCompat::class)
       unmockkStatic(SchoolNotifyConfigFile, NotificationSupportFile)
     }
+  }
+
+  @Test
+  fun refusedWearHomeworkDoesNotRefreshEveningReminders() = runTest {
+    val refresher = mockk<SchoolReminderRefresher>(relaxed = true)
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    val repo = repository(reminders = refresher)
+    val wrongScope = WearHomeworkChange(WearScope("other-student", currentYear.id), "hw-open", System.currentTimeMillis())
+
+    assertFalse(repo.saveWearHomework(wrongScope, "ev-refused", true) { it() })
+    coVerify(exactly = 0) { refresher.refreshFromCache() }
   }
 
   @Test

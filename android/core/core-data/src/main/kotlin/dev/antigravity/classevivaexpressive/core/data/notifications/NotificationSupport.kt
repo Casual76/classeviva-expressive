@@ -51,6 +51,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
@@ -242,7 +243,7 @@ class SyncNotificationDispatcher @Inject constructor(
       )
       // Se le spunte non si leggono i promemoria restano com'erano: gli avvisi gia' dati vanno segnati lo stesso, o
       // al giro dopo tornerebbero.
-      runCatching {
+      try {
         reconcileSchoolReminders(
           context = context,
           scope = scope,
@@ -250,6 +251,9 @@ class SyncNotificationDispatcher @Inject constructor(
           homeworks = homeworksForReminders(decodeList<Homework>(current.homeworks), scope, homeworkCompletionDao),
           preferences = preferences,
         )
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Throwable) {
       }
       if (preferences.enabled && preferences.liveTimetable && canDeliver(LiveTimetableChannelId)) {
         dispatchLiveTimetable(current)
