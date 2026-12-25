@@ -74,6 +74,9 @@ if (engineDir.exists()) {
    'engine-notify',
    'engine-account',
    'engine-account-ui',
+   // Solo per le prove di engine-account-ui (dalla R39.4): nessun modulo dell'app li usa, quindi non entrano nell'APK.
+   'engine-account-testing',
+   'engine-account-sync',
    'engine-sync',
    'engine-revisions',
    'engine-security',

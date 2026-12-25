@@ -226,7 +226,7 @@ import dev.antigravity.classevivaexpressive.feature.assistant.settings.assistant
  * mostra solo titolo, icona e uno stato corto ([SettingsIndexValue]).
  */
 private enum class SettingsSection(val title: String, val subtitle: String?) {
-  Account("Account", "Sessione, anno scolastico e Account Pampa"),
+  Account("Account", "Sessione e anno scolastico"),
   Appearance("Aspetto", null),
   Notifications("Notifiche e sync", null),
   Assistant("Aria", null),
@@ -317,10 +317,12 @@ class OtherStudentBackup(
       else -> "Questo backup è di un altro studente"
     }
 
-  val message: String
-    get() = "Se continui, nel profilo che stai usando entrano impostazioni, colori delle materie, orario, eventi personali " +
-      "e analisi studente di quel file. Se usi l’Account Pampa, colori, orario, eventi e notifiche cambiano anche sugli altri " +
-      "tuoi dispositivi. I voti di altri studenti restano separati: si vedono solo con il loro accesso."
+  /** L'Account Pampa si nomina solo a chi lo può vedere ([showAccount]): da chiuso sarebbe un invito a vuoto. */
+  fun message(showAccount: Boolean): String =
+    "Se continui, nel profilo che stai usando entrano impostazioni, colori delle materie, orario, eventi personali " +
+      "e analisi studente di quel file. " +
+      (if (showAccount) "Se usi l’Account Pampa, colori, orario, eventi e notifiche cambiano anche sugli altri tuoi dispositivi. " else "") +
+      "I voti di altri studenti restano separati: si vedono solo con il loro accesso."
 }
 
 data class SettingsUiState(
@@ -795,7 +797,10 @@ fun SettingsRoute(
   onOpenWatch: (() -> Unit)? = null,
   viewModel: SettingsViewModel = hiltViewModel(),
   assistantViewModel: AssistantSettingsViewModel = hiltViewModel(),
+  /** Falso quando Pampa Store tiene chiuso l'Account Pampa e nessuno è entrato: qui non se ne parla affatto. */
+  accountVisible: StateFlow<Boolean> = PampaAccount.accountVisible(LocalContext.current),
 ) {
+  val showAccount by accountVisible.collectAsStateWithLifecycle()
   val state by viewModel.state.collectAsStateWithLifecycle()
   val userSyncState by viewModel.userSyncState.collectAsStateWithLifecycle()
   val backupConfirmation by viewModel.backupConfirmation.collectAsStateWithLifecycle()
@@ -871,7 +876,7 @@ fun SettingsRoute(
     FluidAlert(
       onDismissRequest = { viewModel.answerOtherStudentBackup(accepted = false) },
       title = backup.title,
-      message = backup.message,
+      message = backup.message(showAccount),
       actions = listOf(
         FluidAlertAction("Annulla", { viewModel.answerOtherStudentBackup(accepted = false) }),
         FluidAlertAction(
@@ -981,7 +986,7 @@ fun SettingsRoute(
     FluidScreen(
       title = section?.title ?: "Impostazioni",
       ambient = FeatureIdentity.Settings.ambient(),
-      subtitle = section?.subtitle,
+      subtitle = if (section == SettingsSection.Account && showAccount) "Sessione, anno scolastico e Account Pampa" else section?.subtitle,
       onBack = pageBack,
       isRefreshing = state.isRefreshing,
       onRefresh = {
@@ -1159,16 +1164,18 @@ fun SettingsRoute(
           }
         }
         // La riga dell'Account Pampa dice gia' il suo nome: un'intestazione sopra con le stesse parole lo ripeteva.
-        item {
-          FluidListGroup(glass = true) {
-            PampaAccountRow(
-              state = pampaAccountState,
-              labels = PampaAccountLabels(),
-              onAction = { action ->
-                allowLeaving()
-                openPampaAccountAction(context, action)
-              },
-            )
+        if (showAccount) {
+          item {
+            FluidListGroup(glass = true) {
+              PampaAccountRow(
+                state = pampaAccountState,
+                labels = PampaAccountLabels(),
+                onAction = { action ->
+                  allowLeaving()
+                  openPampaAccountAction(context, action)
+                },
+              )
+            }
           }
         }
         item {
@@ -1344,42 +1351,45 @@ fun SettingsRoute(
       }
 
       if (section == SettingsSection.Data) {
-        item { FluidSectionHeader(title = "Sincronizzazione cifrata") }
-        item {
-          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FluidListGroup(glass = true) {
-              FluidListRow(
-                title = "Dati personali tra dispositivi",
-                subtitle = "Preferenze e dati personali (mai le password)",
-                meta = userSyncState.pendingCount.takeIf { it > 0 }?.let {
-                  countLabel(it, "modifica in attesa", "modifiche in attesa")
-                },
-                leading = { FluidIcon(FluidIcons.Sync, contentDescription = null) },
-                badge = {
-                  FluidSyncAction(
-                    status = userSyncState.status,
-                    onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
-                  )
-                },
-              )
-            }
-            if (userSyncState.canSyncNow) {
-              FluidButton(
-                text = if (userSyncState.isSyncing) "Sincronizzazione in corso…" else "Sincronizza ora",
-                onClick = viewModel::syncUserDataNow,
-                enabled = !userSyncState.isSyncing,
-                style = FluidButtonStyle.Tinted,
-                fillWidth = true,
-                leading = { FluidIcon(FluidIcons.Refresh, contentDescription = null) },
-              )
+        // Passa dall'Account Pampa: senza, sarebbe una sezione che non si può accendere.
+        if (showAccount) {
+          item { FluidSectionHeader(title = "Sincronizzazione cifrata") }
+          item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              FluidListGroup(glass = true) {
+                FluidListRow(
+                  title = "Dati personali tra dispositivi",
+                  subtitle = "Preferenze e dati personali (mai le password)",
+                  meta = userSyncState.pendingCount.takeIf { it > 0 }?.let {
+                    countLabel(it, "modifica in attesa", "modifiche in attesa")
+                  },
+                  leading = { FluidIcon(FluidIcons.Sync, contentDescription = null) },
+                  badge = {
+                    FluidSyncAction(
+                      status = userSyncState.status,
+                      onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
+                    )
+                  },
+                )
+              }
+              if (userSyncState.canSyncNow) {
+                FluidButton(
+                  text = if (userSyncState.isSyncing) "Sincronizzazione in corso…" else "Sincronizza ora",
+                  onClick = viewModel::syncUserDataNow,
+                  enabled = !userSyncState.isSyncing,
+                  style = FluidButtonStyle.Tinted,
+                  fillWidth = true,
+                  leading = { FluidIcon(FluidIcons.Refresh, contentDescription = null) },
+                )
+              }
             }
           }
-        }
-        item {
-          FluidSyncNotice(
-            status = userSyncState.status,
-            onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
-          )
+          item {
+            FluidSyncNotice(
+              status = userSyncState.status,
+              onRetry = if (userSyncState.canSyncNow) viewModel::syncUserDataNow else null,
+            )
+          }
         }
         if (userSyncState.conflicts.isNotEmpty()) {
           item { FluidSectionHeader(title = "Conflitti da risolvere") }

@@ -421,7 +421,8 @@ class SettingsViewModelTest {
     val question = checkNotNull(vm.otherStudentBackup.value)
     assertEquals("Questo backup è di un altro studente", question.title)
     // Tema e analisi studente non passano dall'Account Pampa: la finestra non lo promette.
-    assertTrue("l’Account Pampa, colori, orario, eventi e notifiche cambiano anche sugli altri tuoi dispositivi." in question.message)
+    assertTrue("l’Account Pampa, colori, orario, eventi e notifiche cambiano anche sugli altri tuoi dispositivi." in question.message(showAccount = true))
+    assertTrue("Account Pampa" !in question.message(showAccount = false))
     vm.answerOtherStudentBackup(accepted = false)
 
     assertEquals(null, vm.otherStudentBackup.value)

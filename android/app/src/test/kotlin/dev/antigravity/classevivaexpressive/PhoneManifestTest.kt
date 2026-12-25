@@ -34,6 +34,11 @@ class PhoneManifestTest {
     assertEquals(emptySet<String>(), requested intersect unwanted)
   }
 
+  /** Queste prove girano sulla copia di prova: accanto all'app vera si deve riconoscere dal nome. */
+  @Test fun theTestCopyHasItsOwnName() {
+    assertEquals("Classeviva Expressive prova", app.applicationInfo.loadLabel(app.packageManager).toString())
+  }
+
   /** Pampa Store rifiuta un APK del telefono che porta uno dei segni dell'orologio, anche messo a `false`. */
   @Test fun thePhoneNeverLooksLikeTheWatchApp() {
     val marks = setOf("com.pampa.store.WEAR_APK", "com.google.android.wearable.standalone")

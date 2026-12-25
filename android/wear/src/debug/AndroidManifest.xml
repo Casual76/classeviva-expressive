@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+
+  <!-- La copia di prova accanto all'app vera non deve sembrare lei. «app_name» resta com'è: è anche una scritta nell'app. -->
+  <application
+    android:label="Classeviva Expressive prova"
+    tools:replace="android:label" />
+</manifest>

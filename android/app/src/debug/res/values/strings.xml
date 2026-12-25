@@ -1,0 +1,4 @@
+<resources>
+  <!-- La copia di prova accanto all'app vera non deve sembrare lei. -->
+  <string name="app_name">Classeviva Expressive prova</string>
+</resources>
