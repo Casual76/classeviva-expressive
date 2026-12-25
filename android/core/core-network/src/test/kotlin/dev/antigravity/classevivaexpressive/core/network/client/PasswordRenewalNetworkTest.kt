@@ -111,6 +111,28 @@ class PasswordRenewalNetworkTest {
     assertEquals(RestAuthenticationState.REAUTHENTICATION_REQUIRED, storage.readAuthSnapshot()?.authenticationState?.rest)
   }
 
+  /** La password e' giusta, ma riprovarla darebbe sempre l'elenco dei profili: chi rientra trova scritto che cosa fare. */
+  @Test fun severalLinkedProfilesAskForANewLoginAfterOneAttempt() = runBlocking {
+    val choices = """{"requestedAction":"choiceIdent","choices":[{"ident":"S1234567X"},{"ident":"S7654321X"}]}"""
+    for (code in listOf(200, 422)) {
+      storage.writeAuthSnapshot(passwordSnapshot())
+      paths.clear()
+      login = { MockResponse().setResponseCode(code).setBody(choices) }
+
+      repeat(3) {
+        runCatching { rest.getGrades() }
+        runCatching { rest.getNotes() }
+      }
+
+      val snapshot = storage.readAuthSnapshot()
+      assertEquals("$code", RestAuthenticationState.REAUTHENTICATION_REQUIRED, snapshot?.authenticationState?.rest)
+      assertEquals("$code", 1, paths.count { it == "/rest/v1/auth/login" })
+      assertEquals("1234567", snapshot?.session?.studentId)
+      val byHand = runCatching { rest.login("studente@example.com", "password") }.exceptionOrNull()
+      assertEquals(LoginFailureReason.SEVERAL_PROFILES, (byHand as? ClassevivaLoginException)?.reason)
+    }
+  }
+
   @Test fun aFailureThatIsNotAboutThePasswordCanBeRetried() {
     val transient = listOf(
       MockResponse().setResponseCode(429),

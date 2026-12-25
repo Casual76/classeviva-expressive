@@ -68,12 +68,17 @@ class ApiSessionManager @Inject constructor(
     }.getOrNull() ?: return null
     if (!response.isSuccessful) {
       // Al primo rifiuto ci si ferma: Spaggiari sospende l'accesso per un'ora dopo cinque password sbagliate.
+      // Con piu' profili collegati la password e' giusta, ma la risposta sarebbe la stessa ogni volta.
       val payload = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
-      if (isPasswordRejected(response.code(), payload)) markReauthenticationRequired(captured, lease)
+      val reason = loginFailureReason(response.code(), payload)
+      if (reason == LoginFailureReason.CREDENTIALS_REJECTED || reason == LoginFailureReason.SEVERAL_PROFILES) {
+        markReauthenticationRequired(captured, lease)
+      }
       return null
     }
     val body = response.body() ?: return null
-    val token = body.token?.takeIf(String::isNotBlank) ?: return null
+    val token = body.token?.takeIf(String::isNotBlank)
+      ?: return if (body.choices?.isJsonArray == true) markReauthenticationRequired(captured, lease) else null
     val returnedId = normalizeStudentId(body.ident) ?: normalizeStudentId(body.userId) ?: normalizeStudentId(body.alternateUserId)
     if (returnedId != null && returnedId != current.studentId) return markReauthenticationRequired(captured, lease)
     val updated = captured.copy(session = current.copy(token = token))
