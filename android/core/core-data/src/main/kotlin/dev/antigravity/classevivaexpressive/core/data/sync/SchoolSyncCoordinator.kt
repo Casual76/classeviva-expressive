@@ -100,6 +100,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestCl
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.LoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import dev.antigravity.classevivaexpressive.core.network.client.isServerRefusal
 import dev.antigravity.classevivaexpressive.core.network.client.requestsStoppedBy
 import dev.antigravity.classevivaexpressive.core.network.client.withExpectedAccount
 import dev.antigravity.classevivaexpressive.core.network.client.withRequestBrake
@@ -133,7 +134,7 @@ private const val InteractiveRefreshCacheMaxAgeMillis = 5L * 60L * 1000L
 /** Ogni quanto la sincronizzazione in sottofondo rilegge la sezione Compiti. */
 private const val DedicatedHomeworkFastIntervalMillis = 20L * 60L * 1000L
 
-/** Quante circolari «Segna tutte lette» manda insieme. */
+/** Quante circolari si segnano lette insieme sul registro. */
 private const val MarkReadsAtOnce = 4
 
 /** La pausa dopo un 429: quella che chiede `Retry-After`, o un quarto d'ora se manca, fra un minuto e sei ore. */
@@ -572,11 +573,12 @@ class SchoolSyncCoordinator @Inject constructor(
     maxBytes: Long = ClassevivaRestClient.MAX_ATTACHMENT_DOWNLOAD_BYTES,
   ) = restClient.downloadAttachmentToFile(url, destination, maxBytes)
 
-  internal suspend fun markCommunicationReadRemotely(entity: CommunicationEntity): Result<Unit> = sessionResult { operation ->
-    require(entity.studentId == operation.session.studentId)
-    val server = restClient.markNoticeboardRead(pubId = entity.pubId, evtCode = entity.evtCode)
-    commitOperation(operation) { saveServerReplies(entity, server) }
-  }
+  /**
+   * Segna lette le circolari scelte. Senza rete, o con l'accesso da rinnovare, lo diventano solo sul telefono; se
+   * invece ClasseViva risponde di no restano da leggere, e il risultato lo dice.
+   */
+  internal suspend fun markCommunicationsReadRemotely(chosen: List<CommunicationEntity>): Result<Unit> =
+    sessionResult(allowOffline = true) { operation -> markReadRemotely(operation, chosen) }
 
   /**
    * La lettura dell'avviso porta le risposte salvate su ClasseViva: segnando letta una circolare che
@@ -598,9 +600,12 @@ class SchoolSyncCoordinator @Inject constructor(
   }
 
   suspend fun markAllCommunicationsReadRemotely(): Result<Unit> = sessionResult { operation ->
-    val session = operation.session
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
-    val unread = communicationDao.getUnread(session.studentId, selectedYear.id)
+    markReadRemotely(operation, communicationDao.getUnread(operation.session.studentId, selectedYear.id))
+  }
+
+  private suspend fun markReadRemotely(operation: SessionOperation, unread: List<CommunicationEntity>) {
+    require(unread.all { it.studentId == operation.session.studentId })
     // Poche alla volta, con la riga gia' salvata. Al primo «troppe richieste» non ne parte un'altra: insistere farebbe
     // rifiutare anche voti e agenda.
     val slots = Semaphore(MarkReadsAtOnce)
@@ -609,13 +614,19 @@ class SchoolSyncCoordinator @Inject constructor(
       unread.map { entity ->
         async {
           if (entity.pubId.isBlank() || entity.evtCode.isBlank()) {
-            commitOperation(operation) { communicationDao.markRead(session.studentId, selectedYear.id, entity.id) }
+            commitOperation(operation) { saveServerReplies(entity, server = null) }
             null
           } else {
             slots.withPermit {
               if (refused.get()) return@withPermit entity.id
               runSyncCatching {
-                val server = restClient.markNoticeboardRead(entity.toCommunication(json))
+                val server = try {
+                  restClient.markNoticeboardRead(entity.toCommunication(json))
+                } catch (error: ClassevivaNetworkException) {
+                  // «Segna tutte lette» vuole il registro; per quelle scelte basta il telefono, se non ha detto di no.
+                  if (operation.requireReady || error.isServerRefusal()) throw error
+                  null
+                }
                 commitOperation(operation) { saveServerReplies(entity, server) }
               }.exceptionOrNull()?.let { error ->
                 if (error is ClassevivaTooManyRequestsException) refused.set(true)
@@ -631,7 +642,7 @@ class SchoolSyncCoordinator @Inject constructor(
 
     if (refused.get()) {
       val left = if (failures.size == 1) "resta una comunicazione" else "restano ${failures.size} comunicazioni"
-      throw ClassevivaTooManyRequestsException("Troppe richieste a Classeviva: $left da leggere. Riprova tra qualche minuto.")
+      throw ClassevivaTooManyRequestsException("Troppe richieste a Classeviva: $left da segnare. Riprova tra qualche minuto.")
     }
     if (failures.isNotEmpty()) {
       val message = when (failures.size) {

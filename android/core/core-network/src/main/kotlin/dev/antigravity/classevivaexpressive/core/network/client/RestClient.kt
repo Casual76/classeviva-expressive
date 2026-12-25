@@ -51,6 +51,17 @@ open class ClassevivaTooManyRequestsException(
 ) : ClassevivaNetworkException(message, cause)
 
 /**
+ * Se ClasseViva ha risposto di no, e non e' la richiesta che non le e' arrivata: rete assente, accesso da rinnovare, o
+ * la pagina web di un filtro al posto del registro. Risale la catena delle cause come [isHttpNotFound].
+ */
+fun ClassevivaNetworkException.isServerRefusal(): Boolean =
+  this is ClassevivaTooManyRequestsException ||
+    generateSequence<Throwable>(this) { it.cause }.take(8).any { it is HttpException && it.code() != 401 && !it.isWebPage() }
+
+private fun HttpException.isWebPage(): Boolean =
+  response()?.errorBody()?.contentType()?.subtype.equals("html", ignoreCase = true)
+
+/**
  * Classeviva refuses every request for a school year the school has not opened yet, answering 422
  * with `school year not started yet`. It is not a failure so much as an instruction: read last year
  * instead. Typed separately so the sync layer can act on it rather than just reporting it.

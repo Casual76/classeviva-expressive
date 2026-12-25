@@ -521,7 +521,7 @@ class SchoolSyncCoordinatorTest {
       val result = coordinator.markAllCommunicationsReadRemotely()
 
       assertEquals(
-        "Troppe richieste a Classeviva: restano 35 comunicazioni da leggere. Riprova tra qualche minuto.",
+        "Troppe richieste a Classeviva: restano 35 comunicazioni da segnare. Riprova tra qualche minuto.",
         result.exceptionOrNull()?.message,
       )
       // Le 5 accettate, il primo rifiuto e al piu' le 3 gia' partite insieme.
@@ -690,10 +690,10 @@ class SchoolSyncCoordinatorTest {
     val coordinator = buildCoordinator()
     val entity = communicationEntity(id = "c1", pubId = "11", evtCode = "CF").copy(needsAck = true, needsJoin = true)
     // Letta senza firmare: `replSign` null, `replJoin` col suo `false` di serie.
-    coEvery { restClient.markNoticeboardRead(pubId = "11", evtCode = "CF") } returns
+    coEvery { restClient.markNoticeboardRead(match { it.pubId == "11" && it.evtCode == "CF" }) } returns
       NoticeboardServerReplies(joined = false, signed = null)
 
-    val result = coordinator.markCommunicationReadRemotely(entity)
+    val result = coordinator.markCommunicationsReadRemotely(listOf(entity))
 
     assertTrue(result.isSuccess)
     coVerify(exactly = 1) {

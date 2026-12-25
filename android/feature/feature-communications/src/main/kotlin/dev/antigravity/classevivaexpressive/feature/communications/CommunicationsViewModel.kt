@@ -644,24 +644,19 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   internal fun markSelectedAsRead(ids: Set<String>) {
-    val unread = state.value.communications.filter { !it.read && it.id in ids }.distinctBy { it.id }
+    val unread = state.value.communications.filter { !it.read && it.id in ids }.mapTo(mutableSetOf()) { it.id }
     if (unread.isEmpty() || !submission.compareAndSet(null, Submission())) return
     viewModelScope.launch {
       try {
-        var failed = 0
-        unread.forEach { communication ->
-          currentCoroutineContext().ensureActive()
-          markRead(communication.id).onFailure { failed++ }
-        }
-        lastMessage.value = if (failed == 0) {
-          CommunicationsMessage("Comunicazioni selezionate segnate come lette.", CommunicationsMessageKind.Success)
-        } else {
-          CommunicationsMessage(
-            if (failed == 1) "Impossibile segnare una comunicazione come letta."
-            else "Impossibile segnare $failed comunicazioni come lette.",
-            CommunicationsMessageKind.Error,
-          )
-        }
+        // Il testo del guasto dice gia' quante restano: quelle accettate dal registro sono lette.
+        lastMessage.value = communicationsRepository.markCommunicationsRead(unread).rethrowCancellation().fold(
+          onSuccess = {
+            CommunicationsMessage("Comunicazioni selezionate segnate come lette.", CommunicationsMessageKind.Success)
+          },
+          onFailure = { error ->
+            CommunicationsMessage(error.message ?: "Errore durante l'operazione.", CommunicationsMessageKind.Error)
+          },
+        )
       } finally {
         submission.value = null
       }

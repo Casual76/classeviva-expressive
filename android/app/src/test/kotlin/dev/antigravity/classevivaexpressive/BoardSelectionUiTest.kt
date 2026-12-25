@@ -41,10 +41,10 @@ class BoardSelectionUiTest : PageTest() {
     val repository = mockk<CommunicationsRepository>(relaxed = true)
     every { repository.observeCommunications() } returns board
     every { repository.observeNotes() } returns flowOf(emptyList())
-    coEvery { repository.markCommunicationRead(any()) } answers {
-      val id = firstArg<String>()
-      marked += id
-      board.value = board.value.map { if (it.id == id) it.copy(read = true) else it }
+    coEvery { repository.markCommunicationsRead(any()) } answers {
+      val ids = firstArg<Set<String>>()
+      marked += ids
+      board.value = board.value.map { if (it.id in ids) it.copy(read = true) else it }
       Result.success(Unit)
     }
     val dashboard = mockk<DashboardRepository>(relaxed = true)
