@@ -94,6 +94,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaNetworkException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.LoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import dev.antigravity.classevivaexpressive.core.network.client.withExpectedAccount
@@ -116,6 +117,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 
 private const val InteractiveRefreshCooldownMillis = 5L * 60L * 1000L
 private const val InteractiveRefreshCacheMaxAgeMillis = 5L * 60L * 1000L
@@ -974,8 +976,9 @@ class SchoolSyncCoordinator @Inject constructor(
     var agendaForWindow: List<AgendaItem>? = null
     suspend fun loadAgendaForWindow(): List<AgendaItem> {
       agendaForWindow?.let { return it }
-      return restClient.getAgenda(dateWindow.start.toString(), dateWindow.end.toString())
-        .also { agendaForWindow = it }
+      return recognizedOrUnused({ hasSavedRows(operation, AgendaSection, selectedYear) }) {
+        restClient.getAgenda(dateWindow.start.toString(), dateWindow.end.toString())
+      }.also { agendaForWindow = it }
     }
 
     if (mode == BackgroundSyncMode.FULL) {
@@ -1303,7 +1306,14 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val session = operation.session
-      val grades = fetch()
+      val grades = recognizedOrUnused(
+        // Un aggiornamento da una versione molto vecchia svuota la cache e lascia i voti nella tabella.
+        hasSavedRows = {
+          hasSavedRows(operation, GradesSection, schoolYear) ||
+            gradeDao.getByYearOnce(session.studentId, schoolYear.id).isNotEmpty()
+        },
+        fetch = fetch,
+      )
       val existingGrades = gradeDao.getByYearOnce(session.studentId, schoolYear.id)
       val existingById = existingGrades.associateBy { it.id }
       val existingByIdentity = uniqueByIdentityKeys(existingGrades) { it.gradeIdentityKeys() }
@@ -1429,7 +1439,7 @@ class SchoolSyncCoordinator @Inject constructor(
         isPastYear -> previousDedicated.orEmpty()
         // In sottofondo non a ogni giro: la strada del portale puo' voler dire un accesso nuovo.
         mode == BackgroundSyncMode.FAST && recentlyFetched -> previousDedicated.orEmpty()
-        else -> fetchDedicatedHomeworks().fold(
+        else -> fetchDedicatedHomeworks(hasSavedRows = !previousDedicated.isNullOrEmpty()).fold(
           onSuccess = { fetched ->
             val inYear = filterHomeworksForYear(fetched, schoolYear)
             recordDedicatedHomeworkHistory(operation, schoolYear, previousDedicated, inYear, now)
@@ -1511,12 +1521,14 @@ class SchoolSyncCoordinator @Inject constructor(
    * del portale, che con la CIE scade senza una password per rientrare. Il portale resta il primo
    * ripiego (30 set 2026: `w1` col token 401, coi cookie 200); `w1` col token chiude la fila.
    */
-  private suspend fun fetchDedicatedHomeworks(): Result<List<Homework>> {
+  private suspend fun fetchDedicatedHomeworks(hasSavedRows: Boolean): Result<List<Homework>> {
     val viaToken = runSyncCatching { restClient.getHomeworksSection() }
     if (viaToken.isSuccess) return viaToken
-    val viaPortal = runSyncCatching { portalClient.getHomeworksIndex(restClient.currentStudentId()) }
+    val viaPortal = runSyncCatching {
+      recognizedOrUnused({ hasSavedRows }) { portalClient.getHomeworksIndex(restClient.currentStudentId()) }
+    }
     if (viaPortal.isSuccess) return viaPortal
-    val viaRest = runSyncCatching { restClient.getHomeworksIndex() }
+    val viaRest = runSyncCatching { recognizedOrUnused({ hasSavedRows }) { restClient.getHomeworksIndex() } }
     if (viaRest.isSuccess) return viaRest
     return Result.failure(
       viaPortal.exceptionOrNull()
@@ -1652,7 +1664,7 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val session = operation.session
-      val absences = fetch()
+      val absences = recognizedOrUnused({ hasSavedRows(operation, AbsencesSection, schoolYear) }, fetch)
       val entities = absences.map { record ->
         AbsenceEntity(
           id = record.id,
@@ -1719,7 +1731,8 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val studentId = operation.session.studentId
-      val entities = fetch().map { it.toEntity(studentId, schoolYear.id) }
+      val entities = recognizedOrUnused({ hasSavedRows(operation, CommunicationsSection, schoolYear) }, fetch)
+        .map { it.toEntity(studentId, schoolYear.id) }
       commitOperation(operation) {
         val saved = communicationDao.replaceByYearKeepingReplies(studentId, schoolYear.id, entities)
         writeSnapshotIfChanged(
@@ -1740,7 +1753,7 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val session = operation.session
-      val materials = fetch()
+      val materials = recognizedOrUnused({ hasSavedRows(operation, MaterialsSection, schoolYear) }, fetch)
       val entities = materials.map { mat ->
         MaterialEntity(
           id = mat.id,
@@ -1774,7 +1787,7 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val session = operation.session
-      val documents = fetch()
+      val documents = recognizedOrUnused({ hasSavedRows(operation, DocumentsSection, schoolYear) }, fetch)
       val entities = documents.map { doc ->
         DocumentEntity(
           id = persistedDocumentId(doc),
@@ -1818,15 +1831,47 @@ class SchoolSyncCoordinator @Inject constructor(
     }
   }
 
+  /**
+   * Quello che la sezione ha risposto, se si capisce.
+   *
+   * Un «200» senza la chiave attesa letto come lista vuota cancellava i voti salvati e, quando
+   * tornavano, li annunciava tutti come nuovi. Con righe salvate e' quindi un errore, e restano. Senza,
+   * vale come vuota: una scuola che la sezione non la usa avrebbe altrimenti un errore a ogni giro.
+   */
+  private suspend fun <T> recognizedOrUnused(
+    hasSavedRows: suspend () -> Boolean,
+    fetch: suspend () -> List<T>,
+  ): List<T> = try {
+    fetch()
+  } catch (error: ClassevivaUnrecognizedPayloadException) {
+    if (hasSavedRows()) throw error
+    emptyList()
+  }
+
+  private suspend fun hasSavedRows(
+    operation: SessionOperation,
+    section: String,
+    schoolYear: SchoolYearRef,
+  ): Boolean {
+    ensureSessionUnchanged(operation)
+    val payload = snapshotCacheDao.getByKey(
+      yearScopedCacheKey(operation.session.studentId, section, schoolYear),
+    )?.payload
+    ensureSessionUnchanged(operation)
+    val rows = payload?.let { runSyncCatching { json.parseToJsonElement(it) as? JsonArray }.getOrNull() }
+    return !rows.isNullOrEmpty()
+  }
+
   private suspend inline fun <reified T> syncYearScoped(
     operation: SessionOperation,
     section: String,
     schoolYear: SchoolYearRef,
     errors: SyncErrors,
-    crossinline fetch: suspend () -> T,
+    crossinline fetch: suspend () -> List<T>,
   ) {
     runSyncCatching {
-      storeYearScopedValue(operation, section, schoolYear, fetch())
+      val value = recognizedOrUnused({ hasSavedRows(operation, section, schoolYear) }) { fetch() }
+      storeYearScopedValue(operation, section, schoolYear, value)
     }.onFailure { cause ->
       errors.record(section, cause)
     }

@@ -74,6 +74,32 @@ internal fun extractArray(payload: JsonElement, vararg keys: String): List<JsonE
   }
 }
 
+/** Se fra le chiavi attese ce n'e' una con un elenco, anche vuoto: e' cio' che distingue «niente» da «non si capisce». */
+private fun hasExpectedArray(payload: JsonElement, vararg keys: String): Boolean = when (payload) {
+  is JsonArray -> true
+  is JsonObject -> keys.any { key ->
+    when (val candidate = payload[key]) {
+      is JsonArray -> true
+      is JsonObject -> hasExpectedArray(candidate, *(keys.toList() + listOf("items", "events", "data")).distinct().toTypedArray())
+      else -> false
+    }
+  }
+  else -> false
+}
+
+/** Rifiuta un «200» senza nessuna delle [keys] e ne lascia la forma, senza valori, nel log. */
+internal fun requireExpectedArray(payload: JsonElement, vararg keys: String) {
+  if (hasExpectedArray(payload, *keys)) return
+  logCieDiag("payload ${keys.first()}: shape=${jsonShape(payload)}")
+  throw ClassevivaUnrecognizedPayloadException()
+}
+
+/** [extractArray] per la risposta di una sezione intera, che non puo' sembrare vuota perche' non si capisce. */
+internal fun extractExpectedArray(payload: JsonElement, vararg keys: String): List<JsonElement> {
+  requireExpectedArray(payload, *keys)
+  return extractArray(payload, *keys)
+}
+
 /**
  * Normalizes the different didactics payloads returned by Classeviva.
  * Older responses wrap teachers in the misspelled `didacticts` field, while
@@ -308,7 +334,7 @@ internal fun normalizeHomework(data: JsonElement): Homework {
  * anche compiti ricavati dall'agenda, i cui id vengono da un'altra numerazione.
  */
 internal fun normalizeHomeworkIndex(payload: JsonElement): List<Homework> {
-  return extractArray(payload, "items", "homeworks").map { element ->
+  return extractExpectedArray(payload, "items", "homeworks").map { element ->
     val homework = normalizeHomework(element)
     val rawId = homework.id.takeIf(String::isNotBlank)
       ?: stableFallbackId("raw", homework.dueDate, homework.subject, homework.description)

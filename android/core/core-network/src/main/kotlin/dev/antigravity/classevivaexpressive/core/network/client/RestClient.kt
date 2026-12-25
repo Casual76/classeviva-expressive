@@ -53,6 +53,15 @@ class ClassevivaSchoolYearNotStartedException(
   cause: Throwable? = null,
 ) : ClassevivaNetworkException(message, cause)
 
+/**
+ * Un «200» senza nessuna delle chiavi attese. Non dice che la sezione e' vuota, non dice niente: se si leggesse
+ * come vuota, cancellerebbe i voti salvati. Tipato a parte perche' decida chi sa se c'e' gia' qualcosa da perdere.
+ */
+class ClassevivaUnrecognizedPayloadException(
+  message: String = "Risposta di ClasseViva non riconosciuta, restano i dati salvati.",
+  cause: Throwable? = null,
+) : ClassevivaNetworkException(message, cause)
+
 private const val MaxErrorPayloadChars = 160
 
 private const val SchoolYearNotStartedCode = 422
@@ -136,7 +145,7 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getGrades(): List<Grade> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(apiService.getGrades(session.studentId).toPayload().let { validatedSchoolPayload(it, "grades", "events", "items") }, "grades", "events", "items")
+      extractExpectedArray(apiService.getGrades(session.studentId).toPayload().let { validatedSchoolPayload(it, "grades", "events", "items") }, "grades", "events", "items")
         .map(::normalizeGrade)
     }
   }
@@ -144,7 +153,7 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getLessons(startDate: String, endDate: String): List<Lesson> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(
+      extractExpectedArray(
         apiService.getLessonsInRange(
           studentId = session.studentId,
           start = toApiDateParam(startDate),
@@ -160,7 +169,7 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getHomeworks(): List<Homework> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(apiService.getHomeworks(session.studentId).toPayload(), "homeworks", "items", "agenda")
+      extractExpectedArray(apiService.getHomeworks(session.studentId).toPayload(), "homeworks", "items", "agenda")
         .map(::normalizeHomework)
     }
   }
@@ -221,7 +230,7 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getAbsences(): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(apiService.getAbsences(session.studentId).toPayload().let { validatedSchoolPayload(it, "events", "absences", "items") }, "events", "absences", "items")
+      extractExpectedArray(apiService.getAbsences(session.studentId).toPayload().let { validatedSchoolPayload(it, "events", "absences", "items") }, "events", "absences", "items")
         .map(::normalizeAbsence)
     }
   }
@@ -230,7 +239,7 @@ class ClassevivaRestClient @Inject constructor(
     val session = requireSession()
     try {
       apiCall {
-        extractArray(
+        extractExpectedArray(
           apiService.getAbsencesInRange(
             studentId = session.studentId,
             begin = toApiDateParam(startDate),
@@ -258,10 +267,17 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getCommunications(): List<Communication> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(apiService.getNoticeboard(session.studentId).toPayload().let { validatedSchoolPayload(it, "items", "noticeboard", "communications") }, "items", "noticeboard", "communications")
+      extractExpectedArray(apiService.getNoticeboard(session.studentId).toPayload().let { validatedSchoolPayload(it, "items", "noticeboard", "communications") }, "items", "noticeboard", "communications")
         .map(::normalizeCommunication)
         .map { communication -> communication.withOfficialAttachmentUrls(session.studentId) }
     }
+  }
+
+  /** Chi cerca un avviso solo ha gia' un ripiego: un elenco che non si capisce vale «non c'e'». */
+  private suspend fun findCommunication(pubId: String, evtCode: String): Communication? = try {
+    getCommunications().firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
+  } catch (_: ClassevivaUnrecognizedPayloadException) {
+    null
   }
 
   suspend fun getCommunicationDetail(base: Communication): CommunicationDetail = withContext(Dispatchers.IO) {
@@ -269,7 +285,7 @@ class ClassevivaRestClient @Inject constructor(
     runCatching {
       readCommunicationDetail(session, base)
     }.getOrElse { firstError ->
-      val refreshed = getCommunications().firstOrNull { it.pubId == base.pubId && it.evtCode == base.evtCode }
+      val refreshed = findCommunication(base.pubId, base.evtCode)
       if (refreshed == null || refreshed.id == base.id) throw firstError
       // L'elenco non porta le risposte: quelle note all'app (un «no» dato qui) restano.
       readCommunicationDetail(session, refreshed.copy(joinReply = base.joinReply, signReply = base.signReply))
@@ -277,7 +293,7 @@ class ClassevivaRestClient @Inject constructor(
   }
 
   suspend fun getCommunicationDetail(pubId: String, evtCode: String): CommunicationDetail = withContext(Dispatchers.IO) {
-    val base = getCommunications().firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
+    val base = findCommunication(pubId, evtCode)
       ?: throw ClassevivaNetworkException("Comunicazione non trovata.")
     getCommunicationDetail(base)
   }
@@ -293,7 +309,7 @@ class ClassevivaRestClient @Inject constructor(
    */
   suspend fun markNoticeboardRead(pubId: String, evtCode: String): NoticeboardServerReplies? = withContext(Dispatchers.IO) {
     val session = requireSession()
-    val base = getCommunications().firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
+    val base = findCommunication(pubId, evtCode)
       ?: fallbackCommunication(pubId = pubId, evtCode = evtCode)
     try {
       apiCall {
@@ -442,7 +458,7 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getAgenda(startDate: String, endDate: String): List<dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(
+      extractExpectedArray(
         apiService.getAgenda(
           studentId = session.studentId,
           begin = toApiDateParam(startDate),
@@ -459,6 +475,7 @@ class ClassevivaRestClient @Inject constructor(
     val session = requireSession()
     apiCall {
       val root = apiService.getNotes(session.studentId).toPayload().also { validateSchoolNotes(it) }
+      requireExpectedArray(root, "NTTE", "NTCL", "NTWN", "NTST")
       root.entries
         .flatMap { (categoryCode, items) ->
           items.array().map { normalizeNote(it.obj(), categoryCode) }
@@ -486,7 +503,9 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getMaterials(): List<MaterialItem> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      normalizeMaterialsPayload(apiService.getDidactics(session.studentId).toPayloadElement().let { validatedSchoolPayload(it, "didacticts", "didactics", "teachers", "items", "data", "folders", "contents") })
+      val keys = arrayOf("didacticts", "didactics", "teachers", "items", "data", "folders", "contents")
+      val payload = validatedSchoolPayload(apiService.getDidactics(session.studentId).toPayloadElement(), *keys)
+      normalizeMaterialsPayload(payload.also { requireExpectedArray(it, *keys) })
     }
   }
 
@@ -521,7 +540,9 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getDocuments(): List<DocumentItem> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      normalizeDocumentsPayload(fetchDocumentsPayload(session.studentId).toPayloadElement().let { validatedSchoolPayload(it, "documents", "schoolReports", "data", "items", "result") })
+      val keys = arrayOf("documents", "schoolReports", "data", "items", "result")
+      val payload = validatedSchoolPayload(fetchDocumentsPayload(session.studentId).toPayloadElement(), *keys)
+      normalizeDocumentsPayload(payload.also { requireExpectedArray(it, *keys) })
         .map { document ->
           val remoteHash = document.remoteHash?.takeIf(String::isNotBlank)
           document.copy(
@@ -570,14 +591,16 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getSchoolbooks(): List<SchoolbookCourse> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      normalizeSchoolbooksPayload(apiService.getSchoolbooks(session.studentId).toPayloadElement())
+      val payload = apiService.getSchoolbooks(session.studentId).toPayloadElement()
+      requireExpectedArray(payload, "schoolbooks", "courses", "books", "data", "items", "result")
+      normalizeSchoolbooksPayload(payload)
     }
   }
 
   suspend fun getPeriods(): List<Period> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(apiService.getPeriods(session.studentId).toPayload(), "periods")
+      extractExpectedArray(apiService.getPeriods(session.studentId).toPayload(), "periods")
         .map(::normalizePeriod)
     }
   }
@@ -585,7 +608,7 @@ class ClassevivaRestClient @Inject constructor(
   suspend fun getSubjects(): List<Subject> = withContext(Dispatchers.IO) {
     val session = requireSession()
     apiCall {
-      extractArray(apiService.getSubjects(session.studentId).toPayload(), "subjects")
+      extractExpectedArray(apiService.getSubjects(session.studentId).toPayload(), "subjects")
         .map(::normalizeSubject)
     }
   }
@@ -608,6 +631,9 @@ class ClassevivaRestClient @Inject constructor(
     } catch (exception: HttpException) {
       val payload = runCatching { exception.response()?.errorBody()?.string().orEmpty() }.getOrDefault("")
       throw httpError(exception.code(), payload, exception)
+    } catch (exception: ClassevivaUnrecognizedPayloadException) {
+      // La rete ha funzionato: e' un IOException solo per parentela.
+      throw exception
     } catch (exception: IOException) {
       throw ClassevivaNetworkException("Errore di rete durante la chiamata a Classeviva.", exception)
     }

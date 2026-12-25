@@ -905,6 +905,48 @@ class RestClientNetworkTest {
     assertEquals(1, restClient.getAgenda("2026-03-01", "2026-03-07").size)
   }
 
+  /** «Vuoto» e' una lista vuota sotto la chiave giusta; tutto il resto e' una risposta che non si capisce. */
+  @Test fun everySectionTellsAnEmptyListFromAnUnrecognizedAnswer() = runBlocking {
+    setActiveSession(token = "fixture", studentId = "312345")
+    val sections: Map<String, suspend () -> List<Any>> = mapOf(
+      "grades" to { restClient.getGrades() },
+      "lessons" to { restClient.getLessons("2026-11-01", "2026-11-07") },
+      "agenda" to { restClient.getAgenda("2026-11-01", "2026-11-07") },
+      "events" to { restClient.getAbsences("2026-11-01", "2026-11-07") },
+      "items" to { restClient.getCommunications() },
+      "NTCL" to { restClient.getNotes() },
+      "didacticts" to { restClient.getMaterials() },
+      "documents" to { restClient.getDocuments() },
+      "schoolbooks" to { restClient.getSchoolbooks() },
+      "periods" to { restClient.getPeriods() },
+      "subjects" to { restClient.getSubjects() },
+      "homeworks" to { restClient.getHomeworks() },
+    )
+    for ((key, read) in sections) {
+      for (empty in listOf("""{"$key":[]}""", """{"altro":1,"$key":[]}""")) {
+        server.enqueue(jsonResponse(empty))
+        assertEquals("$key: $empty", emptyList<Any>(), read())
+      }
+      for (unknown in listOf("{}", """{"error":"sessione"}""", """{"errors":[]}""", """{"$key":null}""", """{"$key":{}}""")) {
+        server.enqueue(jsonResponse(unknown))
+        val failure = runCatching { read() }.exceptionOrNull()
+        assertTrue("$key: $unknown -> $failure", failure is ClassevivaUnrecognizedPayloadException)
+      }
+    }
+    server.enqueue(jsonResponse("{}"))
+    assertTrue(runCatching { restClient.getHomeworksIndex() }.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
+    server.enqueue(jsonResponse("""{"grades":{"items":[]}}"""))
+    assertEquals(0, restClient.getGrades().size)
+  }
+
+  @Test fun markNoticeboardRead_stillWorksWhenTheListIsNotRecognized() = runBlocking {
+    setActiveSession(token = "fixture", studentId = "312345")
+    server.enqueue(jsonResponse("{}"))
+    server.enqueue(jsonResponse("""{ "item": { "text": "Testo" }, "reply": { "replSign": true } }"""))
+
+    assertEquals(true, restClient.markNoticeboardRead("77", "CF")?.signed)
+  }
+
   @Test fun strictNestedMaterialsAndDocumentSiblingsAreValidatedThroughNetwork() = runBlocking {
     setActiveSession(token = "fixture", studentId = "312345")
     server.enqueue(jsonResponse(javaClass.classLoader!!.getResource("fixtures/didactics_direct_arrays.json")!!.readText()))
