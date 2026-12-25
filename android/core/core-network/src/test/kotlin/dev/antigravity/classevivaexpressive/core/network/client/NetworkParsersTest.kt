@@ -9,6 +9,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSource
+import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -787,6 +788,27 @@ class NetworkParsersTest {
     assertEquals(listOf("7.5", "7,5", "NC"), listOf("7.5", "7,5", "NC").map { read("\"displayValue\": \"$it\", \"decimalValue\": null") })
     // Un campo che non e' un testo non copre il voto.
     assertEquals("8", read("\"displayValue\": false, \"decimalValue\": 8.0"))
+  }
+
+  /** «canceled» e «noAverage» tengono il voto fuori dalla media; peso ed etichetta restano quelli arrivati. */
+  @Test
+  fun normalizeGrade_excludedGradesKeepEveryFieldAsItArrived() {
+    fun read(fields: String) = normalizeGrade(
+      Json.parseToJsonElement("""{"subjectDesc": "Fisica", "evtDate": "2026-10-24", "decimalValue": 4.0, "displayValue": "4", "weightFactor": 100, $fields}"""),
+    )
+
+    val plain = read("\"color\": \"red\"")
+    assertEquals("red", plain.color)
+    // Un segnale falso, vuoto o che non si capisce non toglie niente.
+    listOf("false", "null", "\"\"", "\"forse\"", "{}").forEach {
+      assertEquals(plain, read("\"color\": \"red\", \"canceled\": $it, \"noAverage\": $it"))
+    }
+    assertEquals(1.0, plain.effectiveWeight(), 0.0)
+    listOf("\"color\": \"blue\"", "\"color\": \"red\", \"canceled\": true", "\"color\": \"red\", \"noAverage\": true", "\"canceled\": true").forEach {
+      val excluded = read(it)
+      assertEquals(it, 0.0, excluded.effectiveWeight(), 0.0)
+      assertEquals(it, plain, excluded.copy(color = "red"))
+    }
   }
 
   @Test

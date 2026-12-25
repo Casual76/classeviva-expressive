@@ -48,4 +48,14 @@ class GradesFacetsTest {
     val grades = listOf(grade("nc", "Matematica", 8.0).copy(numericValue = null, valueLabel = "NC"))
     assertEquals(listOf("1 voto nuovo"), buildGradesFacets(grades, emptySet()))
   }
+
+  @Test
+  fun aGradeOutOfTheAverageIsNotCountedAsAnInsufficiency() {
+    val grades = listOf(
+      grade("ok", "Matematica", 8.0),
+      grade("blue", "Matematica", 4.0).copy(color = "blue"),
+      grade("zero", "Matematica", 3.0, weight = 0.0),
+    )
+    assertEquals(listOf("3 voti nuovi", "Media 8,00"), buildGradesFacets(grades, emptySet()))
+  }
 }

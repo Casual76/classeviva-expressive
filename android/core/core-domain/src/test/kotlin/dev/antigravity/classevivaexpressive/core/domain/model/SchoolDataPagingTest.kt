@@ -28,6 +28,13 @@ class SchoolDataPagingTest {
     assertEquals(6.0, SchoolDataPaging.aggregates(filtered)["weightedAverage"]!!.jsonPrimitive.double, 0.0)
     assertTrue(SchoolDataPaging.matching(query.copy(period = "2"), rows).isEmpty())
   }
+  @Test fun aggregatesLeaveOutGradesThatDoNotCount() {
+    fun marked(id: String, color: String, weight: Int) = JsonObject(row(id, 2.0) + mapOf("color" to JsonPrimitive(color), "weight" to JsonPrimitive(weight)))
+    val aggregate = SchoolDataPaging.aggregates(listOf(row("a", 8.0), marked("blue", "blue", 100), marked("zero", "red", 0)))
+    assertEquals(8.0, aggregate["weightedAverage"]!!.jsonPrimitive.double, 0.0)
+    assertEquals(3, aggregate["count"]!!.jsonPrimitive.int)
+    assertEquals(1, aggregate["numericCount"]!!.jsonPrimitive.int)
+  }
   @Test fun changedScopeSnapshotOrFiltersRejectCursor() {
     val rows = listOf(row("a"), row("b")); val cursor = SchoolDataPaging.page(query, rows, "v1").third
     for (changed in listOf(query.copy(account = "other"), query.copy(student = "other"), query.copy(year = SchoolYearRef(2025, 2026)), query.copy(subject = "Math"))) {

@@ -25,10 +25,12 @@ class GradeMathTest {
     assertEquals(6.0, GradeMath.weightedAverage(grades)!!, 1e-9)
     val summary = GradeMath.summary(grades)
     assertEquals(4, summary.count)
-    assertEquals(4, summary.counted)
-    assertEquals(7.0, summary.simple!!, 1e-9)
-    assertTrue(summary.weightedDiffers)
+    // il 10 di peso zero non fa media nemmeno in quella semplice: (6 + 8 + 4) / 3
+    assertEquals(3, summary.counted)
+    assertEquals(6.0, summary.simple!!, 1e-9)
     assertEquals(1, summary.insufficient)
+    // (6*1 + 9*0.5) / 1.5 = 7 contro (6 + 9) / 2 = 7.5
+    assertTrue(GradeMath.summary(listOf(grade(6.0, 1.0), grade(9.0, 0.5))).weightedDiffers)
   }
 
   @Test

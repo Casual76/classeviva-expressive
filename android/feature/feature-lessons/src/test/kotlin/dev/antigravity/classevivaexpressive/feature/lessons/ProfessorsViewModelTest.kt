@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.lessons
 
 import app.cash.turbine.test
+import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
@@ -70,6 +71,23 @@ class ProfessorsViewModelTest {
       val links = state.linksFor("ROSSI MARIO")
       assertTrue(links.materials.isEmpty())
       assertEquals(ProfessorRecentLessonsLimit, links.recentLessons.size)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun aGradeOutOfTheAverageStaysOutOfTheTeacherAverage() = runTest {
+    fun grade(id: String, value: Double, color: String) = Grade(
+      id = id, subject = "MATEMATICA", valueLabel = "$value", numericValue = value, date = "2026-10-20",
+      type = "Scritto", weight = 100.0, teacher = "ROSSI MARIO", color = color,
+    )
+    every { materialsRepository.observeMaterials() } returns flowOf(emptyList())
+    every { gradesRepository.observeGrades() } returns flowOf(listOf(grade("g1", 8.0, "green"), grade("g2", 4.0, "blue")))
+
+    buildViewModel().state.test {
+      var state = awaitItem()
+      while (state.professors.isEmpty()) state = awaitItem()
+      assertEquals(8.0, state.professors.single().averageGrade!!, 0.0001)
       cancelAndIgnoreRemainingEvents()
     }
   }

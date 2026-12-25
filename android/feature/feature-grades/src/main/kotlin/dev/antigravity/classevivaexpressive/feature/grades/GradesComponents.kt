@@ -696,7 +696,7 @@ internal fun GoalContent(
       modifier = Modifier.fillMaxWidth(),
     )
     Text(
-      text = needed ?: "Nessun voto ancora: l'obiettivo vale dal primo.",
+      text = needed ?: "Nessun voto che fa media: l'obiettivo vale dal primo.",
       style = MaterialTheme.typography.titleMedium,
       fontWeight = FontWeight.SemiBold,
     )

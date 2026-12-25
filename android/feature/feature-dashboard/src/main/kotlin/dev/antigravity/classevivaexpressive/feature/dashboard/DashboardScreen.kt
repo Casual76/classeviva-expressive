@@ -435,7 +435,7 @@ internal fun buildDashboardKpis(snapshot: DashboardSnapshot, today: LocalDate): 
   val average = DashboardKpi(
     label = "Media generale",
     value = snapshot.averageNumeric?.let { snapshot.averageLabel } ?: "--",
-    detail = if (snapshot.averageNumeric != null) "tutto l'anno, tutte le materie" else "nessun voto ancora",
+    detail = if (snapshot.averageNumeric != null) "tutto l'anno, tutte le materie" else "nessun voto che fa media",
     badge = when {
       unseen <= 0 -> null
       unseen == 1 -> "1 nuovo"

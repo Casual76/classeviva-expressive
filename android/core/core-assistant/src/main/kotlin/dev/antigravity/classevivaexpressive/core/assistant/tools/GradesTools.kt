@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.core.assistant.tools
 
 import dev.antigravity.classevivaexpressive.core.assistant.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.double
@@ -107,7 +108,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
         val summary = GradeMath.summary(grades)
         line("media generale (semplice, come nell'app)", GradeMath.format(summary.simple))
         if (summary.weightedDiffers) line("media generale ponderata col peso dei voti", GradeMath.format(summary.weighted))
-        line("voti con valore numerico", "${summary.counted} su ${summary.count}")
+        line("voti che fanno media", "${summary.counted} su ${summary.count}")
         line("insufficienze", summary.insufficient)
         blank()
         line("per materia (media semplice · n. voti · ultimo):")
@@ -121,7 +122,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
         line("materia", subject)
         line("media semplice (quella dell'app)", GradeMath.format(summary.simple))
         if (summary.weightedDiffers) line("media ponderata col peso dei voti", GradeMath.format(summary.weighted))
-        line("voti", "${summary.counted} con valore numerico su ${summary.count}")
+        line("voti", "${summary.counted} che fanno media su ${summary.count}")
         line("minimo", GradeMath.format(summary.min))
         line("massimo", GradeMath.format(summary.max))
         line("ultimo voto", GradeMath.format(summary.last))
@@ -169,7 +170,7 @@ class VotiAndamentoTool : AiTool<AssistantToolContext> {
     val thin = perSubject.filterKeys { name -> trends.none { it.first == name } }
     return ToolText.output(maxChars = LONG_LIST_CHARS) {
       line("periodo", args.str("periodo") ?: "tutto l'anno")
-      line("materie giudicabili", "${trends.size} (almeno $minimum voti numerici)")
+      line("materie giudicabili", "${trends.size} (almeno $minimum voti che fanno media)")
       GradeMath.trend(grades, minimum)?.let {
         line("in generale", "prima meta' ${GradeMath.format(it.first)} → seconda ${GradeMath.format(it.second)} (${signed(it.delta)})")
       }
@@ -215,7 +216,7 @@ class VotiServeTool : AiTool<AssistantToolContext> {
     val (grades, subject, error) = ctx.filteredGrades(args.str("materia"), args.str("periodo"), null, null)
     if (error != null) return ToolOutput.error(error)
     if (subject == null) return ToolOutput.error("serve la materia")
-    if (grades.none { it.numericValue != null }) return ToolOutput("nessun voto numerico in $subject: qualsiasi voto fara' media da solo")
+    if (grades.none { it.averageValue() != null }) return ToolOutput("nessun voto che fa media in $subject: il prossimo la fara' da solo")
     val summary = GradeMath.summary(grades)
     val neededSimple = GradeMath.neededForSimple(grades, target)
     val neededWeighted = GradeMath.neededForWeighted(grades, target, weight)

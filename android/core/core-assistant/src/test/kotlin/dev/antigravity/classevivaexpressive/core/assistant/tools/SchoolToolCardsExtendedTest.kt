@@ -103,6 +103,26 @@ class SchoolToolCardsExtendedTest {
     assertEquals(ToolOutcome.UNCERTAIN, empty.result?.outcome)
   }
 
+  @Test fun theGradeToolsLeaveOutTheSameGradesAsTheApp() = runTest {
+    fun grade(id: String, value: Double, color: String) = Grade(
+      id = id, subject = "Fisica", valueLabel = "$value", numericValue = value, date = "2026-11-1$id", type = "Orale", weight = 100.0, color = color,
+    )
+    val blue = grade("1", 4.0, "blue")
+    val ctx = context(grades = listOf(blue, grade("3", 3.0, "red+canceled"), grade("2", 8.0, "green")))
+    val average = VotiMediaTool().run(buildJsonObject { put("materia", "Fisica") }, ctx)
+    assertTrue(average.text, average.text.contains("voti: 1 che fanno media su 3"))
+    assertTrue(average.text, average.text.contains("insufficienze: 0"))
+    val card = assertValidSchoolCard(average, "average")
+    assertEquals(8.0, card.fields["average"]!!.jsonPrimitive.double, 0.0)
+    assertEquals(1, card.fields["gradesCount"]!!.jsonPrimitive.int)
+    val simulated = MediaSimulaTool().run(buildJsonObject { put("materia", "Fisica"); put("voto", "6") }, ctx)
+    assertTrue(simulated.text, simulated.text.contains("con 1 voto da 6: media 7"))
+
+    // Solo voti esclusi: non c'e' una media da cui partire, e «ci si arriva con un voto solo» non vuol dire niente.
+    val needed = VotiServeTool().run(buildJsonObject { put("materia", "Fisica"); put("obiettivo", "7") }, context(grades = listOf(blue)))
+    assertTrue(needed.text, needed.text.contains("nessun voto che fa media in Fisica"))
+  }
+
   @Test fun upcomingTestsAndHomeworkAlsoCarryTheNearestDayCard() = runTest {
     val ctx = context(
       agenda = listOf(
