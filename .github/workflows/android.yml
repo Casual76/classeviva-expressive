@@ -3,8 +3,9 @@ name: Prove Android
 # Le prove, il lint e la build girano da soli su ogni pull request. Prima partivano solo a mano.
 on:
   pull_request:
+  # Sul ramo di lavoro serve anche a salvare gli scaricamenti: le pull request leggono la copia, non la scrivono.
   push:
-    branches: [main]
+    branches: [main, "t3/**"]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,8 @@ concurrency:
 env:
   # Le prove leggono testi e date in italiano, e una ha «» nel nome della classe.
   LC_ALL: C.UTF-8
+  # Di serie Gradle si arrende dopo tre tentativi in tre secondi: se l'archivio dice «troppe richieste» non basta.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7
 
 jobs:
   prove:
@@ -35,12 +38,32 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Copia di riserva di Maven Central
+        run: mkdir -p ~/.gradle/init.d && cp ../.github/maven-di-riserva.gradle ~/.gradle/init.d/
+      # Gradle stesso arriva da GitHub, e il suo scaricatore non ritenta.
+      - name: Gradle
+        run: |
+          for attesa in 15 30 60 120 0; do ./gradlew --version && exit 0; sleep $attesa; done
+          exit 1
+      # Gli Android finti delle prove (mezzo giga) li scarica Robolectric da sé: la copia di Gradle non li comprende.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
       # I moduli si leggono da settings.gradle: uno nuovo entra da sé. Le prove dell'engine stanno nel suo repository.
       - name: Prove
         run: |
           mapfile -t tasks < <(grep -oP '^include "\K:[^"]+' settings.gradle | grep -v '^:macrobenchmark$' | sed 's/$/:testDebugUnitTest/')
           test "${#tasks[@]}" -ge 20
           ./gradlew --continue "${tasks[@]}"
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/gradle/libs.versions.toml') }}
       - name: Conto delle prove
         if: always()
         run: |
@@ -85,6 +108,15 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Copia di riserva di Maven Central
+        run: mkdir -p ~/.gradle/init.d && cp ../.github/maven-di-riserva.gradle ~/.gradle/init.d/
+      # Gradle stesso arriva da GitHub, e il suo scaricatore non ritenta.
+      - name: Gradle
+        run: |
+          for attesa in 15 30 60 120 0; do ./gradlew --version && exit 0; sleep $attesa; done
+          exit 1
       - name: Build
         run: ./gradlew --stacktrace :app:assembleDebug :wear:assembleDebug :app:compileDebugAndroidTestKotlin
       - name: Lint
