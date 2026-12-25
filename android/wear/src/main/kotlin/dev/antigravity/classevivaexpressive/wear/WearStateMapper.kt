@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.wear
 
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyLabel
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearCodec
 import dev.antigravity.classevivaexpressive.core.domain.wear.SchoolWearEvents
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearGradeEntry
@@ -351,7 +352,8 @@ object WearStateMapper {
     return plural(count, "compito", "compiti") + " da fare\n$due"
   }
 
-  fun absenceLabel(count: Int) = plural(count, "assenza", "assenze") + " da giustificare"
+  /** Alcune si giustificano solo sul sito: la pagina Assenze del telefono dice quali. */
+  fun absenceLabel(count: Int) = toJustifyLabel(count) + "\nApri Assenze sul telefono"
 
   fun boardSummary(snapshot: SchoolWearSnapshot, now: Long): String {
     val requests = snapshot.requests

@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -61,7 +62,7 @@ enum class WidgetSignalKind {
 
 /**
  * Un segnale azionabile gia' pronto per una riga: [headline] e' la forma su una sola riga
- * («Matematica · 8,5», il titolo della circolare, «2 assenze da giustificare») che il widget piu'
+ * («Matematica · 8,5», il titolo della circolare, «2 giustificazioni da fare») che il widget piu'
  * piccolo usa quando non ha posto per titolo e valore separati.
  */
 data class WidgetSignalItem(
@@ -210,11 +211,7 @@ object SchoolWidgetMapper {
       snapshot.unreadCommunications.forEach { communication -> add(communication.toSignal(privacy, today)) }
     }
     if (pendingJustifications > 0) {
-      val title = if (pendingJustifications == 1) {
-        "1 assenza da giustificare"
-      } else {
-        "$pendingJustifications assenze da giustificare"
-      }
+      val title = toJustifyLabel(pendingJustifications)
       add(
         WidgetSignalItem(
           id = "absences-pending",

@@ -283,7 +283,7 @@ class SchoolWidgetMapperTest {
     assertEquals("8,5", model.signals[0].trailing)
     assertEquals("classevivaexpressive://open/grades?gradeId=g1", model.signals[0].deepLink)
     assertEquals("Uscita anticipata", model.signals[1].headline)
-    assertEquals("2 assenze da giustificare", model.signals[2].headline)
+    assertEquals("2 giustificazioni da fare", model.signals[2].headline)
     assertEquals(2, model.signals[2].count)
     assertEquals("classevivaexpressive://open/absences", model.signals[2].deepLink)
   }
@@ -299,7 +299,7 @@ class SchoolWidgetMapperTest {
     )
 
     assertEquals(WidgetStatus.CONTENT, model.status)
-    assertEquals("1 assenza da giustificare", model.signals.single().headline)
+    assertEquals("1 giustificazione da fare", model.signals.single().headline)
   }
 
   @Test

@@ -60,4 +60,19 @@ class AbsenceToolsTest {
     assertEquals(listOf("ore di assenza: 4"), summary(twoHours, twoHours, late))
     assertEquals(emptyList<String>(), summary(wholeDay, late))
   }
+
+  /** Lo stesso numero di Home e «Altro»: anche quelle che si giustificano solo sul sito, ritardi compresi. */
+  @Test
+  fun theOnesToJustifyOnTheSiteAreCountedToo() = runTest {
+    val ctx = mockk<AssistantToolContext>(relaxed = true)
+    every { ctx.today } returns LocalDate.of(2026, 11, 17)
+    val open = record("sito", AbsenceType.ABSENCE, null).copy(justified = false)
+    every { ctx.absences.observeAbsences() } returns flowOf(
+      listOf(open, open.copy(id = "app", canJustify = true), open.copy(id = "tardi", type = AbsenceType.LATE), record("fatta", AbsenceType.ABSENCE, null)),
+    )
+
+    val lines = AssenzeRiepilogoTool().run(JsonObject(emptyMap()), ctx).text.lines()
+    assertTrue(lines.toString(), "da giustificare in tutto: 3" in lines)
+    assertTrue(lines.toString(), "ritardo: 1, 1 da giustificare" in lines)
+  }
 }

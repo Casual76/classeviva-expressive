@@ -230,10 +230,17 @@ class WidgetRowPlanTest {
   }
 
   @Test
+  fun `beside the lesson the badge does not call lates and exits absences`() {
+    val model = model(lessons = timetable(), now = LocalTime.of(9, 30), pendingJustifications = 3)
+
+    assertEquals("3 novità", planWidgetRows(model, rowLimit = 1, columns = 1, hasFooter = false).single().single().trailing)
+  }
+
+  @Test
   fun `signal summary counts absences by their total`() {
     val model = model(grades = listOf(grade("g1", "Matematica", "8")), pendingJustifications = 3)
 
-    assertEquals("1 voto nuovo · 3 assenze", signalSummary(model.signals))
+    assertEquals("1 voto nuovo · 3 giustificazioni", signalSummary(model.signals))
   }
 
   @Test

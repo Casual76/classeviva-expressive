@@ -10,6 +10,7 @@ import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideDao
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.AttachmentCacheDao
@@ -153,18 +154,18 @@ class HomeworkCompletionRepositoryTest {
   )
 
   @Test
-  fun watchUsesCurrentYearEvenWhenBrowsingHistoryAndCountsOnlyJustifiableAbsences() = runTest {
+  fun watchUsesCurrentYearEvenWhenBrowsingHistoryAndCountsWhatIsToJustify() = runTest {
     every { schoolYears.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2025, 2026))
     every { schoolYears.lastSelectedSchoolYear } returns SchoolYearRef(2025, 2026)
     every { templates.observeTemplate(currentYear.id) } returns flowOf(TimetableTemplate())
     every { absences.observeByYear("student-1", currentYear.id) } returns flowOf(
-      listOf(false to true, true to true, false to false).map { (justifiedValue, allowed) ->
-        mockk { every { justified } returns justifiedValue; every { canJustify } returns allowed }
+      listOf(false to true, true to true, false to false).map { (justified, canJustify) ->
+        AbsenceEntity("$justified-$canJustify", "student-1", currentYear.id, "2026-11-03", "LATE", null, justified, canJustify, null, null, null, null)
       },
     )
     val data = repository().observeWearData("student-1", currentYear).first()
     assertEquals(homeworks, data.homeworks)
-    assertEquals(1, data.toJustify)
+    assertEquals(2, data.toJustify)
     assertEquals(2, data.agenda.size)
   }
 

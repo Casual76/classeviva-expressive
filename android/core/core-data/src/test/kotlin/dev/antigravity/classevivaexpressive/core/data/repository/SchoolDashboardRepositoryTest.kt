@@ -124,6 +124,24 @@ class SchoolDashboardRepositoryTest {
     assertEquals(setOf("open", "signature"), open.map { it.id }.toSet())
   }
 
+  /** Il registro non manda l'indirizzo per giustificare dall'app: contavano zero in Home e tutte in «Altro». */
+  @Test
+  fun homeCountsWhatIsToJustifyEvenIfOnlyOnTheSite() = runTest {
+    fun row(id: String, type: String, justified: Boolean, canJustify: Boolean) =
+      AbsenceEntity(id, "student-1", currentYear.id, "2026-11-03", type, null, justified, canJustify, null, null, null, null)
+    every { absences.observeByYear(any(), any()) } returns flowOf(listOf(
+      row("app", "ABSENCE", justified = false, canJustify = true),
+      row("sito", "ABSENCE", justified = false, canJustify = false),
+      row("ritardo", "LATE", justified = false, canJustify = false),
+      row("fatta", "ABSENCE", justified = true, canJustify = false),
+    ))
+    val repository = repository()
+
+    assertEquals(3, repository.observeDashboard().first().pendingAbsenceJustificationsCount)
+    // Quante ne mostra, non giustificate, la pagina che si apre da li'.
+    assertEquals(3, repository.observeAbsences().first().count { !it.justified })
+  }
+
   @Test
   fun theLatestDashboardIsReadyForTheNextPage() = runTest {
     every { grades.observeByYear(any(), any()) } returns flowOf((1..3).map { grade("grade-$it") })

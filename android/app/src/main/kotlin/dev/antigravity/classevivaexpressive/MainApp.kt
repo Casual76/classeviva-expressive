@@ -24,6 +24,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatchDot
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyLabel
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.font.FontWeight
@@ -1087,7 +1088,7 @@ internal fun TopLevelNavigationSuite(
         "more" -> tabBadges.unjustifiedAbsences.takeIf { it > 0 }?.let { count ->
           FluidTabBadge(
             count = count,
-            contentDescription = countLabel(count, "assenza da giustificare", "assenze da giustificare"),
+            contentDescription = toJustifyLabel(count),
           )
         }
         else -> null

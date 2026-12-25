@@ -434,7 +434,7 @@ private fun HomeScreen(
           }
         }
         snapshot.toJustify?.takeIf { it > 0 }?.let { count ->
-          noticeItem("${WearStateMapper.absenceLabel(count)}\nGiustifica dal telefono")
+          noticeItem(WearStateMapper.absenceLabel(count))
         }
         WearStateMapper.updatedLabel(snapshot, now = nowMillis)?.let { noticeItem(it) }
       }
