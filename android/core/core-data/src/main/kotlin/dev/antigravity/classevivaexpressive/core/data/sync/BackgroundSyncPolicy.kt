@@ -10,8 +10,14 @@ import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.PeriodsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.ProfileSection
 import dev.antigravity.classevivaexpressive.core.data.repository.SubjectsSection
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.NotificationPreferences
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
@@ -29,9 +35,10 @@ internal object BackgroundSyncPolicy {
   fun delayMinutes(
     now: LocalDateTime = LocalDateTime.now(),
     consecutiveFailures: Int = 0,
+    schoolClosed: Boolean = false,
   ): Long {
     val baseDelay = when {
-      now.dayOfWeek == DayOfWeek.SUNDAY -> 15L
+      schoolClosed || now.dayOfWeek == DayOfWeek.SUNDAY -> 15L
       now.toLocalTime() >= schoolStart && now.toLocalTime() < schoolEnd -> 2L
       now.toLocalTime() >= schoolEnd && now.toLocalTime() < eveningEnd -> 5L
       else -> 15L
@@ -44,6 +51,18 @@ internal object BackgroundSyncPolicy {
     }
     return maxOf(baseDelay, failureDelay)
   }
+
+  /**
+   * Oggi la scuola è chiusa di sicuro. Un giorno incerto resta al ritmo di sempre, e una lezione firmata oggi vale più
+   * di ogni avviso: una «sospensione» può riguardare solo mezza mattina. [lessons] si legge solo se serve.
+   */
+  inline fun isSchoolClosed(
+    day: LocalDate,
+    periods: List<Period>,
+    agenda: List<AgendaItem>,
+    lessons: () -> List<Lesson>,
+  ): Boolean = SchoolCalendar.of(periods, agenda).on(day, today = day) == SchoolDay.Closed &&
+    lessons().none { it.date.take(10) == day.toString() }
 
   fun fastSections(preferences: NotificationPreferences): Set<String> {
     if (!preferences.enabled) return emptySet()
