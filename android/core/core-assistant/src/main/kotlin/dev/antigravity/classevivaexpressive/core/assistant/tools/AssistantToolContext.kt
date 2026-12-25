@@ -82,7 +82,7 @@ class AssistantToolContext(
     val raw = query?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val periods = grades.observePeriods().first().sortedBy { it.order }
     val normalized = Text.normalize(raw)
-    if (normalized == "corrente" || normalized == "attuale" || normalized == "questo") return currentPeriod()
+    if (isCurrentPeriod(raw)) return currentPeriod()
     fun unique(p: Period?): Period? = p?.takeIf { candidate ->
       candidate.code.isNotBlank() && periods.count { it.code == candidate.code } == 1
     }
@@ -102,6 +102,9 @@ class AssistantToolContext(
     return unique(periods.singleOrNull { Text.matches(normalized, it.label) || Text.matches(normalized, it.description) })
   }
 }
+
+/** Il periodo di oggi: domani puo' essere un altro. */
+internal fun isCurrentPeriod(period: String): Boolean = Text.normalize(period) in setOf("corrente", "attuale", "questo")
 
 /** «Tutto l'anno» detto a parole: vuol dire senza periodo, non un periodo che non si trova. */
 internal fun isWholeYear(period: String): Boolean =

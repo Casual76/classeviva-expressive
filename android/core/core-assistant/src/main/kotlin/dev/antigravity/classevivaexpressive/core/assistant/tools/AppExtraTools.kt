@@ -116,11 +116,14 @@ class ObiettivoRimuoviTool : AiTool<AssistantToolContext> {
   override val name = "obiettivo_rimuovi"
   override val group: AiToolGroup = RegistroToolGroup.APP
   override val description = "Toglie l'obiettivo di media salvato per una materia. L'app chiede conferma. Se la materia ne ha più d'uno serve il periodo"
-  override val parameters = Schema.obj(mapOf("materia" to Schema.str("nome della materia"), "periodo" to Schema.str("primo, secondo, corrente, anno; vuoto se la materia ha un obiettivo solo")), required = listOf("materia"))
+  override val parameters = Schema.obj(mapOf("materia" to Schema.str("nome della materia"), "periodo" to Schema.str("primo, secondo, anno; mai «corrente»; vuoto se la materia ha un obiettivo solo")), required = listOf("materia"))
   override val needsConfirmation = true
   override val isAction = true
 
-  /** L'obiettivo da togliere col nome del suo periodo, oppure perché non si sa quale. Mai il primo che capita. */
+  /**
+   * L'obiettivo da togliere col nome del suo periodo, oppure perché non si sa quale. Mai il primo che capita, e mai
+   * «corrente»: la conferma e l'esecuzione cercano due volte, e se in mezzo cambia il periodo se ne toglierebbe un altro.
+   */
   private class Found(val goal: SubjectGoal?, val period: String, val problem: String = "")
 
   private suspend fun find(args: JsonObject, ctx: AssistantToolContext): Found {
@@ -135,6 +138,7 @@ class ObiettivoRimuoviTool : AiTool<AssistantToolContext> {
     val goal = when {
       asked == null -> goals.singleOrNull()
       isWholeYear(asked) -> goals.firstOrNull { it.periodCode == null }
+      isCurrentPeriod(asked) -> null
       else -> ctx.matchPeriod(asked)?.let { period -> goals.firstOrNull { it.periodCode == period.code } }
     }
     return if (goal != null) Found(goal, label(goal))

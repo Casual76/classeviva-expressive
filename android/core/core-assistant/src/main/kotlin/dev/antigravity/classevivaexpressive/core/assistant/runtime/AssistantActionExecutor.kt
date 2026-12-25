@@ -179,6 +179,9 @@ class AssistantActionExecutor @Inject constructor(
     // Un comando, un giro. Lo stato globale può già appartenere a un altro aggiornamento.
     val status = dashboard.refreshWithStatus(feature)
     val message = status.message?.trim()?.trimEnd('.')?.takeIf { it.isNotBlank() }
+    if (status.state == SyncState.PARTIAL && section == RefreshSection.TUTTO) {
+      return ActionResult(ActionOutcome.FAILED, "aggiornamento non completo (${message ?: "esito non disponibile"})")
+    }
     if (status.state != SyncState.IDLE || status.tooManyRequests) {
       return ActionResult(ActionOutcome.FAILED, "non aggiornati: ${section.id} (${message ?: "esito non disponibile"})")
     }

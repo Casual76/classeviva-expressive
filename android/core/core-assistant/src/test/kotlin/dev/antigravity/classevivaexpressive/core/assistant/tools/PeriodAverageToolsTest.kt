@@ -160,6 +160,8 @@ class PeriodAverageToolsTest {
     val both = listOf(goal(null, 8.0), goal("Q2", 7.0))
     assertSays(remove(both).text, "Indica il periodo")
     assertSays(remove(both, "periodo" to "primo").text, "Indica il periodo")
+    // A mezzanotte del cambio periodo «corrente» sarebbe un altro obiettivo fra la conferma e l'esecuzione.
+    assertSays(remove(both, "periodo" to "corrente").text, "Indica il periodo")
     assertEquals(emptyList<AssistantAction>(), removed)
 
     remove(both, "periodo" to "secondo")
