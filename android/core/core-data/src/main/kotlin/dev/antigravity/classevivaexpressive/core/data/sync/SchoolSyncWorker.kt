@@ -28,6 +28,7 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.encodeNotifi
 import dev.antigravity.classevivaexpressive.core.data.notifications.notificationCheckpointCacheKey
 import dev.antigravity.classevivaexpressive.core.data.notifications.withSchoolNotificationDeliveryLock
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkDedicatedSection
+import dev.antigravity.classevivaexpressive.core.data.repository.PeriodsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
@@ -36,8 +37,10 @@ import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
@@ -45,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 private const val ConsecutiveFailuresKey = "consecutive_failures"
 private const val MaintenanceIntervalMillis: Long = 24L * 60L * 60L * 1000L
 private const val TimetableMaxAgeMillis: Long = 24L * 60L * 60L * 1000L
+private val CacheJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
 @HiltWorker
 class SchoolSyncWorker @AssistedInject constructor(
@@ -121,7 +125,9 @@ class SchoolSyncWorker @AssistedInject constructor(
     try {
       sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
       val enabled = settingsStore.settings.first().periodicSyncEnabled
+      val closedDay = closedSchoolDay(work.session.studentId)
       if (enabled) sessionStore.commitAccountWork(work) {
+        SyncWorkScheduler.closedDay = closedDay
         SyncWorkScheduler.scheduleNext(applicationContext, consecutiveFailures)
       }
     } catch (cancelled: CancellationException) {
@@ -150,6 +156,25 @@ class SchoolSyncWorker @AssistedInject constructor(
       ),
     ) }
   }
+
+  /** Oggi, se la copia salvata dice che la scuola è chiusa. */
+  private suspend fun closedSchoolDay(studentId: String): LocalDate? {
+    val year = schoolYearStore.currentSchoolYearRef()
+    val today = SyncWorkScheduler.today()
+    val closed = BackgroundSyncPolicy.isSchoolClosed(
+      day = today,
+      periods = cachedList(studentId, PeriodsSection, year),
+      agenda = cachedList(studentId, AgendaCacheSection, year),
+      lessons = { cachedList(studentId, LessonsCacheSection, year) },
+    )
+    return today.takeIf { closed }
+  }
+
+  private suspend inline fun <reified T> cachedList(studentId: String, section: String, year: SchoolYearRef): List<T> =
+    runCatching {
+      snapshotCacheDao.getByKey(yearScopedCacheKey(studentId, section, year))
+        ?.let { CacheJson.decodeFromString<List<T>>(it.payload) }
+    }.getOrNull().orEmpty()
 
   private suspend fun regenerateTemplateIfStale() {
     val schoolYearId = schoolYearStore.currentSchoolYearRef().id
@@ -188,6 +213,12 @@ class SchoolSyncWorker @AssistedInject constructor(
 }
 
 object SyncWorkScheduler {
+  /** Il giorno in cui l'ultimo giro ha trovato la scuola chiusa. Vale solo per quel giorno. */
+  @Volatile internal var closedDay: LocalDate? = null
+
+  /** Il giorno di oggi, sostituibile nelle prove. */
+  internal var today: () -> LocalDate = LocalDate::now
+
   fun schedule(context: Context) {
     enqueue(context, ExistingWorkPolicy.REPLACE, consecutiveFailures = 0)
   }
@@ -201,7 +232,10 @@ object SyncWorkScheduler {
     policy: ExistingWorkPolicy,
     consecutiveFailures: Int,
   ) {
-    val delayMinutes = BackgroundSyncPolicy.delayMinutes(consecutiveFailures = consecutiveFailures)
+    val delayMinutes = BackgroundSyncPolicy.delayMinutes(
+      consecutiveFailures = consecutiveFailures,
+      schoolClosed = closedDay == today(),
+    )
     val request = OneTimeWorkRequestBuilder<SchoolSyncWorker>()
       .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
       .setInputData(workDataOf(ConsecutiveFailuresKey to consecutiveFailures))
@@ -219,6 +253,8 @@ object SyncWorkScheduler {
   }
 
   fun cancel(context: Context) {
+    // Era della scuola di chi esce: chi entra dopo può averne un'altra, aperta.
+    closedDay = null
     WorkManager.getInstance(context).cancelUniqueWork(SchoolSyncWorker.UniqueWorkName)
   }
 }
