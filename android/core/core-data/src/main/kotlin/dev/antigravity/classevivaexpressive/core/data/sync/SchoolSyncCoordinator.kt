@@ -945,7 +945,7 @@ class SchoolSyncCoordinator @Inject constructor(
           sections = sections,
           mode = mode,
         )
-        if (!allowAutomaticFallback || !status.schoolYearNotStarted) return@withLock status
+        if (!allowAutomaticFallback || status.tooManyRequests || !status.schoolYearNotStarted) return@withLock status
         val fallbackEvent = commitOperation(operation) { schoolYearStore.selectAutomaticFallback(selectedYear) }
           ?: return@withLock status
         val fallbackYear = fallbackEvent.selected
@@ -1027,8 +1027,9 @@ class SchoolSyncCoordinator @Inject constructor(
 
     // «Aggiorna» lo chiede una persona e passa sempre. Il sottofondo e le schermate che si aprono aspettano.
     val askedByPerson = mode == BackgroundSyncMode.FULL && force
-    if (!askedByPerson && requestPauseLeft(operation) > 0L) {
-      if (mode == BackgroundSyncMode.FULL) return syncStatus.value
+    val initialPause = activeRequestPause(operation)
+    if (!askedByPerson && initialPause != null) {
+      if (mode == BackgroundSyncMode.FULL) return syncStatus.value.copy(tooManyRequests = true)
       return SyncStatus(
         state = SyncState.ERROR,
         lastSuccessfulSyncEpochMillis = syncStatus.value.lastSuccessfulSyncEpochMillis,
@@ -1198,7 +1199,15 @@ class SchoolSyncCoordinator @Inject constructor(
       it !in errors && it !in unavailableForYear && (it != ProfileSection || refreshProfile)
     }
     // Senza rete non si sa se ClasseViva frena ancora: la pausa la chiude solo un giro che ha letto qualcosa.
-    if (stoppedBy != null || readSections.isNotEmpty()) recordRequestPause(operation, stoppedBy)
+    if (stoppedBy != null) recordRequestPause(operation, stoppedBy)
+    else if (initialPause != null && readSections.any { it != SchoolbooksSection || isCurrentYear }) {
+      // Un 429 della Bacheca arrivato durante questo giro resta valido.
+      commitOperation(operation) {
+        if (snapshotCacheDao.getByKey(initialPause.cacheKey) == initialPause) {
+          snapshotCacheDao.upsert(initialPause.copy(payload = "0"))
+        }
+      }
+    }
     if (mode != BackgroundSyncMode.FAST) {
       readSections.forEach { section ->
         commitOperation(operation) {
@@ -1232,24 +1241,31 @@ class SchoolSyncCoordinator @Inject constructor(
     return next
   }
 
-  /** Quanto manca alla fine della pausa chiesta da ClasseViva. Sta su disco: vale anche dopo un riavvio dell'app. */
-  private suspend fun requestPauseLeft(operation: SessionOperation): Long {
-    val until = snapshotCacheDao.getByKey(studentScopedCacheKey(operation.session.studentId, RequestPauseKey))
-      ?.payload?.toLongOrNull() ?: return 0L
-    ensureSessionUnchanged(operation)
-    // Oltre il tetto vuol dire che l'orologio e' tornato indietro, non che c'e' da aspettare di piu'.
-    return (until - requestPauseClock()).takeIf { it in 1L..MaxRequestPauseMillis } ?: 0L
-  }
-
-  /** Un 429 apre la pausa, un giro che ha letto qualcosa la chiude. */
-  private suspend fun recordRequestPause(operation: SessionOperation, stoppedBy: ClassevivaRateLimitedException?) {
-    if (stoppedBy == null && requestPauseLeft(operation) == 0L) return
-    val now = requestPauseClock()
-    val until = if (stoppedBy == null) 0L else {
-      now + (stoppedBy.retryAfterMillis ?: DefaultRequestPauseMillis).coerceIn(MinRequestPauseMillis, MaxRequestPauseMillis)
+  private suspend fun activeRequestPause(operation: SessionOperation): SnapshotCacheEntity? =
+    commitOperation(operation) {
+      val key = studentScopedCacheKey(operation.session.studentId, RequestPauseKey)
+      val row = snapshotCacheDao.getByKey(key) ?: return@commitOperation null
+      val until = row.payload.toLongOrNull()?.takeIf { it > 0 } ?: return@commitOperation null
+      val now = requestPauseClock()
+      if (now >= row.updatedAtEpochMillis && until - now in 1L..MaxRequestPauseMillis) row
+      else {
+        // Scaduta o orologio riportato a prima del 429. Non farla rivivere al prossimo cambio d'ora.
+        snapshotCacheDao.upsert(row.copy(payload = "0"))
+        null
+      }
     }
+
+  private suspend fun recordRequestPause(operation: SessionOperation, stoppedBy: ClassevivaRateLimitedException) {
     val key = studentScopedCacheKey(operation.session.studentId, RequestPauseKey)
-    commitOperation(operation) { snapshotCacheDao.upsert(SnapshotCacheEntity(key, until.toString(), now)) }
+    commitOperation(operation) {
+      val now = requestPauseClock()
+      val until = now + (stoppedBy.retryAfterMillis ?: DefaultRequestPauseMillis)
+        .coerceIn(MinRequestPauseMillis, MaxRequestPauseMillis)
+      val old = snapshotCacheDao.getByKey(key)?.payload?.toLongOrNull()
+      if (old == null || old <= until || old - now > MaxRequestPauseMillis) {
+        snapshotCacheDao.upsert(SnapshotCacheEntity(key, until.toString(), now))
+      }
+    }
   }
 
   private suspend fun shouldSkipInteractiveRefresh(

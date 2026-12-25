@@ -110,15 +110,15 @@ class SchoolSyncWorkerNotificationTest {
     coVerify(exactly = 0) { fixture.coordinator.refreshCurrentSchoolYearMaintenance(any()) }
   }
 
-  @Test fun maintenanceStoppedBy429IsNotCountedAsDone() = runTest {
+  @Test fun maintenanceStoppedBy429DoesNotRepeatTheWholeRound() = runTest {
     val fixture = Fixture(maintenanceDone = false)
     coEvery { fixture.coordinator.refreshCurrentSchoolYearForNotifications(any(), any(), any()) } returns SyncStatus()
     coEvery { fixture.coordinator.refreshCurrentSchoolYearMaintenance(any()) } returns
       SyncStatus(state = SyncState.PARTIAL, failedSections = listOf("notes"), tooManyRequests = true)
     fixture.run()
     fixture.run()
-    assertEquals(listOf(1, 1), fixture.nextFailures)
-    coVerify(exactly = 2) { fixture.coordinator.refreshCurrentSchoolYearMaintenance(any()) }
+    assertEquals(listOf(1, 0), fixture.nextFailures)
+    coVerify(exactly = 1) { fixture.coordinator.refreshCurrentSchoolYearMaintenance(any()) }
   }
 
   private class Fixture(maintenanceDone: Boolean = true) {

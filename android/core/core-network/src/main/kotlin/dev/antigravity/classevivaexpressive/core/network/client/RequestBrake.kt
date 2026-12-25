@@ -70,7 +70,7 @@ private fun httpDateMillis(value: String?): Long? = value?.let { text ->
 }
 
 private fun waitLabel(millis: Long?): String {
-  val minutes = ((millis ?: return "qualche minuto") + 59_999L) / 60_000L
+  val minutes = ((millis ?: return "qualche minuto").coerceIn(0L, 6L * 3_600_000L) + 59_999L) / 60_000L
   return when {
     minutes <= 1L -> "un minuto"
     minutes < 60L -> "$minutes minuti"

@@ -29,6 +29,7 @@ class RetryAfterTest {
     assertEquals("ClasseViva riceve troppe richieste, riprova tra un minuto.", message(20_000L))
     assertEquals("ClasseViva riceve troppe richieste, riprova tra 10 minuti.", message(600_000L))
     assertEquals("ClasseViva riceve troppe richieste, riprova tra un'ora.", message(3_600_000L))
+    assertEquals("ClasseViva riceve troppe richieste, riprova tra 6 ore.", message(Long.MAX_VALUE))
     // Mai meno del vero: dopo un'ora sarebbe un altro rifiuto.
     assertEquals("ClasseViva riceve troppe richieste, riprova tra 2 ore.", message(90L * 60_000L))
     assertEquals("ClasseViva riceve troppe richieste, riprova tra 3 ore.", message(3L * 3_600_000L))

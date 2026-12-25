@@ -187,6 +187,43 @@ class RequestPauseTest {
     assertFalse(background(coordinator()).tooManyRequests)
   }
 
+  @Test fun aTyped422DoesNotStartANewRoundAfter429() = runBlocking {
+    val years = mockk<SchoolYearStore>(relaxed = true) {
+      every { observeSelectedSchoolYear() } returns flowOf(year)
+      every { currentSchoolYearRef() } returns year
+      coEvery { selectAutomaticFallback(any()) } returns null
+    }
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse =
+        if ("/lessons/" in request.path.orEmpty()) tooMany("60")
+        else MockResponse().setResponseCode(422).setBody("school year not started")
+    }
+    val result = coordinator(years).refreshSections(force = true, sections = setOf(GradesSection, LessonsSection))
+    assertTrue(result.schoolYearNotStarted && result.tooManyRequests)
+    coVerify(exactly = 0) { years.selectAutomaticFallback(any()) }
+  }
+
+  @Test fun aShorterNoticeboardPauseCannotCancelTheLongerOne() = runBlocking {
+    limited = tooMany("1800")
+    background(coordinator())
+    coEvery { communicationDao.getUnread(any(), any()) } returns listOf(notice())
+    limited = tooMany("60")
+    assertTrue(coordinator().markAllCommunicationsReadRemotely().isFailure)
+    limited = null
+    now += TimeUnit.MINUTES.toMillis(5)
+    assertTrue(background(coordinator()).tooManyRequests)
+  }
+
+  @Test fun movingTheClockBackCannotReactivateAnExpiredPause() = runBlocking {
+    limited = tooMany("600")
+    background(coordinator())
+    limited = null
+    now += TimeUnit.MINUTES.toMillis(12)
+    assertFalse(background(coordinator()).tooManyRequests)
+    now -= TimeUnit.MINUTES.toMillis(10)
+    assertFalse(background(coordinator()).tooManyRequests)
+  }
+
   private fun notice() = CommunicationEntity(
     id = "c1", studentId = checkNotNull(store.session.value).studentId, schoolYearId = year.id, pubId = "1", evtCode = "CF",
     title = "Circolare", contentPreview = "", sender = "Scuola", date = "2026-10-20", read = false, attachments = "[]",
@@ -201,7 +238,7 @@ class RequestPauseTest {
   private suspend fun background(coordinator: SchoolSyncCoordinator) =
     coordinator.refreshCurrentSchoolYearForNotifications(force = true, sections = sections, mode = BackgroundSyncMode.FAST)
 
-  private fun coordinator(): SchoolSyncCoordinator {
+  private fun coordinator(years: SchoolYearStore? = null): SchoolSyncCoordinator {
     val retrofit = Retrofit.Builder().baseUrl(server.url("/rest/")).client(OkHttpClient())
       .addConverterFactory(GsonConverterFactory.create()).build()
     val auth = retrofit.create(ClassevivaAuthService::class.java)
@@ -216,7 +253,7 @@ class RequestPauseTest {
     }
     coEvery { gradeDao.getByYearOnce(any(), any()) } returns emptyList()
     coEvery { agendaDao.getByYearOnce(any(), any()) } returns emptyList()
-    val schoolYearStore = mockk<SchoolYearStore>(relaxed = true) {
+    val schoolYearStore = years ?: mockk<SchoolYearStore>(relaxed = true) {
       every { observeSelectedSchoolYear() } returns flowOf(year)
       every { currentSchoolYearRef() } returns year
     }

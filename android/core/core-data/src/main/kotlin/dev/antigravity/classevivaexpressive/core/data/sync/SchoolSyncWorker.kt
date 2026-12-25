@@ -241,6 +241,8 @@ private fun SyncStatus.nextFastFailureCount(current: Int, attemptedSections: Set
 
 private fun SyncStatus.shouldAdvanceMaintenanceWindow(attemptedSections: Set<String>): Boolean {
   if (state == SyncState.IDLE) return true
-  if (tooManyRequests) return false
+  // La finestra limita il traffico. Con un 429 reale non ripetere il giro prima delle 24 ore.
+  // Una pausa già attiva restituisce ERROR, senza aver iniziato la manutenzione.
+  if (tooManyRequests) return state == SyncState.PARTIAL
   return state == SyncState.PARTIAL && attemptedSections.any { section -> section !in failedSections }
 }
