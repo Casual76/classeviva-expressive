@@ -866,7 +866,7 @@ private fun quarantineFluidNotifyInstance(
       FluidNotify.install(
         context = appContext,
         config = FluidNotifyConfig(
-          channels = SchoolNotifyChannels,
+          channels = SchoolNotifyChannels + AccessNotifyChannel,
           smallIcon = R.drawable.ic_stat_logo,
           labels = FluidNotifyLabels(),
         ),
@@ -935,7 +935,7 @@ fun installSchoolNotifications(
     return FluidNotify.install(
       context = appContext,
       config = FluidNotifyConfig(
-        channels = SchoolNotifyChannels,
+        channels = SchoolNotifyChannels + AccessNotifyChannel,
         smallIcon = R.drawable.ic_stat_logo,
         labels = FluidNotifyLabels(),
         onEvent = onEvent,

@@ -29,6 +29,13 @@ class AppLinksTest {
     assertEquals("communications?tab=board", resolveAppLink("classevivaexpressive://open/communications?tab=board")?.route)
   }
 
+  /** L'avviso «Accesso da aggiornare»: non una pagina, il foglio per rientrare. */
+  @Test fun expiredAccessNoticeOpensTheSignInSheet() {
+    listOf("", "?studentId=S1&schoolYearId=2025-2026").forEach { scope ->
+      assertEquals(AppLink(AccessLinkRoute), resolveAppLink("classevivaexpressive://open/access$scope"))
+    }
+  }
+
   @Test fun reservedCharactersAndUnicodeAreDecodedExactlyOnce() {
     val link = resolveAppLink("classevivaexpressive://open/communications?pubId=nota%20%C3%A8%2F%3F%26%2B%252F&evtCode=a%2Bb")!!
     val query = URI(link.route).rawQuery.split('&').associate {

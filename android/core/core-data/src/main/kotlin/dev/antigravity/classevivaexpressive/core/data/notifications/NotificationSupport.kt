@@ -78,6 +78,7 @@ internal object NotificationDeepLinks {
 
   fun home(): String = open("home")
   fun settings(): String = open("settings")
+  fun access(): String = open("access")
   fun grades(gradeId: String? = null): String = open("grades", "gradeId" to gradeId)
   fun agenda(agendaId: String? = null, date: String? = null): String = open("agenda", "agendaId" to agendaId, "date" to date)
   fun homework(homeworkId: String? = null): String = open("homework", "homeworkId" to homeworkId)
