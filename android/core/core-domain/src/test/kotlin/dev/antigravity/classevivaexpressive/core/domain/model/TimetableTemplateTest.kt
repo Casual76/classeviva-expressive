@@ -165,6 +165,46 @@ class TimetableTemplateTest {
     assertEquals(mapOf("1:08:00" to last), published.withPublishedMovesFolded().manualOverrides)
   }
 
+  /**
+   * Storie a caso della 7.17.1, fino a tre correzioni in un giorno spostando solo in ore libere: ogni lezione che si vedeva
+   * si vede ancora, con la sua aula, e riunire due volte non cambia niente. Dalla quarta correzione in poi i dati di allora
+   * possono non bastare per capire di chi e' una correzione.
+   */
+  @Test
+  fun everyLessonThePublishedVersionShowedIsStillThere() {
+    val random = kotlin.random.Random(11)
+    fun hour(value: Int) = "%02d:00".format(value)
+    repeat(20_000) { story ->
+      val slots = (8..13).shuffled(random).take(1 + random.nextInt(5)).sorted()
+        .mapIndexed { index, value -> slot(1, hour(value), listOf("ARTE", "FISICA").random(random)).copy(room = "aula $index") }
+      var overrides = emptyMap<String, TemplateSlot>()
+      fun shown() = slots.map { overrides[it.slotFingerprint()] ?: it }
+      repeat(1 + random.nextInt(3)) {
+        val lesson = shown().random(random)
+        val free = (8..14).map(::hour).filter { time -> shown().none { it !== lesson && it.time == time } }
+        val subject = if (random.nextInt(5) == 0) "LATINO" else lesson.subject
+        overrides = overrides + (lesson.slotFingerprint() to lesson.copy(time = free.random(random), subject = subject))
+      }
+      val published = TimetableTemplate(slots = slots, manualOverrides = overrides)
+      val folded = published.withPublishedMovesFolded()
+
+      assertEquals("storia $story", emptySet<String?>(), shown().map { it.room }.toSet() - folded.withOverridesApplied().slots.map { it.room }.toSet())
+      assertEquals("storia $story", folded, folded.withPublishedMovesFolded())
+    }
+  }
+
+  /**
+   * Una correzione su un'ora che il registro non ha piu'. La 7.17.1 non la mostrava; la 8.0 la mostra, perche' e' una scelta
+   * scritta a mano: meglio una lezione in piu', che si toglie con «Ripristina», che una in meno.
+   */
+  @Test
+  fun aCorrectionOfAnHourTheRegisterNoLongerHasIsShown() {
+    val art = slot(1, "08:00", "ARTE")
+    val history = slot(1, "13:00", "STORIA", confirmed = true)
+    val published = TimetableTemplate(slots = listOf(art), manualOverrides = mapOf("1:13:00" to history, "1:08:00" to art.copy(room = "A1")))
+    assertEquals(listOf(art.copy(room = "A1"), history), published.withPublishedMovesFolded().withOverridesApplied().slots)
+  }
+
   /** Due ore spostate avanti di una: l'ora nuova della prima e' la chiave della seconda, e non deve confonderle nessuno. */
   @Test
   fun lessonsPushedForwardByOneHourStayTwoHoweverManyTimesTheyAreRead() {
