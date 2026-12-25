@@ -28,7 +28,7 @@ class StatisticheTool : AiTool<AssistantToolContext> {
       val best = stats.subjectSummaries.filter { it.average != null }.sortedByDescending { it.average }
       if (best.isNotEmpty()) {
         line("materie migliori", best.take(3).joinToString(", ") { "${it.subject} ${GradeMath.format(it.average)}" })
-        line("materie piu' deboli", best.takeLast(3).reversed().joinToString(", ") { "${it.subject} ${GradeMath.format(it.average)}" })
+        line("materie più deboli", best.takeLast(3).reversed().joinToString(", ") { "${it.subject} ${GradeMath.format(it.average)}" })
       }
     }.withCard(
       // W5-B · La media generale come scheda `school/average`, quando l'app l'ha calcolata.
@@ -48,7 +48,7 @@ class StatisticheTool : AiTool<AssistantToolContext> {
 class ProfessoreTool : AiTool<AssistantToolContext> {
   override val name = "professore"
   override val group: AiToolGroup = RegistroToolGroup.STATISTICHE
-  override val description = "Cosa il registro sa di un docente: materie, lezioni firmate, presenza, quanti voti ha dato e con che media, tipo di verifica piu' usato; senza nome, l'elenco dei docenti"
+  override val description = "Cosa il registro sa di un docente: materie, lezioni firmate, presenza, quanti voti ha dato e con che media, tipo di verifica più usato; senza nome, l'elenco dei docenti"
   override val parameters = Schema.obj(mapOf("nome" to Schema.str("cognome o nome del docente (anche parziale); vuoto per l'elenco")))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
@@ -88,7 +88,7 @@ class ProfessoreTool : AiTool<AssistantToolContext> {
         val summary = GradeMath.summary(ownGrades)
         line("voti dati", ownGrades.size)
         line("media dei voti dati", GradeMath.format(summary.simple))
-        ownGrades.groupingBy { it.type }.eachCount().maxByOrNull { it.value }?.let { line("tipo di valutazione piu' usato", "${it.key} (${it.value})") }
+        ownGrades.groupingBy { it.type }.eachCount().maxByOrNull { it.value }?.let { line("tipo di valutazione più usato", "${it.key} (${it.value})") }
         line("peso medio dei voti", GradeWeights.format(ownGrades.map { GradeWeights.effective(it) }.average()))
       } else {
         line("voti dati", "nessuno con il suo nome")
@@ -100,13 +100,13 @@ class ProfessoreTool : AiTool<AssistantToolContext> {
 class PunteggioStudenteTool : AiTool<AssistantToolContext> {
   override val name = "punteggio_studente"
   override val group: AiToolGroup = RegistroToolGroup.STATISTICHE
-  override val description = "Il punteggio da 0 a 100 che l'app calcola su voti e presenze, con le sue componenti: e' un indice giocoso dell'app, non un dato del registro"
+  override val description = "Il punteggio da 0 a 100 che l'app calcola su voti e presenze, con le sue componenti: è un indice giocoso dell'app, non un dato del registro"
   override val parameters = Schema.obj(emptyMap())
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     val score = ctx.studentScore.observeCurrentScore().first() ?: return ToolOutput("nessun punteggio: l'app lo calcola solo quando ci sono voti che fanno media")
     return ToolText.output {
-      line("punteggio (calcolato dall'app, non e' del registro)", "${GradeMath.format(score.score)} su 100 · ${score.label}")
+      line("punteggio (calcolato dall'app, non è del registro)", "${GradeMath.format(score.score)} su 100 · ${score.label}")
       score.components.forEach { c -> line("${c.title}: ${GradeMath.format(c.value)} su ${GradeMath.format(c.maxValue)} (peso ${GradeMath.format(c.weight)})") }
     }
   }

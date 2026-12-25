@@ -1,5 +1,9 @@
 package dev.antigravity.classevivaexpressive.core.assistant.tools
 
+import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionOutcome
+import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionResult
+import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantAction
+import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantActionSink
 import dev.antigravity.classevivaexpressive.core.assistant.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
@@ -13,6 +17,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
 import dev.antigravity.fluidengine.ai.tools.AiTool
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.time.LocalDate
@@ -50,7 +55,7 @@ class PeriodAverageToolsTest {
     period = period, periodCode = code,
   )
 
-  private fun context(today: String = "2027-03-01", goals: List<SubjectGoal> = emptyList(), periods: List<Period> = listOf(second, first)): AssistantToolContext {
+  private fun context(today: String = "2027-03-01", goals: List<SubjectGoal> = emptyList(), periods: List<Period> = listOf(second, first), actions: AssistantActionSink = mockk()): AssistantToolContext {
     val repository = mockk<GradesRepository>(relaxed = true)
     every { repository.observeGrades() } returns flowOf(grades)
     every { repository.observeSubjects() } returns flowOf(emptyList())
@@ -61,7 +66,7 @@ class PeriodAverageToolsTest {
       agenda = mockk(), homework = mockk(), lessons = mockk(), communications = mockk(), absences = mockk(), stats = mockk(),
       studentScore = mockk(), materials = mockk(), documents = mockk(), dashboard = mockk(), settings = mockk(), timetable = mockk(),
       schoolYear = mockk { every { observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2026, 2027)) },
-      schoolData = SavedGrades(grades), capabilities = mockk(), attachments = mockk(), actions = mockk(), deepCapabilities = mockk(),
+      schoolData = SavedGrades(grades), capabilities = mockk(), attachments = mockk(), actions = actions, deepCapabilities = mockk(),
     )
   }
 
@@ -142,6 +147,25 @@ class PeriodAverageToolsTest {
     val old = SubjectGoal(studentId = "me", subject = "Matematica", periodCode = "Q1", targetAverage = 9.0)
     val answer = VotiMediaTool().say(context(goals = listOf(old)), "materia" to "Matematica")
     assertTrue(answer.text, !answer.text.contains("obiettivo salvato"))
+  }
+
+  /** Con piu' obiettivi per la materia si toglie quello detto, o si chiede quale: mai il primo trovato. */
+  @Test fun theGoalThatIsRemovedIsTheOneThatWasAsked() = runTest {
+    fun goal(code: String?, target: Double) = SubjectGoal(studentId = "me", subject = "Matematica", periodCode = code, targetAverage = target)
+    val removed = mutableListOf<AssistantAction>()
+    val sink = mockk<AssistantActionSink> { coEvery { perform(capture(removed)) } returns ActionResult(ActionOutcome.DONE) }
+    suspend fun remove(goals: List<SubjectGoal>, vararg args: Pair<String, String>) =
+      ObiettivoRimuoviTool().say(context(goals = goals, actions = sink), "materia" to "Matematica", *args)
+
+    val both = listOf(goal(null, 8.0), goal("Q2", 7.0))
+    assertSays(remove(both).text, "Indica il periodo")
+    assertSays(remove(both, "periodo" to "primo").text, "Indica il periodo")
+    assertEquals(emptyList<AssistantAction>(), removed)
+
+    remove(both, "periodo" to "secondo")
+    remove(both, "periodo" to "tutto l'anno")
+    remove(listOf(goal("Q1", 6.0)))
+    assertEquals(listOf("Q2", null, "Q1"), removed.map { (it as AssistantAction.RemoveGoal).periodCode })
   }
 
   @Test fun anAmbiguousOrUnusablePeriodDoesNotSelectTheFirstOrTheYear() = runTest {

@@ -13,7 +13,7 @@ import kotlinx.serialization.json.JsonObject
 class MaterialiCercaTool : AiTool<AssistantToolContext> {
   override val name = "materiali_cerca"
   override val group: AiToolGroup = RegistroToolGroup.DIDATTICA
-  override val description = "I materiali didattici condivisi dai docenti (file, link, cartelle), cercando per titolo, cartella o docente; dal piu' recente"
+  override val description = "I materiali didattici condivisi dai docenti (file, link, cartelle), cercando per titolo, cartella o docente; dal più recente"
   override val parameters = Schema.obj(mapOf("testo" to Schema.str("parole nel titolo, nella cartella o nel nome del docente; vuoto per gli ultimi")))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {

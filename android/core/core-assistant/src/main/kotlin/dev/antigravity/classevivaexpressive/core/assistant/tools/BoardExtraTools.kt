@@ -13,7 +13,7 @@ import dev.antigravity.fluidengine.ai.tools.ToolText
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 
-private const val ACTIONS_OFF = "le azioni nell'app sono disattivate nelle impostazioni: l'utente puo' farlo a mano"
+private const val ACTIONS_OFF = "le azioni nell'app sono disattivate nelle impostazioni: l'utente può farlo a mano"
 
 /**
  * L'adesione a una comunicazione che la chiede (una gita, un'assemblea). Come la presa visione e'
@@ -34,7 +34,7 @@ class ComunicazioneAdesioneTool : AiTool<AssistantToolContext> {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
     val communication = ctx.findCommunication(args.str("id")) ?: return ToolOutput.error("comunicazione non trovata: cerca prima con comunicazioni_cerca")
     if (!communication.needsJoin) return ToolOutput("\"${communication.title}\" non chiede un'adesione")
-    if (communication.joinReply == NoticeboardReply.YES) return ToolOutput("\"${communication.title}\": l'adesione e' gia' stata data")
+    if (communication.joinReply == NoticeboardReply.YES) return ToolOutput("\"${communication.title}\": l'adesione è già stata data")
     val result = ctx.actions.perform(AssistantAction.Join(communication.pubId, communication.evtCode, communication.title))
     return ToolOutput(result.toolText("fatto: adesione inviata per \"${communication.title}\""))
   }
@@ -44,7 +44,7 @@ class ComunicazioneAdesioneTool : AiTool<AssistantToolContext> {
 class NotaDettaglioTool : AiTool<AssistantToolContext> {
   override val name = "nota_dettaglio"
   override val group: AiToolGroup = RegistroToolGroup.BACHECA
-  override val description = "I metadati e l'anteprima locale in cache di una nota disciplinare o annotazione (per id o parole del titolo), con autore e data, senza richieste di rete ne' segnare come letta"
+  override val description = "I metadati e l'anteprima locale in cache di una nota disciplinare o annotazione (per id o parole del titolo), con autore e data, senza richieste di rete né segnare come letta"
   override val parameters = Schema.obj(mapOf("id" to Schema.str("l'id della nota da note_disciplinari, oppure parole del testo")), required = listOf("id"))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {

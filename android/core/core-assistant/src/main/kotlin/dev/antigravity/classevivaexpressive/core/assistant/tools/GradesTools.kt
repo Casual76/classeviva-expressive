@@ -49,7 +49,7 @@ internal suspend fun AssistantToolContext.filteredGrades(
 class VotiElencoTool : AiTool<AssistantToolContext> {
   override val name = "voti_elenco"
   override val group: AiToolGroup = RegistroToolGroup.VOTI
-  override val description = "I voti presi, dal piu' recente: per materia, periodo o intervallo di date; con l'id per aprirne il dettaglio"
+  override val description = "I voti presi, dal più recente: per materia, periodo o intervallo di date; con l'id per aprirne il dettaglio"
   override val parameters = Schema.obj(
     mapOf(
       "materia" to Schema.str("nome della materia (anche abbreviato), vuoto per tutte"),
@@ -70,7 +70,7 @@ class VotiElencoTool : AiTool<AssistantToolContext> {
       if (grades.isEmpty()) line("nessun voto con questi filtri: prova senza materia o senza periodo, oppure guarda `materie` per i nomi")
       line("ogni riga: data · materia · voto (tipo) · argomento del voto · nota del docente · id")
       grades.take(limit).forEach { line(it.toolLine(withSubject = subject == null)) }
-      if (grades.size > limit) line("… altri ${grades.size - limit} voti piu' vecchi: rialza \"ultimi\" o restringi le date")
+      if (grades.size > limit) line("… altri ${grades.size - limit} voti più vecchi: rialza \"ultimi\" o restringi le date")
     }
   }
 }
@@ -145,7 +145,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
 class VotiAndamentoTool : AiTool<AssistantToolContext> {
   override val name = "voti_andamento"
   override val group: AiToolGroup = RegistroToolGroup.VOTI
-  override val description = "Come sta andando ogni materia nel tempo: la media della prima meta' dei voti contro quella della seconda, con il miglioramento o il peggioramento, tutte le materie insieme e ordinate. E' lo strumento per \"quale materia e' migliorata di piu'\", \"dove sto peggiorando\", \"com'e' andato l'anno\""
+  override val description = "Come sta andando ogni materia nel tempo: la media della prima metà dei voti contro quella della seconda, con il miglioramento o il peggioramento, tutte le materie insieme e ordinate. È lo strumento per \"quale materia è migliorata di più\", \"dove sto peggiorando\", \"com'è andato l'anno\""
   override val parameters = Schema.obj(
     mapOf(
       "materia" to Schema.str("una sola materia; vuoto (consigliato) per il confronto fra tutte"),
@@ -167,11 +167,11 @@ class VotiAndamentoTool : AiTool<AssistantToolContext> {
       line("periodo", args.str("periodo") ?: "tutto l'anno")
       line("materie giudicabili", "${trends.size} (almeno $minimum voti che fanno media)")
       GradeMath.trend(grades, minimum)?.let {
-        line("in generale", "prima meta' ${GradeMath.format(it.first)} → seconda ${GradeMath.format(it.second)} (${signed(it.delta)})")
+        line("in generale", "prima metà ${GradeMath.format(it.first)} → seconda ${GradeMath.format(it.second)} (${signed(it.delta)})")
       }
       if (trends.isNotEmpty()) {
         blank()
-        line("dal miglioramento maggiore al peggioramento (media prima meta' → seconda meta'):")
+        line("dal miglioramento maggiore al peggioramento (media prima metà → seconda metà):")
         trends.forEach { (name, t) ->
           line("$name: ${GradeMath.format(t.first)} → ${GradeMath.format(t.second)} · ${signed(t.delta)} · ${t.counted} voti (${t.firstCount}+${t.secondCount})")
         }
@@ -194,7 +194,7 @@ class VotiAndamentoTool : AiTool<AssistantToolContext> {
 class VotiServeTool : AiTool<AssistantToolContext> {
   override val name = "voti_serve"
   override val group: AiToolGroup = RegistroToolGroup.VOTI
-  override val description = "Che voto serve al prossimo compito perche' la media di una materia arrivi a un obiettivo (calcolo fatto dall'app)"
+  override val description = "Che voto serve al prossimo compito perché la media di una materia arrivi a un obiettivo (calcolo fatto dall'app)"
   override val parameters = Schema.obj(
     mapOf(
       "materia" to Schema.str("nome della materia"),
@@ -213,9 +213,9 @@ class VotiServeTool : AiTool<AssistantToolContext> {
     val (grades, subject, error) = ctx.filteredGrades(args.str("materia"), args.str("periodo"), null, null)
     if (error != null) return ToolOutput.error(error)
     if (subject == null) return ToolOutput.error("serve la materia")
-    if (grades.none { it.averageValue() != null }) return ToolOutput("nessun voto che fa media in $subject: il prossimo la fara' da solo")
+    if (grades.none { it.averageValue() != null }) return ToolOutput("nessun voto che fa media in $subject: il prossimo la farà da solo")
     val summary = GradeMath.summary(grades)
-    val average = GradeMath.subjectAverage(grades) ?: return ToolOutput("nessun voto che fa media in $subject: il prossimo la fara' da solo")
+    val average = GradeMath.subjectAverage(grades) ?: return ToolOutput("nessun voto che fa media in $subject: il prossimo la farà da solo")
     val needed = GradeMath.neededForWeighted(grades, target, weight) ?: return ToolOutput.error("il peso deve essere maggiore di zero")
     val period = ctx.periodName(args.str("periodo"))
     return ToolText.output {
@@ -226,7 +226,7 @@ class VotiServeTool : AiTool<AssistantToolContext> {
       line("voto necessario al prossimo (peso ${GradeWeights.format(weight)})", GradeMath.format(needed))
       if (summary.weightedDiffers) line("con la media semplice, senza pesi", "media ${GradeMath.format(summary.simple)}, voto necessario ${GradeMath.format(GradeMath.neededForSimple(grades, target))}")
       when {
-        average >= target - 1e-9 -> line("nota", "la media e' gia' all'obiettivo: basta non scendere")
+        average >= target - 1e-9 -> line("nota", "la media è già all'obiettivo: basta non scendere")
         needed <= 10.0 + 1e-9 -> line("nota", "ci si arriva con un voto solo")
         else -> {
           line("nota", "un voto solo non basta (servirebbe ${GradeMath.format(needed)})")

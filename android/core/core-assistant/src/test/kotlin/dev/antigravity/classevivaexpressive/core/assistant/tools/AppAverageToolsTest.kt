@@ -87,7 +87,7 @@ class AppAverageToolsTest {
     assertEquals(VotiServeTool().run(args("7", "0.5"), ctx).text, half.text)
     val one = VotiServeTool().run(args("7"), ctx)
     assertSays(one, "media attuale (come nell'app): 6.4", "voto necessario al prossimo (peso 1): 8.5", "con la media semplice, senza pesi: media 6, voto necessario 10", "ci si arriva con un voto solo")
-    assertSays(VotiServeTool().run(args("6.3"), ctx), "la media e' gia' all'obiettivo")
+    assertSays(VotiServeTool().run(args("6.3"), ctx), "la media è già all'obiettivo")
     // Con il 10 ne bastano due: (16 + 20) / 4,5 = 8.
     val more = VotiServeTool().run(args("8"), ctx)
     assertSays(more, "un voto solo non basta (servirebbe 12)", "con voti da 9: ne servono 4 di fila", "con voti da 10: ne servono 2 di fila")
@@ -103,7 +103,7 @@ class AppAverageToolsTest {
       flowOf(listOf(grade("m1", "Matematica", 5.0, 1.0), grade("m2", "Matematica", 7.0, 1.0), grade("m3", "Matematica", 6.0, 0.2)))
     every { ctx.grades.observeSubjectGoals() } returns flowOf(listOf(SubjectGoal(studentId = "s1", subject = "Matematica", periodCode = null, targetAverage = 6.0)))
     assertSays(ObiettiviTool().run(JsonObject(emptyMap()), ctx), "media 6, raggiunto")
-    assertSays(VotiServeTool().run(buildJsonObject { put("materia", "Matematica"); put("obiettivo", "6") }, ctx), "la media e' gia' all'obiettivo")
+    assertSays(VotiServeTool().run(buildJsonObject { put("materia", "Matematica"); put("obiettivo", "6") }, ctx), "la media è già all'obiettivo")
   }
 
   @Test fun theSimulationIsTheAverageTheAppWouldShow() = runTest {

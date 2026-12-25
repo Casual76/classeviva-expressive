@@ -49,7 +49,7 @@ private fun AbsenceRecord.toolLine(): String = buildString {
 class AssenzeElencoTool : AiTool<AssistantToolContext> {
   override val name = "assenze_elenco"
   override val group: AiToolGroup = RegistroToolGroup.ASSENZE
-  override val description = "Assenze, ritardi e uscite anticipate dell'anno, dalla piu' recente, con lo stato della giustificazione"
+  override val description = "Assenze, ritardi e uscite anticipate dell'anno, dalla più recente, con lo stato della giustificazione"
   override val parameters = Schema.obj(
     mapOf(
       "tipo" to Schema.str("assenza, ritardo, uscita; vuoto per tutte"),

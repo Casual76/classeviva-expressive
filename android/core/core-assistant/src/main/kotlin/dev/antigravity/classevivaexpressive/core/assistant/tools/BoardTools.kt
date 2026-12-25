@@ -69,7 +69,7 @@ internal suspend fun AssistantToolContext.readAttachment(
   pages: IntRange?,
 ): ToolOutput {
   if (attachment.portalOnly || attachment.url.isNullOrBlank()) {
-    return ToolOutput("l'allegato \"${attachment.name}\" si puo' aprire solo dal portale web della scuola: dillo all'utente")
+    return ToolOutput("l'allegato \"${attachment.name}\" si può aprire solo dal portale web della scuola: dillo all'utente")
   }
   val path = communications.resolveAttachmentLocalPath(attachment).getOrElse { e ->
     return ToolOutput.error("scaricamento dell'allegato \"${attachment.name}\" non riuscito: ${e.message ?: "errore di rete"}")
@@ -94,7 +94,7 @@ internal suspend fun AssistantToolContext.readAttachment(
 class ComunicazioniCercaTool : AiTool<AssistantToolContext> {
   override val name = "comunicazioni_cerca"
   override val group: AiToolGroup = RegistroToolGroup.BACHECA
-  override val description = "Cerca fra le comunicazioni e circolari della scuola per parole nel titolo, intervallo di date, solo non lette; dalla piu' recente, con l'id"
+  override val description = "Cerca fra le comunicazioni e circolari della scuola per parole nel titolo, intervallo di date, solo non lette; dalla più recente, con l'id"
   override val parameters = Schema.obj(
     mapOf(
       "testo" to Schema.str("parole da cercare nel titolo o nell'anteprima (es. gita, sciopero, assemblea)"),
@@ -134,12 +134,12 @@ class ComunicazioniCercaTool : AiTool<AssistantToolContext> {
       line("trovate", found.size)
       if (loose.isNotEmpty()) line("nessuna corrispondenza esatta: queste contengono almeno una delle parole")
       found.take(limit).forEach { line(it.toolLine()) }
-      if (found.size > limit) line("… altre ${found.size - limit} piu' vecchie: restringi con testo o date")
+      if (found.size > limit) line("… altre ${found.size - limit} più vecchie: restringi con testo o date")
       if (found.isEmpty()) {
         line("nessuna comunicazione corrisponde" + (query?.let { " a \"$it\"" } ?: ""))
         if (inWindow.isNotEmpty()) {
           blank()
-          line("NON vuol dire che non esista: la scuola usa spesso altre parole (bar → ristorazione, gita → uscita didattica). Ecco le piu' recenti, guarda se una e' quella e poi aprila con `comunicazione`:")
+          line("NON vuol dire che non esista: la scuola usa spesso altre parole (bar → ristorazione, gita → uscita didattica). Ecco le più recenti, guarda se una è quella e poi aprila con `comunicazione`:")
           inWindow.take(12).forEach { line(it.toolLine()) }
         }
       }
@@ -154,11 +154,11 @@ class ComunicazioniCercaTool : AiTool<AssistantToolContext> {
 class ComunicazioneTool : AiTool<AssistantToolContext> {
   override val name = "comunicazione"
   override val group: AiToolGroup = RegistroToolGroup.BACHECA
-  override val description = "I metadati e il testo locale in cache di una comunicazione (per id o per titolo), con le azioni richieste e l'elenco degli allegati, senza segnare la circolare come letta ne' aprire connessioni di rete"
+  override val description = "I metadati e il testo locale in cache di una comunicazione (per id o per titolo), con le azioni richieste e l'elenco degli allegati, senza segnare la circolare come letta né aprire connessioni di rete"
   override val parameters = Schema.obj(
     mapOf(
       "id" to Schema.str("l'id da comunicazioni_cerca, oppure parole del titolo"),
-      "leggi_allegato" to Schema.bool("mantenuto per compatibilita'; per scaricare e leggere un allegato usa allegato_leggi"),
+      "leggi_allegato" to Schema.bool("mantenuto per compatibilità; per scaricare e leggere un allegato usa allegato_leggi"),
     ),
     required = listOf("id"),
   )
@@ -210,7 +210,7 @@ class AllegatoLeggiTool : AiTool<AssistantToolContext> {
   override val name = "allegato_leggi"
   override val group: AiToolGroup = RegistroToolGroup.BACHECA
   override val longRunning = true
-  override val description = "Scarica e legge un allegato di una comunicazione (PDF, immagine, testo) e ne porta il contenuto; se il modello non lo puo' leggere lo dice"
+  override val description = "Scarica e legge un allegato di una comunicazione (PDF, immagine, testo) e ne porta il contenuto; se il modello non lo può leggere lo dice"
   override val parameters = Schema.obj(
     mapOf(
       "comunicazione_id" to Schema.str("l'id della comunicazione"),
@@ -247,7 +247,7 @@ class AllegatoLeggiTool : AiTool<AssistantToolContext> {
 class NoteDisciplinariTool : AiTool<AssistantToolContext> {
   override val name = "note_disciplinari"
   override val group: AiToolGroup = RegistroToolGroup.BACHECA
-  override val description = "Le note disciplinari e le annotazioni dei docenti, dalla piu' recente, con il testo"
+  override val description = "Le note disciplinari e le annotazioni dei docenti, dalla più recente, con il testo"
   override val parameters = Schema.obj(
     mapOf(
       "da" to Schema.str("data di inizio; vuoto = tutte"),

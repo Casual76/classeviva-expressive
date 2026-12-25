@@ -90,13 +90,13 @@ sealed interface AssistantAction {
 
   data class SetDynamicColor(val enabled: Boolean) : AssistantAction {
     override val needsConfirmation = false
-    override val title get() = "Colore dinamico: ${if (enabled) "si'" else "no"}"
+    override val title get() = "Colore dinamico: ${if (enabled) "sì" else "no"}"
     override val detail: String? get() = null
   }
 
   data class SetAmoled(val enabled: Boolean) : AssistantAction {
     override val needsConfirmation = false
-    override val title get() = "AMOLED: ${if (enabled) "si'" else "no"}"
+    override val title get() = "AMOLED: ${if (enabled) "sì" else "no"}"
     override val detail: String? get() = null
   }
 
@@ -209,7 +209,7 @@ data class ActionResult(val outcome: ActionOutcome, val message: String? = null)
     ActionOutcome.DONE -> message ?: done
     ActionOutcome.REJECTED -> "l'utente ha annullato"
     ActionOutcome.TIMEOUT -> "nessuna conferma dall'utente: non fatto"
-    ActionOutcome.UNAVAILABLE -> "le azioni nell'app sono disattivate nelle impostazioni: l'utente puo' farlo a mano"
+    ActionOutcome.UNAVAILABLE -> "le azioni nell'app sono disattivate nelle impostazioni: l'utente può farlo a mano"
     ActionOutcome.FAILED -> "non riuscito: ${message ?: "errore"}"
   }
 }

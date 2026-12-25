@@ -105,7 +105,7 @@ class ImpegniTool : AiTool<AssistantToolContext> {
 class VerificheProssimeTool : AiTool<AssistantToolContext> {
   override val name = "verifiche_prossime"
   override val group: AiToolGroup = RegistroToolGroup.AGENDA
-  override val description = "Le verifiche e interrogazioni in arrivo nei prossimi giorni (default 14), dalla piu' vicina"
+  override val description = "Le verifiche e interrogazioni in arrivo nei prossimi giorni (default 14), dalla più vicina"
   override val parameters = Schema.obj(mapOf("giorni" to Schema.int("quanti giorni guardare avanti", 1, 120)))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {

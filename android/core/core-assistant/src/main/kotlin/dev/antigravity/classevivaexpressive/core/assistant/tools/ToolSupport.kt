@@ -90,11 +90,11 @@ object Dates {
   }
 
   fun longDay(day: DayOfWeek): String = when (day) {
-    DayOfWeek.MONDAY -> "lunedi'"
-    DayOfWeek.TUESDAY -> "martedi'"
-    DayOfWeek.WEDNESDAY -> "mercoledi'"
-    DayOfWeek.THURSDAY -> "giovedi'"
-    DayOfWeek.FRIDAY -> "venerdi'"
+    DayOfWeek.MONDAY -> "lunedì"
+    DayOfWeek.TUESDAY -> "martedì"
+    DayOfWeek.WEDNESDAY -> "mercoledì"
+    DayOfWeek.THURSDAY -> "giovedì"
+    DayOfWeek.FRIDAY -> "venerdì"
     DayOfWeek.SATURDAY -> "sabato"
     DayOfWeek.SUNDAY -> "domenica"
   }

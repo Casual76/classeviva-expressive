@@ -21,7 +21,7 @@ class StudentScoreToolTest {
   @Test fun theAssistantSaysWhoseTheScoreIs() = runTest {
     val score = StudentScoreSnapshot(74.0, "Molto buono", 0L, listOf(StudentScoreComponent("Media", 48.0, 60.0, 0.6)), "")
     val text = ask(score)
-    assertTrue(text, text.contains("punteggio (calcolato dall'app, non e' del registro): 74 su 100 · Molto buono"))
+    assertTrue(text, text.contains("punteggio (calcolato dall'app, non è del registro): 74 su 100 · Molto buono"))
     assertTrue(text, text.contains("Media: 48 su 60"))
   }
 

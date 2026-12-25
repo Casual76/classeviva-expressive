@@ -24,7 +24,7 @@ import kotlinx.serialization.json.JsonObject
 class GiornataScuolaTool : AiTool<AssistantToolContext> {
   override val name = "giornata_scuola"
   override val group: AiToolGroup = RegistroToolGroup.GIORNATA
-  override val description = "Tutta la giornata di scuola di un giorno (default oggi): le lezioni ora per ora, i compiti in scadenza, le verifiche, i voti presi quel giorno. Per \"cosa ho domani?\", \"com'e' andata oggi?\""
+  override val description = "Tutta la giornata di scuola di un giorno (default oggi): le lezioni ora per ora, i compiti in scadenza, le verifiche, i voti presi quel giorno. Per \"cosa ho domani?\", \"com'è andata oggi?\""
   override val parameters = Schema.obj(mapOf("data" to Schema.str("il giorno (aaaa-mm-gg, oggi, domani, lunedi...); vuoto = oggi")))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
@@ -114,7 +114,7 @@ private suspend fun ToolText.Builder.day(ctx: AssistantToolContext, date: LocalD
 class SettimanaScuolaTool : AiTool<AssistantToolContext> {
   override val name = "settimana_scuola"
   override val group: AiToolGroup = RegistroToolGroup.GIORNATA
-  override val description = "La settimana di scuola giorno per giorno (default: da oggi ai prossimi 7 giorni): materie, verifiche, compiti in scadenza. Per \"come'e' la settimana?\", \"quante verifiche ho?\""
+  override val description = "La settimana di scuola giorno per giorno (default: da oggi ai prossimi 7 giorni): materie, verifiche, compiti in scadenza. Per \"com'è la settimana?\", \"quante verifiche ho?\""
   override val parameters = Schema.obj(
     mapOf(
       "da" to Schema.str("il primo giorno; vuoto = oggi"),
@@ -145,7 +145,7 @@ class SettimanaScuolaTool : AiTool<AssistantToolContext> {
 class MediaSimulaTool : AiTool<AssistantToolContext> {
   override val name = "media_simula"
   override val group: AiToolGroup = RegistroToolGroup.GIORNATA
-  override val description = "Simula la media di una materia aggiungendo uno o piu' voti ipotetici: dice la media di adesso e quella che verrebbe. Per \"se prendo 7 che media ho?\", \"quanti 8 mi servono per arrivare a 7?\""
+  override val description = "Simula la media di una materia aggiungendo uno o più voti ipotetici: dice la media di adesso e quella che verrebbe. Per \"se prendo 7 che media ho?\", \"quanti 8 mi servono per arrivare a 7?\""
   override val parameters = Schema.obj(
     mapOf(
       "materia" to Schema.str("nome della materia"),

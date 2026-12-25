@@ -29,7 +29,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 
-private const val ACTIONS_OFF = "le azioni nell'app sono disattivate nelle impostazioni: l'utente puo' farlo a mano"
+private const val ACTIONS_OFF = "le azioni nell'app sono disattivate nelle impostazioni: l'utente può farlo a mano"
 
 private fun yes(raw: String?): Boolean? {
   val t = Text.normalize(raw ?: return null)
@@ -132,7 +132,7 @@ class BachecaSegnaLetteTool : AiTool<AssistantToolContext> {
       return ToolOutput(result.toolText("fatto: $unread comunicazioni segnate come lette"))
     }
     val communication = ctx.findCommunication(ref) ?: return ToolOutput.error("comunicazione non trovata")
-    if (communication.read) return ToolOutput("\"${communication.title}\" era gia' letta")
+    if (communication.read) return ToolOutput("\"${communication.title}\" era già letta")
     val result = ctx.actions.perform(AssistantAction.MarkRead(communication.id, communication.title))
     return ToolOutput(result.toolText("fatto: \"${communication.title}\" segnata come letta"))
   }
@@ -141,7 +141,7 @@ class BachecaSegnaLetteTool : AiTool<AssistantToolContext> {
 class BachecaPresaVisioneTool : AiTool<AssistantToolContext> {
   override val name = "bacheca_presa_visione"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Firma una comunicazione che chiede la firma (per la scuola e' anche la presa visione; un atto verso la scuola: l'app chiede conferma con un tasto)"
+  override val description = "Firma una comunicazione che chiede la firma (per la scuola è anche la presa visione; un atto verso la scuola: l'app chiede conferma con un tasto)"
   override val parameters = Schema.obj(mapOf("id" to Schema.str("l'id della comunicazione")), required = listOf("id"))
   override val needsConfirmation = true
   override val isAction = true
@@ -153,7 +153,7 @@ class BachecaPresaVisioneTool : AiTool<AssistantToolContext> {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
     val communication = ctx.findCommunication(args.str("id")) ?: return ToolOutput.error("comunicazione non trovata")
     if (!communication.needsAck) return ToolOutput("\"${communication.title}\" non richiede la firma")
-    if (communication.signReply == NoticeboardReply.YES) return ToolOutput("\"${communication.title}\": la firma e' gia' stata data")
+    if (communication.signReply == NoticeboardReply.YES) return ToolOutput("\"${communication.title}\": la firma è già stata data")
     val result = ctx.actions.perform(AssistantAction.Acknowledge(communication.pubId, communication.evtCode, communication.title))
     return ToolOutput(result.toolText("fatto: firma inviata per \"${communication.title}\""))
   }
@@ -255,7 +255,7 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
     val subject = Subjects.match(subjectArg, known) ?: return ToolOutput.error("materia \"$subjectArg\" non trovata")
     val asked = args.str("periodo")
     val period = ctx.matchPeriod(asked)
-    if (asked != null && period == null && Text.normalize(asked) !in setOf("anno", "annuale", "tutto l'anno", "tutto l anno")) {
+    if (asked != null && period == null && !isWholeYear(asked)) {
       return ToolOutput.error("Periodo assente o ambiguo. Indica il codice del periodo.")
     }
     val result = ctx.actions.perform(AssistantAction.SaveGoal(subject, period?.code, period?.label, target))
@@ -282,7 +282,7 @@ class AggiornaDatiTool : AiTool<AssistantToolContext> {
 class StatoSyncTool : AiTool<AssistantToolContext> {
   override val name = "stato_sync"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Quando i dati del registro sono stati sincronizzati l'ultima volta e se qualcosa e' fallito"
+  override val description = "Quando i dati del registro sono stati sincronizzati l'ultima volta e se qualcosa è fallito"
   override val parameters = Schema.obj(emptyMap())
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {

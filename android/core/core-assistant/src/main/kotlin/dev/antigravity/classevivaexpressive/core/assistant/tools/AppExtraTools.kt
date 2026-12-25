@@ -4,6 +4,7 @@ import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantActi
 import dev.antigravity.classevivaexpressive.core.assistant.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.newSlotFingerprint
 import dev.antigravity.classevivaexpressive.core.domain.model.overrideFingerprint
@@ -19,7 +20,7 @@ import java.time.DayOfWeek
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 
-private const val ACTIONS_OFF = "le azioni nell'app sono disattivate nelle impostazioni: l'utente puo' farlo a mano"
+private const val ACTIONS_OFF = "le azioni nell'app sono disattivate nelle impostazioni: l'utente può farlo a mano"
 
 /** Quale anno scolastico l'app sta leggendo, e come cambiarlo. */
 class AnnoScolasticoTool : AiTool<AssistantToolContext> {
@@ -53,7 +54,7 @@ class AnnoScolasticoTool : AiTool<AssistantToolContext> {
     }
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
     val year = target(args, ctx) ?: return ToolOutput.error("anno \"$requested\" non disponibile; ci sono: ${available.joinToString(", ") { it.label }}")
-    if (year == selected) return ToolOutput("l'app sta gia' mostrando l'anno ${year.label}")
+    if (year == selected) return ToolOutput("l'app sta già mostrando l'anno ${year.label}")
     val result = ctx.actions.perform(AssistantAction.SelectSchoolYear(year))
     return ToolOutput(result.toolText("fatto: ora l'app mostra l'anno ${year.label}"))
   }
@@ -80,7 +81,7 @@ class VotoSegnaVistoTool : AiTool<AssistantToolContext> {
     }
     val id = args.str("id") ?: return ToolOutput.error("dammi l'id del voto, o tutti=si")
     val grade = grades.firstOrNull { it.id == id } ?: return ToolOutput.error("voto \"$id\" non trovato: prendi l'id da voti_elenco")
-    if (grade.id in seen) return ToolOutput("quel voto (${grade.subject} ${grade.valueLabel}) era gia' segnato visto")
+    if (grade.id in seen) return ToolOutput("quel voto (${grade.subject} ${grade.valueLabel}) era già segnato visto")
     val result = ctx.actions.perform(AssistantAction.MarkGradeSeen(grade.id, "${grade.subject} ${grade.valueLabel}"))
     return ToolOutput(result.toolText("fatto: ${grade.subject} ${grade.valueLabel} segnato visto"))
   }
@@ -114,25 +115,42 @@ class EventoRimuoviTool : AiTool<AssistantToolContext> {
 class ObiettivoRimuoviTool : AiTool<AssistantToolContext> {
   override val name = "obiettivo_rimuovi"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Toglie l'obiettivo di media salvato per una materia. L'app chiede conferma"
-  override val parameters = Schema.obj(mapOf("materia" to Schema.str("nome della materia"), "periodo" to Schema.str("primo, secondo, corrente; vuoto = quello salvato")), required = listOf("materia"))
+  override val description = "Toglie l'obiettivo di media salvato per una materia. L'app chiede conferma. Se la materia ne ha più d'uno serve il periodo"
+  override val parameters = Schema.obj(mapOf("materia" to Schema.str("nome della materia"), "periodo" to Schema.str("primo, secondo, corrente, anno; vuoto se la materia ha un obiettivo solo")), required = listOf("materia"))
   override val needsConfirmation = true
   override val isAction = true
 
-  private suspend fun find(args: JsonObject, ctx: AssistantToolContext) = args.str("materia")?.let { raw ->
-    val goals = ctx.grades.observeSubjectGoals().first()
-    goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(raw) } ?: goals.firstOrNull { Text.matches(raw, it.subject) }
+  /** L'obiettivo da togliere col nome del suo periodo, oppure perché non si sa quale. Mai il primo che capita. */
+  private class Found(val goal: SubjectGoal?, val period: String, val problem: String = "")
+
+  private suspend fun find(args: JsonObject, ctx: AssistantToolContext): Found {
+    val raw = args.str("materia") ?: return Found(null, "", "materia mancante")
+    val all = ctx.grades.observeSubjectGoals().first()
+    val subject = (all.firstOrNull { Text.normalize(it.subject) == Text.normalize(raw) } ?: all.firstOrNull { Text.matches(raw, it.subject) })
+      ?.subject ?: return Found(null, "", "nessun obiettivo salvato per quella materia: guarda obiettivi")
+    val periods = ctx.grades.observePeriods().first()
+    fun label(goal: SubjectGoal) = goal.periodCode?.let { code -> periods.firstOrNull { it.code == code }?.label ?: code } ?: "tutto l'anno"
+    val goals = all.filter { it.subject == subject }
+    val asked = args.str("periodo")?.takeIf(String::isNotBlank)
+    val goal = when {
+      asked == null -> goals.singleOrNull()
+      isWholeYear(asked) -> goals.firstOrNull { it.periodCode == null }
+      else -> ctx.matchPeriod(asked)?.let { period -> goals.firstOrNull { it.periodCode == period.code } }
+    }
+    return if (goal != null) Found(goal, label(goal))
+    else Found(null, "", "per $subject ci sono questi obiettivi: ${goals.joinToString { "${label(it)} ${GradeMath.format(it.targetAverage)}" }}. Indica il periodo")
   }
 
-  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText? =
-    find(args, ctx)?.let { ConfirmationText("Togliere l'obiettivo?", "${it.subject}: media ${GradeMath.format(it.targetAverage)}") }
+  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText? = find(args, ctx).let { found ->
+    found.goal?.let { ConfirmationText("Togliere l'obiettivo?", "${it.subject}, ${found.period}: media ${GradeMath.format(it.targetAverage)}") }
+  }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val goal = find(args, ctx) ?: return ToolOutput.error("nessun obiettivo salvato per quella materia: guarda obiettivi")
-    val period = ctx.matchPeriod(args.str("periodo")) ?: goal.periodCode?.let { code -> ctx.grades.observePeriods().first().firstOrNull { it.code == code } }
-    val result = ctx.actions.perform(AssistantAction.RemoveGoal(goal.subject, goal.periodCode, period?.label))
-    return ToolOutput(result.toolText("fatto: obiettivo di ${goal.subject} rimosso"))
+    val found = find(args, ctx)
+    val goal = found.goal ?: return ToolOutput.error(found.problem)
+    val result = ctx.actions.perform(AssistantAction.RemoveGoal(goal.subject, goal.periodCode, found.period.takeIf { goal.periodCode != null }))
+    return ToolOutput(result.toolText("fatto: obiettivo di ${goal.subject} (${found.period}) rimosso"))
   }
 }
 
@@ -225,7 +243,7 @@ class FunzioniDisponibiliTool : AiTool<AssistantToolContext> {
         line("non disponibili in questa scuola", off.joinToString(", ") { it.label.ifBlank { it.feature.name.lowercase() } })
         off.mapNotNull { c -> c.detail?.takeIf { it.isNotBlank() }?.let { "${c.label.ifBlank { c.feature.name.lowercase() }}: $it" } }.take(5).forEach { line(it) }
       }
-      line("nota", "se una sezione e' fra le non disponibili, e' vuota per la scuola, non per un errore dell'app")
+      line("nota", "se una sezione è fra le non disponibili, è vuota per la scuola, non per un errore dell'app")
     }
   }
 }

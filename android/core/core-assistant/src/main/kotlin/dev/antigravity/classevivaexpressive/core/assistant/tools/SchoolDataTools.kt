@@ -11,7 +11,7 @@ import kotlinx.serialization.json.*
 class RegistroDatiTool : AiTool<AssistantToolContext> {
   override val name = "registro_dati"
   override val group = RegistroToolGroup.APP
-  override val description = "Dati tipizzati paginati dalla cache locale del registro, anche storici, senza cambiare anno/account ne' effettuare richieste di rete. Per i voti aggregate.appAverage usa la formula dell'app sui dati di questa copia. Riusa nextCursor con gli stessi filtri; per aggiornare dalla rete usa aggiorna_dati."
+  override val description = "Dati tipizzati paginati dalla cache locale del registro, anche storici, senza cambiare anno/account né effettuare richieste di rete. Per i voti aggregate.appAverage usa la formula dell'app sui dati di questa copia. Riusa nextCursor con gli stessi filtri; per aggiornare dalla rete usa aggiorna_dati."
   override val parameters = Schema.obj(mapOf(
     "sezione" to Schema.str("fonte", SchoolDataQuery.Sections.sorted()),
     "anno" to Schema.str("anno scolastico YYYY-YYYY; default selezione corrente"),
@@ -23,7 +23,7 @@ class RegistroDatiTool : AiTool<AssistantToolContext> {
     "cursore" to Schema.str("nextCursor precedente"), "limite" to Schema.int("massimo righe per pagina; le pagine lunghe si leggono in blocchi recuperabili", 1, 100),
     "dettaglio_offset" to Schema.int("offset caratteri della stessa pagina; usa il valore restituito", 0, Int.MAX_VALUE),
     "dettaglio_hash" to Schema.str("hash restituito per riprendere la stessa pagina senza perdita"),
-    "aggiorna" to Schema.bool("mantenuto per compatibilita'; usa false (per aggiornare dalla rete usa aggiorna_dati)"),
+    "aggiorna" to Schema.bool("mantenuto per compatibilità; usa false (per aggiornare dalla rete usa aggiorna_dati)"),
   ), required = listOf("sezione"))
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     ToolArgumentValidator.error(args, parameters)?.let { return failure("invalid_arguments", it) }

@@ -51,7 +51,7 @@ class AttachmentReader @Inject constructor() {
             ?: return@withContext AttachmentContent.Unreadable("l'immagine supera il limite per l'invio (${sizeLabel(MAX_DOCUMENT_BYTES)})")
           AttachmentContent.Images(listOf(ContentPart.Image(bytes, mimeOf(name, mime))), truncated = false)
         } else {
-          AttachmentContent.Unreadable("e' un'immagine e il modello in uso non vede le immagini")
+          AttachmentContent.Unreadable("è un'immagine e il modello in uso non vede le immagini")
         }
         Kind.TEXT -> {
           val bytes = readBoundedBytes(file, MAX_TEXT_READ_BYTES)

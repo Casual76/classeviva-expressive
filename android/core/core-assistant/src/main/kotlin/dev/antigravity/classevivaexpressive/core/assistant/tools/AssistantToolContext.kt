@@ -103,6 +103,10 @@ class AssistantToolContext(
   }
 }
 
+/** «Tutto l'anno» detto a parole: vuol dire senza periodo, non un periodo che non si trova. */
+internal fun isWholeYear(period: String): Boolean =
+  Text.normalize(period) in setOf("anno", "annuale", "tutto l'anno", "tutto l anno")
+
 private val romanNumbers = mapOf("i" to 1, "ii" to 2, "iii" to 3)
 
 /**
