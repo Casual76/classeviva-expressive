@@ -87,6 +87,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabe
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberMinuteTicker
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.rememberTimeGridMinuteHeight
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekLabel
@@ -142,6 +143,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSelect
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectOption
@@ -373,6 +375,9 @@ class AgendaViewModel @Inject constructor(
   ) { lessons, grades -> AgendaReviewSources(lessons, grades) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AgendaReviewSources())
 
+  internal val stuckSince: StateFlow<Long?> = agendaRepository.observeAgendaStuckSince()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
   fun setWeekMode(week: Boolean) {
     viewModelScope.launch {
       viewPreferences.setAgendaViewMode(if (week) AgendaViewMode.WEEK else AgendaViewMode.MONTH)
@@ -518,6 +523,7 @@ fun AgendaRoute(
   viewModel: AgendaViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val stuckSince by viewModel.stuckSince.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
   val scope = rememberCoroutineScope()
@@ -755,7 +761,8 @@ fun AgendaRoute(
               title = "Agenda",
               contentMaxWidth = if (view == AgendaView.Week) FluidColumnsDefaults.WideContentMaxWidth else FluidScreenDefaults.ContentMaxWidth,
               ambient = FeatureIdentity.Agenda.ambient(),
-              subtitle = state.syncStatus.lastSyncLabel(),
+              // Con l'agenda ferma «Aggiornato adesso» parlerebbe delle altre sezioni.
+              subtitle = state.syncStatus.lastSyncLabel().takeIf { stuckSince == null },
               titleFacets = titleFacets,
               toolbar = {
                 sync(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
@@ -780,6 +787,9 @@ fun AgendaRoute(
                 item {
                   FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
                 }
+              }
+              stuckSince?.let { since ->
+                item(key = "agenda:stuck") { FluidSectionFootnote(stuckSectionNote("Agenda aggiornata", since)) }
               }
               nextAssessment?.let { assessment ->
                 item(key = "agenda:next-assessment") {

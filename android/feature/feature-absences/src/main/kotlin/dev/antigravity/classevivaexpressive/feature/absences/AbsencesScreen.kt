@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
@@ -102,6 +103,7 @@ fun AbsencesRoute(
   viewModel: AbsencesViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val stuckSince by viewModel.stuckSince.collectAsStateWithLifecycle()
   var consumedInitialAbsenceId by rememberSaveable { mutableStateOf<String?>(null) }
   var submitOrigin by remember { mutableStateOf<FluidSweepOrigin?>(null) }
   val sweepController = LocalFluidSweepController.current
@@ -170,6 +172,9 @@ fun AbsencesRoute(
             onDismiss = viewModel::clearMessage,
           )
         }
+      }
+      stuckSince?.let { since ->
+        item(key = "absences:stuck") { FluidSectionFootnote(stuckSectionNote("Assenze aggiornate", since)) }
       }
       state.budget?.let { budget ->
         item(key = "absences:budget") { AttendanceBudgetCard(budget) }

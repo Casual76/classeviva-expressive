@@ -253,6 +253,9 @@ class CommunicationsViewModel @Inject constructor(
     CommunicationsUiState(syncStatus = dashboardRepository.latestSyncStatus()),
   )
 
+  internal val stuckSince = communicationsRepository.observeCommunicationsStuckSince()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
   init {
     requestRefresh(force = false, showIndicator = false)
   }
