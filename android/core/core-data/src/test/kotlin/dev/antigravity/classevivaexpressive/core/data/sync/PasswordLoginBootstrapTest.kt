@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.datastore.CieCredentials
 import dev.antigravity.classevivaexpressive.core.datastore.SecureSessionPersistence
 import dev.antigravity.classevivaexpressive.core.datastore.SecureSessionStorageException
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
+import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.StoredAuthSnapshot
 import dev.antigravity.classevivaexpressive.core.datastore.StoredCredentials
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
@@ -39,7 +40,8 @@ class PasswordLoginBootstrapTest {
     val rest = mockk<ClassevivaRestClient>(relaxed = true)
     coEvery { rest.login("student", "new-password") } returns loginResult()
     coEvery { rest.getProfile() } throws ClassevivaNetworkException("card unavailable")
-    val coordinator = coordinator(store, rest)
+    val settings = mockk<SettingsStore>(relaxed = true)
+    val coordinator = coordinator(store, rest, settings = settings)
     coEvery { coordinator.refreshAll(force = true) } throws ClassevivaNetworkException("section unavailable")
 
     val result = coordinator.login("student", "new-password")
@@ -48,6 +50,8 @@ class PasswordLoginBootstrapTest {
     assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
     assertEquals(StoredCredentials("student", "new-password"), store.readStoredCredentials())
     assertEquals(result, store.readCurrentSession())
+    // Una sessione scaduta non e' un'uscita: i colori delle materie restano.
+    coVerify(exactly = 0) { settings.update(any()) }
   }
 
   @Test fun optionalCardEnrichmentPreservesTokenRotatedDuringItsRequest() = runTest {
@@ -164,6 +168,7 @@ class PasswordLoginBootstrapTest {
     templates: TimetableTemplateStore = mockk(relaxed = true),
     events: CustomEventDao = mockk(relaxed = true),
     scores: StudentScoreDao = mockk(relaxed = true),
+    settings: SettingsStore = mockk(relaxed = true),
   ): SchoolSyncCoordinator = spyk(SchoolSyncCoordinator(
     json = Json,
     restClient = rest,
@@ -184,6 +189,7 @@ class PasswordLoginBootstrapTest {
     predictiveTimetableUseCase = mockk(relaxed = true),
     customEventDao = events,
     studentScoreDao = scores,
+    settingsStore = settings,
   )).also { coEvery { it.refreshAll(force = true) } returns SyncStatus() }
 
   private fun session() = UserSession("old-token", "123", "student", StudentProfile(id = "123"))

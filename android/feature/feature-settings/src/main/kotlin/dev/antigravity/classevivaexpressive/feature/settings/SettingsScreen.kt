@@ -1604,12 +1604,13 @@ private fun SubjectColorPicker(
 
 /**
  * Che cosa toglie davvero l'uscita, e che cosa no: i dati del registro restano, perché i voti degli anni passati non si
- * possono riscaricare. L'elenco è quello di `LogoutResidueTest`: se cambia lì, cambia anche qui.
+ * possono riscaricare. L'elenco è quello di `LogoutResidueTest`, più i colori che stanno nelle impostazioni: se cambia
+ * lì, cambia anche qui.
  */
 internal const val DisconnectDeviceMessage =
   "Da questo dispositivo si cancellano l’accesso e i file scaricati, e anche l’orario personalizzato, gli eventi che hai " +
-    "aggiunto, l’analisi studente e i «Fatto» dei compiti: questi puoi salvarli prima in un backup. Per rientrare " +
-    "serviranno le credenziali o la CIE.\n\n" +
+    "aggiunto, i colori delle materie, l’analisi studente e i «Fatto» dei compiti: questi puoi salvarli prima in un " +
+    "backup. Per rientrare serviranno le credenziali o la CIE.\n\n" +
     "Voti, obiettivi, agenda, comunicazioni e gli altri dati già scaricati dal registro restano nella memoria dell’app: li " +
     "vede solo chi rientra con questo account. Se dai il dispositivo a qualcun altro, toglili cancellando i dati dell’app " +
     "dalle impostazioni di Android, oppure disinstallala."

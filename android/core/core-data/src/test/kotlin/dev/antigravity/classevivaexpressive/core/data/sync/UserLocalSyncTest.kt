@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.core.data.sync
 
+import dev.antigravity.classevivaexpressive.core.data.repository.SchoolAuthRepository
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideDao
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideEntity
@@ -1346,6 +1347,46 @@ class UserLocalSyncTest {
     syncA.onClassevivaAccountCleared()
     assertEquals(0, syncA.fluidSync.overview.value.pending)
     assertEquals("Remote relay record must remain untouched after local Classeviva logout", 1, relay.rows(UserLocalSyncSpaces.CustomEvents).size)
+  }
+
+  /** Lo stesso telefono, uno studente dopo l'altro: i colori di chi esce non diventano di chi entra, e non si perdono. */
+  @Test
+  fun subjectColorsLeaveWithTheirStudentWithoutBeingDeletedFromTheirPampaAccount() = runTest {
+    val relay = MemorySyncRelay()
+    val phone = FakeDeviceStorage(studentId = "S12345")
+    val sync = newController(phone, relay, node = "device_a_0000001")
+    val coordinator = SchoolSyncCoordinator(
+      json = json, restClient = mockk(relaxed = true), portalClient = mockk(relaxed = true), sessionStore = phone.sessionStore,
+      schoolYearStore = mockk(relaxed = true), timetableTemplateStore = mockk(relaxed = true),
+      snapshotCacheDao = mockk(relaxed = true), syncMetadataDao = mockk(relaxed = true),
+      gradeDao = mockk(relaxed = true), agendaDao = mockk(relaxed = true), changeHistoryDao = mockk(relaxed = true),
+      absenceDao = mockk(relaxed = true), communicationDao = mockk(relaxed = true),
+      materialDao = mockk(relaxed = true), documentDao = mockk(relaxed = true),
+      privateAssetStore = mockk(relaxed = true), predictiveTimetableUseCase = mockk(relaxed = true),
+      customEventDao = mockk(relaxed = true), studentScoreDao = mockk(relaxed = true),
+      settingsStore = phone.settingsStore, userLocalSync = sync,
+    )
+    val auth = SchoolAuthRepository(phone.sessionStore, coordinator, mockk(relaxed = true), mockk(relaxed = true))
+    val firstStudent = phone.sessionStore.session.value!!
+    val blue = mapOf("matematica" to 0xFF3366FF.toInt())
+    phone.currentSettings = AppSettings(amoledEnabled = true, subjectColors = blue)
+    sync.onSubjectColorChanged("S12345", "matematica", blue.getValue("matematica"))
+    assertNull(sync.syncNow().failure)
+
+    auth.logout()
+
+    // Le altre impostazioni sono del telefono e restano.
+    assertEquals(AppSettings(amoledEnabled = true), phone.currentSettings)
+
+    phone.sessionStore.writeSession(firstStudent.copy(studentId = "S67890", profile = StudentProfile(id = "S67890")))
+    assertNull(sync.syncNow().failure)
+    assertEquals("chi entra dopo ha mandato colori non suoi", 1, relay.rows(UserLocalSyncSpaces.SubjectColors).size)
+    assertTrue(phone.currentSettings.subjectColors.isEmpty())
+
+    auth.logout()
+    phone.sessionStore.writeSession(firstStudent)
+    assertNull(sync.syncNow().failure)
+    assertEquals("i colori del primo studente sono tornati dal suo account", blue, phone.currentSettings.subjectColors)
   }
 
   // --- 7° spazio: notification_preferences ------------------------------------------------------------------------

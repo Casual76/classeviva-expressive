@@ -53,6 +53,7 @@ import dev.antigravity.classevivaexpressive.core.datastore.AccountSessionLease
 import dev.antigravity.classevivaexpressive.core.datastore.AuthSnapshotLease
 import dev.antigravity.classevivaexpressive.core.datastore.CieCredentials
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
+import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationState
@@ -150,6 +151,7 @@ class SchoolSyncCoordinator @Inject constructor(
   private val predictiveTimetableUseCase: PredictiveTimetableUseCase,
   private val customEventDao: CustomEventDao,
   private val studentScoreDao: StudentScoreDao,
+  private val settingsStore: SettingsStore,
   private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) {
   @Volatile private var activeSession: UserSession? = null
@@ -386,6 +388,13 @@ class SchoolSyncCoordinator @Inject constructor(
     attempt { timetableTemplateStore.writeAllTemplates(emptyMap()) }
     attempt { customEventDao.clearAll() }
     attempt { studentScoreDao.clearAll() }
+    // I colori delle materie stanno nelle impostazioni comuni: restando, chi entra dopo li manderebbe al suo Account Pampa.
+    // Si tolgono solo di qui: passare dal repository li registrerebbe come cancellati anche nell'account di chi esce.
+    attempt {
+      if (settingsStore.readSettings().subjectColors.isNotEmpty()) {
+        settingsStore.update { it.copy(subjectColors = emptyMap()) }
+      }
+    }
     attempt { userLocalSync.onClassevivaAccountCleared() }
     lastInteractiveRefreshAttempts.clear()
     lastDedicatedHomeworkFetch.clear()
