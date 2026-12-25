@@ -169,6 +169,8 @@ class PeriodAverageToolsTest {
     assertEquals("q2", (removed.single() as AssistantAction.RemoveGoal).periodCode)
     assertSays(remove(listOf(goal("Q-A", 7.0), goal("q-A", 8.0)), "periodo" to "Q-a").text, "Indica il codice")
     assertSays(remove(listOf(goal(null, 7.0), goal("Anno", 8.0)), "periodo" to "ANNO").text, "Indica il codice")
+    assertSays(remove(listOf(goal(null, 7.0), goal("anno", 8.0)), "periodo" to "anno").text, "Indica il codice")
+    assertEquals(1, removed.size)
     removed.clear()
 
     remove(both, "periodo" to "q2")
