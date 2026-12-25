@@ -290,6 +290,20 @@ class SchoolDashboardRepositoryTest {
     assertEquals(2, refreshes)
   }
 
+  @Test
+  fun theHomeAverageIsWrittenLikeTheGradesPageInAnyPhoneLanguage() = runTest {
+    every { grades.observeByYear(any(), any()) } returns flowOf(listOf(
+      grade("a").copy(numericValue = 7.42), grade("b").copy(numericValue = 7.5),
+    ))
+    val phone = java.util.Locale.getDefault()
+    try {
+      java.util.Locale.setDefault(java.util.Locale.US)
+      assertEquals("7,46", repository().observeDashboard().first().averageLabel)
+    } finally {
+      java.util.Locale.setDefault(phone)
+    }
+  }
+
   private fun grade(id: String) = GradeEntity(
     id = id, studentId = "student-1", schoolYearId = currentYear.id, subject = "Matematica", valueLabel = "8",
     numericValue = 8.0, description = null, date = LocalDate.now().toString(), type = "Scritto", weight = null,

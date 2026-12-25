@@ -112,7 +112,8 @@ internal fun GradesSummaryStrip(
           value = periodAverage.toFloat().coerceIn(0f, 10f),
           range = 0f..10f,
           style = FluidGaugeStyle.Arc,
-          valueText = { it.toDouble().format2() },
+          // Il quadrante lavora in `Float`, dove 7,075 e' 7,0749998: la media si scrive da quella vera, come nel resto della pagina.
+          valueText = { (if (it == periodAverage.toFloat()) periodAverage else it.toDouble()).format2() },
           minLabel = "",
           maxLabel = "",
           color = band?.let { gradeVividColors(it).start } ?: MaterialTheme.colorScheme.primary,
