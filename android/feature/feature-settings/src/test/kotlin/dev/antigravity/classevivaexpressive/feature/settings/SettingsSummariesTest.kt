@@ -8,7 +8,12 @@ import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.revisions.fluidVersionTime
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -215,5 +220,26 @@ class SettingsSummariesTest {
     val notWanted = notificationHealthPills(false, permissionGranted = false, systemEnabled = false, periodicSyncEnabled = true, 0, 0)
     assertFalse(notWanted.any { it.tone == FluidTone.Warning })
     assertFalse("nessun canale: niente pillola 0/0", notWanted.any { it.label.startsWith("Canali") })
+  }
+
+  // --- Il foglio dei conflitti ------------------------------------------------------------------------------------
+
+  @Test
+  fun conflictWithoutADate_saysSoInsteadOf1970() {
+    val labels = conflictLabels(canKeepBoth = false)
+    val today = LocalDate.of(2026, 12, 25)
+    fun time(millis: Long, zone: String) = fluidVersionTime(millis, ZoneId.of(zone), Locale.ITALIAN, today, labels)
+    assertEquals("Senza data", time(1L, "Europe/Rome"))
+    assertEquals("Senza data", time(1L, "America/New_York"))
+    assertEquals("24 nov, 9:10", time(Instant.parse("2026-11-24T08:10:00Z").toEpochMilli(), "Europe/Rome"))
+    assertEquals("Scegline una sola", labels.keepAll(2))
+    assertEquals("Tieni tutte e due", conflictLabels(canKeepBoth = true).keepAll(2))
+  }
+
+  @Test
+  fun conflictOnASubjectColor_showsItsName() {
+    assertEquals("Blu", swatchLabelOrSame("#2F6FDE"))
+    assertEquals("#123456", swatchLabelOrSame("#123456"))
+    assertEquals("Ripasso di storia", swatchLabelOrSame("Ripasso di storia"))
   }
 }

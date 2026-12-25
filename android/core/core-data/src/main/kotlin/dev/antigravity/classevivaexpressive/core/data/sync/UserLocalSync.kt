@@ -53,7 +53,9 @@ import dev.antigravity.fluidengine.sync.SyncAccepted
 import dev.antigravity.fluidengine.sync.SyncConfig
 import dev.antigravity.fluidengine.sync.SyncConflict
 import dev.antigravity.fluidengine.sync.SyncDocument
+import dev.antigravity.fluidengine.sync.SyncDocumentCodec
 import dev.antigravity.fluidengine.sync.SyncFailure
+import dev.antigravity.fluidengine.sync.SyncFormatException
 import dev.antigravity.fluidengine.sync.SyncOverview
 import dev.antigravity.fluidengine.sync.SyncPhrases
 import dev.antigravity.fluidengine.sync.SyncPullResult
@@ -75,6 +77,7 @@ import dev.antigravity.fluidengine.sync.SyncSpaceId
 import dev.antigravity.fluidengine.sync.SyncSpaceReport
 import dev.antigravity.fluidengine.sync.SyncStore
 import dev.antigravity.fluidengine.sync.SyncStoreTransaction
+import dev.antigravity.fluidengine.sync.SyncStoredRecord
 import dev.antigravity.fluidengine.sync.toSyncStatus
 import java.io.File
 import java.io.IOException
@@ -371,6 +374,7 @@ interface UserLocalSyncRecorder {
 data class UserSyncVersionItem(
   val revision: String,
   val source: String,
+  /** Zero o poco più (il 1970) per un dato che non ha una data. */
   val timeMillis: Long,
   val text: String,
   val current: Boolean,
@@ -383,6 +387,8 @@ data class UserSyncConflictItem(
   val field: String,
   val title: String,
   val versions: List<UserSyncVersionItem>,
+  /** «Tieni tutte e due» ha senso solo per un evento: una materia ha un colore, un'ora una correzione. */
+  val canKeepBoth: Boolean = true,
 )
 
 /** Stato osservabile della sincronizzazione cifrata dei dati locali. */
@@ -820,6 +826,8 @@ class UserLocalSyncController internal constructor(
     val abortEpoch: Long,
     val store: GuardedSyncStore,
     val engine: FluidSync,
+    /** Le versioni di questo dispositivo messe da parte al primo collegamento, dello studente attivo. */
+    val localVersions: MutableStateFlow<Map<SyncSpaceId, Map<String, SyncDocument>>> = MutableStateFlow(emptyMap()),
   )
 
   private val lifecycleMutex = Mutex()
@@ -856,10 +864,18 @@ class UserLocalSyncController internal constructor(
             flowOf(buildUiState(account, SyncOverview(), emptyList()))
           } else {
             val spaces = UserLocalSyncSpaces.All.map { bundle.engine.space(it) }
-            val conflictsFlow = combine(spaces.map { it.state }) { states ->
+            if (activeStudentId != null) runCatching { publishLocalVersions(bundle, activeStudentId) }
+            val statesFlow = combine(spaces.map { it.state }) { it }
+            val conflictsFlow = combine(statesFlow, bundle.localVersions) { states, localVersions ->
               if (activeStudentId == null) {
                 emptyList()
               } else {
+                UserLocalSyncSpaces.All.flatMapIndexed { index, spaceId ->
+                  localVersions[spaceId].orEmpty().mapNotNull { (recordId, local) ->
+                    val current = states[index].records[recordId]?.takeIf { it.text(FieldStudentId) == activeStudentId }
+                    current?.let { toLocalVersionItem(spaceId, recordId, local, it) }
+                  }
+                } +
                 states.flatMap { spaceState ->
                   spaceState.conflicts.mapNotNull { conflict ->
                     val doc = spaceState.records[conflict.recordId]
@@ -957,14 +973,15 @@ class UserLocalSyncController internal constructor(
         derivedIdKey = derivedIdKey,
       )
     }
-    val guardedRelay = GuardedSyncRelay(
-      delegate = baseRelay,
+    val guardedSealer = GuardedSyncSealer(
+      delegate = baseSealer,
       generation = generation,
       bundleAbortEpoch = bundleAbortEpoch,
       store = store,
     )
-    val guardedSealer = GuardedSyncSealer(
-      delegate = baseSealer,
+    val guardedRelay = GuardedSyncRelay(
+      delegate = baseRelay,
+      sealer = guardedSealer,
       generation = generation,
       bundleAbortEpoch = bundleAbortEpoch,
       store = store,
@@ -1144,27 +1161,29 @@ class UserLocalSyncController internal constructor(
 
   private inner class GuardedSyncRelay(
     private val delegate: SyncRelay,
+    private val sealer: SyncSealer,
     private val generation: Long,
     private val bundleAbortEpoch: Long,
     private val store: SyncStore,
   ) : SyncSnapshotRelay {
     override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult {
-      verifyBundleAuthorityOrFail(generation, bundleAbortEpoch, store, forSealer = false)
-      return delegate.pull(space, since, limit)
+      val accountId = verifyBundleAuthorityOrFail(generation, bundleAbortEpoch, store, forSealer = false)
+      return linkAfterReading(generation, bundleAbortEpoch, store, sealer, accountId, space, since, delegate.pull(space, since, limit))
     }
 
     override suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult {
-      verifyBundleAuthorityOrFail(generation, bundleAbortEpoch, store, forSealer = false)
-      return if (delegate is SyncSnapshotRelay) {
+      val accountId = verifyBundleAuthorityOrFail(generation, bundleAbortEpoch, store, forSealer = false)
+      val page = if (delegate is SyncSnapshotRelay) {
         delegate.pullSnapshot(space, since, limit)
       } else {
         delegate.pull(space, since, limit)
       }
+      return linkAfterReading(generation, bundleAbortEpoch, store, sealer, accountId, space, since, page)
     }
 
     override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult {
       verifyBundleAuthorityOrFail(generation, bundleAbortEpoch, store, forSealer = false)
-      return delegate.push(space, batch)
+      return delegate.push(space, batch).also { giveWayToAccount(store, sealer, space, it.conflicts) }
     }
   }
 
@@ -1205,8 +1224,9 @@ class UserLocalSyncController internal constructor(
    * Sincronizza adesso tutte le 7 raccolte utente locali:
    * 1. fuori da `lifecycleMutex`: legge lo stato Pampa e deriva l'eventuale chiave HMAC vincolata all'account;
    * 2. sotto `lifecycleMutex` (veloce, locale): riverifica che l'account live non sia cambiato durante la
-   *    sospensione (così un vecchio ID A non cancella mai il journal già attivato per B) e carica i dati locali;
+   *    sospensione (così un vecchio ID A non cancella mai il journal già attivato per B);
    * 3. fuori da `lifecycleMutex`: esegue `syncAll()` (nessun deadlock con `PampaAccount.onWiped` né `accountGuard`);
+   *    la prima volta, fra la lettura e l'invio, confronta i dati già sul telefono ([linkAfterReading]);
    * 4. materializza SOLO i delta remoti verificando generazione, `abortEpoch`, `localWriteSeq` e bulk write.
    */
   suspend fun syncNow(): SyncReport {
@@ -1241,10 +1261,6 @@ class UserLocalSyncController internal constructor(
           }
           if (fetched is RecordIdKeyFetch.Ready && liveSignedInId == initialSignedInId) {
             storeRecordIdKeyIfMissingLocked(expectedAccountId = liveSignedInId, idKey = fetched.key)
-          }
-          val idKey = readRecordIdKeyForAccountLocked(expectedAccountId = liveSignedInId)
-          if (idKey != null) {
-            seedLocalDataLocked(idKey)
           }
         }
         ensureBundle()
@@ -1338,6 +1354,9 @@ class UserLocalSyncController internal constructor(
         val doc = space.document(conflict.recordId)
         if (doc?.text(FieldStudentId) != activeStudentId) {
           return@withLock SyncResolution.NotFound to activeBundle
+        }
+        if (conflict.field == LocalVersionField) {
+          return@withLock resolveLocalVersionLocked(activeBundle, activeStudentId, conflict, doc, keep, shown) to activeBundle
         }
         val resolved = space.resolve(conflict.recordId, conflict.field, keep, shown)
         if (resolved is SyncResolution.Resolved && conflict.spaceId == UserLocalSyncSpaces.CustomEvents) {
@@ -1726,6 +1745,11 @@ class UserLocalSyncController internal constructor(
     if (fields.isEmpty()) return
     val recordId = syncRecordId(idKey, "np", studentId)
     val space = bundle.engine.space(UserLocalSyncSpaces.NotificationPreferences)
+    // Un interruttore arrivato dall'account e non ancora scritto nelle impostazioni deve arrivarci lo stesso.
+    val before = space.document(recordId)
+    val upToDate = before == null || withContext(dispatcher) {
+      bundle.store.transaction { readAppliedStamps(UserLocalSyncSpaces.NotificationPreferences.value, studentId)[recordId] }
+    } == documentStampSignature(before, isRecordDeleted(before))
     space.edit(recordId) {
       text(FieldStudentId, studentId)
       for (field in fields) {
@@ -1733,20 +1757,11 @@ class UserLocalSyncController internal constructor(
       }
       bool(FieldRemoved, false)
     }
-    recordLocalAppliedStampLocked(bundle.store, space, UserLocalSyncSpaces.NotificationPreferences, studentId, recordId, recordId)
-  }
-
-  private fun NotificationPreferenceSyncField.docField(): String = when (this) {
-    NotificationPreferenceSyncField.ENABLED -> FieldNotifEnabled
-    NotificationPreferenceSyncField.HOMEWORK -> FieldNotifHomework
-    NotificationPreferenceSyncField.COMMUNICATIONS -> FieldNotifCommunications
-    NotificationPreferenceSyncField.ABSENCES -> FieldNotifAbsences
-    NotificationPreferenceSyncField.GRADES -> FieldNotifGrades
-    NotificationPreferenceSyncField.AGENDA -> FieldNotifAgenda
-    NotificationPreferenceSyncField.NOTES -> FieldNotifNotes
-    NotificationPreferenceSyncField.TEST -> FieldNotifTest
-    NotificationPreferenceSyncField.LIVE_TIMETABLE -> FieldNotifLiveTimetable
-    NotificationPreferenceSyncField.PERIODIC_SYNC -> FieldPeriodicSyncEnabled
+    recordLocalAppliedStampLocked(
+      bundle.store, space, UserLocalSyncSpaces.NotificationPreferences, studentId, recordId, recordId,
+      applied = upToDate,
+      chosen = fields.mapTo(HashSet()) { it.docField() },
+    )
   }
 
   override suspend fun onBackupImported(
@@ -1858,7 +1873,7 @@ class UserLocalSyncController internal constructor(
     }
   }
 
-  // --- Chiave HMAC ID vincolata all'account, Seeding & Materializzazione delta-only --------------------------------
+  // --- Chiave HMAC ID vincolata all'account ------------------------------------------------------------------------
 
   /**
    * Riusa la chiave HMAC in cache SOLO se il journal appartiene già a [expectedAccountId]:
@@ -1989,165 +2004,215 @@ class UserLocalSyncController internal constructor(
     return true
   }
 
-  private suspend fun seedLocalDataLocked(
-    idKey: ByteArray,
-    overwriteExisting: Boolean = false,
-    explicitStudentId: String? = null,
-    explicitBundle: EngineBundle? = null,
-  ) {
-    val studentId = explicitStudentId
-      ?: runCatching { sessionStore.captureAccountWork(allowOffline = true) }.getOrNull()?.session?.studentId
-    if (studentId.isNullOrBlank()) return
-    val bundle = explicitBundle ?: ensureBundle()
+  // --- Il primo collegamento ---------------------------------------------------------------------------------------
 
-    suspend fun shouldSeed(space: SyncSpaceId, recordId: String, customEventId: String? = null): Boolean {
-      if (overwriteExisting) return true
-      return withContext(dispatcher) {
-        bundle.store.transaction {
-          if (record(space.value, recordId) != null) return@transaction false
-          val known = readMaterializedIds(space.value, studentId)
-          val trackedKey = customEventId ?: recordId
-          if (trackedKey in known) return@transaction false
-          if (customEventId != null) {
-            val alreadyPresentByEventId = records(space.value).any {
-              !isRecordDeleted(it.local) && it.local.text(FieldStudentId) == studentId && it.local.text(FieldEventId) == customEventId
-            }
-            if (alreadyPresentByEventId) return@transaction false
-          }
-          true
-        }
-      }
+  /**
+   * Il primo collegamento di una raccolta, dentro la sua lettura: l'engine applica le pagine del relay e solo dopo manda.
+   * Quando il relay non ha altro, e prima che parta qualcosa, si confrontano i dati che il telefono aveva gia'
+   * ([linkLocalData]). Sta qui e non in [syncNow] perche' il lavoro in sottofondo chiama solo `syncAll()`. Se non riesce,
+   * la sincronizzazione della raccolta si ferma e il prossimo giro riprova.
+   */
+  private suspend fun linkAfterReading(
+    generation: Long,
+    bundleAbortEpoch: Long,
+    store: SyncStore,
+    sealer: SyncSealer,
+    accountId: String,
+    space: SyncSpaceId,
+    since: Long,
+    page: SyncPullResult,
+  ): SyncPullResult {
+    // L'ora del telefono si prende insieme a quella del relay: dopo si puo' aspettare un lock, o la chiave.
+    val phoneMillis = wall()
+    if (page !is SyncPullResult.Rows) return page
+    giveWayToAccount(store, sealer, space, page.rows)
+    val studentId = sessionStore.session.value?.studentId?.takeIf(String::isNotBlank) ?: return page
+    if (page.hasMore) return page
+    val clock = LinkClock(page.serverTimeMillis, phoneMillis)
+    val linked = withContext(dispatcher) { store.transaction { isLinked(space, studentId) } }
+    if (linked && !isMissingSomething(store, space, studentId, clock)) return page
+    // Queste righe non sono ancora nel registro: l'engine le applica prima di chiedere un'altra pagina.
+    if (page.rows.isNotEmpty()) {
+      return SyncPullResult.Rows(page.rows, page.next, hasMore = page.next > since, page.serverTimeMillis)
     }
+    linkLocalData(generation, bundleAbortEpoch, store, accountId, space, clock)
+    return page
+  }
 
-    // 1. Custom events
-    val ceSpace = bundle.engine.space(UserLocalSyncSpaces.CustomEvents)
-    for (entity in customEventDao.getAll()) {
-      val event = runCatching { json.decodeFromString<CustomEvent>(entity.payload) }.getOrNull() ?: continue
-      val recordId = syncRecordId(idKey, "ce", studentId, event.id)
-      if (shouldSeed(UserLocalSyncSpaces.CustomEvents, recordId, customEventId = event.id)) {
-        ceSpace.edit(recordId) {
-          text(FieldStudentId, studentId)
-          text(FieldEventId, event.id)
-          text(FieldTitle, event.title)
-          longText(FieldDescription, event.description)
-          text(FieldDate, event.date)
-          text(FieldTime, event.time)
-          text(FieldSubject, event.subject)
-          text(FieldCategory, event.category.name)
-          text(FieldCreatedAt, event.createdAt ?: entity.createdAt)
-          bool(FieldRemoved, false)
-        }
-        recordLocalAppliedStampLocked(bundle.store, ceSpace, UserLocalSyncSpaces.CustomEvents, studentId, recordId, event.id)
-      }
+  /** Vero se al registro manca qualcosa che l'app ha salvato: il telefono era pieno, o si e' spenta fra le due scritture. */
+  private suspend fun isMissingSomething(store: SyncStore, space: SyncSpaceId, studentId: String, clock: LinkClock): Boolean {
+    val items = try {
+      readLocalItems(space, studentId)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      return false // Quello che arriva passa lo stesso.
     }
-
-    // 2. Subject goals
-    val sgSpace = bundle.engine.space(UserLocalSyncSpaces.SubjectGoals)
-    for (goal in subjectGoalDao.getAll().filter { it.studentId == studentId }) {
-      val recordId = syncRecordId(idKey, "sg", studentId, goal.subject, goal.periodCode.orEmpty())
-      if (shouldSeed(UserLocalSyncSpaces.SubjectGoals, recordId)) {
-        sgSpace.edit(recordId) {
-          text(FieldStudentId, studentId)
-          text(FieldSubject, goal.subject)
-          text(FieldPeriodCode, goal.periodCode)
-          real(FieldTargetAverage, goal.targetAverage)
-          bool(FieldRemoved, false)
-        }
-        recordLocalAppliedStampLocked(bundle.store, sgSpace, UserLocalSyncSpaces.SubjectGoals, studentId, recordId, recordId)
-      }
-    }
-
-    // 3. Timetable overrides
-    val toSpace = bundle.engine.space(UserLocalSyncSpaces.TimetableOverrides)
-    for ((schoolYearId, template) in timetableTemplateStore.readAllTemplates()) {
-      for ((fingerprint, slot) in template.manualOverrides) {
-        val recordId = syncRecordId(idKey, "to", studentId, schoolYearId, fingerprint)
-        if (shouldSeed(UserLocalSyncSpaces.TimetableOverrides, recordId)) {
-          toSpace.edit(recordId) {
-            text(FieldStudentId, studentId)
-            text(FieldSchoolYearId, schoolYearId)
-            text(FieldFingerprint, fingerprint)
-            text(FieldSlotJson, json.encodeToString(slot))
-            bool(FieldRemoved, false)
-          }
-          recordLocalAppliedStampLocked(bundle.store, toSpace, UserLocalSyncSpaces.TimetableOverrides, studentId, recordId, recordId)
-        }
-      }
-    }
-
-    // 4. Subject colors
-    val scSpace = bundle.engine.space(UserLocalSyncSpaces.SubjectColors)
-    val settings = settingsStore.readSettings()
-    for ((subjectKey, argb) in settings.subjectColors) {
-      val recordId = syncRecordId(idKey, "sc", studentId, subjectKey)
-      if (shouldSeed(UserLocalSyncSpaces.SubjectColors, recordId)) {
-        scSpace.edit(recordId) {
-          text(FieldStudentId, studentId)
-          text(FieldSubjectKey, subjectKey)
-          integer(FieldArgb, argb.toLong())
-          bool(FieldRemoved, false)
-        }
-        recordLocalAppliedStampLocked(bundle.store, scSpace, UserLocalSyncSpaces.SubjectColors, studentId, recordId, recordId)
-      }
-    }
-
-    // 5. Agenda category overrides
-    val acSpace = bundle.engine.space(UserLocalSyncSpaces.AgendaCategoryOverrides)
-    for (override in agendaCategoryOverrideDao.getByStudent(studentId)) {
-      val recordId = syncRecordId(idKey, "ac", studentId, override.schoolYearId, override.agendaItemId)
-      if (shouldSeed(UserLocalSyncSpaces.AgendaCategoryOverrides, recordId)) {
-        acSpace.edit(recordId) {
-          text(FieldStudentId, studentId)
-          text(FieldSchoolYearId, override.schoolYearId)
-          text(FieldAgendaItemId, override.agendaItemId)
-          text(FieldCategory, override.category)
-          bool(FieldRemoved, false)
-        }
-        recordLocalAppliedStampLocked(bundle.store, acSpace, UserLocalSyncSpaces.AgendaCategoryOverrides, studentId, recordId, recordId)
-      }
-    }
-
-    // 6. Homework completions (solo la spunta locale, mai contenuti del registro)
-    val hcSpace = bundle.engine.space(UserLocalSyncSpaces.HomeworkCompletions)
-    for (completion in homeworkCompletionDao.getByStudent(studentId)) {
-      if (completion.schoolYearId.isBlank() || completion.homeworkId.isBlank()) continue
-      val recordId = syncRecordId(idKey, "hc", studentId, completion.schoolYearId, completion.homeworkId)
-      if (shouldSeed(UserLocalSyncSpaces.HomeworkCompletions, recordId)) {
-        hcSpace.edit(recordId) {
-          text(FieldStudentId, studentId)
-          text(FieldSchoolYearId, completion.schoolYearId)
-          text(FieldHomeworkId, completion.homeworkId)
-          bool(FieldDone, completion.done)
-          bool(FieldRemoved, false)
-        }
-        recordLocalAppliedStampLocked(bundle.store, hcSpace, UserLocalSyncSpaces.HomeworkCompletions, studentId, recordId, recordId)
-      }
-    }
-
-    // 7. Notification preferences + sync periodico.
-    // CRITICO: un dispositivo appena collegato ha i default di fabbrica (tutto attivo): seminarli con lo
-    // stamp di "adesso" vincerebbe in LWW sulle scelte personalizzate degli altri dispositivi. Si seminano
-    // quindi solo i campi che si discostano dai default (tutti, se `overwriteExisting`); le modifiche
-    // esplicite, anche verso il default, passano sempre da `onNotificationPreferencesChanged`.
-    val npFields = if (overwriteExisting) {
-      NotificationPreferenceSyncField.ALL
-    } else {
-      NotificationPreferenceSyncField.nonDefault(settings.notificationPreferences, settings.periodicSyncEnabled)
-    }
-    if (npFields.isNotEmpty()) {
-      val recordId = syncRecordId(idKey, "np", studentId)
-      if (shouldSeed(UserLocalSyncSpaces.NotificationPreferences, recordId)) {
-        writeNotificationPreferencesLocked(
-          bundle = bundle,
-          idKey = idKey,
-          studentId = studentId,
-          preferences = settings.notificationPreferences,
-          periodicSyncEnabled = settings.periodicSyncEnabled,
-          fields = npFields,
-        )
+    return withContext(dispatcher) {
+      store.transaction {
+        val idKey = meta("", MetaRecordIdKey) ?: return@transaction false
+        val documents = records(space.value).associate { it.recordId to it.local }
+        items.any { it.decide(documents[it.registeredId(documents, idKey, studentId)], clock, node = "", json).send.isNotEmpty() }
       }
     }
   }
+
+  private fun LocalItem.registeredId(documents: Map<String, SyncDocument>, idKey: ByteArray, studentId: String): String =
+    eventId?.let { findCustomEventRecordId(documents, idKey, studentId, it) } ?: recordId(idKey)
+
+  /** Prima che l'engine unisca [rows] ai dati in coda: quelli senza data di questo telefono lasciano il posto ([giveWay]). */
+  private suspend fun giveWayToAccount(store: SyncStore, sealer: SyncSealer, space: SyncSpaceId, rows: List<SyncRemoteRow>) {
+    val studentId = sessionStore.session.value?.studentId?.takeIf(String::isNotBlank) ?: return
+    val unsent = withContext(dispatcher) { store.transaction { unsentVersions(space, studentId) } }
+    if (unsent.isEmpty()) return
+    val arriving = rows.filter { it.recordId in unsent && !it.deleted }.mapNotNull { row ->
+      val payload = row.payload ?: return@mapNotNull null
+      try {
+        row.recordId to SyncDocumentCodec.decode(sealer.open(SyncSealContext(space, row.recordId, row.version), payload))
+      } catch (_: SyncSealException) {
+        null // Non si apre nemmeno per l'engine, che la mette da parte.
+      } catch (_: SyncFormatException) {
+        null
+      }
+    }.toMap()
+    withContext(dispatcher) {
+      store.transaction {
+        // Una riga messa da parte perche' non si apriva puo' essere stata unita prima di questa lettura: vale lo stesso.
+        val known = unsent.mapNotNull { id -> record(space.value, id)?.base?.let { id to it } }.toMap()
+        giveWay(space, known + arriving)
+      }
+    }
+  }
+
+  /**
+   * Confronta i dati di [space] gia' sul telefono con quelli del registro, appena letto per intero. Interrotto a meta' si
+   * rifa' da capo: cio' che era gia' scritto risulta uguale. Le versioni da parte si salvano per prime.
+   */
+  private suspend fun linkLocalData(
+    generation: Long,
+    bundleAbortEpoch: Long,
+    store: SyncStore,
+    accountId: String,
+    space: SyncSpaceId,
+    clock: LinkClock,
+  ) {
+    val (studentId, items) = try {
+      val work = sessionStore.captureAccountWork(allowOffline = true)
+      work.session.studentId to sessionStore.commitAccountWork(work) { readLocalItems(space, work.session.studentId) }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      throw SyncRelayException(SyncFailure.RetryLater(5_000L), error)
+    }
+    val idKey = when (val fetched = fetchRecordIdKeyOutsideLockIfMissing(accountId)) {
+      is RecordIdKeyFetch.Ready -> fetched.key
+      is RecordIdKeyFetch.Unavailable -> {
+        // Niente da confrontare, ma non si chiude: senza la chiave cio' che si crea adesso non entrerebbe mai nel registro.
+        if (items.isEmpty()) return
+        throw SyncSealException("Le modifiche aspettano la chiave dell'account: sblocca il telefono o apri Pampa Store.")
+      }
+      RecordIdKeyFetch.AccountChanged ->
+        throw SyncRelayException(SyncFailure.Rejected("account_changed", "Account Pampa cambiato durante la sincronizzazione."))
+    }
+    lifecycleMutex.withLock {
+      if (!isBundleStillCurrent(generation, bundleAbortEpoch) || sessionStore.session.value?.studentId != studentId) {
+        throw SyncRelayException(SyncFailure.RetryLater(5_000L))
+      }
+      storeRecordIdKeyIfMissingLocked(accountId, idKey)
+      val node = nodeProvider()
+      val decisions = withContext(dispatcher) {
+        store.transaction {
+          val edited = readAppliedStamps(space.value, studentId).keys
+          val records = records(space.value).associateBy { it.recordId }
+          val documents = records.mapValues { it.value.local }
+          val decided = items.mapNotNull { item ->
+            val recordId = item.registeredId(documents, idKey, studentId)
+            val record = records[recordId]
+            // Cio' che si e' cambiato dopo il collegamento e' gia' nel registro con la sua data. Se la data ce l'ha
+            // anche il telefono si confronta lo stesso: con l'orologio indietro, nel registro sembra piu' vecchia.
+            val left = when {
+              item.independentFields -> item.without(record?.let(::unsentFields).orEmpty())
+              item.dateMillis == null && recordId in edited -> return@mapNotNull null
+              else -> item
+            }
+            recordId to left.decide(record?.local, clock, node, json)
+          }.toMap()
+          val aside = decided.mapNotNull { (recordId, decision) -> decision.aside?.let { recordId to it } }
+          if (aside.isNotEmpty()) {
+            val before = readLocalVersions(space, studentId)
+            // Interrotto e ripreso: gli interruttori gia' partiti non si confrontano piu', ma restano da parte.
+            writeLocalVersions(space, studentId, before + aside.map { (id, now) -> id to SyncDocument(before[id]?.fields.orEmpty() + now.fields) })
+          }
+          decided
+        }
+      }
+      writeWithOwnDate(store, space, node, dispatcher, decisions)
+      if (decisions.values.any { it.send.isNotEmpty() }) scheduler.requestSync()
+      withContext(dispatcher) { store.transaction { markLinked(space, studentId) } }
+      publishLocalVersions(ensureBundle(), studentId)
+    }
+  }
+
+  private fun unsentFields(record: SyncStoredRecord): Set<String> =
+    record.local.fields.filter { (name, field) -> field != record.base?.fields?.get(name) }.keys
+
+  /** I dati di [space] di questo studente, dove li tiene l'app. */
+  private suspend fun readLocalItems(space: SyncSpaceId, studentId: String): List<LocalItem> = when (space) {
+    UserLocalSyncSpaces.CustomEvents -> customEventDao.getAll().mapNotNull { it.toLocalItem(studentId, json) }
+    UserLocalSyncSpaces.SubjectGoals -> subjectGoalDao.getAll().filter { it.studentId == studentId }.map { it.toLocalItem() }
+    UserLocalSyncSpaces.TimetableOverrides ->
+      timetableTemplateStore.readAllTemplates().flatMap { (year, template) -> template.toLocalItems(studentId, year, json) }
+    UserLocalSyncSpaces.SubjectColors -> settingsStore.readSettings().subjectColorItems(studentId)
+    UserLocalSyncSpaces.AgendaCategoryOverrides -> agendaCategoryOverrideDao.getByStudent(studentId).map { it.toLocalItem() }
+    UserLocalSyncSpaces.HomeworkCompletions -> homeworkCompletionDao.getByStudent(studentId).mapNotNull { it.toLocalItem() }
+    UserLocalSyncSpaces.NotificationPreferences -> listOfNotNull(settingsStore.readSettings().notificationItem(studentId))
+    else -> emptyList()
+  }
+
+  /** Mostra le versioni messe da parte. Dentro la transazione: l'ultima scritta e' anche l'ultima mostrata. */
+  private suspend fun publishLocalVersions(bundle: EngineBundle, studentId: String) = withContext(dispatcher) {
+    bundle.store.transaction {
+      bundle.localVersions.value = UserLocalSyncSpaces.All.associateWith { readLocalVersions(it, studentId) }
+    }
+  }
+
+  /** La scelta fra la versione dell'account e quella di questo dispositivo: quella scelta diventa una modifica di adesso. */
+  private suspend fun resolveLocalVersionLocked(
+    bundle: EngineBundle,
+    studentId: String,
+    conflict: UserSyncConflictItem,
+    current: SyncDocument,
+    keep: List<String>,
+    shown: List<String>,
+  ): SyncResolution {
+    val spaceId = conflict.spaceId
+    val local = withContext(dispatcher) { bundle.store.transaction { readLocalVersions(spaceId, studentId) } }[conflict.recordId]
+      ?: return SyncResolution.NotFound
+    val now = toLocalVersionItem(spaceId, conflict.recordId, local, current)?.versions?.map { it.revision }
+    val keepBoth = keep.size > 1
+    // Solo un evento puo' esistere in due copie: per gli altri dati se ne tiene una.
+    if (now == null || now.toSet() != shown.toSet() || (keepBoth && !conflict.canKeepBoth)) return SyncResolution.Stale(null)
+    val space = bundle.engine.space(spaceId)
+    val copies = ArrayList<String>()
+    if (keepBoth) {
+      val copyId = UUID.randomUUID().toString()
+      space.edit(copyId) {
+        local.fields.forEach { (name, field) -> set(name, field.value) }
+        text(FieldEventId, "${local.text(FieldEventId)}_copy_${copyId.take(8)}")
+        text(FieldTitle, "${local.text(FieldTitle).orEmpty().removeSuffix(" (copia)")} (copia)")
+      }
+      copies += copyId
+    } else if (keep.single() == now.last()) {
+      space.edit(conflict.recordId) { local.fields.forEach { (name, field) -> set(name, field.value) } }
+    }
+    withContext(dispatcher) {
+      bundle.store.transaction { writeLocalVersions(spaceId, studentId, readLocalVersions(spaceId, studentId) - conflict.recordId) }
+    }
+    publishLocalVersions(bundle, studentId)
+    return SyncResolution.Resolved(copies)
+  }
+
+  // --- Materializzazione delta-only --------------------------------------------------------------------------------
 
   private suspend fun prepareMaterializationLocked(
     expectedGeneration: Long?,
@@ -2172,6 +2237,11 @@ class UserLocalSyncController internal constructor(
           val allRecords = records(spaceId.value)
           val appliedStamps = readAppliedStamps(spaceId.value, studentId)
           val previouslyMaterialized = readMaterializedIds(spaceId.value, studentId)
+          if (!isLinked(spaceId, studentId)) {
+            // Niente arriva in Room sopra dati non ancora confrontati con l'account.
+            return@associateWith SpaceDeltaSnapshot(emptyMap(), emptyMap(), emptySet(), previouslyMaterialized, appliedStamps)
+          }
+          settleLocalVersions(spaceId, studentId, allRecords)
 
           val deltaAlive = LinkedHashMap<String, SyncDocument>()
           val deltaRemoved = LinkedHashMap<String, SyncDocument>()
@@ -2215,6 +2285,7 @@ class UserLocalSyncController internal constructor(
         key to spacesSnap
       }
     }
+    publishLocalVersions(bundle, studentId)
     val hasChanges = snapshot.values.any {
       it.deltaAlive.isNotEmpty() || it.deltaRemoved.isNotEmpty() || it.purgedKeys.isNotEmpty()
     }
@@ -2228,6 +2299,16 @@ class UserLocalSyncController internal constructor(
       snapshot = snapshot,
       hasChanges = hasChanges,
     )
+  }
+
+  /** Lascia andare le versioni da parte che l'account ha gia', confermate. */
+  private fun SyncStoreTransaction.settleLocalVersions(space: SyncSpaceId, studentId: String, records: List<SyncStoredRecord>) {
+    val versions = readLocalVersions(space, studentId).ifEmpty { return }
+    val confirmed = records.filterNot { it.dirty }.associateBy { it.recordId }
+    val open = versions.filter { (recordId, local) ->
+      confirmed[recordId]?.let { disputedFields(local, it.local, json).isEmpty() } != true
+    }
+    if (open.size != versions.size) writeLocalVersions(space, studentId, open)
   }
 
   private suspend fun applyMaterializationOutsideLifecycleLock(
@@ -2511,13 +2592,16 @@ class UserLocalSyncController internal constructor(
     recordId: String,
     aliveTrackedKey: String?,
     removedTrackedKey: String? = null,
+    applied: Boolean = true,
+    /** I campi scelti adesso; `null` se la modifica riguarda tutto l'elemento. */
+    chosen: Set<String>? = null,
   ) {
     val doc = space.document(recordId) ?: return
     val sig = documentStampSignature(doc, isRecordDeleted(doc))
-    withContext(dispatcher) {
+    val chosenAgain = withContext(dispatcher) {
       store.transaction {
         val stamps = LinkedHashMap(readAppliedStamps(spaceId.value, studentId))
-        stamps[recordId] = sig
+        if (applied) stamps[recordId] = sig
         writeAppliedStamps(spaceId.value, studentId, stamps)
         val tracked = HashSet(readMaterializedIds(spaceId.value, studentId))
         if (aliveTrackedKey != null) {
@@ -2526,8 +2610,17 @@ class UserLocalSyncController internal constructor(
           tracked -= (removedTrackedKey ?: recordId)
         }
         writeMaterializedIds(spaceId.value, studentId, tracked)
+        // Una modifica di adesso vale piu' della versione messa da parte. (Gli interruttori si scelgono uno per uno.)
+        val versions = readLocalVersions(spaceId, studentId)
+        val aside = versions[recordId]
+        if (aside != null) {
+          val left = versions - recordId
+          writeLocalVersions(spaceId, studentId, if (chosen == null) left else left + (recordId to SyncDocument(aside.fields - chosen)))
+        }
+        aside != null
       }
     }
+    if (chosenAgain) publishLocalVersions(ensureBundle(), studentId)
   }
 
   private fun SyncStoreTransaction.readMaterializedIds(space: String, studentId: String): Set<String> {
@@ -2681,6 +2774,33 @@ class UserLocalSyncController internal constructor(
     )
   }
 
+  /** La domanda su una versione messa da parte; `null` se non c'e' piu' niente di diverso da [current]. */
+  private fun toLocalVersionItem(
+    spaceId: SyncSpaceId,
+    recordId: String,
+    local: SyncDocument,
+    current: SyncDocument,
+  ): UserSyncConflictItem? {
+    val disputed = disputedFields(local, current, json)
+    if (disputed.isEmpty()) return null
+    fun version(document: SyncDocument, isCurrent: Boolean) = UserSyncVersionItem(
+      // Tutte e due possono essere partite da qui senza data: il prefisso le tiene distinte.
+      revision = (if (isCurrent) "account-" else "locale-") + document.latestStamp.encode(),
+      source = if (isCurrent) "Account Pampa" else "Questo dispositivo",
+      timeMillis = document.latestStamp.millis,
+      text = userLocalText(spaceId, document, disputed, json),
+      current = isCurrent,
+    )
+    return UserSyncConflictItem(
+      spaceId = spaceId,
+      recordId = recordId,
+      field = LocalVersionField,
+      title = userLocalTitle(spaceId, current, local),
+      versions = listOf(version(current, isCurrent = true), version(local, isCurrent = false)),
+      canKeepBoth = spaceId == UserLocalSyncSpaces.CustomEvents,
+    )
+  }
+
   private fun buildUiState(
     account: AccountState,
     overview: SyncOverview,
@@ -2796,37 +2916,6 @@ class UserLocalSyncController internal constructor(
     const val MetaRecordIdKey = "record_id_hmac_key_v1"
     const val MetaMaterializedIds = "app_materialized_ids"
     const val MetaAppliedStamps = "app_applied_stamps_v2"
-
-    const val FieldStudentId = "student_id"
-    const val FieldEventId = "event_id"
-    const val FieldTitle = "title"
-    const val FieldDescription = "description"
-    const val FieldDate = "date"
-    const val FieldTime = "time"
-    const val FieldSubject = "subject"
-    const val FieldCategory = "category"
-    const val FieldCreatedAt = "created_at"
-    const val FieldPeriodCode = "period_code"
-    const val FieldTargetAverage = "target_average"
-    const val FieldSchoolYearId = "school_year_id"
-    const val FieldFingerprint = "fingerprint"
-    const val FieldSlotJson = "slot_json"
-    const val FieldSubjectKey = "subject_key"
-    const val FieldArgb = "argb"
-    const val FieldAgendaItemId = "agenda_item_id"
-    const val FieldHomeworkId = "homework_id"
-    const val FieldDone = "done"
-    const val FieldNotifEnabled = "notif_enabled"
-    const val FieldNotifHomework = "notif_homework"
-    const val FieldNotifCommunications = "notif_communications"
-    const val FieldNotifAbsences = "notif_absences"
-    const val FieldNotifGrades = "notif_grades"
-    const val FieldNotifAgenda = "notif_agenda"
-    const val FieldNotifNotes = "notif_notes"
-    const val FieldNotifTest = "notif_test"
-    const val FieldNotifLiveTimetable = "notif_live_timetable"
-    const val FieldPeriodicSyncEnabled = "periodic_sync_enabled"
-    const val FieldRemoved = "removed"
   }
 }
 

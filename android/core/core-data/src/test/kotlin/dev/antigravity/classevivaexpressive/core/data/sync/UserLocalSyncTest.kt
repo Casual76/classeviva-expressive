@@ -85,7 +85,7 @@ class UserLocalSyncTest {
   private val appKeyEpoch1 = ByteArray(32) { index -> (index + 17).toByte() }
   private val otherAccountKey = ByteArray(32) { index -> (index + 91).toByte() }
 
-  private class FakeDeviceStorage(
+  internal class FakeDeviceStorage(
     studentId: String = "S12345",
   ) {
     val sessionStore = testSessionStore(
@@ -192,7 +192,7 @@ class UserLocalSyncTest {
     onKeysVerified = onKeysVerified,
   )
 
-  private fun newController(
+  internal fun newController(
     device: FakeDeviceStorage,
     relay: SyncRelay,
     node: String,
@@ -204,6 +204,7 @@ class UserLocalSyncTest {
     storeFactoryOverride: ((Boolean) -> SyncStore)? = null,
     onWipeExternalStore: (SyncStore) -> Unit = {},
     onNotificationPreferencesMaterialized: suspend (NotificationPreferences, Boolean) -> Unit = { _, _ -> },
+    scheduler: SyncScheduler = SyncScheduler.None,
   ): UserLocalSyncController = UserLocalSyncController(
     appContext = null,
     customEventDao = device.customEventDao,
@@ -227,7 +228,7 @@ class UserLocalSyncTest {
       )
     },
     nodeProvider = { node },
-    scheduler = SyncScheduler.None,
+    scheduler = scheduler,
     dispatcher = Dispatchers.Unconfined,
     wall = clock,
     onWipeExternalStore = onWipeExternalStore,

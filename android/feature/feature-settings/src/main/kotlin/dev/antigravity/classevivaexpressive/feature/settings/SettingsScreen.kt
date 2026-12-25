@@ -100,7 +100,6 @@ import dev.antigravity.fluidengine.revisions.FluidVersion
 import dev.antigravity.fluidengine.revisions.FluidVersionChoice
 import dev.antigravity.fluidengine.revisions.FluidVersionChoiceSheet
 import dev.antigravity.fluidengine.revisions.FluidVersionDecision
-import dev.antigravity.fluidengine.revisions.FluidVersionLabels
 import dev.antigravity.fluidengine.security.FluidAppLockSettingsGroup
 import dev.antigravity.fluidengine.security.FluidSecurityLabels
 import dev.antigravity.fluidengine.security.LocalFluidAppLock
@@ -1590,7 +1589,7 @@ fun SettingsRoute(
               id = v.revision,
               source = v.source,
               timeMillis = v.timeMillis,
-              text = v.text,
+              text = swatchLabelOrSame(v.text),
               current = v.current,
             )
           },
@@ -1606,7 +1605,7 @@ fun SettingsRoute(
         }
       },
       onDismissRequest = { activeConflictKey = null },
-      labels = FluidVersionLabels(),
+      labels = conflictLabels(canKeepBoth = activeConflict?.canKeepBoth != false),
     )
 
     if (rootConfirmation == null) {
