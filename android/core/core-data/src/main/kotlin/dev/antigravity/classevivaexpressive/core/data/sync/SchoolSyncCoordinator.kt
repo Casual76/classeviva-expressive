@@ -1964,7 +1964,11 @@ class SchoolSyncCoordinator @Inject constructor(
           section = section,
           lastAttemptAtEpochMillis = attemptedAt,
           lastSuccessAtEpochMillis = previous?.lastSuccessAtEpochMillis,
-          lastError = null,
+          // Una pagina aperta durante il giro, anche dopo un arresto, deve ritrovare l'ultimo esito.
+          lastError = previous?.lastError?.takeIf {
+            section in dev.antigravity.classevivaexpressive.core.data.repository.ComparedSections &&
+              previous.lastSuccessAtEpochMillis?.let { attemptedAt - it >= 86_400_000L } == true
+          },
         ),
       )
       }

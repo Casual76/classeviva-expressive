@@ -232,6 +232,18 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun interruptedRefreshKeepsTheLastFailureForANewPage() = runTest {
+    stubLog()
+    val coordinator = buildCoordinator()
+    val key = Triple(session.studentId, currentYear.id, GradesSection)
+    metadataRows[key] = SyncMetadataEntity(session.studentId, currentYear.id, GradesSection, 2L, 1L, "Errore")
+    coEvery { restClient.getGrades() } throws CancellationException("stop")
+    val result = runCatching { coordinator.refreshSections(force = true, sections = setOf(GradesSection)) }
+    assertTrue(result.exceptionOrNull() is CancellationException)
+    assertEquals("Errore", metadataRows.getValue(key).lastError)
+  }
+
+  @Test
   fun refreshSections_cancellationStopsBeforeTheNextEndpointAndRestoresVisibleStatus() = runTest {
     stubLog()
     val coordinator = buildCoordinator()
