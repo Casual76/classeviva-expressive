@@ -1,12 +1,15 @@
 package dev.antigravity.classevivaexpressive.core.datastore
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -27,6 +30,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectio
 import dev.antigravity.classevivaexpressive.core.domain.model.ThemeMode
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -66,15 +72,39 @@ private val TimetableTemplatesKey = stringPreferencesKey("timetable_templates")
 private val TimetableMovesFoldedKey = booleanPreferencesKey("timetable_moves_folded")
 private val AgendaViewModeKey = stringPreferencesKey("agenda_view_mode")
 
+private const val TimetableFileName = "classeviva_timetable.preferences_pb"
+
+/**
+ * Un archivio delle preferenze. Un file rovinato riparte dai valori predefiniti: senza, ogni lettura fallirebbe a ogni
+ * avvio, per sempre. Con [keepDamaged] il file rovinato non si butta: resta accanto ([damagedCopyOf]).
+ */
+private fun openPreferences(context: Context, name: String, keepDamaged: Boolean = false): DataStore<Preferences> =
+  PreferenceDataStoreFactory.create(
+    corruptionHandler = ReplaceFileCorruptionHandler { error ->
+      // Spostare, e non copiare, riesce anche a telefono pieno.
+      val kept = keepDamaged && runCatching {
+        val damaged = context.preferencesDataStoreFile(name).toPath()
+        Files.move(damaged, damagedCopyOf(context, name).toPath(), StandardCopyOption.REPLACE_EXISTING)
+      }.isSuccess
+      // Solo il nome dell'archivio e il tipo di errore: mai quello che c'era scritto.
+      runCatching {
+        Log.w("Preferenze", "$name rovinato (${error.cause?.javaClass?.simpleName}): valori predefiniti, copia $kept")
+      }
+      emptyPreferences()
+    },
+    produceFile = { context.preferencesDataStoreFile(name) },
+  )
+
+private fun damagedCopyOf(context: Context, name: String): File =
+  File(context.preferencesDataStoreFile(name).path + ".rovinato")
+
 /** Le preferenze di vista, in un file loro: vedi [ViewPreferencesRepository]. */
 @Singleton
 class ViewPreferencesStore internal constructor(
   private val dataStore: DataStore<Preferences>,
 ) : ViewPreferencesRepository {
   constructor(@ApplicationContext context: Context) : this(
-    dataStore = PreferenceDataStoreFactory.create(
-      produceFile = { context.preferencesDataStoreFile("classeviva_view.preferences_pb") },
-    ),
+    dataStore = openPreferences(context, "classeviva_view.preferences_pb"),
   )
 
   override fun observeAgendaViewMode(): Flow<AgendaViewMode> = dataStore.data
@@ -95,9 +125,7 @@ class SettingsStore internal constructor(
   private val dataStore: DataStore<Preferences>,
 ) {
   constructor(@ApplicationContext context: Context) : this(
-    dataStore = PreferenceDataStoreFactory.create(
-      produceFile = { context.preferencesDataStoreFile("classeviva_settings.preferences_pb") },
-    ),
+    dataStore = openPreferences(context, "classeviva_settings.preferences_pb"),
   )
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -206,9 +234,7 @@ class SchoolYearStore internal constructor(
   private val nowEpochMillisProvider: () -> Long,
 ) : SchoolYearRepository {
   constructor(@ApplicationContext context: Context) : this(
-    dataStore = PreferenceDataStoreFactory.create(
-      produceFile = { context.preferencesDataStoreFile("classeviva_school_year.preferences_pb") },
-    ),
+    dataStore = openPreferences(context, "classeviva_school_year.preferences_pb"),
     todayProvider = LocalDate::now,
     nowEpochMillisProvider = System::currentTimeMillis,
   )
@@ -326,11 +352,14 @@ private data class StoredTimetableTemplates(
 )
 
 @Singleton
-class TimetableTemplateStore internal constructor(private val dataStore: DataStore<Preferences>) {
+class TimetableTemplateStore internal constructor(
+  private val dataStore: DataStore<Preferences>,
+  private val damagedCopy: () -> File? = { null },
+) {
+  /** Le correzioni all'orario sono scritte a mano e nessuno le puo' riscaricare: un file rovinato si conserva. */
   constructor(@ApplicationContext context: Context) : this(
-    PreferenceDataStoreFactory.create(
-      produceFile = { context.preferencesDataStoreFile("classeviva_timetable.preferences_pb") },
-    ),
+    openPreferences(context, TimetableFileName, keepDamaged = true),
+    { damagedCopyOf(context, TimetableFileName) },
   )
 
   private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -372,7 +401,11 @@ class TimetableTemplateStore internal constructor(private val dataStore: DataSto
 
   suspend fun readAllTemplates(): Map<String, TimetableTemplate> = dataStore.data.first().templates()
 
-  suspend fun writeAllTemplates(templates: Map<String, TimetableTemplate>) = change { templates }
+  /** Svuotare e' l'uscita dello studente: se ne va anche la copia del file rovinato, che era sua. */
+  suspend fun writeAllTemplates(templates: Map<String, TimetableTemplate>) {
+    change { templates }
+    if (templates.isEmpty()) damagedCopy()?.let { Files.deleteIfExists(it.toPath()) }
+  }
 }
 
 @Module
