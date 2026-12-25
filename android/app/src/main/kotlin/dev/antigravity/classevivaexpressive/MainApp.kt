@@ -1310,8 +1310,10 @@ internal fun NavGraphBuilder.watchPage(navController: NavHostController) {
     if (WatchAppDestination.Available) {
       WatchAppRoute(onBack = navController::navigateUp)
     } else {
-      LaunchedEffect(entry) {
-        if (navController.currentBackStackEntry == entry) {
+      // Anche quando era sotto un'altra pagina, e torna in cima con un Indietro.
+      val top by navController.currentBackStackEntryAsState()
+      LaunchedEffect(entry, top) {
+        if (top == entry && navController.currentBackStackEntry == entry) {
           navController.navigate("settings") {
             popUpTo(WatchAppDestination.Name) { inclusive = true }
             launchSingleTop = true
@@ -2216,7 +2218,7 @@ private fun AuthenticatedApp(
             onLogout = onLogout,
             additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian + WatchDeliveryLicensesItalian,
             notifyCenter = notifyCenter,
-            onOpenWatch = { navController.navigate(WatchAppDestination.Name) }.takeIf { WatchAppDestination.Available },
+            onOpenWatch = { navController.navigate(WatchAppDestination.Name) }.takeIf { WatchAppDestination.InSettings },
             onBack = navController::navigateUp,
             update = update,
             currentVersion = BuildConfig.VERSION_NAME,

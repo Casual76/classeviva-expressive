@@ -106,8 +106,11 @@ object WatchAppDestination {
   const val DeepLink: String = "classevivaexpressive://open/settings/watch"
 
   /**
-   * Se la pagina c'e', nelle Impostazioni e nella navigazione. No finche' l'app per l'orologio non esce: prometterebbe un
-   * invio dal telefono che non c'e', e aprendola chiederebbe a Play services, che non c'e' nemmeno lui.
+   * Se la voce sta nelle Impostazioni. No finche' l'app per l'orologio non esce: la pagina prometterebbe un invio dal
+   * telefono che non c'e'. La pagina resta raggiungibile dalle sue notifiche, se [Available].
    */
+  const val InSettings: Boolean = false
+
+  /** Se la pagina si apre. A ponte spento no: chiederebbe a Play services, che non c'e'. */
   const val Available: Boolean = BuildConfig.WATCH_BRIDGE
 }

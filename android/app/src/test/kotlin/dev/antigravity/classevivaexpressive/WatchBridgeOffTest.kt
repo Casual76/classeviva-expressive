@@ -56,29 +56,48 @@ class WatchBridgeOffTest {
 
 /** Una beta poteva essere chiusa sulla pagina «Orologio»: riaprendosi l'app deve ritrovarla, e tornare alle Impostazioni. */
 class WatchPageRestoredTest : PageTest() {
-  @Test fun aSavedWatchPageBecomesTheSettings() {
-    assumeFalse(BuildConfig.WATCH_BRIDGE)
+  private lateinit var after: NavHostController
+
+  /** Riapre l'app con le pagine che una beta aveva lasciato aperte, dalla Home in su. */
+  private fun reopenWith(vararg pages: String) {
     val before = NavHostController(compose.activity).apply {
       navigatorProvider.addNavigator(FluidPageNavigator())
       setViewModelStore(ViewModelStore())
       graph = NavGraphBuilder(navigatorProvider, "home", null).apply {
-        for (route in listOf("home", "settings", WatchAppDestination.Name)) composable(route) { }
+        for (route in listOf("home", "settings", "lessons", WatchAppDestination.Name)) composable(route) { }
       }.build()
-      navigate("settings")
-      navigate(WatchAppDestination.Name)
+      for (page in pages) navigate(page)
     }
     val state = checkNotNull(before.saveState())
-    lateinit var after: NavHostController
     show {
       after = rememberNavController()
       remember(after) { after.restoreState(state) }
       FluidNavHost(navController = after, startDestination = "home") {
         composable("home") { Text("Home prova") }
         composable("settings") { Text("Impostazioni prova") }
+        composable("lessons") { Text("Orario prova") }
         watchPage(after)
       }
     }
+  }
+
+  private fun assertOnSettings() {
     assertShown("Impostazioni prova")
     assertEquals(listOf("home", "settings"), listOf(after.previousBackStackEntry?.destination?.route, after.currentDestination?.route))
+  }
+
+  @Test fun aSavedWatchPageBecomesTheSettings() {
+    assumeFalse(BuildConfig.WATCH_BRIDGE)
+    reopenWith("settings", WatchAppDestination.Name)
+    assertOnSettings()
+  }
+
+  @Test fun aWatchPageUnderAnotherIsNotAnEmptyPageOnTheWayBack() {
+    assumeFalse(BuildConfig.WATCH_BRIDGE)
+    reopenWith("settings", WatchAppDestination.Name, "lessons")
+    assertShown("Orario prova")
+    compose.runOnUiThread { after.navigateUp() }
+    advance(3_000)
+    assertOnSettings()
   }
 }
