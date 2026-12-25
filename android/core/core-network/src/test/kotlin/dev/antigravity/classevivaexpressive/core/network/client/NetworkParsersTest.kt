@@ -654,37 +654,33 @@ class NetworkParsersTest {
     assertEquals(AbsenceType.EXIT, exit.type)
   }
 
+  /** NTCL e' la nota disciplinare e NTTE un'annotazione, non il contrario (open-viva/endpoints). */
   @Test
   fun normalizeNote_mapsCategoryCodesToProductLabels() {
-    val note = normalizeNote(
-      Json.parseToJsonElement(
-        """
-        {
-          "evtId": "n1",
-          "evtDate": "2026-03-20",
-          "evtText": "Richiamo per comportamento"
-        }
-        """.trimIndent(),
-      ).obj(),
-      "NTWN",
-    )
-    val annotation = normalizeNote(
-      Json.parseToJsonElement(
-        """
-        {
-          "evtId": "n2",
-          "evtDate": "2026-03-20",
-          "evtText": "Annotazione generica"
-        }
-        """.trimIndent(),
-      ).obj(),
-      "NTCL",
-    )
+    val event = Json.parseToJsonElement(
+      """
+      {
+        "evtId": "n1",
+        "evtDate": "2026-03-20",
+        "evtText": "Testo della nota"
+      }
+      """.trimIndent(),
+    ).obj()
 
-    assertEquals("Richiamo", note.categoryLabel)
-    assertEquals("warning", note.severity)
-    assertEquals("Annotazione", annotation.categoryLabel)
-    assertEquals("info", annotation.severity)
+    val labels = listOf("NTTE", "NTWN", "NTCL", "NTST", "NTXX").associateWith { code ->
+      normalizeNote(event, code).let { it.categoryLabel to it.severity }
+    }
+
+    assertEquals(
+      mapOf(
+        "NTTE" to ("Annotazione del docente" to "info"),
+        "NTWN" to ("Richiamo" to "warning"),
+        "NTCL" to ("Nota disciplinare" to "warning"),
+        "NTST" to ("Sanzione disciplinare" to "high"),
+        "NTXX" to ("Nota" to "info"),
+      ),
+      labels,
+    )
   }
 
   @Test

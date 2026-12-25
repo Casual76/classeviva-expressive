@@ -681,10 +681,10 @@ private fun looksLikeAgendaHomework(text: String): Boolean {
 internal fun normalizeNote(data: JsonObject, categoryCode: String): Note {
   val content = sanitizeRegisterText(data.string("evtText", "content", "description")).orEmpty()
   val label = when (categoryCode) {
-    "NTTE" -> "Nota docente"
-    "NTCL" -> "Annotazione"
+    "NTTE" -> "Annotazione del docente"
+    "NTCL" -> "Nota disciplinare"
     "NTWN" -> "Richiamo"
-    "NTST" -> "Nota disciplinare"
+    "NTST" -> "Sanzione disciplinare"
     else -> "Nota"
   }
   return Note(
@@ -697,7 +697,9 @@ internal fun normalizeNote(data: JsonObject, categoryCode: String): Note {
     author = sanitizeRegisterText(data.string("authorName", "author")) ?: "Docente",
     read = data.bool("readStatus", "read") ?: false,
     severity = when (categoryCode) {
-      "NTWN", "NTTE" -> "warning"
+      "NTST" -> "high"
+      "NTCL", "NTWN" -> "warning"
+      // NTTE sono avvisi alla classe («oggi si esce alle 11.50»): si leggono, non preoccupano.
       else -> "info"
     },
   )

@@ -200,6 +200,17 @@ class SchoolNotifyConfigTest {
     assertFalse(buildTestNotificationMessage(HomeworkChannelId, today).sensitive)
   }
 
+  /** Le note salvate con la vecchia etichetta non tornano nella tendina quando il registro le rilegge. */
+  @Test fun aNoteReadAgainWithAnotherLabelIsNotANewOne() {
+    val saved = Note(
+      id = "n1", categoryCode = "NTCL", categoryLabel = "Annotazione", title = "Nota", contentPreview = "Testo",
+      author = "Docente", date = "2026-12-08", read = false, severity = "info",
+    )
+    val reread = saved.copy(categoryLabel = "Nota disciplinare", severity = "warning")
+    assertEquals(emptyList<Note>(), notesToNotify(listOf(saved), listOf(reread)))
+    assertEquals(listOf("n2"), notesToNotify(listOf(saved), listOf(reread, reread.copy(id = "n2"))).map { it.id })
+  }
+
   @Test fun checkpointAcceptanceTreatsPostedAndInDigestAsDeliveredAndBlocksOffStates() {
     assertTrue(FluidNotifyResult.Posted.isAcceptedForCheckpoint())
     assertTrue(FluidNotifyResult.InDigest.isAcceptedForCheckpoint())
