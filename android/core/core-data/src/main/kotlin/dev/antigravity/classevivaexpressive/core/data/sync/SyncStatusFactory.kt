@@ -33,12 +33,16 @@ internal object SyncStatusFactory {
    * @param unavailableSections sections the registro simply does not publish for the selected year.
    *   Not failures — nothing went wrong and retrying cannot help — but the difference between "no
    *   data" and "no data *available*" is the whole reason a screen can look broken when it is not.
+   * @param anySectionSucceeded false when nothing at all arrived. Then there is no moment to call "the last successful
+   *   update": without one of its own to keep, the status says nothing, and the persisted one speaks. It used to say
+   *   "now", so opening the app with no network showed "Aggiornato adesso" over yesterday's data.
    */
   fun completed(
     failures: Map<String, String>,
     previous: SyncStatus,
     completedAtEpochMillis: Long,
     unavailableSections: List<String> = emptyList(),
+    anySectionSucceeded: Boolean = true,
   ): SyncStatus {
     val unavailableNote = unavailableSections.distinct()
       .takeIf { it.isNotEmpty() }
@@ -61,7 +65,7 @@ internal object SyncStatusFactory {
       .joinToString(" ") { (reason, sections) -> failureSentence(reason, sections) }
     return SyncStatus(
       state = SyncState.PARTIAL,
-      lastSuccessfulSyncEpochMillis = previous.lastSuccessfulSyncEpochMillis ?: completedAtEpochMillis,
+      lastSuccessfulSyncEpochMillis = previous.lastSuccessfulSyncEpochMillis ?: completedAtEpochMillis.takeIf { anySectionSucceeded },
       message = listOfNotNull(failureNote, unavailableNote).joinToString(" "),
       failedSections = failures.keys.toList(),
     )

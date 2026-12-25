@@ -249,6 +249,27 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 0) { syncMetadataDao.upsert(match { it.lastSuccessAtEpochMillis != null }) }
   }
 
+  /** App riaperta senza rete: il coordinatore non ricorda nessun aggiornamento riuscito, e «adesso» non lo e'. */
+  @Test
+  fun refreshSections_whenEverythingFailsNeverCallsItAnUpdate() = runTest {
+    stubLog()
+    coEvery { restClient.getNotes() } throws java.io.IOException("Nessuna connessione a Internet.")
+    coEvery { restClient.getMaterials() } throws java.io.IOException("Nessuna connessione a Internet.")
+    val coordinator = buildCoordinator()
+
+    // Due volte: la prima volta l'ora sbagliata faceva sembrare a posto anche la seconda.
+    repeat(2) {
+      coordinator.refreshSections(force = it == 1, sections = setOf(NotesSection, MaterialsSection))
+
+      assertEquals(null, coordinator.syncStatus.value.lastSuccessfulSyncEpochMillis)
+      assertEquals(SyncState.PARTIAL, coordinator.syncStatus.value.state)
+    }
+
+    coEvery { restClient.getNotes() } returns emptyList()
+    coordinator.refreshSections(force = true, sections = setOf(NotesSection, MaterialsSection))
+    assertTrue("una sezione arrivata e' un aggiornamento", coordinator.syncStatus.value.lastSuccessfulSyncEpochMillis != null)
+  }
+
   @Test
   fun refreshHomeworks_cancelledPortalFetchDoesNotStartRestFallbackOrAgenda() = runTest {
     homeworkTestCache()

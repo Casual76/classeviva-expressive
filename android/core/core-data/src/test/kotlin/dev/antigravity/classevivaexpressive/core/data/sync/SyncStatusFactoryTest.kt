@@ -52,6 +52,21 @@ class SyncStatusFactoryTest {
     assertEquals(100L, status.lastSuccessfulSyncEpochMillis)
   }
 
+  /** Without a previous success to keep, "now" is only true if something did arrive. */
+  @Test
+  fun completed_doesNotInventALastSuccessWhenNothingArrived() {
+    fun lastSuccess(previous: SyncStatus, anySectionSucceeded: Boolean) = SyncStatusFactory.completed(
+      failures = mapOf(GradesSection to "Nessuna connessione a Internet."),
+      previous = previous,
+      completedAtEpochMillis = 500L,
+      anySectionSucceeded = anySectionSucceeded,
+    ).lastSuccessfulSyncEpochMillis
+
+    assertEquals(null, lastSuccess(SyncStatus(), anySectionSucceeded = false))
+    assertEquals(500L, lastSuccess(SyncStatus(), anySectionSucceeded = true))
+    assertEquals(100L, lastSuccess(previous, anySectionSucceeded = false))
+  }
+
   @Test
   fun completed_keepsDistinctReasonsApart() {
     val status = SyncStatusFactory.completed(

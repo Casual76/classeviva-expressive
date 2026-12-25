@@ -1165,6 +1165,7 @@ class SchoolSyncCoordinator @Inject constructor(
       previous = previousStatus,
       completedAtEpochMillis = completedAt,
       unavailableSections = unavailableForYear,
+      anySectionSucceeded = hasSuccessfulSection,
     ).copy(schoolYearNotStarted = errors.schoolYearNotStarted)
     val visibleStatus = next.visibleStatusFor(
       publishForegroundStatus = publishForegroundStatus,
