@@ -178,7 +178,7 @@ class VotiAndamentoTool : AiTool<AssistantToolContext> {
       }
       if (thin.isNotEmpty()) {
         blank()
-        line("troppo pochi voti per dire come vanno: " + thin.entries.sortedBy { it.key }.joinToString(", ") { "${it.key} (${it.value.size})" })
+        line("troppo pochi voti per dire come vanno: " + thin.entries.sortedBy { it.key }.joinToString(", ") { "${it.key} (${GradeMath.summary(it.value).counted})" })
       }
       if (subject != null) {
         blank()

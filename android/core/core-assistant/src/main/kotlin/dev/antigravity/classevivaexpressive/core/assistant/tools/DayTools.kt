@@ -165,6 +165,7 @@ class MediaSimulaTool : AiTool<AssistantToolContext> {
     val value = args.double("voto")
     val target = args.double("obiettivo")
     if (value == null && target == null) return ToolOutput.error("dimmi il voto ipotetico (voto) o la media da raggiungere (obiettivo)")
+    if (listOfNotNull(value, target).any { it !in 1.0..10.0 }) return ToolOutput.error("i voti e la media vanno da 1 a 10")
     val average = GradeMath.subjectAverage(grades)
     val period = ctx.periodName(args.str("periodo"))
     return ToolText.output {

@@ -6,16 +6,12 @@ import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantActi
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantActionSink
 import dev.antigravity.classevivaexpressive.core.assistant.actions.NavigationRequest
 import dev.antigravity.classevivaexpressive.core.assistant.actions.RefreshSection
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.DocumentsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
@@ -40,11 +36,7 @@ class AssistantActionExecutor @Inject constructor(
   private val communications: CommunicationsRepository,
   private val agenda: AgendaRepository,
   private val grades: GradesRepository,
-  private val homework: HomeworkRepository,
   private val lessons: LessonsRepository,
-  private val absences: AbsencesRepository,
-  private val materials: MaterialsRepository,
-  private val documents: DocumentsRepository,
   private val dashboard: DashboardRepository,
   private val schoolYear: SchoolYearRepository,
 ) : AssistantActionSink {

@@ -26,8 +26,7 @@ class AssistantActionExecutorTest {
     val communications = mockk<CommunicationsRepository>()
     val executor = AssistantActionExecutor(
       settings = mockk(), communications = communications, agenda = mockk(), grades = mockk(),
-      homework = mockk(), lessons = mockk(), absences = mockk(), materials = mockk(),
-      documents = mockk(), dashboard = mockk(), schoolYear = mockk(),
+      lessons = mockk(), dashboard = mockk(), schoolYear = mockk(),
     )
     val refused = Communication(
       id = "1", pubId = "10", evtCode = "CF", title = "Gita", contentPreview = "", sender = "Scuola",
@@ -55,8 +54,7 @@ class AssistantActionExecutorTest {
     }
     val executor = AssistantActionExecutor(
       settings = mockk(), communications = mockk(), agenda = mockk(), grades = grades,
-      homework = mockk(), lessons = mockk(), absences = mockk(), materials = mockk(),
-      documents = mockk(), dashboard = dashboard, schoolYear = mockk(),
+      lessons = mockk(), dashboard = dashboard, schoolYear = mockk(),
     )
     suspend fun refresh() = executor.perform(AssistantAction.Refresh(RefreshSection.VOTI))
 

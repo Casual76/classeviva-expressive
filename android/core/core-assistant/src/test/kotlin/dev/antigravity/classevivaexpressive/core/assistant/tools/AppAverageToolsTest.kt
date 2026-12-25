@@ -119,6 +119,14 @@ class AppAverageToolsTest {
     assertSays(MediaSimulaTool().run(buildJsonObject { put("materia", "Matematica"); put("obiettivo", "8") }, ctx), "per arrivare a 8 con un voto solo: non basta un voto solo")
   }
 
+  @Test fun aMarkOutOfTheScaleIsNotSimulated() = runTest {
+    every { ctx.grades.observeGrades() } returns flowOf(listOf(grade("m1", "Matematica", 6.0, 1.0)))
+    for (mark in listOf("14", "0", "-3")) {
+      val args = buildJsonObject { put("materia", "Matematica"); put("voto", mark) }
+      assertSays(MediaSimulaTool().run(args, ctx), "vanno da 1 a 10")
+    }
+  }
+
   @Test fun aSearchLimitIsNotAnImpossibleGoal() = runTest {
     every { ctx.grades.observeGrades() } returns flowOf(List(7) { grade("m$it", "Matematica", 5.0, 2.0) })
     // Dopo 21 dieci la media è esattamente 8.
