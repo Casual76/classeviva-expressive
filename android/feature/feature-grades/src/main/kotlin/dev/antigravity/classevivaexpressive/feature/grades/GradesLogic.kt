@@ -76,14 +76,15 @@ internal data class SubjectRow(
   val subject: String,
   val average: Double?,
   val gradeCount: Int,
-  val lastValue: Double?,
+  /** L'ultimo voto come l'ha scritto il docente. */
+  val lastLabel: String?,
   val goal: SubjectGoalHint?,
 ) {
-  /** La riga sotto il nome: «4 voti · ultimo 7,5». L'obiettivo non sta qui: ha la sua barra. */
+  /** La riga sotto il nome: «4 voti · ultimo 8-». L'obiettivo non sta qui: ha la sua barra. */
   val detail: String
     get() = listOfNotNull(
       countLabel(gradeCount, "voto", "voti"),
-      lastValue?.let { "ultimo ${formatGradeValue(it)}" },
+      lastLabel?.let { "ultimo $it" },
     ).joinToString(" · ")
 
   val atRisk: Boolean get() = average != null && average < 6.0
@@ -104,7 +105,7 @@ internal fun buildSubjectRows(
     subject = subject,
     average = calculateSubjectAverage(numeric),
     gradeCount = items.size,
-    lastValue = numeric.maxByOrNull { it.date }?.numericValue,
+    lastLabel = numeric.maxByOrNull { it.date }?.valueLabel,
     goal = goal?.let { subjectGoalHint(numeric, it.targetAverage) },
   )
 }.sortedBy { it.subject.lowercase(italianLocale) }
@@ -213,8 +214,11 @@ internal fun gradeWeightLabel(grade: Grade): String? {
 
 // ─── Grafici ────────────────────────────────────────────────────────────────
 
-/** Un giorno nel grafico dell'andamento: la media dei voti di quel giorno. */
-internal data class TrendPoint(val date: LocalDate, val value: Double, val count: Int)
+/**
+ * Un giorno nel grafico dell'andamento: la media dei voti di quel giorno. [label] e' il voto come l'ha
+ * scritto il docente, o la media se quel giorno i voti sono piu' d'uno.
+ */
+internal data class TrendPoint(val date: LocalDate, val value: Double, val count: Int, val label: String)
 
 /**
  * I punti dell'andamento, **un punto per giorno**: due voti lo stesso giorno erano due etichette
@@ -224,9 +228,12 @@ internal fun gradeTrendPoints(grades: List<Grade>, limit: Int = 15): List<TrendP
   grades.mapNotNull { grade ->
     val value = grade.numericValue?.takeIf { it.isFinite() && it in 0.0..10.0 } ?: return@mapNotNull null
     val date = runCatching { LocalDate.parse(grade.date) }.getOrNull() ?: return@mapNotNull null
-    date to value
+    date to (value to grade.valueLabel)
   }.groupBy({ it.first }, { it.second })
-    .map { (date, values) -> TrendPoint(date, values.average(), values.size) }
+    .map { (date, day) ->
+      val average = day.map { it.first }.average()
+      TrendPoint(date, average, day.size, day.singleOrNull()?.second ?: formatGradeValue(average))
+    }
     .sortedBy { it.date }
     .takeLast(limit)
 

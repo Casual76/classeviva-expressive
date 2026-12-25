@@ -378,6 +378,7 @@ class SchoolWidgetMapperTest {
     assertEquals("8,5", readableGradeValue("8.5"))
     assertEquals("7½", readableGradeValue("7½"))
     assertEquals("6+", readableGradeValue("6+"))
+    assertEquals("8-", readableGradeValue("8-"))
   }
 
   private fun timetable(): List<Lesson> = listOf(

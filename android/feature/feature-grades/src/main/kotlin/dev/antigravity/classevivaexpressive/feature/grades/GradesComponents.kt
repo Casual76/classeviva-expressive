@@ -213,7 +213,7 @@ internal fun PeriodSelector(
 @Composable
 internal fun GradeTrendChart(grades: List<Grade>, title: String = "Andamento") {
   val trend = remember(grades) { gradeTrendPoints(grades) }
-  val latest = trend.lastOrNull()?.value ?: return
+  val latest = trend.lastOrNull() ?: return
   FluidEditorialCard {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -226,7 +226,7 @@ internal fun GradeTrendChart(grades: List<Grade>, title: String = "Andamento") {
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text("Ultimo", style = MaterialTheme.typography.labelMedium)
-        GradePill(value = formatGradeValue(latest), numericValue = latest, glass = false)
+        GradePill(value = latest.label, numericValue = latest.value, glass = false)
       }
     }
     FluidLineChart(

@@ -82,6 +82,16 @@ class ToolSupportTest {
   }
 
   @Test
+  fun `il voto scritto dal docente porta accanto quanto vale`() {
+    fun line(label: String, value: Double?) =
+      dev.antigravity.classevivaexpressive.core.domain.model.Grade("i", "S", label, value, date = "2026-01-01", type = "Scritto").toolLine(withSubject = false)
+    assertTrue(line("6-", 5.75), line("6-", 5.75).contains(" · 6- = 5.75 (Scritto)"))
+    assertTrue(line("5,75", 5.75).contains(" · 5,75 (Scritto)"))
+    assertTrue(line("7", 7.0).contains(" · 7 (Scritto)"))
+    assertTrue(line("NC", null).contains(" · NC (Scritto)"))
+  }
+
+  @Test
   fun `il peso del registro si legge in tutte le sue forme`() {
     fun g(w: Double?) = dev.antigravity.classevivaexpressive.core.domain.model.Grade("i", "S", "7", 7.0, date = "2026-01-01", type = "S", weight = w)
     assertEquals(1.0, GradeWeights.effective(g(null)), 1e-9)

@@ -149,6 +149,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.TimelinePoint
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
+import dev.antigravity.classevivaexpressive.core.domain.model.readableGradeLabel
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
 import dev.antigravity.classevivaexpressive.core.data.sync.AccountWork
@@ -2200,7 +2201,7 @@ internal fun CommunicationEntity.toCommunication(json: Json): Communication = Co
 internal fun GradeEntity.toGrade(history: List<GradeVersion> = emptyList()): Grade = Grade(
   id = id,
   subject = subject,
-  valueLabel = valueLabel,
+  valueLabel = readableGradeLabel(valueLabel),
   numericValue = numericValue,
   description = description,
   date = date,
@@ -2217,7 +2218,7 @@ internal fun GradeEntity.toGrade(history: List<GradeVersion> = emptyList()): Gra
 internal fun GradeEntity.toGradeVersion(recordedAtEpochMillis: Long): GradeVersion = GradeVersion(
   recordedAtEpochMillis = recordedAtEpochMillis,
   subject = subject,
-  valueLabel = valueLabel,
+  valueLabel = readableGradeLabel(valueLabel),
   numericValue = numericValue,
   description = description,
   date = date,
@@ -2295,7 +2296,8 @@ internal fun AgendaItemEntity.toAgendaItemVersion(recordedAtEpochMillis: Long): 
 
 private fun ChangeHistoryEntity.toGradeVersion(json: Json): GradeVersion? {
   return runCatching {
-    json.decodeFromString<GradeVersion>(payload).copy(recordedAtEpochMillis = recordedAtEpochMillis)
+    json.decodeFromString<GradeVersion>(payload)
+      .let { it.copy(recordedAtEpochMillis = recordedAtEpochMillis, valueLabel = readableGradeLabel(it.valueLabel)) }
   }.getOrNull()
 }
 

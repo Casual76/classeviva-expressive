@@ -696,6 +696,24 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun normalizeGrade_keepsTheGradeAsTheTeacherWroteIt() {
+    fun read(display: String?, decimal: Double) = normalizeGrade(
+      Json.parseToJsonElement(
+        """{"evtId": "g", "subjectDesc": "Fisica", "evtDate": "2026-10-24", "decimalValue": $decimal${display?.let { ", \"displayValue\": \"$it\"" }.orEmpty()}}""",
+      ),
+    ).let { it.valueLabel to it.numericValue }
+
+    assertEquals("8-" to 7.75, read("8-", 7.75))
+    assertEquals("8½" to 8.5, read("8½", 8.5))
+    assertEquals("7" to 7.0, read("7", 7.0))
+    // Senza la forma scritta dal docente resta il decimale, con la virgola.
+    assertEquals("7,75" to 7.75, read("", 7.75))
+    assertEquals("7,75" to 7.75, read(null, 7.75))
+    assertEquals("7,75" to 7.75, read("7.75", 7.75))
+    assertEquals("8" to 8.0, read(null, 8.0))
+  }
+
+  @Test
   fun normalizeGrade_handlesTextualGradeWithNullNumericValue() {
     val grade = normalizeGrade(
       Json.parseToJsonElement(

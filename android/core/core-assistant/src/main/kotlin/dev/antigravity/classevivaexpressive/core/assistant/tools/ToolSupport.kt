@@ -179,6 +179,8 @@ fun Grade.toolLine(withSubject: Boolean = true): String = buildString {
   append(Dates.label(date))
   if (withSubject) append(" · ").append(subject)
   append(" · ").append(valueLabel)
+  // «6-» da solo non dice al modello che vale 5.75: il decimale resta accanto.
+  numericValue?.takeIf { valueLabel.replace(',', '.').toDoubleOrNull() != it }?.let { append(" = ").append(GradeWeights.format(it)) }
   if (type.isNotBlank()) append(" (").append(type).append(')')
   val w = GradeWeights.effective(this@toolLine)
   if (w != 1.0) append(" peso ").append(GradeWeights.format(w))

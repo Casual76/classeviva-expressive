@@ -90,6 +90,15 @@ class ChangeDiffTest {
   }
 
   @Test
+  fun theDecimalAndTheTeachersLabelAreTheSameGrade() {
+    val saved = GradeVersion(
+      recordedAtEpochMillis = 5L, subject = "Matematica", valueLabel = "7.75", numericValue = 7.75,
+      date = "2026-09-20", type = "Scritto",
+    )
+    assertEquals(emptyList<FieldChange>(), saved.fieldChangesTo(saved.copy(valueLabel = "8-")))
+  }
+
+  @Test
   fun gradeTimelineReportsTheValue() {
     val grade = Grade(
       id = "g1",

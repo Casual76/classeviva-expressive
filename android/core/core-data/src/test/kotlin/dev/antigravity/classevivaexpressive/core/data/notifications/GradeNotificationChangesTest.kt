@@ -24,6 +24,13 @@ class GradeNotificationChangesTest {
     assertTrue(changes.updatedItems.isEmpty())
   }
 
+  @Test fun theSameGradeWrittenAsTheTeacherDidIsNotReannounced() {
+    val before = grade("known", 7.75)
+    assertTrue(gradeNotificationChanges(listOf(before), listOf(before.copy(valueLabel = "8-"))).updatedItems.isEmpty())
+    val corrected = before.copy(valueLabel = "8", numericValue = 8.0)
+    assertEquals(listOf("known"), gradeNotificationChanges(listOf(before), listOf(corrected)).updatedItems.map(Grade::id))
+  }
+
   @Test fun descriptionCorrectionStillNotifiesEvenWhenNumericValueIsUnchanged() {
     val before = grade("known").copy(description = "Compito")
     val changes = gradeNotificationChanges(listOf(before), listOf(before.copy(description = "Compito corretto")))

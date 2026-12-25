@@ -31,7 +31,7 @@ class SubjectAveragesChartTest {
 
   private val opened = mutableListOf<String>()
 
-  private fun row(name: String, average: Double) = SubjectRow(name, average, 3, average, null)
+  private fun row(name: String, average: Double) = SubjectRow(name, average, 3, null, null)
 
   private fun show(vararg subjects: Pair<String, Double>) = compose.setContent {
     ClassevivaExpressiveTheme(AppSettings()) {
