@@ -30,6 +30,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.RepositoryRefreshMetadata
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.ViewPreferencesRepository
 import dev.antigravity.classevivaexpressive.feature.agenda.AgendaDetailRoute
@@ -233,6 +234,7 @@ class PageActionsTest : PageTest() {
 
   private fun dashboard() = mockk<DashboardRepository>(relaxed = true).also {
     every { it.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { it.observeSyncStatus() } returns flowOf(SyncStatus())
     every { it.latestDashboard() } returns null
   }
 

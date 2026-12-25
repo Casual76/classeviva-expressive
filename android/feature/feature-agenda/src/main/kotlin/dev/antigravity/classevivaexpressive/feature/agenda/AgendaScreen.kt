@@ -335,14 +335,14 @@ class AgendaViewModel @Inject constructor(
     agendaRepository.observeAgenda(),
     agendaRepository.observeCustomEvents(),
     isRefreshing,
-    dashboardRepository.observeDashboard(),
+    dashboardRepository.observeSyncStatus(),
     viewPreferences.observeAgendaViewMode(),
-  ) { items, customEvents, refreshing, dashboard, viewMode ->
+  ) { items, customEvents, refreshing, syncStatus, viewMode ->
     AgendaUiState(
       items = items,
       customEvents = customEvents,
       isRefreshing = refreshing,
-      syncStatus = dashboard.syncStatus,
+      syncStatus = syncStatus,
       weekMode = viewMode == AgendaViewMode.WEEK,
     )
   }.stateIn(

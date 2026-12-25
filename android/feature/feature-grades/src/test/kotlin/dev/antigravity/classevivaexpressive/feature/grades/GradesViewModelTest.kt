@@ -13,6 +13,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.emptyFlow
@@ -42,7 +43,7 @@ class GradesViewModelTest {
 
   @Before fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    every { dashboardRepository.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboardRepository.observeSyncStatus() } returns flowOf(SyncStatus())
     every { dashboardRepository.latestDashboard() } returns null
     every { schoolYearRepository.observeSelectedSchoolYear() } returns flowOf(currentYear)
     every { schoolYearRepository.observeAvailableSchoolYears() } returns flowOf(listOf(currentYear, previousYear))
@@ -56,9 +57,23 @@ class GradesViewModelTest {
     stubEmptyGrades()
     val last = SyncStatus(state = SyncState.PARTIAL, lastSuccessfulSyncEpochMillis = 1_797_500_000_000)
     every { dashboardRepository.latestDashboard() } returns DashboardSnapshot(syncStatus = last)
-    every { dashboardRepository.observeDashboard() } returns emptyFlow()
+    every { dashboardRepository.observeSyncStatus() } returns emptyFlow()
 
     assertEquals(last, buildViewModel().state.value.syncStatus)
+  }
+
+  /** La pagina mostra solo il segno nella barra: per quello la Home non si calcola. */
+  @Test
+  fun theSyncStatusArrivesWithoutComputingTheHome() = runTest {
+    stubEmptyGrades()
+    val running = SyncStatus(state = SyncState.SYNCING, message = "Sincronizzazione in corso")
+    every { dashboardRepository.observeSyncStatus() } returns flowOf(running)
+
+    buildViewModel().state.test {
+      assertEquals(running, awaitItem().syncStatus)
+      cancelAndIgnoreRemainingEvents()
+    }
+    verify(exactly = 0) { dashboardRepository.observeDashboard() }
   }
 
   private fun stubEmptyGrades() {

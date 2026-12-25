@@ -7,10 +7,10 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetai
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
-import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -51,7 +51,7 @@ class CommunicationsInteractionStateTest {
     Dispatchers.setMain(dispatcher)
     every { communications.observeCommunications() } returns flowOf(listOf(communication("c1"), communication("c2")))
     every { communications.observeNotes() } returns flowOf(emptyList())
-    every { dashboard.observeDashboard() } returns flowOf(DashboardSnapshot())
+    every { dashboard.observeSyncStatus() } returns flowOf(SyncStatus())
     every { dashboard.latestDashboard() } returns null
     coEvery { communications.refreshCommunications(any()) } returns Result.success(emptyList())
   }

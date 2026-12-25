@@ -703,8 +703,8 @@ class SchoolDataRepository @Inject constructor(
     }
     .flowOn(Dispatchers.Default)
 
-  private fun dashboardSnapshots(): Flow<DatedDashboard> {
-    val syncStatusFlow = combine(
+  override fun observeSyncStatus(): Flow<SyncStatus> =
+    combine(
       sessionStore.session,
       schoolYearStore.observeSelectedSchoolYear(),
     ) { session, schoolYear -> session to schoolYear }
@@ -727,6 +727,10 @@ class SchoolDataRepository @Inject constructor(
           available.withPersistedLastSuccess(persisted)
         }
       }
+      .distinctUntilChanged()
+      .flowOn(Dispatchers.Default)
+
+  private fun dashboardSnapshots(): Flow<DatedDashboard> {
     val academicFlow = combine(
       observeGrades(),
       observeAgenda(),
@@ -759,7 +763,7 @@ class SchoolDataRepository @Inject constructor(
       observeGlobalValue(ProfileSection, StudentProfile()),
       academicFlow,
       schoolFlow,
-      syncStatusFlow,
+      observeSyncStatus(),
       observeSchoolDate(),
     ) { profile, academic, school, syncStatus, today ->
       val average = overallGradeAverage(academic.grades)
