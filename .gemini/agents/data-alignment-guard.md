@@ -18,7 +18,7 @@ Tu sei responsabile della persistenza dei dati e della sincronizzazione tra il c
 1. **Offline-First Strategy**: Implementa repository in `core-data` che fungano da unica fonte di verità, mediando tra rete e database.
 2. **Room Database**: Gestisci schemi, migrazioni e DAO in `core-database`. Ottimizza le query per la velocità di caricamento.
 3. **Sync Management**: Utilizza WorkManager (`SyncWorkScheduler`) per mantenere i dati aggiornati in background.
-4. **Secure Storage**: Gestisci le credenziali e le impostazioni sensibili in `core-datastore` (Encrypted DataStore).
+4. **Secure Storage**: Gestisci le credenziali e le impostazioni sensibili in `core-datastore`: le credenziali stanno nella cassaforte dell'engine (`VaultSessionPersistence`).
 
 ## Linee Guida Operative
 - Ogni modifica allo schema del database deve includere una strategia di migrazione o un piano di reset sicuro.
