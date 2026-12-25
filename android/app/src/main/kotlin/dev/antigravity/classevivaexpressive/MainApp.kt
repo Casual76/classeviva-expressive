@@ -128,6 +128,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -1297,6 +1298,30 @@ private fun TopLevelNavigationSuitePreview() {
   }
 }
 
+/** La beta poteva salvare questa pagina. Navigation deve ritrovarla anche a ponte spento. */
+internal fun NavGraphBuilder.watchPage(navController: NavHostController) {
+  composable(
+    route = WatchAppDestination.Name,
+    transition = FluidPageTransition.Expand,
+    deepLinks = if (WatchAppDestination.Available) {
+      listOf(navDeepLink { uriPattern = WatchAppDestination.DeepLink })
+    } else emptyList(),
+  ) { entry ->
+    if (WatchAppDestination.Available) {
+      WatchAppRoute(onBack = navController::navigateUp)
+    } else {
+      LaunchedEffect(entry) {
+        if (navController.currentBackStackEntry == entry) {
+          navController.navigate("settings") {
+            popUpTo(WatchAppDestination.Name) { inclusive = true }
+            launchSingleTop = true
+          }
+        }
+      }
+    }
+  }
+}
+
 internal fun NavHostController.handleIncomingIntent(intent: Intent): Boolean {
   val uri = intent.data ?: return false
   val link = resolveAppLink(uri.toString())
@@ -2198,15 +2223,7 @@ private fun AuthenticatedApp(
             onSkipUpdate = onSkipUpdate,
           )
         }
-        if (WatchAppDestination.Available) {
-          composable(
-            route = WatchAppDestination.Name,
-            transition = FluidPageTransition.Expand,
-            deepLinks = listOf(navDeepLink { uriPattern = WatchAppDestination.DeepLink }),
-          ) {
-            WatchAppRoute(onBack = navController::navigateUp)
-          }
-        }
+        watchPage(navController)
         composable(
           route = AssistantHistoryRouteName,
           transition = FluidPageTransition.Expand,

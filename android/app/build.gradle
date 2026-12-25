@@ -58,7 +58,7 @@ android {
       minifyEnabled true
       shrinkResources true
       proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
-      if (watchBridge) proguardFile "src/orologio/proguard-rules.pro"
+      proguardFile "src/orologio/proguard-${watchBridge ? 'acceso' : 'spento'}.pro"
     }
     debug {
       // Le build di prova hanno un pacchetto a parte («.debug»), uguale su telefono e orologio, così il Data Layer
@@ -165,8 +165,8 @@ dependencies {
   implementation project(":engine-wear-sync")
   // La consegna dell'app orologio dal telefono: aggiornamenti via Data Layer e prima installazione via debug wireless.
   implementation project(":wear-delivery-phone")
+  // Da spento manca anche alle prove: girano come sul telefono, e una strada che la cerca cade qui.
   if (watchBridge) implementation libs.play.services.wearable else compileOnly libs.play.services.wearable
-  testImplementation libs.play.services.wearable
 
   implementation platform(libs.compose.bom)
   implementation libs.androidx.appcompat

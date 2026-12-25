@@ -130,7 +130,8 @@ public interface WatchDeliveryNotifier {
 
 /** L'`Application` del telefono che tiene la consegna: il lavoro d'invio e il ricevitore «Riprova» la chiedono qui. */
 public interface WatchDeliveryPhoneHost {
-  public val watchDeliveryPhone: WatchDeliveryPhone
+  /** Null se questa versione non offre la consegna, anche quando resta un lavoro in coda. */
+  public val watchDeliveryPhone: WatchDeliveryPhone?
 }
 
 /** Nessuna build per l'orologio pubblicata: la prima installazione non ha niente da mandare. */

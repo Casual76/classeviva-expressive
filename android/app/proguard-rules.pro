@@ -34,9 +34,6 @@
   public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
-# Play services manca apposta quando il ponte con l'orologio e' spento (orologio=false in app/build.gradle).
--dontwarn com.google.android.gms.**
-
 # Tink / legacy EncryptedSharedPreferences read-only migration bridge
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**

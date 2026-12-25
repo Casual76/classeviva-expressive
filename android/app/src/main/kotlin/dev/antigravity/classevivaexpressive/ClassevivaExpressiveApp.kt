@@ -95,8 +95,8 @@ open class ClassevivaExpressiveApp : Application(), Configuration.Provider, Flui
     get() = startupEntryPoint.userLocalSyncController().fluidSync
 
   /** La consegna dell'app orologio: il lavoro d'invio e il «Riprova» della notifica la chiedono qui. */
-  override val watchDeliveryPhone: WatchDeliveryPhone
-    get() = startupEntryPoint.watchDeliveryPhone()
+  override val watchDeliveryPhone: WatchDeliveryPhone?
+    get() = if (BuildConfig.WATCH_BRIDGE) startupEntryPoint.watchDeliveryPhone() else null
 
   /**
    * Attivo solo sul thread corrente durante l'installazione in quarantena di `FluidNotify` quando
