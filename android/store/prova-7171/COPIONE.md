@@ -66,7 +66,7 @@ I giri 1, 2, 3 e 5 valgono uguali con la **8.0.1 firmata** al posto della 8.0.0;
 **Giro 7: le ore scambiate.** Due strade, ognuna su un emulatore ripulito: **a)** 7.17.1 → 8.0.1; **b)** 7.17.1 → 8.0.0 vera → 8.0.1.
 
 Il seme si lancia con `--ez scambio true`: scrive mercoledì e giovedì (Fisica Aula A alle 8, Fisica Aula B alle 10, Arte Aula C alle 11, Fisica Aula D alle 12) e poi le correzioni, con la stessa funzione e le stesse chiavi della pagina Orario della 7.17.1.
-- **Mercoledì, il caso che si rompeva:** Aula B 10 → 13 e poi 13 → 14; Aula A 8 → 14 e poi 14 → 9. Servono due ore della stessa materia corrette due volte ciascuna: con meno di quattro correzioni la 8.0.0 non sbaglia.
+- **Mercoledì, il caso che si rompeva:** Aula B 10 → 13 e poi 13 → 14; Aula A 8 → 14 e poi 14 → 9. Servono due ore della stessa materia corrette due volte ciascuna: su questa giornata, spostando in ore libere, con meno di quattro correzioni la 8.0.0 non perde niente.
 - **Giovedì, il controllo:** Aula A 8 → 9, Aula B 10 → 8 (il posto appena liberato), Aula D 12 → 13. È giusto in tutte le versioni.
 
 Senza rete. In ogni versione apri Orario, fotografa i due giorni, chiudi, riapri e confronta:
