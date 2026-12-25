@@ -1181,6 +1181,41 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 1) { restClient.getHomeworksIndex() }
   }
 
+  /** Al giro dopo una risposta non capita anche `w1` puo' non rispondere: e' un guasto, e la sezione non risulta letta. */
+  @Test fun aFailureOfTheOtherWayIsToldAndIsNotAnUpdate() = runTest {
+    val cache = homeworkTestCache()
+    cache.putJson(dedicatedCacheKey(), emptyList())
+    coEvery { portalClient.getHomeworksIndex(any()) } throws ClassevivaUnrecognizedPayloadException()
+    coEvery { restClient.getHomeworksIndex() } throws ClassevivaNetworkException("Nessuna connessione a Internet.")
+    coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
+    val coordinator = buildCoordinator()
+    coordinator.refreshSections(force = true, sections = setOf(HomeworkSection))
+    val key = Triple(session.studentId, currentYear.id, HomeworkSection)
+    val before = metadataRows.getValue(key).lastSuccessAtEpochMillis
+
+    val status = coordinator.refreshSections(force = true, sections = setOf(HomeworkSection))
+
+    assertEquals(listOf(HomeworkSection), status.failedSections)
+    assertEquals(before, metadataRows.getValue(key).lastSuccessAtEpochMillis)
+    coVerify(exactly = 1) { restClient.getHomeworksIndex() }
+    coVerify(exactly = 0) { restClient.getHomeworks() }
+  }
+
+  /** Risposta non capita, poi un guasto, poi l'app riaperta: il guasto vale di piu', la pagina riprova subito. */
+  @Test fun aFailureAfterAnUnknownAnswerIsAskedAgain() = runTest {
+    homeworkTestCache()
+    coEvery { restClient.getNotes() } throws ClassevivaUnrecognizedPayloadException()
+    buildCoordinator().refreshSections(force = true, sections = setOf(NotesSection))
+    // Da sola la risposta non capita aspetta cinque minuti.
+    buildCoordinator().refreshSections(force = false, sections = setOf(NotesSection))
+    coVerify(exactly = 1) { restClient.getNotes() }
+
+    coEvery { restClient.getNotes() } throws ClassevivaNetworkException("Nessuna connessione a Internet.")
+    buildCoordinator().refreshSections(force = true, sections = setOf(NotesSection))
+    buildCoordinator().refreshSections(force = false, sections = setOf(NotesSection))
+    coVerify(exactly = 3) { restClient.getNotes() }
+  }
+
   /** Tutte le fonti in errore di rete: e' un guasto, non una risposta che non si capisce. */
   @Test fun aRealFailureOfHomeworkIsNotAlsoAnUnknownAnswer() = runTest {
     val cache = homeworkTestCache()

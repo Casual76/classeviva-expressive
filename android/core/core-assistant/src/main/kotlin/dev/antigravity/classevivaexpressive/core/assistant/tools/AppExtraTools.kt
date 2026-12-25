@@ -138,8 +138,10 @@ class ObiettivoRimuoviTool : AiTool<AssistantToolContext> {
     val asked = args.str("periodo")?.takeIf(String::isNotBlank)
     val goal = when {
       asked == null -> goals.singleOrNull()
-      isWholeYear(asked) -> goals.firstOrNull { it.periodCode == null }
-      else -> goals.firstOrNull { it.periodCode.equals(asked.trim(), ignoreCase = true) }
+      // Prima il codice scritto uguale: se il registro ne avesse due diversi solo per le maiuscole, «q2» non e' «Q2».
+      goals.any { it.periodCode == asked.trim() } -> goals.first { it.periodCode == asked.trim() }
+      isWholeYear(asked) -> goals.firstOrNull { it.periodCode == null }?.takeIf { goals.none { it.periodCode.equals(asked.trim(), ignoreCase = true) } }
+      else -> goals.singleOrNull { it.periodCode.equals(asked.trim(), ignoreCase = true) }
     }
     return if (goal != null) Found(goal, label(goal))
     else Found(null, "", "per $subject ci sono questi obiettivi: ${goals.joinToString { "${it.periodCode ?: "anno"} (${label(it)}): ${GradeMath.format(it.targetAverage)}" }}. Indica il codice del periodo, o anno")

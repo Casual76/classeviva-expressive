@@ -163,6 +163,14 @@ class PeriodAverageToolsTest {
     for (vague in listOf("Q1", "corrente", "ultimo", "secondo")) assertSays(remove(both, "periodo" to vague).text, "Indica il codice")
     assertEquals(emptyList<AssistantAction>(), removed)
 
+    // Due codici che differiscono solo per le maiuscole: vale quello scritto uguale, e nel dubbio nessuno.
+    val twins = listOf(goal("Q2", 7.0), goal("q2", 8.0))
+    remove(twins, "periodo" to "q2")
+    assertEquals("q2", (removed.single() as AssistantAction.RemoveGoal).periodCode)
+    assertSays(remove(listOf(goal("Q-A", 7.0), goal("q-A", 8.0)), "periodo" to "Q-a").text, "Indica il codice")
+    assertSays(remove(listOf(goal(null, 7.0), goal("Anno", 8.0)), "periodo" to "ANNO").text, "Indica il codice")
+    removed.clear()
+
     remove(both, "periodo" to "q2")
     remove(both, "periodo" to "tutto l'anno")
     remove(listOf(goal("Q1", 6.0)))

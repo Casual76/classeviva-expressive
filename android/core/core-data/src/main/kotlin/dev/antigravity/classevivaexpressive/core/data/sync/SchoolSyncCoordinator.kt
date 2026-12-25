@@ -1337,7 +1337,11 @@ class SchoolSyncCoordinator @Inject constructor(
     val metadata = syncMetadataDao.get(operation.session.studentId, schoolYear.id, section)
     val fullRefresh = snapshotCacheDao.getByKey(fullRefreshFreshnessCacheKey(operation.session.studentId, section, schoolYear))
     ensureSessionUnchanged(operation)
-    if (fullRefresh?.payload == "unknown") return now - fullRefresh.updatedAtEpochMillis in 0..InteractiveRefreshCooldownMillis
+    if (fullRefresh?.payload == "unknown") {
+      // Un guasto venuto dopo la risposta non capita vale di piu': si richiede.
+      val failedSince = metadata?.lastError != null && (metadata.lastAttemptAtEpochMillis ?: 0L) >= fullRefresh.updatedAtEpochMillis
+      return !failedSince && now - fullRefresh.updatedAtEpochMillis in 0..InteractiveRefreshCooldownMillis
+    }
     if (saved == null || metadata?.lastError != null) return false
     // FAST only validates today-14..today+60 for dated sections. Neither its successful metadata
     // nor a changed payload can certify the annual cache. Legacy caches revalidate once too.
@@ -1579,8 +1583,10 @@ class SchoolSyncCoordinator @Inject constructor(
           },
           onFailure = { cause ->
             if (neverUsed(cause) || (tryRest && previousDedicated.isNullOrEmpty() && requestsStoppedBy() == null)) {
-              // Niente da dire e niente da salvare, ma nemmeno da richiedere a ogni giro.
+              // Niente da salvare, e nemmeno da richiedere a ogni giro.
               commitOperation(operation) { lastDedicatedHomeworkFetch[throttleKey] = now }
+              // Una risposta mai capita non si dice; un guasto vero si', o la sezione risulterebbe letta.
+              if (!neverUsed(cause) && previousDedicated != null) errors.record(HomeworkSection, cause)
               return@fold emptyList()
             }
             dedicatedFetchFailed = true
