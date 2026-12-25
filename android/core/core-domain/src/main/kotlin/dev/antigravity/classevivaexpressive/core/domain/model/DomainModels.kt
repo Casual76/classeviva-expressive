@@ -600,6 +600,8 @@ data class TimetableTemplate(
       val edited = manualOverrides[slot.slotFingerprint()] ?: return@filter false
       val (before, now) = SubjectKeys.normalize(edited.subject) to SubjectKeys.normalize(slot.subject)
       if (before == now) return@filter false
+      // Una conferma di un'ora appresa può venire da un orario provvisorio ormai fuori dallo storico.
+      if (edited.teacher.isNullOrBlank() || (edited.confirmed && edited.sampleCount > 0)) return@filter true
       val rows = lessons.filter { it.isAt(slot) }
       !edited.teacher.isTeacher(slot.teacher) || rows.any { SubjectKeys.normalize(it.subject) == before } ||
         rows.filter { it.teacher.isTeacher(slot.teacher) }.minByOrNull { it.date }?.let { SubjectKeys.normalize(it.subject) != now } == true

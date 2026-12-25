@@ -776,7 +776,7 @@ class SchoolDataRepository @Inject constructor(
       val scheduleForToday = predictiveTimetableUseCase.getScheduleForDate(today, academic.lessons, academic.timetable)
       val todayLessonsList = scheduleForToday.map { slot ->
         dev.antigravity.classevivaexpressive.core.domain.model.Lesson(
-            id = "${slot.time}_${slot.subject}",
+            id = "${slot.isPredicted}_${slot.time}_${slot.subject}",
             subject = slot.subject,
             date = today.toString(),
             time = slot.time.toString(),
@@ -1194,6 +1194,7 @@ class SchoolDataRepository @Inject constructor(
         .catch { emit(TimetableTemplate()) },
     ) { lessons, stored ->
       val learned = predictiveTimetableUseCase.generateTimetableTemplate(lessons)
+      if (stored.manualOverrides.isEmpty()) return@combine lessons to learned
       lessons to learned.copy(
         slots = learned.slots.ifEmpty { stored.slots },
         manualOverrides = stored.manualOverrides,

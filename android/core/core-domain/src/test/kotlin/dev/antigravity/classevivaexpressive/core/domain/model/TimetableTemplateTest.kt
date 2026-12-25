@@ -74,6 +74,18 @@ class TimetableTemplateTest {
     assertEquals(once.withOverridesApplied().withOverridesApplied(), twice)
   }
 
+  @Test
+  fun aConfirmedHourSurvivesAlongsideANewSubjectEvenWithoutTheOldHistory() {
+    val now = slot(1, "09:00", "Fisica").copy(teacher = "Rossi", sampleCount = 4)
+    val old = now.copy(subject = "Matematica", confirmed = true)
+    val t = TimetableTemplate(slots = listOf(now), manualOverrides = mapOf("1:09:00" to old))
+    val rows = listOf(Lesson("1", "Fisica", "2026-10-12", "09:00", 60, teacher = "Rossi"))
+    assertEquals(listOf(old, now), t.withOverridesBesideNewLessons(rows).slots)
+    val unknown = t.copy(slots = listOf(now.copy(teacher = null)),
+      manualOverrides = mapOf("1:09:00" to old.copy(teacher = null, confirmed = false)))
+    assertEquals(2, unknown.withOverridesBesideNewLessons(emptyList()).slots.size)
+  }
+
   /** Le correzioni dell'orario provvisorio restano sotto la loro ora: quella materia non deve coprire la nuova. */
   @Test
   fun aCorrectionDoesNotHideTheLessonThatCameAfter() {

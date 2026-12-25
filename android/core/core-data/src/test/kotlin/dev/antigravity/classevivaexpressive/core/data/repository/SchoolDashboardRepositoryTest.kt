@@ -195,6 +195,29 @@ class SchoolDashboardRepositoryTest {
     assertEquals(emptyList<Pair<String, String>>(), lessonsShownOn(wednesday))
   }
 
+  @Test
+  fun aPredictionWithTheSameSubjectAndTimeDoesNotHideARealLesson() = runTest {
+    val closed = LocalDate.of(2026, 12, 25)
+    val actual = PredictiveTimetableUseCase.TimetableSlot(
+      time = LocalTime.of(8, 0), durationMinutes = 60, subject = "Arte", confidence = 1f, isPredicted = false, isSigned = true,
+    )
+    every { timetable.getScheduleForDate(any(), any(), any()) } returns listOf(actual, actual.copy(isPredicted = true, isSigned = false))
+    val clock = "dev.antigravity.classevivaexpressive.core.data.repository.SchoolDateClockKt"
+    mockkStatic(clock)
+    try {
+      every { observeSchoolDate(any(), any()) } returns flowOf(closed)
+      assertTrue(repository().observeDashboard().first().todayLessons.single().isSigned)
+    } finally {
+      unmockkStatic(clock)
+    }
+  }
+
+  @Test
+  fun aStaleTemplateAloneDoesNotCreateLessonsWithoutEdits() = runTest {
+    every { templates.observeTemplate(any()) } returns flowOf(TimetableTemplate(slots = listOf(slot("08:00", "Latino"))))
+    assertTrue(lessonsShownOn(wednesday).isEmpty())
+  }
+
   private val wednesday = LocalDate.of(2026, 10, 14)
 
   private fun lessonsOfTheWeeksBefore(vararg signedToday: Lesson): String {
