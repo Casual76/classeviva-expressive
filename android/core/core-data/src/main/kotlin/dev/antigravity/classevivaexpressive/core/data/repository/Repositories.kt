@@ -312,6 +312,7 @@ class SchoolSettingsRepository @Inject constructor(
   private val schoolYearStore: SchoolYearStore,
   private val json: Json,
   private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
+  private val homeworkCompletionDao: HomeworkCompletionDao,
 ) : SettingsRepository {
   private val notificationRuntimeState = MutableStateFlow(readNotificationRuntimeState(context))
 
@@ -469,6 +470,7 @@ class SchoolSettingsRepository @Inject constructor(
       snapshotCacheDao = snapshotCacheDao,
       sessionStore = sessionStore,
       schoolYearStore = schoolYearStore,
+      homeworkCompletionDao = homeworkCompletionDao,
       json = json,
     )
     refreshLiveTimetableNotification(
@@ -608,6 +610,7 @@ class DefaultSchoolReminderRefresher @Inject constructor(
   private val snapshotCacheDao: SnapshotCacheDao,
   private val sessionStore: SessionStore,
   private val schoolYearStore: SchoolYearStore,
+  private val homeworkCompletionDao: HomeworkCompletionDao,
   private val json: Json,
 ) : SchoolReminderRefresher {
   override suspend fun refreshFromCache() = withContext(Dispatchers.IO) {
@@ -617,6 +620,7 @@ class DefaultSchoolReminderRefresher @Inject constructor(
       snapshotCacheDao = snapshotCacheDao,
       sessionStore = sessionStore,
       schoolYearStore = schoolYearStore,
+      homeworkCompletionDao = homeworkCompletionDao,
       json = json,
     )
   }
@@ -1357,7 +1361,7 @@ class SchoolDataRepository @Inject constructor(
         notifyExternalDashboardInvalidators()
       }
       result != WearWrite.Refused
-    }
+    }.also { runCatching { reminderRefresher.refreshFromCache() } }
   }
 
   override fun observeHomeworks(): Flow<List<Homework>> {
@@ -1401,6 +1405,8 @@ class SchoolDataRepository @Inject constructor(
     userLocalSync.onHomeworkCompletionSaved(session.studentId, schoolYear.id, homeworkId, done)
     notifyExternalDashboardInvalidators()
     }
+    // Anche il promemoria della sera segue la scelta appena fatta.
+    runCatching { reminderRefresher.refreshFromCache() }
   }
 
   /** Le versioni precedenti dei compiti della sezione Compiti, per id, dalla piu' recente. */

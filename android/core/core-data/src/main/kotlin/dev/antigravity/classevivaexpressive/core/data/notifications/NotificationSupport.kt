@@ -27,7 +27,9 @@ import dev.antigravity.classevivaexpressive.core.data.repository.CommunicationsS
 import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
+import dev.antigravity.classevivaexpressive.core.data.repository.applyHomeworkCompletions
 import dev.antigravity.classevivaexpressive.core.data.repository.buildLessonsWithFallback
+import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
@@ -181,6 +183,7 @@ class SyncNotificationDispatcher @Inject constructor(
   @param:ApplicationContext private val context: Context,
   private val json: Json,
   private val settingsStore: SettingsStore,
+  private val homeworkCompletionDao: HomeworkCompletionDao,
 ) {
   suspend fun dispatch(previous: SyncSnapshotPayloads, current: SyncSnapshotPayloads): SyncSnapshotPayloads =
     withSchoolNotificationDeliveryLock {
@@ -237,13 +240,17 @@ class SyncNotificationDispatcher @Inject constructor(
         ),
         lessons = current.lessons,
       )
-      reconcileSchoolReminders(
-        context = context,
-        scope = scope,
-        agenda = decodeList<AgendaItem>(current.agenda),
-        homeworks = decodeList<Homework>(current.homeworks),
-        preferences = preferences,
-      )
+      // Se le spunte non si leggono i promemoria restano com'erano: gli avvisi gia' dati vanno segnati lo stesso, o
+      // al giro dopo tornerebbero.
+      runCatching {
+        reconcileSchoolReminders(
+          context = context,
+          scope = scope,
+          agenda = decodeList<AgendaItem>(current.agenda),
+          homeworks = homeworksForReminders(decodeList<Homework>(current.homeworks), scope, homeworkCompletionDao),
+          preferences = preferences,
+        )
+      }
       if (preferences.enabled && preferences.liveTimetable && canDeliver(LiveTimetableChannelId)) {
         dispatchLiveTimetable(current)
       } else {
@@ -581,6 +588,16 @@ private fun buildLiveTimetableNotification(
   return builder.build()
 }
 
+/** I compiti dei promemoria: la scelta fatta sul telefono vince sul registro, come nel resto dell'app. */
+private suspend fun homeworksForReminders(
+  homeworks: List<Homework>,
+  scope: NotificationScope?,
+  homeworkCompletionDao: HomeworkCompletionDao,
+): List<Homework> {
+  if (scope == null) return homeworks
+  return applyHomeworkCompletions(homeworks, homeworkCompletionDao.getForScope(scope.studentId, scope.schoolYearId))
+}
+
 /**
  * Riconcilia i promemoria scolastici (`FluidReminders`) dalla cache locale corrente anche quando
  * l'utente apre o aggiorna l'app in primo piano (indipendentemente dal sync periodico in background).
@@ -591,6 +608,7 @@ suspend fun refreshSchoolRemindersFromCache(
   snapshotCacheDao: dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao,
   sessionStore: dev.antigravity.classevivaexpressive.core.datastore.SessionStore,
   schoolYearStore: dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore,
+  homeworkCompletionDao: HomeworkCompletionDao,
   json: Json,
 ) {
   val work = runCatching { sessionStore.captureAccountWork(allowOffline = true) }.getOrNull() ?: return
@@ -611,11 +629,12 @@ suspend fun refreshSchoolRemindersFromCache(
       val agenda = runCatching { json.decodeFromString<List<AgendaItem>>(agendaPayload ?: "") }.getOrDefault(emptyList())
       val homeworks = runCatching { json.decodeFromString<List<Homework>>(homeworksPayload ?: "") }.getOrDefault(emptyList())
       markSchoolNotificationSessionActive(context, studentId)
+      val scope = NotificationScope(studentId, currentYear.id)
       reconcileSchoolReminders(
         context = context,
-        scope = NotificationScope(studentId, currentYear.id),
+        scope = scope,
         agenda = agenda,
-        homeworks = homeworks,
+        homeworks = homeworksForReminders(homeworks, scope, homeworkCompletionDao),
         preferences = prefs,
       )
     }

@@ -1023,6 +1023,18 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun normalizeHomework_isDoneAlsoWhenTheStudentMarkedItInTheRegister() {
+    fun done(fields: String) = normalizeHomework(
+      Json.parseToJsonElement("""{ "evtId": 7, "homeworkDesc": "Leggere", "expiryDate": "2026-09-30", $fields }"""),
+    ).done
+
+    assertTrue(done(""""homeworkDone": false, "homeworkMarkedDone": true"""))
+    assertTrue(done(""""homeworkDone": true, "homeworkMarkedDone": false"""))
+    assertFalse(done(""""homeworkDone": false, "homeworkMarkedDone": false"""))
+    assertFalse(done(""""homeworkDone": false, "homeworkMarkedDone": null"""))
+  }
+
+  @Test
   fun normalizeHomework_withoutDueDateDoesNotDefaultToToday() {
     val hw = normalizeHomework(
       Json.parseToJsonElement("""{ "evtId": 7, "homeworkDesc": "Leggere il capitolo" }"""),

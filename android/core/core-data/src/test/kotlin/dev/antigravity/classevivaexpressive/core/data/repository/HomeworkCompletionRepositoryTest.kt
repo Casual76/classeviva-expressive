@@ -1,10 +1,17 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearHomeworkChange
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearScope
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
+import dev.antigravity.classevivaexpressive.core.data.notifications.NotificationScope
+import dev.antigravity.classevivaexpressive.core.data.notifications.SyncNotificationDispatcher
+import dev.antigravity.classevivaexpressive.core.data.notifications.SyncSnapshotPayloads
+import dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationSessionActive
+import dev.antigravity.classevivaexpressive.core.data.notifications.readNotificationRuntimeState
+import dev.antigravity.classevivaexpressive.core.data.notifications.reconcileSchoolReminders
 import dev.antigravity.classevivaexpressive.core.data.preview.privateAccountPathPart
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
@@ -26,18 +33,26 @@ import dev.antigravity.classevivaexpressive.core.database.database.SeenGradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
+import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
+import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSource
+import dev.antigravity.classevivaexpressive.core.domain.model.NotificationPreferences
+import dev.antigravity.classevivaexpressive.core.domain.model.NotificationRuntimeState
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +68,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+
+private const val SchoolNotifyConfigFile = "dev.antigravity.classevivaexpressive.core.data.notifications.SchoolNotifyConfigKt"
+private const val NotificationSupportFile = "dev.antigravity.classevivaexpressive.core.data.notifications.NotificationSupportKt"
 
 /**
  * La spunta locale «Fatto» / «Da fare» dei compiti: override del `done` del registro, propagazione
@@ -89,6 +107,9 @@ class HomeworkCompletionRepositoryTest {
       val studentId = firstArg<String>()
       val yearId = secondArg<String>()
       completionRows.map { rows -> rows.values.filter { it.studentId == studentId && it.schoolYearId == yearId } }
+    }
+    coEvery { getForScope(any(), any()) } answers {
+      completionRows.value.values.filter { it.studentId == firstArg() && it.schoolYearId == secondArg() }
     }
     coEvery { getOne(any(), any(), any()) } answers {
       completionRows.value[Triple(firstArg<String>(), secondArg<String>(), thirdArg<String>())]
@@ -141,6 +162,7 @@ class HomeworkCompletionRepositoryTest {
     recorder: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
     invalidators: Set<ExternalDashboardInvalidator> = emptySet(),
     context: Context = mockk(),
+    reminders: SchoolReminderRefresher = SchoolReminderRefresher.NoOp,
   ) = SchoolDataRepository(
     json = Json, snapshotCacheDao = cache, syncMetadataDao = mockk(), customEventDao = customEvents,
     studentScoreDao = mockk(), downloadRecordDao = mockk(), seenGradeDao = seen, subjectGoalDao = mockk(),
@@ -150,7 +172,7 @@ class HomeworkCompletionRepositoryTest {
     documentDao = documents, syncCoordinator = sync, downloadManager = mockk(), sessionStore = store,
     schoolYearStore = schoolYears, timetableTemplateStore = templates, capabilityResolver = mockk(),
     predictiveTimetableUseCase = timetable, externalDashboardInvalidators = invalidators, context = context,
-    reminderRefresher = SchoolReminderRefresher.NoOp, userLocalSync = recorder,
+    reminderRefresher = reminders, userLocalSync = recorder,
   )
 
   @Test
@@ -272,6 +294,74 @@ class HomeworkCompletionRepositoryTest {
       recorder.saved,
     )
     assertEquals(2, invalidator.calls)
+  }
+
+  @Test
+  fun theEveningReminderFollowsTheChoiceMadeOnThePhone() = runTest {
+    val settingsStore = mockk<SettingsStore> { every { settings } returns flowOf(AppSettings()) }
+    val context = mockk<Context>(relaxed = true)
+    val planned = mutableListOf<List<Homework>>()
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    coEvery { cache.getByKey(any()) } returns null
+    coEvery { cache.getByKey(yearScopedCacheKey("student-1", HomeworkSection, currentYear)) } returns
+      SnapshotCacheEntity("homeworks", Json.encodeToString(homeworks), 1L)
+    val refresher = DefaultSchoolReminderRefresher(context, settingsStore, cache, store, schoolYears, completions, Json)
+    val repo = repository(reminders = refresher)
+    fun open() = planned.last().filterNot(Homework::done).map(Homework::id)
+    mockkStatic(SchoolNotifyConfigFile)
+    try {
+      every { markSchoolNotificationSessionActive(any(), any()) } just Runs
+      every { reconcileSchoolReminders(any(), any(), any(), capture(planned), any(), any(), any()) } just Runs
+
+      refresher.refreshFromCache()
+      assertEquals(listOf("hw-open"), open())
+      // Il registro lo dice fatto, ma sul telefono e' tornato da fare: la sera va ricordato.
+      repo.setHomeworkDone("hw-registry-done", done = false)
+      assertEquals(listOf("hw-open", "hw-registry-done"), open())
+      repo.setHomeworkDone("hw-open", done = true)
+      assertEquals(listOf("hw-registry-done"), open())
+      // Anche la scelta fatta dal polso.
+      coEvery { cache.upsert(any()) } just Runs
+      val undo = WearHomeworkChange(WearScope("student-1", currentYear.id), "hw-open", System.currentTimeMillis())
+      assertTrue(repo.saveWearHomework(undo, "undo", false) { it() })
+      assertEquals(listOf("hw-open", "hw-registry-done"), open())
+    } finally {
+      unmockkStatic(SchoolNotifyConfigFile)
+    }
+  }
+
+  @Test
+  fun theBackgroundUpdateKeepsTheChoiceMadeOnThePhoneInTheReminder() = runTest {
+    completionRows.value = listOf(completion("hw-open", done = true), completion("hw-registry-done", done = false))
+      .associateBy { Triple(it.studentId, it.schoolYearId, it.homeworkId) }
+    val settingsStore = mockk<SettingsStore> {
+      every { settings } returns flowOf(AppSettings(notificationPreferences = NotificationPreferences(enabled = false)))
+    }
+    val planned = mutableListOf<List<Homework>>()
+    val current = SyncSnapshotPayloads(
+      homeworks = Json.encodeToString(homeworks),
+      scope = NotificationScope("student-1", currentYear.id),
+    )
+    val dispatcher = SyncNotificationDispatcher(mockk(relaxed = true), Json, settingsStore, completions)
+    mockkStatic(SchoolNotifyConfigFile, NotificationSupportFile)
+    mockkStatic(NotificationManagerCompat::class)
+    try {
+      every { NotificationManagerCompat.from(any()) } returns mockk(relaxed = true)
+      every { readNotificationRuntimeState(any()) } returns NotificationRuntimeState()
+      every { markSchoolNotificationSessionActive(any(), any()) } just Runs
+      every { reconcileSchoolReminders(any(), any(), any(), capture(planned), any(), any(), any()) } just Runs
+
+      dispatcher.dispatch(SyncSnapshotPayloads(), current)
+      assertEquals(listOf("hw-registry-done"), planned.single().filterNot(Homework::done).map(Homework::id))
+
+      // Le spunte non si leggono: i promemoria non si toccano, e cio' che si e' avvisato resta segnato.
+      coEvery { completions.getForScope(any(), any()) } throws IllegalStateException("archivio pieno")
+      assertEquals(current.scope, dispatcher.dispatch(SyncSnapshotPayloads(), current).scope)
+      assertEquals(1, planned.size)
+    } finally {
+      unmockkStatic(NotificationManagerCompat::class)
+      unmockkStatic(SchoolNotifyConfigFile, NotificationSupportFile)
+    }
   }
 
   @Test
