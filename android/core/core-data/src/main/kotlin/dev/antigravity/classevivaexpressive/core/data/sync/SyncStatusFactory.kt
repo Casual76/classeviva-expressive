@@ -53,7 +53,7 @@ internal object SyncStatusFactory {
     if (failures.isEmpty()) {
       return SyncStatus(
         state = SyncState.IDLE,
-        lastSuccessfulSyncEpochMillis = completedAtEpochMillis,
+        lastSuccessfulSyncEpochMillis = if (anySectionSucceeded) completedAtEpochMillis else previous.lastSuccessfulSyncEpochMillis,
         message = unavailableNote,
       )
     }

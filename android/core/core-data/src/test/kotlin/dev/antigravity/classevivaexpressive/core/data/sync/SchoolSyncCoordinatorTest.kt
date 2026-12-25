@@ -1109,11 +1109,54 @@ class SchoolSyncCoordinatorTest {
     val neverUsed = yearScopedCacheKey(session.studentId, NotesSection, currentYear)
     cache[neverUsed] = SnapshotCacheEntity(neverUsed, "[]", 1L)
     stubUnrecognizedAnswers()
+    coEvery { portalClient.getHomeworksIndex(any()) } throws ClassevivaUnrecognizedPayloadException()
+    coEvery { restClient.getHomeworksIndex() } throws ClassevivaUnrecognizedPayloadException()
 
     val status = buildCoordinator().refreshSections(force = true, sections = sectionsFromAnArray + HomeworkSection)
 
     assertEquals(emptyList<String>(), status.failedSections)
     assertEquals(SyncState.IDLE, status.state)
+    // Non si salva niente: una lista vuota inventata farebbe sembrare nuovi tutti i voti della prima risposta buona.
+    val saved = sectionsFromAnArray.filter { yearScopedCacheKey(session.studentId, it, currentYear) in cache }
+    assertEquals(listOf(NotesSection), saved)
+    assertTrue(dedicatedCacheKey() !in cache)
+    coVerify(exactly = 0) { gradeDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 0) { agendaDao.replaceByYear(any(), any(), any()) }
+    // Agenda e Compiti leggono la stessa risposta: la richiesta resta una.
+    coVerify(exactly = 1) { restClient.getAgenda(any(), any()) }
+  }
+
+  /** Voti e Libri di un anno passato il registro non li pubblica: aprirli non li aggiorna, e «adesso» non e' vero. */
+  @Test
+  fun refreshSections_aPastYearIsNotUpdatedByAskingForWhatTheRegisterDoesNotPublish() = runTest {
+    stubLog()
+    val past = SchoolYearRef(2024, 2025)
+    val key = Triple(session.studentId, past.id, GradesSection)
+    metadataRows[key] = SyncMetadataEntity(session.studentId, past.id, GradesSection, 2L, 1L, null)
+    val coordinator = buildCoordinator(selectedYears = flowOf(past))
+
+    val status = coordinator.refreshSections(force = true, sections = setOf(GradesSection))
+
+    assertEquals(SyncState.IDLE, status.state)
+    assertEquals(null, coordinator.syncStatus.value.lastSuccessfulSyncEpochMillis)
+    assertEquals(1L, metadataRows.getValue(key).lastSuccessAtEpochMillis)
+    assertEquals(null, metadataRows.getValue(key).lastError)
+
+    coEvery { restClient.getNotes() } returns emptyList()
+    coordinator.refreshSections(force = true, sections = setOf(GradesSection, NotesSection))
+    assertTrue(coordinator.syncStatus.value.lastSuccessfulSyncEpochMillis != null)
+    assertEquals(1L, metadataRows.getValue(key).lastSuccessAtEpochMillis)
+  }
+
+  /** Il portale risponde qualcosa che non si capisce: resta la strada REST, che per qualcuno e' l'unica che va. */
+  @Test
+  fun refreshHomeworks_anAnswerThatIsNotUnderstoodDoesNotStopTheNextWay() = runTest {
+    homeworkTestCache()
+    coEvery { portalClient.getHomeworksIndex(any()) } throws ClassevivaUnrecognizedPayloadException()
+    coEvery { restClient.getHomeworksIndex() } returns listOf(dedicatedHomework())
+    coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
+
+    assertEquals(listOf("hw-1"), buildCoordinator().refreshHomeworks(force = true).map { it.id })
   }
 
   @Test

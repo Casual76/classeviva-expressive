@@ -67,6 +67,21 @@ class SyncStatusFactoryTest {
     assertEquals(100L, lastSuccess(previous, anySectionSucceeded = false))
   }
 
+  /** A past year asked only for what the registro does not publish: no failure, and no update either. */
+  @Test
+  fun completed_doesNotCallAnUpdateWhatTheRegisterDoesNotPublish() {
+    fun lastSuccess(previous: SyncStatus) = SyncStatusFactory.completed(
+      failures = emptyMap(),
+      previous = previous,
+      completedAtEpochMillis = 500L,
+      unavailableSections = listOf(GradesSection),
+      anySectionSucceeded = false,
+    ).lastSuccessfulSyncEpochMillis
+
+    assertEquals(null, lastSuccess(SyncStatus()))
+    assertEquals(100L, lastSuccess(previous))
+  }
+
   @Test
   fun completed_keepsDistinctReasonsApart() {
     val status = SyncStatusFactory.completed(

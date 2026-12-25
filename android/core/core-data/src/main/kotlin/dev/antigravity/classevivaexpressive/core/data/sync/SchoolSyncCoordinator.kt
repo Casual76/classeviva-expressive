@@ -1030,11 +1030,17 @@ class SchoolSyncCoordinator @Inject constructor(
     val now = System.currentTimeMillis()
 
     var agendaForWindow: List<AgendaItem>? = null
+    var agendaNotRecognized: ClassevivaUnrecognizedPayloadException? = null
+    // La leggono Agenda e Compiti: una richiesta sola, anche quando la risposta non si capisce.
     suspend fun loadAgendaForWindow(): List<AgendaItem> {
       agendaForWindow?.let { return it }
-      return recognizedOrUnused({ hasSavedRows(operation, AgendaSection, selectedYear) }) {
-        restClient.getAgenda(dateWindow.start.toString(), dateWindow.end.toString())
-      }.also { agendaForWindow = it }
+      agendaNotRecognized?.let { throw it }
+      return try {
+        restClient.getAgenda(dateWindow.start.toString(), dateWindow.end.toString()).also { agendaForWindow = it }
+      } catch (error: ClassevivaUnrecognizedPayloadException) {
+        agendaNotRecognized = error
+        throw error
+      }
     }
 
     // «Aggiorna» lo chiede una persona e passa sempre. Il sottofondo e le schermate che si aprono aspettano.
@@ -1205,11 +1211,12 @@ class SchoolSyncCoordinator @Inject constructor(
       // The old account no longer owns the visible status; its readers derive auth availability.
       return aborted
     }
-    recordSyncResults(operation, selectedYear, selectedSections, errors, completedAt)
-    val stoppedBy = requestsStoppedBy()
+    // Quelle lette davvero: una sezione che il registro non pubblica per quell'anno non e' riuscita e non e' un errore.
     val readSections = selectedSections.filter {
       it !in errors && it !in unavailableForYear && (it != ProfileSection || refreshProfile)
     }
+    recordSyncResults(operation, selectedYear, selectedSections, readSections, errors, completedAt)
+    val stoppedBy = requestsStoppedBy()
     // Senza rete non si sa se ClasseViva frena ancora: la pausa la chiude solo un giro che ha letto qualcosa.
     if (stoppedBy != null) recordRequestPause(operation, stoppedBy)
     else if (initialPause != null && readSections.any { it != SchoolbooksSection || isCurrentYear }) {
@@ -1231,7 +1238,7 @@ class SchoolSyncCoordinator @Inject constructor(
         }
       }
     }
-    val hasSuccessfulSection = selectedSections.any { section -> section !in errors }
+    val hasSuccessfulSection = readSections.isNotEmpty()
     val next = SyncStatusFactory.completed(
       failures = errors.reasons,
       previous = previousStatus,
@@ -1241,7 +1248,7 @@ class SchoolSyncCoordinator @Inject constructor(
     ).copy(schoolYearNotStarted = errors.schoolYearNotStarted, tooManyRequests = stoppedBy != null)
     val visibleStatus = next.visibleStatusFor(
       publishForegroundStatus = publishForegroundStatus,
-      attemptedSections = selectedSections,
+      hasSuccessfulSection = hasSuccessfulSection,
       previous = previousStatus,
       completedAtEpochMillis = completedAt,
     )
@@ -1337,14 +1344,13 @@ class SchoolSyncCoordinator @Inject constructor(
 
   private fun SyncStatus.visibleStatusFor(
     publishForegroundStatus: Boolean,
-    attemptedSections: Set<String>,
+    hasSuccessfulSection: Boolean,
     previous: SyncStatus,
     completedAtEpochMillis: Long,
   ): SyncStatus {
     if (publishForegroundStatus) return this
     if (state == SyncState.IDLE) return copy(message = null, failedSections = emptyList())
 
-    val hasSuccessfulSection = attemptedSections.any { section -> section !in failedSections }
     if (state == SyncState.PARTIAL && hasSuccessfulSection) {
       return SyncStatus(
         state = SyncState.IDLE,
@@ -1423,7 +1429,7 @@ class SchoolSyncCoordinator @Inject constructor(
             gradeDao.getByYearOnce(session.studentId, schoolYear.id).isNotEmpty()
         },
         fetch = fetch,
-      )
+      ) ?: return@runSyncCatching
       val existingGrades = gradeDao.getByYearOnce(session.studentId, schoolYear.id)
       val existingById = existingGrades.associateBy { it.id }
       val existingByIdentity = uniqueByIdentityKeys(existingGrades) { it.gradeIdentityKeys() }
@@ -1541,6 +1547,9 @@ class SchoolSyncCoordinator @Inject constructor(
       val recentlyFetched = lastDedicatedHomeworkFetch[throttleKey]
         ?.let { now - it < DedicatedHomeworkFastIntervalMillis } == true
 
+      // Una scuola che i Compiti non li usa: la sezione risponde qualcosa che non si capisce e non ha mai avuto niente.
+      fun neverUsed(cause: Throwable) = cause is ClassevivaUnrecognizedPayloadException && previousDedicated.isNullOrEmpty()
+
       var dedicatedFetchFailed = false
       var dedicatedRefreshed = false
       val dedicated: List<Homework> = when {
@@ -1549,7 +1558,7 @@ class SchoolSyncCoordinator @Inject constructor(
         isPastYear -> previousDedicated.orEmpty()
         // In sottofondo non a ogni giro: la strada del portale puo' voler dire un accesso nuovo.
         mode == BackgroundSyncMode.FAST && recentlyFetched -> previousDedicated.orEmpty()
-        else -> fetchDedicatedHomeworks(hasSavedRows = !previousDedicated.isNullOrEmpty()).fold(
+        else -> fetchDedicatedHomeworks().fold(
           onSuccess = { fetched ->
             val inYear = filterHomeworksForYear(fetched, schoolYear)
             recordDedicatedHomeworkHistory(operation, schoolYear, previousDedicated, inYear, now)
@@ -1559,6 +1568,11 @@ class SchoolSyncCoordinator @Inject constructor(
             inYear
           },
           onFailure = { cause ->
+            if (neverUsed(cause)) {
+              // Niente da dire e niente da salvare, ma nemmeno da richiedere a ogni giro.
+              commitOperation(operation) { lastDedicatedHomeworkFetch[throttleKey] = now }
+              return@fold emptyList()
+            }
             dedicatedFetchFailed = true
             // Un guasto si dice solo a chi la sezione l'ha gia' vista funzionare: una scuola che i
             // Compiti non li usa avrebbe altrimenti un avviso di sincronizzazione parziale fisso.
@@ -1581,7 +1595,12 @@ class SchoolSyncCoordinator @Inject constructor(
       val agendaResult = runSyncCatching {
         loadAgenda().filter { it.category == AgendaCategory.HOMEWORK }.map(::agendaItemToHomework)
       }
-      agendaResult.exceptionOrNull()?.let { errors.record(HomeworkSection, it) }
+      agendaResult.exceptionOrNull()?.let { cause ->
+        val unused = cause is ClassevivaUnrecognizedPayloadException &&
+          previousMerged.none { it.source == HomeworkSource.AGENDA || it.linkedAgendaIds.isNotEmpty() } &&
+          !hasSavedRows(operation, AgendaSection, schoolYear)
+        if (!unused) errors.record(HomeworkSection, cause)
+      }
       if (!dedicatedRefreshed && agendaResult.isFailure && legacyResult?.isSuccess != true) {
         // None of the sources answered. Preserve the complete last snapshot, including links
         // between its sources, and never turn an unknown first load into a saved empty list.
@@ -1631,14 +1650,12 @@ class SchoolSyncCoordinator @Inject constructor(
    * del portale, che con la CIE scade senza una password per rientrare. Il portale resta il primo
    * ripiego (30 set 2026: `w1` col token 401, coi cookie 200); `w1` col token chiude la fila.
    */
-  private suspend fun fetchDedicatedHomeworks(hasSavedRows: Boolean): Result<List<Homework>> {
+  private suspend fun fetchDedicatedHomeworks(): Result<List<Homework>> {
     val viaToken = runSyncCatching { restClient.getHomeworksSection() }
     if (viaToken.isSuccess) return viaToken
-    val viaPortal = runSyncCatching {
-      recognizedOrUnused({ hasSavedRows }) { portalClient.getHomeworksIndex(restClient.currentStudentId()) }
-    }
+    val viaPortal = runSyncCatching { portalClient.getHomeworksIndex(restClient.currentStudentId()) }
     if (viaPortal.isSuccess) return viaPortal
-    val viaRest = runSyncCatching { recognizedOrUnused({ hasSavedRows }) { restClient.getHomeworksIndex() } }
+    val viaRest = runSyncCatching { restClient.getHomeworksIndex() }
     if (viaRest.isSuccess) return viaRest
     return Result.failure(
       viaPortal.exceptionOrNull()
@@ -1683,7 +1700,13 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val session = operation.session
-      val agenda = fetch()
+      val agenda = recognizedOrUnused(
+        hasSavedRows = {
+          hasSavedRows(operation, AgendaSection, schoolYear) ||
+            agendaDao.getByYearOnce(session.studentId, schoolYear.id).isNotEmpty()
+        },
+        fetch = fetch,
+      ) ?: return@runSyncCatching
       val existingAgenda = agendaDao.getByYearOnce(session.studentId, schoolYear.id)
       val existingById = existingAgenda.associateBy { it.id }
       val existingByIdentity = uniqueByIdentityKeys(existingAgenda) { it.agendaIdentityKeys() }
@@ -1775,6 +1798,7 @@ class SchoolSyncCoordinator @Inject constructor(
     runSyncCatching {
       val session = operation.session
       val absences = recognizedOrUnused({ hasSavedRows(operation, AbsencesSection, schoolYear) }, fetch)
+        ?: return@runSyncCatching
       val entities = absences.map { record ->
         AbsenceEntity(
           id = record.id,
@@ -1841,8 +1865,9 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val studentId = operation.session.studentId
-      val entities = recognizedOrUnused({ hasSavedRows(operation, CommunicationsSection, schoolYear) }, fetch)
-        .map { it.toEntity(studentId, schoolYear.id) }
+      val communications = recognizedOrUnused({ hasSavedRows(operation, CommunicationsSection, schoolYear) }, fetch)
+        ?: return@runSyncCatching
+      val entities = communications.map { it.toEntity(studentId, schoolYear.id) }
       commitOperation(operation) {
         val saved = communicationDao.replaceByYearKeepingReplies(studentId, schoolYear.id, entities)
         writeSnapshotIfChanged(
@@ -1864,6 +1889,7 @@ class SchoolSyncCoordinator @Inject constructor(
     runSyncCatching {
       val session = operation.session
       val materials = recognizedOrUnused({ hasSavedRows(operation, MaterialsSection, schoolYear) }, fetch)
+        ?: return@runSyncCatching
       val entities = materials.map { mat ->
         MaterialEntity(
           id = mat.id,
@@ -1898,6 +1924,7 @@ class SchoolSyncCoordinator @Inject constructor(
     runSyncCatching {
       val session = operation.session
       val documents = recognizedOrUnused({ hasSavedRows(operation, DocumentsSection, schoolYear) }, fetch)
+        ?: return@runSyncCatching
       val entities = documents.map { doc ->
         DocumentEntity(
           id = persistedDocumentId(doc),
@@ -1946,16 +1973,17 @@ class SchoolSyncCoordinator @Inject constructor(
    *
    * Un «200» senza la chiave attesa letto come lista vuota cancellava i voti salvati e, quando
    * tornavano, li annunciava tutti come nuovi. Con righe salvate e' quindi un errore, e restano. Senza,
-   * vale come vuota: una scuola che la sezione non la usa avrebbe altrimenti un errore a ogni giro.
+   * `null`: non si scrive niente e non si dice niente. Una scuola che la sezione non la usa avrebbe altrimenti
+   * un errore a ogni giro, e una lista vuota salvata farebbe sembrare nuovi tutti i voti della prima risposta buona.
    */
   private suspend fun <T> recognizedOrUnused(
     hasSavedRows: suspend () -> Boolean,
     fetch: suspend () -> List<T>,
-  ): List<T> = try {
+  ): List<T>? = try {
     fetch()
   } catch (error: ClassevivaUnrecognizedPayloadException) {
     if (hasSavedRows()) throw error
-    emptyList()
+    null
   }
 
   private suspend fun hasSavedRows(
@@ -1980,7 +2008,7 @@ class SchoolSyncCoordinator @Inject constructor(
     crossinline fetch: suspend () -> List<T>,
   ) {
     runSyncCatching {
-      val value = recognizedOrUnused({ hasSavedRows(operation, section, schoolYear) }) { fetch() }
+      val value = recognizedOrUnused({ hasSavedRows(operation, section, schoolYear) }) { fetch() } ?: return@runSyncCatching
       storeYearScopedValue(operation, section, schoolYear, value)
     }.onFailure { cause ->
       errors.record(section, cause)
@@ -2077,6 +2105,7 @@ class SchoolSyncCoordinator @Inject constructor(
     operation: SessionOperation,
     schoolYear: SchoolYearRef,
     sections: Set<String>,
+    readSections: List<String>,
     errors: SyncErrors,
     completedAt: Long,
   ) {
@@ -2086,15 +2115,14 @@ class SchoolSyncCoordinator @Inject constructor(
       ensureSessionUnchanged(operation)
       val previous = syncMetadataDao.get(studentId, schoolYear.id, section)
       ensureSessionUnchanged(operation)
-      val failed = section in errors
       syncMetadataDao.upsert(
         SyncMetadataEntity(
           studentId = studentId,
           schoolYearId = schoolYear.id,
           section = section,
           lastAttemptAtEpochMillis = previous?.lastAttemptAtEpochMillis ?: completedAt,
-          lastSuccessAtEpochMillis = if (failed) previous?.lastSuccessAtEpochMillis else completedAt,
-          lastError = if (failed) errors.reasonFor(section) ?: GenericSyncFailure else null,
+          lastSuccessAtEpochMillis = if (section in readSections) completedAt else previous?.lastSuccessAtEpochMillis,
+          lastError = if (section in errors) errors.reasonFor(section) ?: GenericSyncFailure else null,
         ),
       )
       }
