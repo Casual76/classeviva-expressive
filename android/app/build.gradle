@@ -140,7 +140,6 @@ dependencies {
   implementation libs.play.services.wearable
 
   implementation platform(libs.compose.bom)
-  implementation libs.androidx.appcompat
   implementation libs.google.material
   implementation libs.bundles.compose
   implementation libs.androidx.navigation.runtime.ktx
@@ -149,7 +148,6 @@ dependencies {
   implementation libs.androidx.hilt.work
   implementation libs.work.runtime
   implementation libs.webkit
-  implementation libs.coil.compose
   implementation libs.profileinstaller
 
   ksp libs.hilt.compiler

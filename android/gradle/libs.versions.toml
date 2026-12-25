@@ -5,7 +5,6 @@ composeBom = "2026.03.00"
 composeMaterial3Alpha = "1.5.0-alpha16"
 ksp = "2.2.20-2.0.4"
 coreKtx = "1.18.0"
-appcompat = "1.7.0"
 lifecycle = "2.10.0"
 activityCompose = "1.13.0"
 navigation = "2.9.8"
@@ -23,7 +22,6 @@ coroutines = "1.8.1"
 serialization = "1.6.3"
 jsoup = "1.18.1"
 webkit = "1.14.0"
-coil = "2.7.0"
 junit = "4.13.2"
 androidxTestExt = "1.2.1"
 androidxTestRunner = "1.7.0"
@@ -50,7 +48,6 @@ bouncycastle = "1.85.2"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
-androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
@@ -95,7 +92,6 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
-coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
 junit4 = { module = "junit:junit", version.ref = "junit" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExt" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
