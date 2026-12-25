@@ -57,6 +57,7 @@ import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
 import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
 import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AttachmentCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.AttachmentCacheEntity
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryDao
@@ -153,6 +154,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.model.readableGradeLabel
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyCount
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
 import dev.antigravity.classevivaexpressive.core.data.sync.AccountWork
@@ -814,7 +816,7 @@ class SchoolDataRepository @Inject constructor(
         openRequestCommunications = openRequestCommunications,
         highlightedNotes = school.notes.filter { !it.read }.take(3),
         recentAbsences = academic.absences.sortedByDescending { it.date }.take(3),
-        pendingAbsenceJustificationsCount = academic.absences.count { !it.justified && it.canJustify },
+        pendingAbsenceJustificationsCount = academic.absences.toJustifyCount(),
         schoolDocuments = school.documents.take(2),
         syncStatus = syncStatus,
       )
@@ -1270,7 +1272,7 @@ class SchoolDataRepository @Inject constructor(
       school.copy(
         homeworks = work.homeworks, agenda = work.agenda, lastCompletedId = work.lastCompletedId,
         communications = communications.map { it.toCommunication(json) }, notes = notes,
-        toJustify = absences.count { !it.justified && it.canJustify },
+        toJustify = absences.map { it.toAbsenceRecord() }.toJustifyCount(),
       )
     }.flowOn(Dispatchers.Default)
   }
@@ -1725,20 +1727,7 @@ class SchoolDataRepository @Inject constructor(
     }.flatMapLatest { (session, schoolYear) ->
       val studentId = session?.studentId ?: return@flatMapLatest flowOf(emptyList<AbsenceRecord>())
       absenceDao.observeByYear(studentId, schoolYear.id).map { entities ->
-        entities.map { entity ->
-          AbsenceRecord(
-            id = entity.id,
-            date = entity.date,
-            type = AbsenceType.valueOf(entity.type),
-            hours = entity.hours,
-            justified = entity.justified,
-            canJustify = entity.canJustify,
-            justificationDate = entity.justificationDate,
-            justificationReason = entity.justificationReason,
-            justifyUrl = entity.justifyUrl,
-            detailUrl = entity.detailUrl,
-          )
-        }
+        entities.map { it.toAbsenceRecord() }
       }.flowOn(Dispatchers.Default)
     }
   }
@@ -2226,6 +2215,19 @@ internal fun CommunicationEntity.toCommunication(json: Json): Communication = Co
   capabilityState = json.decodeFromString(capabilityState),
   joinReply = joinReply.toNoticeboardReply(),
   signReply = signReply.toNoticeboardReply(),
+)
+
+private fun AbsenceEntity.toAbsenceRecord(): AbsenceRecord = AbsenceRecord(
+  id = id,
+  date = date,
+  type = AbsenceType.valueOf(type),
+  hours = hours,
+  justified = justified,
+  canJustify = canJustify,
+  justificationDate = justificationDate,
+  justificationReason = justificationReason,
+  justifyUrl = justifyUrl,
+  detailUrl = detailUrl,
 )
 
 internal fun GradeEntity.toGrade(history: List<GradeVersion> = emptyList()): Grade = Grade(

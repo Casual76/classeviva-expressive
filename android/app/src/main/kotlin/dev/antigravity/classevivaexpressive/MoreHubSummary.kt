@@ -23,6 +23,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyCount
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -197,7 +198,7 @@ internal fun buildMoreHubSummary(inputs: MoreHubInputs): MoreHubSummary {
     .sortedBy { (_, due) -> due }
   val nextHomework = openHomeworks.firstOrNull()?.first
   return MoreHubSummary(
-    pendingAbsencesCount = inputs.absences.count { !it.justified },
+    pendingAbsencesCount = inputs.absences.toJustifyCount(),
     totalAbsencesCount = inputs.absences.size,
     openHomeworksCount = openHomeworks.size,
     nextHomeworkSubject = nextHomework?.let { readableSubject(it.subject) ?: SubjectKeys.familyIn(it.description)?.let(SubjectKeys::familyLabel) },

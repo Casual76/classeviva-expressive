@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.core.assistant.tools
 
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyCount
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.bool
@@ -91,7 +92,7 @@ class AssenzeRiepilogoTool : AiTool<AssistantToolContext> {
       AbsenceType.entries.forEach { type ->
         val own = records.filter { it.type == type }
         if (own.isNotEmpty()) {
-          val pending = own.count { !it.justified }
+          val pending = own.toJustifyCount()
           line("${type.label()}: ${own.size}" + (if (pending > 0) ", $pending da giustificare" else ", tutte giustificate"))
         }
       }
@@ -102,7 +103,7 @@ class AssenzeRiepilogoTool : AiTool<AssistantToolContext> {
         val partial = if (hours.size < absences.size) " (solo ${hours.size} su ${absences.size}: delle altre il registro non dice le ore)" else ""
         line("ore di assenza$partial", hours.sum())
       }
-      line("da giustificare in tutto", records.count { !it.justified })
+      line("da giustificare in tutto", records.toJustifyCount())
       records.maxByOrNull { it.date }?.let { line("ultima", it.toolLine()) }
       val byMonth = records.groupingBy { it.date.take(7) }.eachCount().toSortedMap()
       if (byMonth.size > 1) line("per mese", byMonth.entries.joinToString(", ") { "${it.key}: ${it.value}" })

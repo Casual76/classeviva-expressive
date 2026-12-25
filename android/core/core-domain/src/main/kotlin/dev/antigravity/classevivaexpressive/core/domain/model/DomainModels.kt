@@ -618,6 +618,12 @@ data class AbsenceRecord(
   val detailUrl: String? = null,
 )
 
+/** Quante sono da giustificare, dall'app o sul sito: un conto solo per Home, «Altro», widget, orologio e assistente. */
+fun List<AbsenceRecord>.toJustifyCount(): Int = count { !it.justified }
+
+/** [toJustifyCount] a parole. Ci sono anche ritardi e uscite: non sono tutte assenze. */
+fun toJustifyLabel(count: Int): String = if (count == 1) "1 giustificazione da fare" else "$count giustificazioni da fare"
+
 @Serializable
 data class AbsenceJustificationRequest(
   val absenceId: String,

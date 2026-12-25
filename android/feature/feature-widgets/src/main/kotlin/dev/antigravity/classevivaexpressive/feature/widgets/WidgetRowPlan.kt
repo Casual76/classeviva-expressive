@@ -113,7 +113,7 @@ internal fun fitSignals(signals: List<WidgetSignalItem>, slots: Int): List<Widge
   return signals.take(slots - 1).map { it.toRow() } + summaryRow(signals.drop(slots - 1), prefix = "Altro: ")
 }
 
-/** «2 voti nuovi · 1 circolare · 1 assenza»: quanti segnali ci sono, per tipo, in ordine di priorita'. */
+/** «2 voti nuovi · 1 circolare · 1 giustificazione»: quanti segnali ci sono, per tipo, in ordine di priorita'. */
 internal fun signalSummary(signals: List<WidgetSignalItem>): String {
   val grades = signals.count { it.kind == WidgetSignalKind.GRADE }
   val communications = signals.count { it.kind == WidgetSignalKind.COMMUNICATION }
@@ -121,7 +121,7 @@ internal fun signalSummary(signals: List<WidgetSignalItem>): String {
   return buildList {
     if (grades > 0) add(if (grades == 1) "1 voto nuovo" else "$grades voti nuovi")
     if (communications > 0) add(if (communications == 1) "1 circolare" else "$communications circolari")
-    if (absences > 0) add(if (absences == 1) "1 assenza" else "$absences assenze")
+    if (absences > 0) add(if (absences == 1) "1 giustificazione" else "$absences giustificazioni")
   }.joinToString(" · ")
 }
 
@@ -149,7 +149,8 @@ private fun noveltyBadge(signals: List<WidgetSignalItem>): String? {
   return when (kinds.single()) {
     WidgetSignalKind.GRADE -> if (count == 1) "1 voto" else "$count voti"
     WidgetSignalKind.COMMUNICATION -> if (count == 1) "1 circolare" else "$count circolari"
-    WidgetSignalKind.ABSENCE -> if (count == 1) "1 assenza" else "$count assenze"
+    // «3 giustificazioni» coprirebbe la lezione, e «3 da fare» sembrerebbero compiti.
+    WidgetSignalKind.ABSENCE -> "$count novità"
   }
 }
 

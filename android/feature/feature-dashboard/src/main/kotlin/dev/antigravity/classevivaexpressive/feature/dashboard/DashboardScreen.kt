@@ -78,6 +78,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
 import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
 import dev.antigravity.classevivaexpressive.core.domain.model.signPending
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -403,7 +404,7 @@ internal fun buildDashboardTodos(
     add(
       DashboardTodo(
         DashboardTodoKind.Justification,
-        if (justifications == 1) "1 giustificazione da inviare" else "$justifications giustificazioni da inviare",
+        toJustifyLabel(justifications),
         DashboardTarget.Absences,
       ),
     )
