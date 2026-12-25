@@ -840,6 +840,28 @@ class SchoolDataRepository @Inject constructor(
     }
   }
 
+  override suspend fun refreshWithStatus(feature: RegistroFeature?): SyncStatus {
+    val sections = when (feature) {
+      null -> DashboardRefreshSections + GradesRefreshSections + AbsencesSection
+      RegistroFeature.GRADES -> GradesRefreshSections
+      RegistroFeature.AGENDA -> AgendaRefreshSections
+      RegistroFeature.HOMEWORKS -> setOf(HomeworkSection)
+      RegistroFeature.LESSONS -> LessonsRefreshSections
+      RegistroFeature.NOTICEBOARD -> CommunicationsRefreshSections
+      RegistroFeature.ABSENCES -> setOf(AbsencesSection)
+      RegistroFeature.MATERIALS -> MaterialsRefreshSections
+      RegistroFeature.DOCUMENTS -> DocumentsRefreshSections
+      else -> error("Sezione non disponibile.")
+    }
+    val work = sessionStore.captureAccountWork()
+    return withAccountWork(work) {
+      val status = syncCoordinator.refreshSections(force = true, sections = sections, refreshProfile = feature == null)
+      if (feature == null) sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
+      if (HomeworkSection in sections) runCatching { reminderRefresher.refreshFromCache() }
+      status
+    }
+  }
+
   override suspend fun refreshDashboard(force: Boolean): Result<DashboardSnapshot> =
     refreshDashboardSections(force, DashboardRefreshSections)
 

@@ -1168,6 +1168,10 @@ interface DashboardRepository {
    */
   fun observeSyncStatus(): Flow<SyncStatus> = observeDashboard().map { it.syncStatus }.distinctUntilChanged()
 
+  /** Esito di questa richiesta. Con null aggiorna in un giro le sezioni della Home, Voti e Assenze. */
+  suspend fun refreshWithStatus(feature: RegistroFeature?): SyncStatus =
+    SyncStatus(state = SyncState.ERROR, message = "Aggiornamento non disponibile.")
+
   suspend fun refreshDashboard(force: Boolean = false): Result<DashboardSnapshot>
 
   /** [refreshDashboard] con in piu' quello che mostra solo la scheda «Altro»: assenze, materiali e documenti. */

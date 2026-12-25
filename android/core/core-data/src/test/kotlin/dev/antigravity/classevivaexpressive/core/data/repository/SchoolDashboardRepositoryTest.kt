@@ -103,6 +103,15 @@ class SchoolDashboardRepositoryTest {
     reminderRefresher = reminderRefresher,
   )
 
+  @Test fun oneRefreshReturnsItsOwnLimitEvenIfTheGlobalStatusIsIdle() = runTest {
+    val limited = SyncStatus(state = SyncState.PARTIAL, tooManyRequests = true)
+    val sections = setOf(GradesSection, PeriodsSection, SubjectsSection, AgendaSection, HomeworkSection,
+      LessonsSection, CommunicationsSection, NotesSection, AbsencesSection)
+    coEvery { sync.refreshSections(true, sections, true) } returns limited
+    assertEquals(limited, repository().refreshWithStatus(null))
+    coVerify(exactly = 1) { sync.refreshSections(any(), any(), any()) }
+  }
+
   @Test
   fun readNoticesAppearInTasksOnlyForUnansweredRequests() = runTest {
     val notice = CommunicationEntity(

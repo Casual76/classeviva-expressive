@@ -46,9 +46,13 @@ class AssistantActionExecutorTest {
 
   /** I repository riescono anche senza rete, coi dati salvati: senza guardare lo stato l'assistente diceva «dati aggiornati». */
   @Test fun aRefreshThatReadNothingIsNotReportedAsDone() = runTest {
-    val status = MutableStateFlow(SyncStatus())
+    val status = MutableStateFlow(SyncStatus(lastSuccessfulSyncEpochMillis = 123L))
     val grades = mockk<GradesRepository> { coEvery { refreshGrades(any()) } returns Result.success(emptyList()) }
-    val dashboard = mockk<DashboardRepository> { every { observeSyncStatus() } returns status }
+    val dashboard = mockk<DashboardRepository> {
+      every { observeSyncStatus() } returns MutableStateFlow(SyncStatus())
+      coEvery { refreshWithStatus(any()) } answers { status.value }
+      coEvery { refreshWithStatus(null) } answers { status.value }
+    }
     val executor = AssistantActionExecutor(
       settings = mockk(), communications = mockk(), agenda = mockk(), grades = grades,
       homework = mockk(), lessons = mockk(), absences = mockk(), materials = mockk(),
@@ -60,6 +64,12 @@ class AssistantActionExecutorTest {
     status.value = SyncStatus(state = SyncState.PARTIAL, message = "Nessuna connessione a Internet: voti.", failedSections = listOf("grades"))
     assertEquals(ActionResult(ActionOutcome.FAILED, "non aggiornati: voti (Nessuna connessione a Internet: voti)"), refresh())
     status.value = SyncStatus(message = "Il registro non pubblica voti per l'anno scolastico selezionato.")
-    assertEquals("dati aggiornati (voti). Il registro non pubblica voti per l'anno scolastico selezionato", refresh().message)
+    assertEquals("Il registro non pubblica voti per l'anno scolastico selezionato", refresh().message)
+    status.value = SyncStatus(state = SyncState.SYNCING)
+    assertEquals(ActionOutcome.FAILED, refresh().outcome)
+    status.value = SyncStatus(state = SyncState.PARTIAL, tooManyRequests = true)
+    assertEquals(ActionOutcome.FAILED, executor.perform(AssistantAction.Refresh(RefreshSection.TUTTO)).outcome)
+    coVerify(exactly = 1) { dashboard.refreshWithStatus(null) }
+    coVerify(exactly = 0) { grades.refreshGrades(any()) }
   }
 }

@@ -18,6 +18,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
 import javax.inject.Inject
@@ -25,7 +26,6 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 
 /**
  * Esecutore delle azioni chieste dai tool federati (`RegistroToolHostProvider`).
@@ -165,42 +165,25 @@ class AssistantActionExecutor @Inject constructor(
   private fun done(action: AssistantAction) = ActionResult(ActionOutcome.DONE, "fatto: ${action.title}")
 
   private suspend fun refresh(section: RefreshSection): ActionResult {
-    val failures = mutableListOf<String>()
-    val notes = linkedSetOf<String>()
-    suspend fun run(name: String, block: suspend () -> Result<*>) {
-      block().exceptionOrNull()?.let { error ->
-        failures += "$name (${error.message ?: "errore"})"
-        return
-      }
-      // Riesce anche senza rete, coi dati salvati: se il registro ha risposto lo dice solo lo stato.
-      val status = dashboard.observeSyncStatus().first()
-      val message = status.message?.trim()?.trimEnd('.')
-      when (status.state) {
-        SyncState.SYNCING -> Unit
-        SyncState.IDLE -> if (message != null) notes += message
-        else -> failures += "$name (${message ?: "errore"})"
-      }
+    val feature = when (section) {
+      RefreshSection.TUTTO -> null
+      RefreshSection.VOTI -> RegistroFeature.GRADES
+      RefreshSection.AGENDA -> RegistroFeature.AGENDA
+      RefreshSection.COMPITI -> RegistroFeature.HOMEWORKS
+      RefreshSection.ORARIO -> RegistroFeature.LESSONS
+      RefreshSection.BACHECA -> RegistroFeature.NOTICEBOARD
+      RefreshSection.ASSENZE -> RegistroFeature.ABSENCES
+      RefreshSection.DIDATTICA -> RegistroFeature.MATERIALS
+      RefreshSection.DOCUMENTI -> RegistroFeature.DOCUMENTS
     }
-    when (section) {
-      RefreshSection.TUTTO -> {
-        run("dashboard") { dashboard.refreshDashboard(force = true) }
-        run("voti") { grades.refreshGrades(force = true) }
-        run("agenda") { agenda.refreshAgenda(force = true) }
-        run("compiti") { homework.refreshHomeworks(force = true) }
-        run("orario") { lessons.refreshLessons(force = true) }
-        run("bacheca") { communications.refreshCommunications(force = true) }
-        run("assenze") { absences.refreshAbsences(force = true) }
-      }
-      RefreshSection.VOTI -> run("voti") { grades.refreshGrades(force = true) }
-      RefreshSection.AGENDA -> run("agenda") { agenda.refreshAgenda(force = true) }
-      RefreshSection.COMPITI -> run("compiti") { homework.refreshHomeworks(force = true) }
-      RefreshSection.ORARIO -> run("orario") { lessons.refreshLessons(force = true) }
-      RefreshSection.BACHECA -> run("bacheca") { communications.refreshCommunications(force = true) }
-      RefreshSection.ASSENZE -> run("assenze") { absences.refreshAbsences(force = true) }
-      RefreshSection.DIDATTICA -> run("didattica") { materials.refreshMaterials(force = true) }
-      RefreshSection.DOCUMENTI -> run("documenti") { documents.refreshDocuments(force = true) }
+    // Un comando, un giro. Lo stato globale può già appartenere a un altro aggiornamento.
+    val status = dashboard.refreshWithStatus(feature)
+    val message = status.message?.trim()?.trimEnd('.')?.takeIf { it.isNotBlank() }
+    if (status.state != SyncState.IDLE || status.tooManyRequests) {
+      return ActionResult(ActionOutcome.FAILED, "non aggiornati: ${section.id} (${message ?: "esito non disponibile"})")
     }
-    return if (failures.isEmpty()) ActionResult(ActionOutcome.DONE, (listOf("dati aggiornati (${section.id})") + notes).joinToString(". "))
-    else ActionResult(ActionOutcome.FAILED, "non aggiornati: ${failures.joinToString(", ")}")
+    if (message != null) return ActionResult(ActionOutcome.DONE, message)
+    if (status.lastSuccessfulSyncEpochMillis == null) return ActionResult(ActionOutcome.FAILED, "Aggiornamento non verificato.")
+    return ActionResult(ActionOutcome.DONE, "dati aggiornati (${section.id})")
   }
 }
