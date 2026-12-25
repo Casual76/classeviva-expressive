@@ -4,7 +4,7 @@
     "name": "Classeviva Expressive",
     "description": "Client Android nativo per Classeviva con interfaccia disegnata su misura, dashboard scolastica e widget home-screen.",
     "packageName": "dev.antigravity.classevivaexpressive",
-    "iconUrl": "",
+    "iconUrl": "https://raw.githubusercontent.com/Casual76/classeviva-expressive/main/android/store/icon.png?v=b7445c55",
     "category": "Education",
     "developer": "Casual76",
     "screenshots": [],
