@@ -1,0 +1,22 @@
+// Solo per i controlli su GitHub. Maven Central a volte respinge per minuti una delle loro macchine: si chiede prima alla
+// copia ufficiale che ne tiene Google, e a Maven Central solo quello che li' manca.
+def copia = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+beforeSettings { settings ->
+  [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repositories ->
+    repositories.maven {
+      name = 'CopiaDiMavenCentral'
+      url = copia
+      // Queste stanno solo nell'archivio di Google per Android.
+      content { excludeGroupByRegex('androidx\\..*|com\\.android(\\..*)?') }
+    }
+  }
+}
+
+// Robolectric scarica da se', fuori da Gradle, gli Android finti delle prove.
+allprojects { project ->
+  project.tasks.withType(Test).configureEach {
+    systemProperty 'robolectric.dependency.repo.id', 'copia-di-maven-central'
+    systemProperty 'robolectric.dependency.repo.url', copia
+  }
+}
