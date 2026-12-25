@@ -107,6 +107,15 @@ class MarkChosenNoticesReadTest {
     }
   }
 
+  @Test fun anEmptyHttp200DoesNotConfirmTheRead() = runBlocking {
+    seed(1)
+    NoticeboardServer(session, acceptedReads = 0, refusal = 200).use { server ->
+      assertTrue(repository(server).markCommunicationRead("c1").isFailure)
+      assertEquals(1, server.reads.get())
+      assertEquals(ids(1..1), unread())
+    }
+  }
+
   @Test fun partiallyReadBoardUpdatesWidgetsToo() = runBlocking {
     seed(4)
     NoticeboardServer(session, acceptedReads = 1).use { server ->

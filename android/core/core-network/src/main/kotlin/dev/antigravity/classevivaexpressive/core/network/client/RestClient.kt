@@ -359,6 +359,10 @@ class ClassevivaRestClient @Inject constructor(
         }
       }
     } catch (e: ClassevivaNetworkException) {
+      // Gson legge un 200 senza corpo come fine del flusso prima di costruire il JsonObject.
+      if (generateSequence<Throwable>(e) { it.cause }.take(8).any { it is java.io.EOFException }) {
+        throw ClassevivaUnrecognizedPayloadException(cause = e)
+      }
       // Solo gli errori espliciti "gia' letta" sono idempotenti; un payload invalido deve restare
       // visibile per non sporcare lo stato locale. Cercare le sottostringhe "gia" e "read" faceva
       // il contrario di quel che dice questa riga: "gia" sta dentro "spaggiari" e "read" dentro
