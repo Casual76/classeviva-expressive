@@ -20,6 +20,10 @@ class ApiSessionManager @Inject constructor(
   @param:Named("authService") private val authService: ClassevivaAuthService,
 ) {
   private val refreshLock = Any()
+  // Sotto refreshLock. Non ripetere il rinnovo per ogni 401 dello stesso giro dietro un filtro.
+  private var filteredLease: AccountSessionLease? = null
+  private var filteredAt = 0L
+  internal var renewalClock: () -> Long = System::nanoTime
 
   fun currentSession(): UserSession? = sessionStore.readCurrentSession()
 
@@ -89,12 +93,22 @@ class ApiSessionManager @Inject constructor(
     val current = captured.session ?: return null
     val cie = captured.cie ?: return markReauthenticationRequired(captured, lease)
     val refresh = cie.refreshToken?.takeIf(String::isNotBlank) ?: return markReauthenticationRequired(captured, lease)
+    if (filteredLease == lease && renewalClock() - filteredAt in 0L until java.util.concurrent.TimeUnit.MINUTES.toNanos(1)) {
+      return null
+    }
+    filteredLease = null
     val response = runCatching { authService.spidRefresh(CieProtocol.refreshBody(cie.pa, refresh)).execute() }
       .getOrNull() ?: return null
     if (!response.isSuccessful) {
       val payload = runCatching { response.errorBody()?.string().orEmpty() }.getOrDefault("")
-      // Come per la password: una pagina web (un filtro di rete, la manutenzione) non e' il registro che risponde.
-      val rejected = response.code() == 401 || (response.code() == 403 && !payload.trimStart().startsWith("<")) ||
+      val start = payload.trimStart()
+      if (response.code() == 403 && (start.startsWith("<html", ignoreCase = true) ||
+          start.startsWith("<!doctype html", ignoreCase = true))) {
+        filteredLease = lease
+        filteredAt = renewalClock()
+        return null
+      }
+      val rejected = response.code() == 401 || response.code() == 403 ||
         (response.code() == 422 && CieProtocol.errorCode(payload) in setOf("RFTokenNotValid", "InvalidPAToken"))
       if (rejected) markReauthenticationRequired(captured, lease)
       return null

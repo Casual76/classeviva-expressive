@@ -199,11 +199,21 @@ class CieAuthenticationNetworkTest {
   /** Dietro il filtro di rete della scuola ogni indirizzo risponde 403 con una pagina: non si manda nessuno a rifare la CIE. */
   @Test fun aWebPageInsteadOfTheRegisterDoesNotAskForANewCieLogin() = runBlocking {
     val pages = listOf(403 to "<html><body>Accesso al sito bloccato</body></html>", 403 to "\n <!doctype html><html></html>")
+    var now = 0L
+    manager.renewalClock = { now }
     for ((code, page) in pages) {
       repeat(2) { server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "text/html").setBody(page)) }
       assertEquals("1234567", manager.restoreValidSession()?.studentId)
       assertEquals(page, RestAuthenticationState.READY, storage.readAuthSnapshot()?.authenticationState?.rest)
       assertEquals("refresh-1", storage.readAuthSnapshot()?.cie?.refreshToken)
+      val before = server.requestCount
+      server.enqueue(MockResponse().setResponseCode(403).setBody(page))
+      assertNull(manager.refreshTokenBlocking("stale-token"))
+      assertEquals(before, server.requestCount)
+      now += TimeUnit.MINUTES.toNanos(1)
+      assertNull(manager.refreshTokenBlocking("stale-token"))
+      assertEquals(before + 1, server.requestCount)
+      now += TimeUnit.MINUTES.toNanos(1)
     }
     // Fuori dal filtro si riprende da soli, e un no vero resta un no.
     server.enqueue(ok(loginResponse()))
@@ -214,6 +224,13 @@ class CieAuthenticationNetworkTest {
       assertNull(manager.refreshTokenBlocking("stale-token"))
       assertEquals("$code", RestAuthenticationState.REAUTHENTICATION_REQUIRED, storage.readAuthSnapshot()?.authenticationState?.rest)
     }
+  }
+
+  @Test fun xmlIsNotAFilterPageAndDoesNotTriggerAnotherRenewal() {
+    repeat(2) { server.enqueue(MockResponse().setResponseCode(403).setBody("<error>InvalidPAToken</error>")) }
+    repeat(2) { assertNull(manager.refreshTokenBlocking("stale-token")) }
+    assertEquals(1, server.requestCount)
+    assertEquals(RestAuthenticationState.REAUTHENTICATION_REQUIRED, storage.readAuthSnapshot()?.authenticationState?.rest)
   }
 
   @Test fun authRedirectCannotForwardSecretPostBody() = runBlocking {
