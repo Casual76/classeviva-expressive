@@ -828,6 +828,20 @@ class NetworkParsersTest {
     assertEquals(2.0, grade.weight)
   }
 
+  /** La forma vera di un voto: niente codice del periodo, solo posizione e nome. */
+  @Test
+  fun normalizeGrade_readsThePeriodPosition() {
+    val grade = normalizeGrade(
+      Json.parseToJsonElement(
+        """{ "evtId": 651664, "evtDate": "2026-10-24", "decimalValue": 7.0, "displayValue": "7", "periodPos": 3, "periodDesc": "2° PERIODO", "periodLabel": "2° PERIODO", "componentPos": 3, "componentDesc": "Pratico" }""",
+      ),
+    )
+
+    assertEquals(3, grade.periodPosition)
+    assertEquals("2° PERIODO", grade.period)
+    assertNull(grade.periodCode)
+  }
+
   @Test
   fun normalizeGrade_hasPeriodCodeNullWhenMissing() {
     val grade = normalizeGrade(

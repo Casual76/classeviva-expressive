@@ -380,11 +380,8 @@ fun GradesRoute(
   var gradeOrigin by remember { mutableStateOf<Rect?>(null) }
   var subjectOrigin by remember { mutableStateOf<Rect?>(null) }
 
-  val effectivePeriodCode = remember(state.periods, state.selectedPeriodCode, state.grades) {
-    if (state.selectedPeriodCode != null) state.selectedPeriodCode else {
-      val latestGrade = state.grades.maxByOrNull { it.date }
-      latestGrade?.periodCode ?: selectCurrentPeriodCode(state.periods, null)
-    }
+  val effectivePeriodCode = remember(state.periods, state.selectedPeriodCode) {
+    state.selectedPeriodCode ?: selectCurrentPeriodCode(state.periods, null)
   }
 
   val filteredGrades = remember(state.grades, state.periods, effectivePeriodCode) {

@@ -265,6 +265,7 @@ internal fun normalizeGrade(data: JsonElement): Grade {
     notes = sanitizeRegisterText(obj.string("notesForFamily", "note", "notes")),
     period = sanitizeRegisterText(obj.string("periodDesc", "periodLabel", "period")),
     periodCode = obj.string("periodCode", "periodCd", "periodId"),
+    periodPosition = obj.int("periodPos"),
     teacher = sanitizeRegisterText(obj.string("teacherName", "teacher")),
     color = obj.string("color"),
   )
