@@ -26,6 +26,7 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.SyncSnapshot
 import dev.antigravity.classevivaexpressive.core.data.notifications.decodeNotificationCheckpoint
 import dev.antigravity.classevivaexpressive.core.data.notifications.encodeNotificationCheckpoint
 import dev.antigravity.classevivaexpressive.core.data.notifications.notificationCheckpointCacheKey
+import dev.antigravity.classevivaexpressive.core.data.notifications.reconcileAccessExpiredNotice
 import dev.antigravity.classevivaexpressive.core.data.notifications.withSchoolNotificationDeliveryLock
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkDedicatedSection
 import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey
@@ -41,6 +42,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 private const val ConsecutiveFailuresKey = "consecutive_failures"
 private const val MaintenanceIntervalMillis: Long = 24L * 60L * 60L * 1000L
@@ -61,7 +64,31 @@ class SchoolSyncWorker @AssistedInject constructor(
   private val externalDashboardInvalidators: Set<@JvmSuppressWildcards ExternalDashboardInvalidator>,
 ) : CoroutineWorker(appContext, workerParams) {
 
-  override suspend fun doWork(): Result {
+  /**
+   * La scadenza dell'accesso puo' arrivare a meta' giro, e con l'app aperta MainViewModel annulla proprio questo lavoro:
+   * l'avviso si guarda alla fine comunque sia andata, perche' un altro giro non ci sara'.
+   */
+  override suspend fun doWork(): Result = try {
+    synchronize()
+  } finally {
+    withContext(NonCancellable) { runCatching { reconcileAccessNotice() } }
+  }
+
+  private suspend fun reconcileAccessNotice() {
+    val captured = sessionStore.captureAuthSnapshot()
+    val rest = captured.snapshot?.authenticationState?.rest ?: return
+    val settings = settingsStore.settings.first()
+    // Un accesso o un'uscita nel frattempo cambiano il lease: l'avviso e' gia' stato tolto e non deve tornare.
+    sessionStore.accountGuard.withCurrentAccount(captured.lease, requireReady = false) {
+      reconcileAccessExpiredNotice(
+        applicationContext,
+        rest,
+        allowed = settings.periodicSyncEnabled && settings.notificationPreferences.enabled,
+      )
+    }
+  }
+
+  private suspend fun synchronize(): Result {
     if (sessionStore.captureAuthSnapshot().storageUnavailable && !sessionStore.retryLoad()) {
       return Result.retry()
     }
