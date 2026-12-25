@@ -14,8 +14,9 @@ import org.junit.Test
 /**
  * Meglio una lezione in piu' che una in meno: un'ora prevista sparisce solo se una riga del registro la copre.
  *
- * Qui si costruiscono migliaia di giornate (campanelle, correzioni a mano, ore gia' firmate) sapendo, per ogni ora, dove il
- * registro la scrive davvero. Quella che nessuno ha ancora firmato deve vedersi, all'ora e con la materia corrette.
+ * Qui si costruiscono migliaia di giornate (campanelle, correzioni a mano, ore gia' firmate, anche piu' d'una per riga)
+ * sapendo, per ogni ora, dove il registro la scrive davvero. Quella che nessuno ha ancora firmato deve vedersi, all'ora e
+ * con la materia corrette.
  */
 class NoPlannedHourVanishesTest {
   private val useCase = PredictiveTimetableUseCase()
@@ -158,6 +159,7 @@ class NoPlannedHourVanishesTest {
     "la sua materia, scritta un po' diversa" to { hour, _ -> listOf(row(hour.position, " ${hour.slot.subject.uppercase()} ")) },
     "supplenza" to { hour, _ -> listOf(row(hour.position, "Supplenza")) },
     "il docente di un'altra ora" to { hour, all -> listOf(row(hour.position, all[(all.indexOf(hour) + 1) % all.size].slot.subject)) },
+    "un docente anche per l'ora dopo" to { hour, all -> listOf(row(hour.position, all[all.indexOf(hour) / 2 * 2].slot.subject)) },
     "compresenza" to { hour, _ -> listOf(row(hour.position, hour.slot.subject), row(hour.position, "Sostegno")) },
   )
 
@@ -166,7 +168,7 @@ class NoPlannedHourVanishesTest {
     val shown = day.shownWith(rows)
     val missing = pending.filterNot { hour ->
       // Ancora da fare; oppure a quell'ora il registro scrive gia' proprio quella materia.
-      shown.any { it.isPredicted && it.shows(hour.slot) } || rows.any { it.time == hour.slot.time && it.subject.isSameSubject(hour.slot) } ||
+      shown.any { it.isPredicted && it.shows(hour.slot) } || rows.any { hour.slot.time in it.hours() && it.subject.isSameSubject(hour.slot) } ||
         day.canTakeForSigned(hour, rows)
     }
     when {
@@ -190,15 +192,16 @@ class NoPlannedHourVanishesTest {
 
   /** Per chi non ha corretto niente non cambia niente: la riga nasconde l'ora che comincia con lei. */
   @Test
-  fun withoutCorrectionsTheDayIsTheOneOfBefore() = onEveryDay(listOf("nessuna")) { day, pending, rows ->
+  fun withoutCorrectionsTheDayIsTheOneOfBefore() = onEveryDay(listOf("nessuna"), longestRow = 1) { day, pending, rows ->
     val before = (rows.map { "${it.time} ${it.subject}" } + pending.map { "${it.slot.time} ${it.slot.subject}" }).sortedBy { it.take(5) }
     day.shownWith(rows).label().takeIf { it != before }?.let { "si vede $it invece di $before" }
   }
 
-  /** Prova ogni giornata, con ogni gruppo di ore gia' firmate; [problem] dice che cosa non va, o null. */
+  /** Prova ogni giornata, con ogni gruppo di ore gia' firmate, a una, due o tre per riga; [problem] dice che cosa non va, o null. */
   private fun onEveryDay(
     corrections: Collection<String> = this.corrections.keys,
     signatures: Collection<String> = this.signatures.keys,
+    longestRow: Int = 3,
     problem: (day: Day, pending: List<Hour>, rows: List<Lesson>) -> String?,
   ) {
     for (subjects in days) for (correction in corrections) for (bell in if ("ore vere" in correction) listOf(45, 50, 55, 60) else listOf(60)) {
@@ -206,11 +209,24 @@ class NoPlannedHourVanishesTest {
       // Anche con una riga in piu', dove non era prevista nessuna lezione: di nessuno, o di un docente che ha un'altra ora.
       for (signature in signatures) for (signed in 0 until (1 shl day.hours.size)) for (extra in listOf(null, "Recupero", day.hours[1].slot.subject)) {
         val (done, pending) = day.hours.partition { signed shr day.hours.indexOf(it) and 1 == 1 }
-        val rows = done.flatMap { this.signatures.getValue(signature)(it, day.hours) } +
+        val single = done.flatMap { this.signatures.getValue(signature)(it, day.hours) } +
           listOfNotNull(extra?.let { row(day.freePosition, it) })
-        problem(day, pending, rows)?.let {
-          throw AssertionError("$subjects, campanelle da $bell, corretto «$correction», firmate ${rows.map { row -> "${row.time} ${row.subject}" }}: $it")
+        for (rows in (1..longestRow).map { single.signedTogether(it) }.distinct()) problem(day, pending, rows)?.let {
+          val label = rows.map { row -> "${row.time} ${row.subject} ${row.durationMinutes}'" }
+          throw AssertionError("$subjects, campanelle da $bell, corretto «$correction», firmate $label: $it")
         }
+      }
+    }
+  }
+
+  /** Le ore di fila della stessa materia in una riga sola, fino a [hours] ore: il registro conta 60 minuti per ognuna. */
+  private fun List<Lesson>.signedTogether(hours: Int): List<Lesson> = groupBy { it.subject }.values.flatMap { sameSubject ->
+    sameSubject.sortedBy { it.time }.fold(emptyList()) { rows, next ->
+      val last = rows.lastOrNull()
+      if (last != null && last.durationMinutes < hours * 60 && minutes(last.time) + last.durationMinutes == minutes(next.time)) {
+        rows.dropLast(1) + last.copy(durationMinutes = last.durationMinutes + 60)
+      } else {
+        rows + next
       }
     }
   }
@@ -233,8 +249,11 @@ class NoPlannedHourVanishesTest {
     val learnedAt = hour.learnedAt ?: return false
     val stayed = isNear(learnedAt, hour.slot.time)
     val inOrder = hours.none { it.learnedAt != null && (it.learnedAt < learnedAt) != (it.slot.time < hour.slot.time) }
-    return rows.any { isNear(it.time, learnedAt) && (stayed || (inOrder && it.subject.isSameSubject(hour.slot))) }
+    return rows.any { (stayed && it.time == learnedAt) || (inOrder && learnedAt in it.hours() && it.subject.isSameSubject(hour.slot)) }
   }
+
+  /** Quando comincia ogni ora che la riga firma. */
+  private fun Lesson.hours(): List<String> = (0 until durationMinutes / 60).map { clock(minutes(time) + it * 60) }
 
   private companion object {
     val monday: LocalDate = LocalDate.of(2026, 10, 12)

@@ -320,6 +320,39 @@ class PredictiveTimetableUseCaseTest {
     assertEquals(listOf("08:00 Latino", "09:00 Arte*", "09:05 Arte"), shownOn(near, signed("09:00", "Arte")))
   }
 
+  /** Due ore firmate con una riga sola: la seconda non resta prevista, se e' proprio la sua. */
+  @Test
+  fun aTwoHourRowAlsoCoversTheNextHourOfTheSameSubject() {
+    fun twoHours(time: String, subject: String) = signed(time, subject).copy(durationMinutes = 120)
+    val twoOfLatin = correctedMonday("1:09:00" to slot("09:00", "Latino"))
+    assertEquals(listOf("08:00 LATINO*", "10:00 Greco"), shownOn(twoOfLatin, twoHours("08:00", "LATINO")))
+    assertEquals(listOf("08:00 Latino*", "09:00 Latino", "10:00 Greco"), shownOn(twoOfLatin, signed("08:00", "Latino")))
+    // La riga dice una materia e l'orario un'altra: non si sa chi abbia ragione, e la seconda ora resta.
+    assertEquals(listOf("08:00 Latino", "09:00 Latino*", "10:00 Greco"), shownOn(twoOfLatin, twoHours("09:00", "Latino")))
+    assertEquals(listOf("08:00 Supplenza*", "09:00 Latino", "10:00 Greco"), shownOn(twoOfLatin, twoHours("08:00", "Supplenza")))
+
+    // Con le campanelle vere da 45 minuti la riga finisce con la seconda ora, e Greco comincia prima delle sue due ore.
+    fun real(time: String, end: String, subject: String) = slot(time, subject).copy(endTime = end, durationMinutes = 45)
+    val short = correctedMonday(
+      "1:08:00" to real("08:10", "08:55", "Latino"), "1:09:00" to real("08:55", "09:40", "Latino"), "1:10:00" to real("09:40", "10:25", "Greco"),
+    )
+    assertEquals(listOf("08:10 Latino*", "09:40 Greco"), shownOn(short, twoHours("08:00", "Latino")))
+    assertEquals(LocalTime.of(9, 40), useCase.getScheduleForDate(monday, listOf(twoHours("08:00", "Latino")), short).first().endTime)
+
+    // Greco e' un'ora sola, prima alle 10 e ora alle 9: la riga dalle 9 alle 11 resta di due ore.
+    val earlier = correctedMonday("1:09:00" to slot("12:00", "Arte"), "1:10:00" to slot("09:00", "Greco"))
+    assertEquals(listOf("08:00 Latino", "09:00 Greco*", "12:00 Arte"), shownOn(earlier, twoHours("09:00", "Greco")))
+    assertEquals(LocalTime.of(11, 0), useCase.getScheduleForDate(monday, listOf(twoHours("09:00", "Greco")), earlier).first { !it.isPredicted }.endTime)
+
+    // La seconda ora spostata a fine mattina non e' piu' di fila: deve ancora venire.
+    val apart = correctedMonday("1:09:00" to slot("12:00", "Latino"))
+    assertEquals(listOf("08:00 Latino*", "10:00 Greco", "12:00 Latino"), shownOn(apart, twoHours("08:00", "Latino")))
+
+    // Una durata senza senso non fa il giro della mezzanotte fino alla prima ora.
+    val endless = signed("09:00", "Latino").copy(durationMinutes = 1_440)
+    assertEquals(listOf("08:00 Latino", "09:00 Latino*", "10:00 Greco"), shownOn(twoOfLatin, endless))
+  }
+
   // --- Helpers ----------------------------------------------------------
 
   private val monday = LocalDate.of(2026, 10, 12)

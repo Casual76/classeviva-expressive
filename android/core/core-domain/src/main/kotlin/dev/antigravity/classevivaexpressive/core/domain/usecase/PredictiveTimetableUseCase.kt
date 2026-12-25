@@ -107,9 +107,9 @@ class PredictiveTimetableUseCase {
       .filter { runCatching { LocalDate.parse(it.date) }.getOrNull() == date }
       .mapNotNull(::toActualSlot)
       .map { row ->
-        val hour = planned.signedBy(row) ?: return@map row
-        signed += hour
-        row.atCorrectedTimeOf(hour)
+        val hours = planned.signedBy(row)
+        signed += hours
+        row.atCorrectedTimeOf(hours)
       }
 
     return (actualToday + planned.filterNot { it in signed }.map { it.slot }).sortedBy { it.time }
@@ -138,14 +138,21 @@ class PredictiveTimetableUseCase {
     .map { (_, same) -> same.minBy { it.corrected } }
 
   /**
-   * L'ora prevista che [row] copre senza dubbi, o null. Una riga ne copre una sola: meglio una lezione in piu' che una in
+   * Le ore previste che [row] copre senza dubbi, al massimo una per ogni ora firmata: meglio una lezione in piu' che una in
    * meno. Con un'altra materia (una supplenza) solo se l'ora e' rimasta dov'era: spostata, la riga puo' essere di un'altra.
+   * Le ore dopo la prima (il registro conta 60 minuti per ognuna) solo se sono della stessa materia.
    */
-  private fun List<PlannedHour>.signedBy(row: TimetableSlot): PlannedHour? =
-    ofSubjectAt(subjectOf(row), row.time)
+  private fun List<PlannedHour>.signedBy(row: TimetableSlot): List<PlannedHour> {
+    val subject = subjectOf(row)
+    val first = ofSubjectAt(subject, row.time)
       ?: filter { it.learned && it.registerTime.isNear(row.time) }
         .takeIf { hours -> hours.all { it.slot.time.isNear(it.registerTime) } }
         ?.minByOrNull { it.registerTime.minutesFrom(row.time) }
+      ?: return emptyList()
+    // Una riga non passa la mezzanotte, qualunque durata dichiari.
+    val later = 1 until minOf(row.durationMinutes / DefaultDurationMinutes, 24 - row.time.hour)
+    return (listOf(first) + later.mapNotNull { ofSubjectAt(subject, row.time.plusMinutes(it * 60L)) }).distinct()
+  }
 
   /** L'educazione civica un docente la firma nella sua ora: vale come la sua materia, come quando si ricava l'orario. */
   private fun List<PlannedHour>.subjectOf(row: TimetableSlot): String {
@@ -176,10 +183,13 @@ class PredictiveTimetableUseCase {
   }
 
   /** Il registro dice solo la posizione dell'ora, e la prima vale sempre le 8: chi ha scritto l'ora vera continua a vederla. */
-  private fun TimetableSlot.atCorrectedTimeOf(hour: PlannedHour): TimetableSlot = when {
-    !hour.corrected -> this
-    durationMinutes > DefaultDurationMinutes -> copy(time = hour.slot.time, endTime = hour.slot.time.plusMinutes(durationMinutes.toLong()))
-    else -> copy(time = hour.slot.time, endTime = hour.slot.endTime, durationMinutes = hour.slot.durationMinutes)
+  private fun TimetableSlot.atCorrectedTimeOf(hours: List<PlannedHour>): TimetableSlot {
+    if (hours.none { it.corrected }) return this
+    val start = hours.first().slot.time
+    // Se l'orario non ha tutte le ore della riga, vale la durata che dice il registro.
+    val end = hours.last().slot.endTime?.takeIf { hours.size * DefaultDurationMinutes >= durationMinutes }
+      ?: start.plusMinutes(durationMinutes.toLong())
+    return copy(time = start, endTime = end, durationMinutes = positiveDuration(start, end, durationMinutes))
   }
 
   private fun LocalTime.isNear(other: LocalTime): Boolean = minutesFrom(other) < MergeToleranceMinutes
