@@ -465,6 +465,23 @@ class SettingsViewModelTest {
     assertEquals("file di B", kotlinx.coroutines.withTimeout(5_000L) { applied.await() })
   }
 
+  /** Un secondo file scelto mentre il primo si legge non parte insieme; finito male il primo, il prossimo parte. */
+  @Test
+  fun importsRunOneAtATimeAndAFailureDoesNotStopTheNext() = runTest {
+    val uri = mockk<Uri>()
+    val first = CompletableDeferred<Result<AppBackupImportSummary>>()
+    coEvery { appBackupRepository.importBackupFrom(42L, any(), any()) } coAnswers { first.await() }
+    val vm = buildViewModel()
+
+    vm.importBackup(uri, 42L)
+    vm.importBackup(uri, 42L)
+    coVerify(exactly = 1) { appBackupRepository.importBackupFrom(42L, any(), any()) }
+    first.complete(Result.failure(IllegalStateException("file rovinato")))
+
+    vm.importBackup(uri, 42L)
+    coVerify(exactly = 2) { appBackupRepository.importBackupFrom(42L, any(), any()) }
+  }
+
   @Test
   fun backupErrorsAreSanitizedAndNeverExposeProviderDetails() = runTest {
     val uri = mockk<Uri>()

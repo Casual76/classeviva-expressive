@@ -479,8 +479,8 @@ class ClassevivaRestClient @Inject constructor(
       val root = apiService.getNotes(session.studentId).toPayload().also { validateSchoolNotes(it) }
       val categories = arrayOf("NTTE", "NTCL", "NTWN", "NTST")
       requireExpectedArray(root, *categories)
-      // Le categorie si leggono direttamente: un oggetto al posto dell'elenco sparirebbe. Una categoria nulla e' vuota.
-      if (categories.any { root[it] is JsonObject }) throw ClassevivaUnrecognizedPayloadException()
+      // Le categorie si leggono direttamente: un oggetto al posto dell'elenco sparirebbe. Una categoria nulla o «{}» e' vuota.
+      if (categories.any { (root[it] as? JsonObject)?.isNotEmpty() == true }) throw ClassevivaUnrecognizedPayloadException()
       root.entries
         .flatMap { (categoryCode, items) ->
           items.array().map { normalizeNote(it.obj(), categoryCode) }

@@ -179,6 +179,20 @@ class PasswordRenewalNetworkTest {
     assertTrue(runCatching { rest.getNotes() }.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
     data = { MockResponse().setBody("""{"NTTE":[{"evtId":"1","evtText":"Avviso","evtDate":"2026-12-10"}],"NTCL":null}""") }
     assertEquals(1, rest.getNotes().size)
+    data = { MockResponse().setBody("""{"NTTE":[{"evtId":"1","evtText":"Avviso","evtDate":"2026-12-10"}],"NTCL":{}}""") }
+    assertEquals(1, rest.getNotes().size)
+  }
+
+  /** La password e' buona e manca solo lo spazio: nessuno deve essere mandato a rientrare. Col posto di nuovo libero si riprende da soli. */
+  @Test fun aFullPhoneNeverBlocksAGoodPassword() = runBlocking {
+    persistence.failCommit = true
+    login = { MockResponse().setBody("""{"token":"fresh-token","ident":"S1234567X"}""") }
+    assertTrue(runCatching { rest.getGrades() }.isFailure)
+    assertEquals(RestAuthenticationState.READY, storage.authenticationState.value.rest)
+
+    persistence.failCommit = false
+    data = { MockResponse().setBody("""{"grades":[]}""") }
+    assertEquals(0, rest.getGrades().size)
   }
 
   /** Il rinnovo gira sul filo di OkHttp: un'eccezione che esce da li' chiude l'app. */

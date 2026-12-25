@@ -11,6 +11,7 @@ import dev.antigravity.classevivaexpressive.feature.assistant.settings.Assistant
 import dev.antigravity.classevivaexpressive.feature.settings.SettingsRoute
 import dev.antigravity.classevivaexpressive.feature.settings.SettingsUiState
 import dev.antigravity.classevivaexpressive.feature.settings.SettingsViewModel
+import dev.antigravity.fluidengine.account.AccountState
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +23,7 @@ import org.junit.Test
 /** Il primo giorno Pampa Store tiene chiuso l'Account Pampa: le Impostazioni non lo nominano e non invitano a entrare. */
 class ClosedPampaAccountTest : PageTest() {
   private val accountVisible = MutableStateFlow(false)
+  private val accountState = MutableStateFlow<AccountState>(AccountState.SignedOut)
   private val session = UserSession("token", "1", "S1", StudentProfile(id = "1", name = "Anna", surname = "Prova"))
 
   private fun showSettings() {
@@ -34,7 +36,7 @@ class ClosedPampaAccountTest : PageTest() {
     val assistant = mockk<AssistantSettingsViewModel>(relaxed = true)
     every { assistant.state } returns MutableStateFlow(AssistantSettingsUiState())
     every { assistant.effects } returns MutableSharedFlow()
-    show { SettingsRoute(viewModel = viewModel, assistantViewModel = assistant, accountVisible = accountVisible) }
+    show { SettingsRoute(viewModel = viewModel, assistantViewModel = assistant, accountVisible = accountVisible, accountState = accountState) }
   }
 
   private fun says(text: String) = words().contains(text, ignoreCase = true)
@@ -68,5 +70,16 @@ class ClosedPampaAccountTest : PageTest() {
     accountVisible.value = true
     advance(1_000)
     assertTrue(words(), says("Sincronizzazione cifrata"))
+  }
+
+  /** Chi ha scaricato l'app da GitHub non ha Pampa Store: niente invito a installarlo per un account che e' chiuso. */
+  @Test
+  fun withoutPampaStoreNothingInvitesToTheAccount() {
+    accountState.value = AccountState.NoStore
+    accountVisible.value = true
+    showSettings()
+    tap("Dati e backup")
+    assertTrue(words(), says("Backup manuale"))
+    assertNoAccount()
   }
 }

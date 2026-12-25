@@ -88,6 +88,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.SubjectSwatc
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toEngine
+import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.account.ui.PampaAccountLabels
 import dev.antigravity.fluidengine.account.ui.PampaAccountRow
@@ -799,10 +800,15 @@ fun SettingsRoute(
   assistantViewModel: AssistantSettingsViewModel = hiltViewModel(),
   /** Falso quando Pampa Store tiene chiuso l'Account Pampa e nessuno è entrato: qui non se ne parla affatto. */
   accountVisible: StateFlow<Boolean> = PampaAccount.accountVisible(LocalContext.current),
+  accountState: StateFlow<AccountState> = PampaAccount.state(LocalContext.current),
 ) {
-  val showAccount by accountVisible.collectAsStateWithLifecycle()
+  val accountAllowed by accountVisible.collectAsStateWithLifecycle()
+  val pampaAccountState by accountState.collectAsStateWithLifecycle()
   val state by viewModel.state.collectAsStateWithLifecycle()
   val userSyncState by viewModel.userSyncState.collectAsStateWithLifecycle()
+  // Senza Pampa Store l'engine dice «visibile»: qui sarebbe un invito a installarlo per un account chiuso. Restano le
+  // modifiche in attesa di chi era dentro e ha perso lo Store.
+  val showAccount = accountAllowed && (pampaAccountState != AccountState.NoStore || userSyncState.pendingCount > 0)
   val backupConfirmation by viewModel.backupConfirmation.collectAsStateWithLifecycle()
   val rootConfirmation = LocalFluidConfirmationState.current
   val allowLeaving = LocalAllowAppLeaving.current
@@ -848,7 +854,6 @@ fun SettingsRoute(
   var editingOrigin by remember { mutableStateOf<Rect?>(null) }
   var activeConflictKey by rememberSaveable { mutableStateOf<Triple<String, String, String>?>(null) }
   val context = LocalContext.current
-  val pampaAccountState by remember(context) { PampaAccount.state(context) }.collectAsStateWithLifecycle()
   LaunchedEffect(context) { runCatching { PampaAccount.refresh(context) } }
   // Disconnettersi toglie la sessione e le credenziali salvate: per rientrare servono di nuovo
   // codice e password. Un tocco solo, su un tasto grande, era troppo poco.
