@@ -179,13 +179,15 @@ class MediaSimulaTool : AiTool<AssistantToolContext> {
         val delta = simulated - (average ?: simulated)
         line("differenza", (if (delta >= 0) "+" else "") + String.format(java.util.Locale.ROOT, "%.2f", delta))
       }
-      if (target != null) {
+      if (target != null && average != null && average >= target - 1e-9) {
+        line("obiettivo", "già raggiunto")
+      } else if (target != null) {
         // Senza voti che fanno media il prossimo la fa da solo.
         val needed = GradeMath.neededForWeighted(grades, target) ?: target
         line("per arrivare a ${GradeMath.format(target)} con un voto solo", if (needed > 10.0 + 1e-9) "non basta un voto solo" else GradeMath.format(needed))
         value?.let { v ->
           val count = GradeMath.countNeededWeighted(grades, target, v)
-          line("quanti voti da ${GradeMath.format(v)} servono", count?.toString() ?: "con quel voto la media non arriva all'obiettivo")
+          line("quanti voti da ${GradeMath.format(v)} servono", count?.toString() ?: "non bastano 20 voti")
         }
       }
       if (summary.weightedDiffers) {

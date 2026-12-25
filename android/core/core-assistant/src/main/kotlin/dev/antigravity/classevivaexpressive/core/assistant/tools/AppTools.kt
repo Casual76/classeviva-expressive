@@ -253,7 +253,11 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
     val subjectArg = args.str("materia") ?: return ToolOutput.error("materia mancante")
     val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
     val subject = Subjects.match(subjectArg, known) ?: return ToolOutput.error("materia \"$subjectArg\" non trovata")
-    val period = ctx.matchPeriod(args.str("periodo"))
+    val asked = args.str("periodo")
+    val period = ctx.matchPeriod(asked)
+    if (asked != null && period == null && Text.normalize(asked) !in setOf("anno", "annuale", "tutto l'anno", "tutto l anno")) {
+      return ToolOutput.error("Periodo assente o ambiguo. Indica il codice del periodo.")
+    }
     val result = ctx.actions.perform(AssistantAction.SaveGoal(subject, period?.code, period?.label, target))
     return ToolOutput(result.toolText("fatto: obiettivo ${GradeMath.format(target)} salvato per $subject${period?.let { " (${it.label})" } ?: ""}"))
   }

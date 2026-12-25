@@ -11,7 +11,7 @@ import kotlinx.serialization.json.*
 class RegistroDatiTool : AiTool<AssistantToolContext> {
   override val name = "registro_dati"
   override val group = RegistroToolGroup.APP
-  override val description = "Dati tipizzati paginati dalla cache locale del registro, anche storici, senza cambiare anno/account ne' effettuare richieste di rete. Per i voti aggregate.appAverage e' la media che mostra l'app. Riusa nextCursor con gli stessi filtri; per aggiornare dalla rete usa aggiorna_dati."
+  override val description = "Dati tipizzati paginati dalla cache locale del registro, anche storici, senza cambiare anno/account ne' effettuare richieste di rete. Per i voti aggregate.appAverage usa la formula dell'app sui dati di questa copia. Riusa nextCursor con gli stessi filtri; per aggiornare dalla rete usa aggiorna_dati."
   override val parameters = Schema.obj(mapOf(
     "sezione" to Schema.str("fonte", SchoolDataQuery.Sections.sorted()),
     "anno" to Schema.str("anno scolastico YYYY-YYYY; default selezione corrente"),
@@ -66,11 +66,13 @@ class RegistroDatiTool : AiTool<AssistantToolContext> {
         page.authValid?.let { put("authValid", it) }
         put("returned", page.records.size); put("textSummarized", moreDetail || offset > 0)
       }
-      val text = "${page.section}: ${page.records.size} di ${page.total}; aggregati completi=${page.aggregate}.\n" +
+      val staleGrades = page.section == "grades" && page.stale
+      val warning = if (staleGrades) "Voti da una copia non aggiornata. La media può differire da Voti.\n" else ""
+      val text = warning + "${page.section}: ${page.records.size} di ${page.total}; aggregati completi=${page.aggregate}.\n" +
         (if (moreDetail) "Pagina suddivisa: ripeti stessi filtri/cursore/limite, aggiorna=false, dettaglio_offset=$end, dettaglio_hash=$hash. Non avanzare pagina prima di completarla.\n"
         else nextCursor?.let { "Prossima pagina: cursore=$it; dettaglio_offset=0 (stessi filtri).\n" } ?: "Fine elenco disponibile.\n") +
         "JSON pagina, caratteri $offset..$end di ${raw.length}:\n" + raw.substring(offset, end)
-      val card = if (offset == 0) SchoolToolCards.fromSchoolDataPage(query.copy(period = period?.name ?: asked), page) else null
+      val card = if (offset == 0 && !staleGrades) SchoolToolCards.fromSchoolDataPage(query.copy(period = period?.name ?: asked), page) else null
       ToolOutput(text,
         result = ToolResultDetails(if(page.complete == true && !page.stale && nextCursor == null && !moreDetail) ToolOutcome.COMPLETED else ToolOutcome.PARTIAL,
           data = data, entities = page.records.mapNotNull { row -> (row["id"] as? JsonPrimitive)?.contentOrNull?.let { ToolEntityRef("cv", page.section, it) } },

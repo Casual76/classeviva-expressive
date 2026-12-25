@@ -82,6 +82,9 @@ class AppAverageToolsTest {
       put("materia", "Matematica"); put("obiettivo", target); weight?.let { put("peso", it) }
     }
     // (7 * 3,5 - 16) = 8,5; con la media semplice servirebbe 10.
+    val half = VotiServeTool().run(args("7", "50"), ctx)
+    assertSays(half, "voto necessario al prossimo (peso 0.5): 10")
+    assertEquals(VotiServeTool().run(args("7", "0.5"), ctx).text, half.text)
     val one = VotiServeTool().run(args("7"), ctx)
     assertSays(one, "media attuale (come nell'app): 6.4", "voto necessario al prossimo (peso 1): 8.5", "con la media semplice, senza pesi: media 6, voto necessario 10", "ci si arriva con un voto solo")
     assertSays(VotiServeTool().run(args("6.3"), ctx), "la media e' gia' all'obiettivo")
@@ -116,6 +119,13 @@ class AppAverageToolsTest {
     assertSays(MediaSimulaTool().run(buildJsonObject { put("materia", "Matematica"); put("obiettivo", "8") }, ctx), "per arrivare a 8 con un voto solo: non basta un voto solo")
   }
 
+  @Test fun aSearchLimitIsNotAnImpossibleGoal() = runTest {
+    every { ctx.grades.observeGrades() } returns flowOf(List(7) { grade("m$it", "Matematica", 5.0, 2.0) })
+    // Dopo 21 dieci la media è esattamente 8.
+    val args = buildJsonObject { put("materia", "Matematica"); put("voto", "10"); put("obiettivo", "8") }
+    assertSays(MediaSimulaTool().run(args, ctx), "non bastano 20 voti")
+  }
+
   @Test fun withoutGradesThatCountTheNextOneMakesTheAverage() = runTest {
     every { ctx.grades.observeGrades() } returns flowOf(listOf(grade("m1", "Matematica", 8.0, 0.0)))
     val out = MediaSimulaTool().run(buildJsonObject { put("materia", "Matematica"); put("voto", "7"); put("obiettivo", "6") }, ctx)
@@ -134,6 +144,10 @@ class AppAverageToolsTest {
     val args = buildJsonObject { put("sezione", "grades"); put("anno", "2026-2027") }
     coEvery { access.read(any()) } returns page(rows)
     assertEquals(overallGradeAverage(grades)!!, cardAverage(RegistroDatiTool().run(args, ctx)), 1e-9)
+    coEvery { access.read(any()) } returns page(rows).copy(stale = true)
+    val old = RegistroDatiTool().run(args, ctx)
+    assertSays(old, "copia non aggiornata")
+    assertTrue(old.result?.card == null)
     coEvery { access.read(any()) } returns page(rows.take(3))
     assertEquals(subjectGradeAverage(maths)!!, cardAverage(RegistroDatiTool().run(args, ctx)), 1e-9)
   }

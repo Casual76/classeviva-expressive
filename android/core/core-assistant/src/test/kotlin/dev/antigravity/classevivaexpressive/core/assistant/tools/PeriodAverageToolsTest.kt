@@ -138,6 +138,21 @@ class PeriodAverageToolsTest {
     assertEquals(null, context(periods = emptyList()).currentPeriod())
   }
 
+  @Test fun theYearDoesNotUseTheFirstPeriodGoal() = runTest {
+    val old = SubjectGoal(studentId = "me", subject = "Matematica", periodCode = "Q1", targetAverage = 9.0)
+    val answer = VotiMediaTool().say(context(goals = listOf(old)), "materia" to "Matematica")
+    assertTrue(answer.text, !answer.text.contains("obiettivo salvato"))
+  }
+
+  @Test fun anAmbiguousOrUnusablePeriodDoesNotSelectTheFirstOrTheYear() = runTest {
+    val ctx = context()
+    assertEquals(null, ctx.matchPeriod("quadrimestre"))
+    val out = ObiettivoSalvaTool().say(ctx, "materia" to "Matematica", "obiettivo" to "7", "periodo" to "quadrimestre")
+    assertSays(out.text, "Periodo assente o ambiguo")
+    assertEquals(null, context(periods = listOf(first.copy(code = ""), second)).matchPeriod("primo"))
+    assertEquals(null, context(periods = listOf(first, second.copy(code = first.code))).matchPeriod("secondo"))
+  }
+
   @Test fun thePeriodIsTheAskedOneHoweverItIsSaid() = runTest {
     // Il registro puo' scrivere il numero a parole.
     val ctx = context(periods = listOf(

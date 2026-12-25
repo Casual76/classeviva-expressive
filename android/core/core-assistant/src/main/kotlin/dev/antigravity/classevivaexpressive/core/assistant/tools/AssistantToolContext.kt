@@ -74,7 +74,7 @@ class AssistantToolContext(
   suspend fun currentPeriod(): Period? {
     val periods = grades.observePeriods().first()
     val code = selectCurrentPeriodCode(periods, null, today)
-    return periods.firstOrNull { it.code == code }
+    return periods.singleOrNull { it.code.isNotBlank() && it.code == code }
   }
 
   /** Un periodo come lo dice lo studente: "primo", "1", "trimestre", il codice, l'etichetta. */
@@ -83,7 +83,11 @@ class AssistantToolContext(
     val periods = grades.observePeriods().first().sortedBy { it.order }
     val normalized = Text.normalize(raw)
     if (normalized == "corrente" || normalized == "attuale" || normalized == "questo") return currentPeriod()
-    periods.firstOrNull { Text.normalize(it.code) == normalized || Text.normalize(it.label) == normalized }?.let { return it }
+    fun unique(p: Period?): Period? = p?.takeIf { candidate ->
+      candidate.code.isNotBlank() && periods.count { it.code == candidate.code } == 1
+    }
+    val exact = periods.filter { Text.normalize(it.code) == normalized || Text.normalize(it.label) == normalized }
+    if (exact.isNotEmpty()) return unique(exact.singleOrNull())
     // Il numero vale anche accanto ad altre parole: se il registro scrive «SECONDO QUADRIMESTRE», «2° quadrimestre»
     // finiva sul primo, che ha la stessa parola.
     val number = normalized.split(" ").firstNotNullOfOrNull { it.toIntOrNull() ?: romanNumbers[it] }
@@ -94,8 +98,8 @@ class AssistantToolContext(
       normalized.startsWith("ultim") || normalized.startsWith("final") -> periods.size
       else -> number
     }
-    if (ordinal != null) return periods.getOrNull(ordinal - 1)
-    return periods.firstOrNull { Text.matches(normalized, it.label) || Text.matches(normalized, it.description) }
+    if (ordinal != null) return unique(periods.getOrNull(ordinal - 1))
+    return unique(periods.singleOrNull { Text.matches(normalized, it.label) || Text.matches(normalized, it.description) })
   }
 }
 

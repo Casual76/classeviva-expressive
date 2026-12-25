@@ -90,7 +90,8 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
     val (grades, subject, error) = ctx.filteredGrades(args.str("materia"), args.str("periodo"), null, null)
     if (error != null) return ToolOutput.error(error)
     if (grades.isEmpty()) return ToolOutput("nessun voto${subject?.let { " in $it" } ?: ""} nel periodo richiesto")
-    val goals = ctx.grades.observeSubjectGoals().first()
+    val requestedCode = ctx.matchPeriod(args.str("periodo"))?.code
+    val goals = ctx.grades.observeSubjectGoals().first().filter { it.periodCode == requestedCode }
     val overall = GradeMath.summary(grades)
     val shown = if (subject == null) GradeMath.overallAverage(grades) else GradeMath.subjectAverage(grades)
     val period = ctx.periodName(args.str("periodo"))
@@ -199,14 +200,16 @@ class VotiServeTool : AiTool<AssistantToolContext> {
       "materia" to Schema.str("nome della materia"),
       "obiettivo" to Schema.str("la media da raggiungere, es. 6 o 7.5"),
       "periodo" to Schema.str("primo, secondo, corrente; vuoto per tutto l'anno"),
-      "peso" to Schema.str("peso del prossimo voto, di solito 1"),
+      "peso" to Schema.str("peso del prossimo voto, 1 per intero, 0.5 o 50 per metà"),
     ),
     required = listOf("materia", "obiettivo"),
   )
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     val target = args.double("obiettivo") ?: return ToolOutput.error("obiettivo mancante")
-    val weight = args.double("peso") ?: 1.0
+    val rawWeight = args.double("peso") ?: if ("peso" in args) return ToolOutput.error("peso non valido") else 1.0
+    if (!rawWeight.isFinite() || rawWeight <= 0.0) return ToolOutput.error("il peso deve essere maggiore di zero")
+    val weight = if (rawWeight > 5.0) rawWeight / 100.0 else rawWeight
     val (grades, subject, error) = ctx.filteredGrades(args.str("materia"), args.str("periodo"), null, null)
     if (error != null) return ToolOutput.error(error)
     if (subject == null) return ToolOutput.error("serve la materia")
