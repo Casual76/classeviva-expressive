@@ -130,6 +130,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityResolver
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapability
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
 import dev.antigravity.classevivaexpressive.core.domain.model.NotificationRuntimeState
+import dev.antigravity.classevivaexpressive.core.domain.model.OtherStudentBackupException
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
@@ -302,6 +303,21 @@ data class BackupConfirmation(
   val subtitle: String? = null,
 )
 
+/** Un file di backup con i dati di altri studenti, in attesa di una risposta. */
+data class OtherStudentBackup(
+  val uri: Uri,
+  val authenticationEpoch: Long,
+  val includesActiveStudent: Boolean,
+) {
+  val title: String
+    get() = if (includesActiveStudent) "Questo backup contiene i dati di più studenti" else "Questo backup è di un altro studente"
+
+  val message: String
+    get() = "Se continui, nel profilo che stai usando entrano impostazioni, colori delle materie, orario, eventi personali " +
+      "e analisi studente di quel file. Se usi l’Account Pampa, colori, orario, eventi e notifiche cambiano anche sugli altri " +
+      "tuoi dispositivi. I voti di altri studenti restano separati: si vedono solo con il loro accesso."
+}
+
 data class SettingsUiState(
   val settings: AppSettings = AppSettings(),
   val runtimeState: NotificationRuntimeState = NotificationRuntimeState(),
@@ -385,6 +401,8 @@ class SettingsViewModel private constructor(
   )
   private val _backupConfirmation = MutableStateFlow<BackupConfirmation?>(null)
   val backupConfirmation: StateFlow<BackupConfirmation?> = _backupConfirmation
+  private val _otherStudentBackup = MutableStateFlow<OtherStudentBackup?>(null)
+  val otherStudentBackup: StateFlow<OtherStudentBackup?> = _otherStudentBackup
   val userSyncState: StateFlow<UserLocalSyncUiState> =
     userLocalSyncController?.uiState ?: MutableStateFlow(UserLocalSyncUiState())
 
@@ -707,11 +725,18 @@ class SettingsViewModel private constructor(
     }
   }
 
-  fun importBackup(uri: Uri?, expectedAuthenticationEpoch: Long?) {
+  /** Risponde alla domanda sul file di un altro studente: con [accepted] lo importa, altrimenti non cambia niente. */
+  fun answerOtherStudentBackup(accepted: Boolean) {
+    val pending = _otherStudentBackup.value ?: return
+    _otherStudentBackup.value = null
+    if (accepted) importBackup(pending.uri, pending.authenticationEpoch, acceptOtherStudents = true)
+  }
+
+  fun importBackup(uri: Uri?, expectedAuthenticationEpoch: Long?, acceptOtherStudents: Boolean = false) {
     if (uri == null || expectedAuthenticationEpoch == null) return
     viewModelScope.launch {
       try {
-        val summary = appBackupRepository.importBackupFrom(expectedAuthenticationEpoch) {
+        val summary = appBackupRepository.importBackupFrom(expectedAuthenticationEpoch, acceptOtherStudents) {
           withContext(Dispatchers.IO) {
             applicationContext.contentResolver.openInputStream(uri)?.use { stream ->
               stream.readBytes().decodeToString()
@@ -726,6 +751,8 @@ class SettingsViewModel private constructor(
         )
       } catch (cancelled: CancellationException) {
         throw cancelled
+      } catch (other: OtherStudentBackupException) {
+        _otherStudentBackup.value = OtherStudentBackup(uri, expectedAuthenticationEpoch, other.includesActiveStudent)
       } catch (_: Exception) {
         lastMessage.value = "Importazione backup non riuscita."
       }
@@ -818,6 +845,22 @@ fun SettingsRoute(
             confirmLogout = false
             onLogout?.invoke() ?: viewModel.logout()
           },
+          FluidAlertAction.Emphasis.Destructive,
+        ),
+      ),
+    )
+  }
+  val otherStudentBackup by viewModel.otherStudentBackup.collectAsStateWithLifecycle()
+  otherStudentBackup?.let { backup ->
+    FluidAlert(
+      onDismissRequest = { viewModel.answerOtherStudentBackup(accepted = false) },
+      title = backup.title,
+      message = backup.message,
+      actions = listOf(
+        FluidAlertAction("Annulla", { viewModel.answerOtherStudentBackup(accepted = false) }),
+        FluidAlertAction(
+          "Importa lo stesso",
+          { viewModel.answerOtherStudentBackup(accepted = true) },
           FluidAlertAction.Emphasis.Destructive,
         ),
       ),

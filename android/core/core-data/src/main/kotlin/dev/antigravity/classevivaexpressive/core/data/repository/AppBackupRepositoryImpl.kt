@@ -34,6 +34,7 @@ import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStor
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupImportSummary
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.classevivaexpressive.core.domain.model.OtherStudentBackupException
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import javax.inject.Inject
@@ -165,7 +166,19 @@ private data class AppBackupPayload(
   // Campo opzionale aggiunto senza cambiare versione: un file v1-v3 senza spunte decodifica con la
   // lista vuota, e un'app precedente (ignoreUnknownKeys) legge un file nuovo ignorandole.
   val homeworkCompletions: List<HomeworkCompletionBackupEntry> = emptyList(),
-)
+) {
+  /** Gli studenti nominati nel file: fino alla 8.0.0-beta.1 anche piu' d'uno, e il proprietario era quello del primo voto. */
+  fun studentIds(): Set<String> = buildSet {
+    exportedByStudentId?.let(::add)
+    seenGrades.mapTo(this) { it.studentId }
+    subjectGoals.mapTo(this) { it.studentId }
+    grades.mapTo(this) { it.studentId }
+    gradeMetadata.mapTo(this) { it.studentId }
+    (gradeHistory + agendaHistory + homeworkHistory).mapTo(this) { it.studentId }
+    homeworkCompletions.mapTo(this) { it.studentId }
+    remove("")
+  }
+}
 
 @Singleton
 class DefaultAppBackupRepository @Inject constructor(
@@ -190,20 +203,32 @@ class DefaultAppBackupRepository @Inject constructor(
     val work = sessionStore.captureAccountWork(allowOffline = true, expectedAuthenticationEpoch = expectedAuthenticationEpoch)
     withContext(Dispatchers.IO) { withAccountWork(work) {
       // Reads may suspend without holding up logout. An obsolete payload can never reach SAF.
-      val payload = createPayload()
+      val payload = createPayload(work.session.studentId)
       sessionStore.commitAccountWork(work) { write(payload) }
     } }
   }
 
-  override suspend fun importBackupFrom(expectedAuthenticationEpoch: Long, read: suspend () -> String): Result<AppBackupImportSummary> = importBackupFromOwned(expectedAuthenticationEpoch, read)
+  override suspend fun importBackupFrom(
+    expectedAuthenticationEpoch: Long,
+    acceptOtherStudents: Boolean,
+    read: suspend () -> String,
+  ): Result<AppBackupImportSummary> = importBackupFromOwned(expectedAuthenticationEpoch, acceptOtherStudents, read)
 
-  private suspend fun importBackupFromOwned(expectedAuthenticationEpoch: Long?, read: suspend () -> String): Result<AppBackupImportSummary> = backupResult("Importazione backup non riuscita.") {
+  private suspend fun importBackupFromOwned(
+    expectedAuthenticationEpoch: Long?,
+    acceptOtherStudents: Boolean,
+    read: suspend () -> String,
+  ): Result<AppBackupImportSummary> = backupResult("Importazione backup non riuscita.") {
     val work = sessionStore.captureAccountWork(allowOffline = true, expectedAuthenticationEpoch = expectedAuthenticationEpoch)
     withContext(Dispatchers.IO) { withAccountWork(work) {
       val payload = read()
       currentCoroutineContext().ensureActive()
       val decoded = json.decodeFromString<AppBackupPayload>(payload)
       if (decoded.version !in 1..BackupVersion) throw UnsupportedBackupVersionException()
+      val studentId = work.session.studentId
+      // Eventi, orario, impostazioni e punteggi non dicono di chi sono: finirebbero nel profilo attivo e nel suo Account Pampa.
+      val students = decoded.studentIds()
+      if (!acceptOtherStudents && students.any { it != studentId }) throw OtherStudentBackupException(studentId in students)
       // La 8.0 scrive sempre le spunte dei compiti: un file che non le nomina viene dalla 7.17.1 o da prima, e il suo orario
       // ha le correzioni con le chiavi di allora.
       val backup = if ("\"homeworkCompletions\"" in payload) {
@@ -213,9 +238,8 @@ class DefaultAppBackupRepository @Inject constructor(
       }
       userLocalSync.beginLocalBulkWrite()
       try {
-        val studentId = work.session.studentId
         val (summary, dataEpoch, snapshot) = sessionStore.commitAccountWork(work) {
-          val imported = applyBackup(backup)
+          val imported = applyBackup(backup, studentId)
           userLocalSync.markLocalWrite()
           val importedSettings = settingsStore.readSettings()
           val captured = UserLocalBackupSnapshot(
@@ -240,10 +264,11 @@ class DefaultAppBackupRepository @Inject constructor(
 
   override suspend fun exportBackup(): Result<String> = backupResult("Creazione backup non riuscita.") {
     val work = sessionStore.captureAccountWork(allowOffline = true)
-    withContext(Dispatchers.IO) { sessionStore.commitAccountWork(work) { createPayload() } }
+    withContext(Dispatchers.IO) { sessionStore.commitAccountWork(work) { createPayload(work.session.studentId) } }
   }
 
-  override suspend fun importBackup(payload: String): Result<AppBackupImportSummary> = importBackupFromOwned(null) { payload }
+  override suspend fun importBackup(payload: String, acceptOtherStudents: Boolean): Result<AppBackupImportSummary> =
+    importBackupFromOwned(null, acceptOtherStudents) { payload }
 
   private suspend fun <T> backupResult(message: String, block: suspend () -> T): Result<T> = try {
     Result.success(block())
@@ -251,14 +276,20 @@ class DefaultAppBackupRepository @Inject constructor(
     throw cancelled
   } catch (unsupported: UnsupportedBackupVersionException) {
     Result.failure(unsupported)
+  } catch (otherStudent: OtherStudentBackupException) {
+    Result.failure(otherStudent)
   } catch (_: Exception) {
     Result.failure(IllegalStateException(message))
   }
 
   private class UnsupportedBackupVersionException : IllegalArgumentException("Backup creato con una versione non supportata.")
 
-  private suspend fun createPayload(): String {
-    val grades = gradeDao.getAll()
+  /**
+   * Solo i dati di [studentId], lo studente che ha fatto l'accesso: l'uscita lascia nel database voti e storico di chi
+   * c'era prima. Eventi, orario e punteggi non hanno un proprietario, ma all'uscita si cancellano: sono gia' solo i suoi.
+   */
+  private suspend fun createPayload(studentId: String): String {
+    val grades = gradeDao.getAll().filter { it.studentId == studentId }
     return json.encodeToString(
       AppBackupPayload(
         exportedAtEpochMillis = System.currentTimeMillis(),
@@ -266,24 +297,29 @@ class DefaultAppBackupRepository @Inject constructor(
         selectedSchoolYearId = schoolYearStore.selectedSchoolYear().id,
         timetableTemplates = timetableTemplateStore.readAllTemplates(),
         customEvents = customEventDao.getAll(),
-        seenGrades = seenGradeDao.getAll(),
-        subjectGoals = subjectGoalDao.getAll(),
+        seenGrades = seenGradeDao.getAll().filter { it.studentId == studentId },
+        subjectGoals = subjectGoalDao.getAll().filter { it.studentId == studentId },
         scoreSnapshots = studentScoreDao.getAll(),
-        exportedByStudentId = grades.firstOrNull()?.studentId,
+        exportedByStudentId = studentId,
         grades = grades.map(GradeEntity::toBackup),
         gradeHistory = changeHistoryDao.getAllByKind(HistoryKindGrade)
+          .filter { it.studentId == studentId }
           .map(ChangeHistoryEntity::toGradeBackup),
         gradeMetadata = gradeMetadataFor(grades),
         agendaHistory = changeHistoryDao.getAllByKind(HistoryKindAgenda)
+          .filter { it.studentId == studentId }
           .map(ChangeHistoryEntity::toGradeBackup),
         homeworkHistory = changeHistoryDao.getAllByKind(HistoryKindHomework)
+          .filter { it.studentId == studentId }
           .map(ChangeHistoryEntity::toGradeBackup),
-        homeworkCompletions = homeworkCompletionDao.getAll().map(HomeworkCompletionEntity::toBackup),
+        homeworkCompletions = homeworkCompletionDao.getAll()
+          .filter { it.studentId == studentId }
+          .map(HomeworkCompletionEntity::toBackup),
       ),
     )
   }
 
-  private suspend fun applyBackup(backup: AppBackupPayload): AppBackupImportSummary {
+  private suspend fun applyBackup(backup: AppBackupPayload, activeStudentId: String): AppBackupImportSummary {
     // DataStore prima, e fuori dalla transazione: Room non lo sa annullare, e fingere che tutto sia
     // atomico sarebbe peggio che dirlo. Sono scritture idempotenti, quindi un secondo tentativo dopo
     // un errore piu' avanti non fa danni.
@@ -313,7 +349,6 @@ class DefaultAppBackupRepository @Inject constructor(
       rebuildGradesSnapshot(gradeEntities)
     }
 
-    val ownerStudentId = backup.exportedByStudentId
     return AppBackupImportSummary(
       settingsImported = true,
       timetableTemplates = backup.timetableTemplates.size,
@@ -327,11 +362,7 @@ class DefaultAppBackupRepository @Inject constructor(
       // Le righe si scrivono comunque: ogni query e' gia' filtrata per studentId, quindi i voti di
       // un altro profilo sono invisibili e innocui, e un restore non deve mai buttare via dati. Ma
       // si contano, cosi' chi importa il backup di qualcun altro capisce perche' non li vede.
-      skippedForeignStudentGrades = if (ownerStudentId == null) {
-        0
-      } else {
-        backup.grades.count { it.studentId != ownerStudentId }
-      },
+      skippedForeignStudentGrades = backup.grades.count { it.studentId != activeStudentId },
     )
   }
 
