@@ -10,6 +10,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.PortalAuthenticati
 import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.PortalCookieDto
+import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -432,6 +433,10 @@ class PortalClient private constructor(
 
     if (hasUsablePortalSessionCookie()) return@withLock
 
+    // La password e' la stessa del registro: se li' e' stata rifiutata, qui sarebbero altri due tentativi sbagliati.
+    if (snapshot?.authenticationState?.rest == RestAuthenticationState.REAUTHENTICATION_REQUIRED) {
+      throw ClassevivaNetworkException("Accesso scaduto. Accedi di nuovo per aggiornare i dati.")
+    }
     val credentials = sessionStorage.readStoredCredentials()
       ?: throw ClassevivaNetworkException("Credenziali non disponibili per il portale.")
 

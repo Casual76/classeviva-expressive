@@ -442,7 +442,7 @@ fun MainApp(
       notificationHostState.show(FluidNotification(
         id = "authentication:$authNoticeSequence",
         title = if (restExpired) "Accesso da aggiornare" else "Accesso al portale da aggiornare",
-        message = if (restExpired) "I dati salvati sono disponibili offline. Accedi di nuovo per riprendere gli aggiornamenti."
+        message = if (restExpired) "Accedi di nuovo, con password o CIE, per riprendere gli aggiornamenti. I dati salvati restano disponibili offline."
           else "Il registro continua ad aggiornarsi. Per le funzioni del portale serve un nuovo accesso.",
         tone = FluidNotificationTone.Warning,
         durationMillis = 9_000L,

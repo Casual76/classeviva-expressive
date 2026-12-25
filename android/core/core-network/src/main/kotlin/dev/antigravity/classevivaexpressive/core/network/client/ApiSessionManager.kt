@@ -67,7 +67,9 @@ class ApiSessionManager @Inject constructor(
       authService.login(LoginRequestDto(uid = credentials.username, password = credentials.password)).execute()
     }.getOrNull() ?: return null
     if (!response.isSuccessful) {
-      if (response.code() == 401 || response.code() == 403) markReauthenticationRequired(captured, lease)
+      // Al primo rifiuto ci si ferma: Spaggiari sospende l'accesso per un'ora dopo cinque password sbagliate.
+      val payload = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
+      if (isPasswordRejected(response.code(), payload)) markReauthenticationRequired(captured, lease)
       return null
     }
     val body = response.body() ?: return null
