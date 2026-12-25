@@ -1131,6 +1131,8 @@ interface GradesRepository {
   fun observeSubjects(): Flow<List<Subject>>
   fun observeSeenGradeStates(): Flow<List<SeenGradeState>>
   fun observeSubjectGoals(): Flow<List<SubjectGoal>>
+  /** Da quando i voti non si leggono piu' mentre il resto si aggiorna, o null se vanno. Così anche le altre sezioni. */
+  fun observeGradesStuckSince(): Flow<Long?> = flowOf(null)
   suspend fun refreshGrades(force: Boolean = false): Result<List<Grade>>
   suspend fun markGradeSeen(gradeId: String)
   suspend fun saveSubjectGoal(subject: String, periodCode: String?, targetAverage: Double)
@@ -1140,6 +1142,7 @@ interface GradesRepository {
 interface AgendaRepository {
   fun observeAgenda(): Flow<List<AgendaItem>>
   fun observeCustomEvents(): Flow<List<CustomEvent>>
+  fun observeAgendaStuckSince(): Flow<Long?> = flowOf(null)
   suspend fun addCustomEvent(event: CustomEvent)
   suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long? = null) { throw UnsupportedOperationException("Scoped event writes unavailable") }
   suspend fun removeCustomEvent(id: String)
@@ -1186,6 +1189,7 @@ interface HomeworkRepository {
 
 interface CommunicationsRepository {
   fun observeCommunications(): Flow<List<Communication>>
+  fun observeCommunicationsStuckSince(): Flow<Long?> = flowOf(null)
   fun observeNotes(): Flow<List<Note>>
   suspend fun refreshCommunications(force: Boolean = false): Result<List<Communication>>
   suspend fun markAllAsRead(): Result<Unit>
@@ -1228,6 +1232,7 @@ interface DocumentsRepository {
 
 interface AbsencesRepository {
   fun observeAbsences(): Flow<List<AbsenceRecord>>
+  fun observeAbsencesStuckSince(): Flow<Long?> = flowOf(null)
   suspend fun refreshAbsences(force: Boolean = false): Result<List<AbsenceRecord>>
   suspend fun justifyAbsence(
     record: AbsenceRecord,

@@ -142,6 +142,9 @@ class AbsencesViewModel @Inject constructor(
     buildState(absences, context, control)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AbsencesUiState())
 
+  internal val stuckSince = absencesRepository.observeAbsencesStuckSince()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
   init {
     requestRefresh(force = false, showIndicator = false)
   }

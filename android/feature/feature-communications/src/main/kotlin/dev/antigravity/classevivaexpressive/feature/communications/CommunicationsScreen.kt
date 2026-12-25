@@ -72,6 +72,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolViewer
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
@@ -114,6 +115,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
+import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionIndex
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionSelectionMotion
@@ -200,6 +202,7 @@ fun CommunicationsRoute(
   viewModel: CommunicationsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val communicationsStuckSince by viewModel.stuckSince.collectAsStateWithLifecycle()
   val context = androidx.compose.ui.platform.LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
   var selectedTab by rememberSaveable { mutableStateOf(tabFromRoute(initialTab)) }
@@ -405,7 +408,9 @@ fun CommunicationsRoute(
   val noteSections = remember(filteredNotes) {
     archiveMonthSections(filteredNotes, Note::date)
   }
-  val includeSyncNotice = state.syncStatus.noticeMessage() != null
+  // Vale per le circolari: le note sono un'altra sezione del registro.
+  val stuckSince = communicationsStuckSince.takeIf { selectedTab == TAB_BOARD }
+  val includeSyncNotice = state.syncStatus.noticeMessage() != null || stuckSince != null
   val includeNoteSummary = state.notes.isNotEmpty()
   val listState = rememberLazyListState()
   val listScope = rememberCoroutineScope()
@@ -465,7 +470,8 @@ fun CommunicationsRoute(
           modifier = Modifier.fillMaxWidth(),
           title = "Bacheca",
           ambient = FeatureIdentity.Communications.ambient(),
-          subtitle = state.syncStatus.lastSyncLabel(),
+          // Con la bacheca ferma «Aggiornato adesso» parlerebbe delle altre sezioni.
+          subtitle = state.syncStatus.lastSyncLabel().takeIf { stuckSince == null },
           titleFacets = titleFacets,
           onBack = onBack,
           toolbar = {
@@ -556,8 +562,12 @@ fun CommunicationsRoute(
           // Whatever the sync could not deliver, said where the missing data would have been. Reserved
           // only when there is something to say, so an ordinary page keeps its first item at the top.
           if (includeSyncNotice) {
+            // Una voce sola, perche' l'indice dei mesi conta le voci che lo precedono.
             item {
-              FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
+              Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
+                stuckSince?.let { FluidSectionFootnote(stuckSectionNote("Bacheca aggiornata", it)) }
+              }
             }
           }
           // Una sola barra di schede in cima. Il vecchio «Centro messaggi» (un banner alto con il numero

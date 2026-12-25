@@ -46,6 +46,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSu
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradePaneTint
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.lastSyncLabel
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.noticeMessage
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
@@ -74,6 +75,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchBehavior
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
+import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.fluidExpandOrigin
 import dev.antigravity.fluidengine.ui.fluid.fluidGridItems
@@ -230,6 +232,9 @@ class GradesViewModel @Inject constructor(
     GradesUiState(syncStatus = dashboardRepository.latestSyncStatus()),
   )
 
+  internal val stuckSince = gradesRepository.observeGradesStuckSince()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
   init {
     requestRefresh(force = false, showIndicator = false)
   }
@@ -360,6 +365,7 @@ fun GradesRoute(
   viewModel: GradesViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val stuckSince by viewModel.stuckSince.collectAsStateWithLifecycle()
   val context = androidx.compose.ui.platform.LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
   var selectedTab by rememberSaveable { mutableStateOf(TAB_RECENT) }
@@ -480,7 +486,8 @@ fun GradesRoute(
     contentMaxWidth = FluidColumnsDefaults.WideContentMaxWidth,
     metrics = metrics,
     ambient = FeatureIdentity.Grades.ambient(),
-    subtitle = state.syncStatus.lastSyncLabel(),
+    // Con i voti fermi «Aggiornato adesso» parlerebbe delle altre sezioni.
+    subtitle = state.syncStatus.lastSyncLabel().takeIf { stuckSince == null },
     titleFacets = titleFacets,
     toolbar = {
       // «Segna tutto come già visto» era una pastiglia in mezzo alla lista, fra le schede e il primo
@@ -534,6 +541,9 @@ fun GradesRoute(
       item {
         FluidSyncNotice(status = state.syncStatus.toFluid(), onRetry = viewModel::refresh)
       }
+    }
+    stuckSince?.let { since ->
+      item(key = "grades:stuck") { FluidSectionFootnote(stuckSectionNote("Voti aggiornati", since)) }
     }
     // Una card sola in cima: media del periodo e contesto. Il grafico e le distribuzioni stanno
     // nella scheda «Andamento», cosi' su «Ultimi» e «Per materia» le card dei voti sono nella prima

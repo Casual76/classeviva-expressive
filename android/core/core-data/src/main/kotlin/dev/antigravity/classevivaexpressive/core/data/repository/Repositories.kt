@@ -1875,6 +1875,22 @@ class SchoolDataRepository @Inject constructor(
     }.flowOn(Dispatchers.Default)
   }
 
+  override fun observeGradesStuckSince(): Flow<Long?> = observeStuckSince(GradesSection)
+  override fun observeAgendaStuckSince(): Flow<Long?> = observeStuckSince(AgendaSection)
+  override fun observeCommunicationsStuckSince(): Flow<Long?> = observeStuckSince(CommunicationsSection)
+  override fun observeAbsencesStuckSince(): Flow<Long?> = observeStuckSince(AbsencesSection)
+
+  private fun observeStuckSince(section: String): Flow<Long?> {
+    // Un accesso rinnovato e' dello stesso studente: ripartire a meta' di un giro toglierebbe la riga.
+    return combine(sessionStore.session, schoolYearStore.observeSelectedSchoolYear()) { session, schoolYear ->
+      session?.studentId to schoolYear
+    }.distinctUntilChanged().flatMapLatest { (studentId, schoolYear) ->
+      if (studentId == null) return@flatMapLatest flowOf(null)
+      combine(ComparedSections.map { syncMetadataDao.observe(studentId, schoolYear.id, it) }) { it.filterNotNull() }
+        .stuckSince(section)
+    }.flowOn(Dispatchers.Default)
+  }
+
   private fun observeRefreshMetadata(section: String): Flow<RepositoryRefreshMetadata> {
     return combine(sessionStore.session, schoolYearStore.observeSelectedSchoolYear()) { session, schoolYear ->
       session to schoolYear
