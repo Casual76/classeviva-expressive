@@ -34,6 +34,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 class PasswordRenewalNetworkTest {
   private lateinit var server: MockWebServer
   private lateinit var storage: SessionStore
+  private lateinit var persistence: NetworkMemorySessionPersistence
   private lateinit var manager: ApiSessionManager
   private lateinit var rest: ClassevivaRestClient
 
@@ -54,7 +55,8 @@ class PasswordRenewalNetworkTest {
         }
       }
     }
-    storage = memorySessionStore(passwordSnapshot())
+    persistence = NetworkMemorySessionPersistence()
+    storage = memorySessionStore(passwordSnapshot(), persistence)
     val policy = RestOriginPolicy.fromBaseUrl(server.url("/rest/"))
     val headers = ClassevivaHeadersInterceptor(policy)
     val gson = GsonConverterFactory.create()
@@ -140,6 +142,9 @@ class PasswordRenewalNetworkTest {
       MockResponse().setResponseCode(503),
       MockResponse().setResponseCode(422).setBody("""{"statusCode":422,"error":"112:CvvRestApi/school year not started yet"}"""),
       MockResponse().setResponseCode(422).setBody("""{"statusCode":422,"error":"invalid_payload"}"""),
+      // La pagina di un filtro di rete o della manutenzione, non il registro.
+      MockResponse().setResponseCode(422).setBody("\n <!doctype html><html><body>Torniamo presto</body></html>"),
+      MockResponse().setResponseCode(403).setBody("<html><body>Accesso al sito bloccato</body></html>"),
       MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START),
     )
     for (answer in transient) {
@@ -150,6 +155,24 @@ class PasswordRenewalNetworkTest {
     }
     login = { MockResponse().setBody("""{"token":"fresh-token","ident":"S1234567X"}""") }
     assertEquals("fresh-token", manager.refreshTokenBlocking("stale-token"))
+  }
+
+  /** Il rinnovo gira sul filo di OkHttp: un'eccezione che esce da li' chiude l'app. */
+  @Test fun aFullPhoneDoesNotCloseTheAppWhileTheSessionIsRenewed() = runBlocking {
+    persistence.failCommit = true
+    val uncaught = CopyOnWriteArrayList<Throwable>()
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { _, error -> uncaught += error }
+    try {
+      for (answer in listOf(MockResponse().setResponseCode(422), MockResponse().setBody("""{"token":"fresh-token","ident":"S1234567X"}"""))) {
+        login = { answer }
+        assertTrue(runCatching { rest.getGrades() }.exceptionOrNull() is ClassevivaNetworkException)
+      }
+      Thread.sleep(300)
+    } finally {
+      Thread.setDefaultUncaughtExceptionHandler(previous)
+    }
+    assertEquals(emptyList<Throwable>(), uncaught.toList())
   }
 
   /** Sui dati il 422 parla d'altro: l'accesso resta valido e non si prova nessun login. */

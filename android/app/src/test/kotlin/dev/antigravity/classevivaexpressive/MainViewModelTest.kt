@@ -441,13 +441,13 @@ class MainViewModelTest {
   @Test fun aFailedPasswordLoginSaysWhatToDo() = runTest {
     val expected = listOf(
       ClassevivaLoginException(LoginFailureReason.CREDENTIALS_REJECTED) to
-        "Classeviva non ha accettato username e password. Controllali, oppure entra con la CIE: molte scuole li hanno disattivati.",
+        "Classeviva non ha accettato username e password. Controllali. Se la scuola li ha disattivati, gli studenti possono entrare con la CIE.",
       ClassevivaLoginException(LoginFailureReason.UNREACHABLE) to
         "Non riesco a raggiungere Classeviva. Controlla la connessione e riprova.",
       ClassevivaLoginException(LoginFailureReason.SERVICE_UNAVAILABLE) to
         "Classeviva non è disponibile in questo momento: non dipende dalle tue credenziali. Riprova tra qualche minuto.",
       ClassevivaLoginException(LoginFailureReason.SEVERAL_PROFILES) to
-        "A queste credenziali sono collegati più profili. Entra con il codice studente, quello che inizia per S.",
+        "A queste credenziali sono collegati più profili. Entra con il codice personale, quello che inizia per S (studente) o per G (genitore).",
       ClassevivaNetworkException("Per cambiare studente, esci prima dall'account corrente.") to
         "Per cambiare studente, esci prima dall'account corrente.",
       SecureSessionStorageException() to "Impossibile leggere o salvare l'accesso protetto. Riprova.",

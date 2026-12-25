@@ -153,7 +153,8 @@ internal class SessionAuthenticator(
     if (!apiSessionManager.isCurrentAccount(account.lease)) return null
 
     val failedToken = response.request.header("Z-Auth-Token")
-    val refreshedToken = apiSessionManager.refreshTokenBlocking(failedToken = failedToken) ?: return null
+    // Siamo sul filo di OkHttp: un archivio che non si scrive (telefono pieno) qui chiuderebbe l'app.
+    val refreshedToken = runCatching { apiSessionManager.refreshTokenBlocking(failedToken = failedToken) }.getOrNull() ?: return null
     if (!apiSessionManager.isCurrentAccount(account.lease)) return null
     if (refreshedToken == failedToken) return null
 

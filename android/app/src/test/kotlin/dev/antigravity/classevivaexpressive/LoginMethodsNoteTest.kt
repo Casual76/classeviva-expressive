@@ -30,7 +30,7 @@ class LoginMethodsNoteTest : PageTest() {
 
   private fun assertNote() {
     assertShown("Molte scuole hanno disattivato username e password")
-    assertShown("entra con la CIE")
+    assertShown("entrare con la CIE")
     assertShown("SPID non è ancora supportato")
   }
 }
