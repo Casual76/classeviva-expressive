@@ -25,7 +25,7 @@ data class LoginRequestDto(
   @SerializedName("uid") val uid: String,
   @SerializedName("pass") val password: String,
   @SerializedName("ident") val ident: String? = null,
-  @SerializedName("app") val app: String = "CVVS",
+  @SerializedName("app") val app: String = RegistroAppCode,
   @SerializedName("login") val login: String = "0",
   @SerializedName("multipleToken") val multipleToken: String = "multiple",
 ) {

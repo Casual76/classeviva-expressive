@@ -29,8 +29,6 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 private const val GatewayFallbackBaseUrl = "http://127.0.0.1/"
-const val DevApiKey = "Tg1NWEwNGIgIC0K"
-const val UserAgent = "CVVS/std/4.1.7 Android/10"
 
 internal data class RestRequestAccount(val lease: AccountSessionLease)
 
