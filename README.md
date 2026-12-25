@@ -42,14 +42,14 @@ L’app non è sul Play Store. Ogni versione è firmata con la stessa chiave: se
 Si entra con utente e password di ClasseViva o con la CIE. Alcune scuole hanno spento utente e password: in quel caso serve la CIE.
 
 - **SPID non è ancora supportato.**
-- **Con la CIE entra solo il profilo di uno studente.** I genitori e chi ha più figli con un solo accesso non possono usarla.
+- **Con la CIE entra solo il profilo di uno studente.** I genitori, anche con più figli, per ora con la CIE non entrano.
 - Le funzioni disponibili cambiano da scuola a scuola. Dove l’app non arriva, resta il sito del registro.
 
 Lo screenshot mostrato è stato preso da un dispositivo reale e anonimizzato per proteggere la privacy di studenti e insegnanti.
 
 ## I tuoi dati
 
-I dati del registro passano direttamente da ClasseViva al telefono e restano lì. Vanno altrove solo se sei tu a collegare altro, come PampAI o un orologio. Non ci sono pubblicità né statistiche d’uso. L’[informativa](PRIVACY.md) dice che cosa resta sul telefono, che cosa esce e quando, e come si cancella tutto.
+I dati del registro passano direttamente da ClasseViva al telefono e restano lì. Vanno altrove solo se lo decidi tu, per esempio usando Aria con PampAI. Non ci sono pubblicità né statistiche d’uso. L’[informativa](PRIVACY.md) dice che cosa resta sul telefono, che cosa esce e quando, e come si cancella tutto.
 
 ## Licenza
 
