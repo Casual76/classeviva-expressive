@@ -713,6 +713,16 @@ class NetworkParsersTest {
     assertEquals("8" to 8.0, read(null, 8.0))
   }
 
+  /** Senza numero l'etichetta com'e' arrivata e' tutto quello che distingue due voti senza codice: qui non si ritocca. */
+  @Test
+  fun normalizeGrade_keepsATextualGradeExactlyAsItArrived() {
+    fun read(fields: String) = normalizeGrade(Json.parseToJsonElement("""{"subjectDesc": "Fisica", "evtDate": "2026-10-24", $fields}""")).valueLabel
+
+    assertEquals(listOf("7.5", "7,5", "NC"), listOf("7.5", "7,5", "NC").map { read("\"displayValue\": \"$it\", \"decimalValue\": null") })
+    // Un campo che non e' un testo non copre il voto.
+    assertEquals("8", read("\"displayValue\": false, \"decimalValue\": 8.0"))
+  }
+
   @Test
   fun normalizeGrade_handlesTextualGradeWithNullNumericValue() {
     val grade = normalizeGrade(

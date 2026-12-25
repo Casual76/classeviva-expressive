@@ -237,9 +237,13 @@ internal fun normalizeGrade(data: JsonElement): Grade {
     subject = sanitizeRegisterText(obj.string("subjectDesc", "subject"))
       ?: sanitizeRegisterText(obj["materia"].obj().string("desc")).orEmpty(),
     // Il voto come l'ha scritto il docente («8-»); il decimale serve ai conti, e da etichetta se manca quello.
-    valueLabel = readableGradeLabel(
-      obj.string("displayValue") ?: numeric?.let(::trimZero) ?: obj.string("grade", "value", "voto").orEmpty(),
-    ),
+    valueLabel = if (numeric == null) {
+      // Senza numero, l'etichetta originale distingue due voti senza id. La virgola si mette in lettura.
+      obj.string("displayValue", "grade", "value", "voto").orEmpty()
+    } else {
+      val display = (obj["displayValue"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+      readableGradeLabel(display?.takeIf { it.isNotBlank() } ?: trimZero(numeric))
+    },
     numericValue = numeric,
     description = sanitizeRegisterText(obj.string("descrVoto", "description")),
     date = normalizeDate(obj.string("evtDate", "dataRegistrazione", "date")),
