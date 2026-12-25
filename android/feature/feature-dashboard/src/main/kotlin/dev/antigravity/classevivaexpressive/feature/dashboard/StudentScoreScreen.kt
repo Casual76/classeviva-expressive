@@ -34,6 +34,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreComparison
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.studentScoreQuality
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -44,6 +45,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGaugeStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidLineChart
+import dev.antigravity.fluidengine.ui.fluid.FluidLoadingBlock
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
@@ -74,10 +76,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 // ─────────────────────────────────────────────────────────────────────────────
-// STUDENT SCORE (MEDIA STUDENTE) — Wave 4-B: arco, anelli, storico come grafico
+// PUNTEGGIO — Wave 4-B: arco, anelli, storico come grafico
 // ─────────────────────────────────────────────────────────────────────────────
 
 data class StudentScoreUiState(
+  val loading: Boolean = true,
   val currentScore: StudentScoreSnapshot? = null,
   val snapshots: List<StudentScoreSnapshot> = emptyList(),
   val isRefreshing: Boolean = false,
@@ -104,7 +107,7 @@ class StudentScoreViewModel @Inject constructor(
     studentScoreRepository.observeSnapshots(),
     extras,
   ) { score, snapshots, ex ->
-    StudentScoreUiState(score, snapshots, ex.isRefreshing, ex.importResult, ex.lastMessage, ex.isExporting)
+    StudentScoreUiState(false, score, snapshots, ex.isRefreshing, ex.importResult, ex.lastMessage, ex.isExporting)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StudentScoreUiState())
 
   init {
@@ -147,6 +150,9 @@ class StudentScoreViewModel @Inject constructor(
   fun clearMessage() { extras.update { it.copy(lastMessage = null) } }
 }
 
+/** Sta sotto l'arco e nello stato vuoto: il numero e' dell'app, e chi lo legge deve saperlo. */
+internal const val StudentScoreAbout = "Lo calcola l'app da media, assenze, ritardi, uscite e voti dal 7 in su: non è un dato del registro."
+
 internal const val ClipboardEmptyMessage = "Gli appunti sono vuoti: copia prima un punteggio esportato."
 internal const val ClipboardInvalidMessage = "Gli appunti non contengono un punteggio esportato valido."
 
@@ -172,13 +178,15 @@ fun StudentScoreRoute(
   }
 
   PublishAriaPage(
-    remember(state.currentScore, history) {
+    remember(state.loading, state.currentScore, history) {
       val score = state.currentScore
       AriaPublishedPage(
-        title = "Media studente",
+        title = "Punteggio",
         kind = "student_score",
         lines = listOfNotNull(
-          score?.let { "Punteggio: ${it.score.roundToInt()}/100 (${studentScoreQuality(it.score)})" },
+          score?.let { "Punteggio: ${it.score.roundToInt()}/100 (${it.label})" }
+            ?: "Il punteggio non c'è ancora: arriva con i primi voti".takeUnless { state.loading },
+          StudentScoreAbout,
         ) + score?.components.orEmpty().map { "${it.title}: ${"%.1f".format(Locale.ITALIAN, it.value)} su ${"%.0f".format(Locale.ITALIAN, it.maxValue)}" } +
           history.takeLast(6).map { (day, value) -> "Storico $day: ${value.roundToInt()}" },
         suggestions = listOf("Come alzo il punteggio?"),
@@ -204,7 +212,7 @@ fun StudentScoreRoute(
   }
 
   FluidScreen(
-    title = "Media studente",
+    title = "Punteggio",
     ambient = FeatureIdentity.StudentScore.ambient(),
     onBack = onBack,
     toolbar = {
@@ -215,11 +223,13 @@ fun StudentScoreRoute(
     itemSpacing = 12.dp,
   ) {
     val score = state.currentScore
-    if (score == null) {
+    if (state.loading) {
+      item(key = "student-score:loading") { FluidLoadingBlock() }
+    } else if (score == null) {
       item(key = "student-score:empty") {
         FluidEmptyState(
-          title = "Punteggio non disponibile",
-          detail = "Il punteggio verrà calcolato dopo il primo aggiornamento dei dati.",
+          title = "Ancora nessun punteggio",
+          detail = "Arriva con i primi voti che fanno media. $StudentScoreAbout",
         )
       }
     } else {
@@ -229,20 +239,18 @@ fun StudentScoreRoute(
             value = score.score.toFloat().coerceIn(0f, 100f),
             range = 0f..100f,
             style = FluidGaugeStyle.Arc,
-            label = studentScoreQuality(score.score),
+            label = score.label,
             valueText = { it.roundToInt().toString() },
             minLabel = "0",
             maxLabel = "100",
             size = 200.dp,
           )
-          score.label.takeIf(String::isNotBlank)?.let {
-            Text(
-              text = it,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Center,
-            )
-          }
+          Text(
+            text = StudentScoreAbout,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+          )
         }
       }
       if (score.components.isNotEmpty()) {
@@ -280,25 +288,28 @@ fun StudentScoreRoute(
       }
     }
 
-    // Azioni compatte, una riga: condividere il proprio, confrontarsi con quello di un amico.
-    item(key = "student-score:actions") {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FluidButton(
-          text = if (state.isExporting) "Esporto…" else "Condividi",
-          onClick = share,
-          style = FluidButtonStyle.Filled,
-          size = FluidButtonSize.Small,
-          enabled = score != null && !state.isExporting,
-          loading = state.isExporting,
-          leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
-        )
-        FluidButton(
-          text = "Confronta",
-          onClick = compare,
-          style = FluidButtonStyle.Tinted,
-          size = FluidButtonSize.Small,
-          leading = { FluidIcon(FluidIcons.ContentCopy, contentDescription = null) },
-        )
+    // Azioni compatte, una riga: condividere il proprio, confrontarsi con quello di un amico. Senza un
+    // punteggio proprio non c'e' niente da condividere ne' da confrontare.
+    if (score != null) {
+      item(key = "student-score:actions") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FluidButton(
+            text = if (state.isExporting) "Esporto…" else "Condividi",
+            onClick = share,
+            style = FluidButtonStyle.Filled,
+            size = FluidButtonSize.Small,
+            enabled = !state.isExporting,
+            loading = state.isExporting,
+            leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
+          )
+          FluidButton(
+            text = "Confronta",
+            onClick = compare,
+            style = FluidButtonStyle.Tinted,
+            size = FluidButtonSize.Small,
+            leading = { FluidIcon(FluidIcons.ContentCopy, contentDescription = null) },
+          )
+        }
       }
     }
     // Subito sotto i tasti, non in fondo alla pagina dopo lo storico: e' la risposta al tocco.
@@ -306,7 +317,7 @@ fun StudentScoreRoute(
       item(key = "student-score:message") {
         FluidInlineMessage(
           message = msg,
-          title = "Media studente",
+          title = "Punteggio",
           tone = FluidTone.Warning,
           onDismiss = viewModel::clearMessage,
         )
@@ -324,7 +335,7 @@ fun StudentScoreRoute(
             fill = true,
             startAtZero = false,
             valueText = { it.roundToInt().toString() },
-            contentDescription = "Andamento del punteggio studente",
+            contentDescription = "Andamento del punteggio",
           )
         }
       }
@@ -339,7 +350,7 @@ fun StudentScoreRoute(
               if (index > 0) FluidListDivider()
               FluidListRow(
                 title = "${snap.score.roundToInt()}/100",
-                subtitle = snap.label,
+                subtitle = studentScoreQuality(snap.score),
                 meta = runCatching { snapshotDateFormatter.format(Instant.ofEpochMilli(snap.computedAtEpochMillis)) }.getOrDefault("—"),
                 tone = FluidTone.Neutral,
                 disclosure = false,
