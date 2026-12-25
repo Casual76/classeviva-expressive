@@ -47,5 +47,21 @@ Serve un emulatore con `adb root` (immagine Google APIs): l'APK di rilascio non 
 - Compare la schermata d'accesso, e in logcat nessun `FATAL EXCEPTION`: con la DataStore di prima ne cadeva una su diciannove.
 - `/data/data/$P/files/datastore/` esiste e contiene almeno un file. Se è vuota non c'è stata nessuna prima scrittura, e quell'apertura non prova niente: va scritto nella tabella.
 
+## Per la 8.0.1
+I giri 1, 2, 3 e 5 valgono uguali con la **8.0.1 firmata** al posto della 8.0.0; il giro 4 si fa con la 8.0.0 vera sopra la 8.0.1 (deve rifiutarla). In più:
+
+**Giro 6: dalla 8.0.0.**
+1. 7.17.1 con il seme, poi sopra la **8.0.0 vera** da GitHub (50.863.569 byte, SHA-256 `96dab67230ffdb1f53c02097e6eeeb2c86c7f192fcdf7131cb205c104e2388bd`). Apri.
+2. A mano: sposta un'altra ora in Orario, cambia l'obiettivo di Fisica a 8,5, aggiungi un evento, esporta un backup. Fotografa le stesse pagine del giro 1.
+3. Chiudi, `adb install -r` della 8.0.1. Guarda il widget prima di aprire, poi apri: tutto uguale, compresi l'ora spostata, l'obiettivo e l'evento. Riavvia l'emulatore e riapri.
+4. In Home le ore di oggi seguono l'orario corretto a mano: se oggi non ci sono lezioni, scrivilo nella tabella.
+5. Importa il backup del passo 2: nessuna domanda strana, niente raddoppiato.
+
+**Da guardare in più, sulla 8.0.1:**
+- Voti › Fisica: sotto la media si legge come nasce. Obiettivo «Tutto l'anno» distinto da quello del periodo; «Rimuovi» toglie quello mostrato.
+- Senza rete, «Aggiorna» in Voti, Agenda e Bacheca: il guasto è detto, e non compare «Aggiornato adesso».
+- Anno passato: aprire Voti non segna «Aggiornato adesso».
+- Android 16, se c'è un'ora in corso: l'orario nelle notifiche si toglie con un gesto e quel giorno non torna.
+
 ## Alla fine
 Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella dei cinque giri con le foto prima e dopo.
