@@ -2014,6 +2014,10 @@ internal fun buildAbsenceNotificationMessages(
   )
 }
 
+/** Una nota e' nuova per id: se cambiano l'etichetta o la gravita' che le da' l'app, non si annuncia di nuovo. */
+internal fun notesToNotify(before: List<Note>, after: List<Note>): List<Note> =
+  after.filterNot { candidate -> before.any { it.id == candidate.id } }
+
 internal fun buildNoteNotificationMessages(
   newItems: List<Note>,
   scope: NotificationScope?,

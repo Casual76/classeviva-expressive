@@ -369,8 +369,7 @@ class SyncNotificationDispatcher @Inject constructor(
     after: List<Note>,
     scope: NotificationScope?,
   ): Result<Unit> {
-    val newItems = after.filterNot { candidate -> before.any { it.id == candidate.id } }
-    return postSchoolMessages(context, buildNoteNotificationMessages(newItems, scope))
+    return postSchoolMessages(context, buildNoteNotificationMessages(notesToNotify(before, after), scope))
   }
 
   private inline fun <reified T> decodeListOrNull(payload: String): List<T>? =
