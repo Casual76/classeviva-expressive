@@ -159,6 +159,7 @@ class SchoolSyncCoordinatorTest {
       predictiveTimetableUseCase = predictiveTimetableUseCase,
       customEventDao = mockk(relaxed = true),
       studentScoreDao = mockk(relaxed = true),
+      settingsStore = mockk(relaxed = true),
     ).also {
       it.attachSession(session)
     }

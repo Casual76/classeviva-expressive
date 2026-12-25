@@ -22,7 +22,7 @@ class SettingsSummariesTest {
   @Test
   fun disconnectingSaysWhatStaysAndHowToRemoveIt() {
     val (removed, kept) = DisconnectDeviceMessage.split("\n\n")
-    listOf("l’accesso", "i file scaricati", "l’orario personalizzato", "gli eventi", "l’analisi studente", "i «Fatto» dei compiti", "backup")
+    listOf("l’accesso", "i file scaricati", "l’orario personalizzato", "gli eventi", "i colori delle materie", "l’analisi studente", "i «Fatto» dei compiti", "backup")
       .forEach { assertTrue(it, it in removed) }
     listOf("Voti", "obiettivi", "agenda", "comunicazioni", "restano", "cancellando i dati dell’app dalle impostazioni di Android", "disinstallala")
       .forEach { assertTrue(it, it in kept) }

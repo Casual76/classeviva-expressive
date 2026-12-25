@@ -34,7 +34,7 @@ class StorageUnavailableScreenTest : PageTest() {
     canStartOver = true
     page()
     tap("Ricomincia")
-    assertShown("si cancellano da questo dispositivo l’orario personalizzato, gli eventi che hai aggiunto, i punteggi, i «Fatto» dei compiti e i file scaricati")
+    assertShown("si cancellano da questo dispositivo l’orario personalizzato, gli eventi che hai aggiunto, i colori delle materie, i punteggi, i «Fatto» dei compiti e i file scaricati")
     assertShown("Per rientrare ti serviranno le credenziali di Classeviva o la CIE")
     assertEquals(0, startOvers)
     tap("Annulla")

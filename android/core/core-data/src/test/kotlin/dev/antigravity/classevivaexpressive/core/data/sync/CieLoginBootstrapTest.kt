@@ -214,7 +214,7 @@ class CieLoginBootstrapTest {
       absenceDao = mockk(relaxed = true), communicationDao = mockk(relaxed = true),
       materialDao = mockk(relaxed = true), documentDao = mockk(relaxed = true),
       privateAssetStore = mockk(relaxed = true), predictiveTimetableUseCase = mockk(relaxed = true),
-      customEventDao = events, studentScoreDao = scores,
+      customEventDao = events, studentScoreDao = scores, settingsStore = mockk(relaxed = true),
     )).also { coEvery { it.refreshAll(force = true) } returns SyncStatus() }
   }
 
