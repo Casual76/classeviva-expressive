@@ -12,6 +12,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 enum class WidgetStatus {
   CONTENT,
@@ -164,7 +165,7 @@ object SchoolWidgetMapper {
       snapshot.syncStatus.state == SyncState.PARTIAL -> "Aggiornamento parziale"
       snapshot.syncStatus.state == SyncState.OFFLINE -> "Offline"
       snapshot.syncStatus.state == SyncState.ERROR -> "Non aggiornato"
-      lastSync != null -> "Aggiornato ${formatSyncTime(lastSync)}"
+      lastSync != null -> "Aggiornato ${formatSyncMoment(lastSync, today)}"
       else -> "Dati non aggiornati"
     }
     val pendingJustifications = snapshot.pendingAbsenceJustificationsCount.coerceAtLeast(0)
@@ -457,6 +458,7 @@ private const val StaleWarningMillis = 24L * 60L * 60L * 1000L
 private val ShortDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")
 
 private val TimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val WeekdayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Locale.ITALIAN)
 
 private fun parseDate(value: String): LocalDate? {
   return runCatching { LocalDate.parse(value) }.getOrNull()
@@ -495,9 +497,17 @@ private fun dateLabel(today: LocalDate, date: LocalDate): String {
   }
 }
 
-private fun formatSyncTime(epochMillis: Long): String {
-  val time = Instant.ofEpochMilli(epochMillis)
-    .atZone(ZoneId.systemDefault())
-    .toLocalTime()
-  return "%02d:%02d".format(time.hour, time.minute)
+/**
+ * «14:05» se e' di oggi, altrimenti il giorno: l'ora da sola si legge sempre come quella di oggi, e tutti e due col
+ * carattere grande non ci stanno. Da una settimana in poi il nome del giorno non dice piu' quale, e resta la data.
+ */
+private fun formatSyncMoment(epochMillis: Long, today: LocalDate): String {
+  val moment = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault())
+  val day = moment.toLocalDate()
+  return when {
+    day >= today -> moment.format(TimeFormatter)
+    day == today.minusDays(1) -> "ieri"
+    day > today.minusDays(7) -> day.format(WeekdayFormatter)
+    else -> day.format(ShortDateFormatter)
+  }
 }
