@@ -74,6 +74,43 @@ class TimetableTemplateTest {
     assertEquals(once.withOverridesApplied().withOverridesApplied(), twice)
   }
 
+  /** Le correzioni dell'orario provvisorio restano sotto la loro ora: quella materia non deve coprire la nuova. */
+  @Test
+  fun aCorrectionDoesNotHideTheLessonThatCameAfter() {
+    fun lesson(date: String, time: String, subject: String) =
+      Lesson(id = date + time, subject = subject, date = date, time = time, durationMinutes = 60)
+    val latin = slot(1, "08:00", "LATINO").copy(teacher = "ROSSI")
+    val confirmed = latin.copy(confirmed = true)
+    fun shown(now: TemplateSlot, correction: TemplateSlot, vararg lessons: Lesson) =
+      TimetableTemplate(slots = listOf(now), manualOverrides = mapOf("1:08:00" to correction))
+        .withOverridesBesideNewLessons(lessons.toList()).slots
+
+    val art = slot(1, "08:00", "ARTE").copy(teacher = "BIANCHI")
+    assertEquals(listOf(confirmed, art), shown(art, confirmed))
+    // Stesso docente: e' un'altra lezione se a quell'ora il registro aveva scritto Latino, altrimenti l'ha rinominata lo studente.
+    val greek = latin.copy(subject = "GRECO")
+    assertEquals(listOf(confirmed, greek), shown(greek, confirmed, lesson("2026-10-05", "08:00", "Latino")))
+    assertEquals(
+      listOf(confirmed),
+      shown(greek, confirmed, lesson("2026-10-05", "09:00", "Latino"), lesson("2026-10-06", "08:00", "Latino"), lesson("", "08:00", "Latino")),
+    )
+    // Anche se a quell'ora c'era come seconda ora di una riga da due.
+    val twoHours = lesson("2026-10-05", "07:00", "Latino").copy(durationMinutes = 120, endTime = "09:00")
+    assertEquals(listOf(confirmed, greek), shown(greek, confirmed, twoHours))
+    assertEquals(listOf(confirmed), shown(greek, confirmed, twoHours.copy(durationMinutes = 60, endTime = "08:00")))
+    // Un nome che il registro non ha mai scritto: se il docente aveva cominciato con un'altra materia, puo' essere quella.
+    val nickname = latin.copy(subject = "Lat")
+    val greekFromTheStart = arrayOf(lesson("2026-10-12", "08:00", "Greco").copy(teacher = "Rossi"), lesson("2026-10-19", "08:00", "Latino").copy(teacher = "Rossi"))
+    assertEquals(listOf(nickname), shown(greek, nickname, *greekFromTheStart))
+    val latinBefore = lesson("2026-10-05", "08:00", "Latino").copy(teacher = "Rossi")
+    assertEquals(listOf(nickname, greek), shown(greek, nickname, *greekFromTheStart, latinBefore))
+    assertEquals(listOf(nickname), shown(greek, nickname, *greekFromTheStart, latinBefore.copy(teacher = "VERDI")))
+    // La stessa materia, anche con un altro docente o scritta in un altro modo, resta corretta.
+    assertEquals(listOf(confirmed), shown(latin.copy(subject = " Latino", teacher = "VERDI"), confirmed))
+    // Se il docente non si sa, si vedono tutte e due.
+    assertEquals(listOf(confirmed.copy(teacher = null), greek), shown(greek, confirmed.copy(teacher = null)))
+  }
+
   /** La 7.17.1 usava come chiave l'ora mostrata: spostare due volte la stessa lezione lasciava due correzioni in fila. */
   @Test
   fun aLessonMovedTwiceByThePublishedVersionIsOneCorrection() {

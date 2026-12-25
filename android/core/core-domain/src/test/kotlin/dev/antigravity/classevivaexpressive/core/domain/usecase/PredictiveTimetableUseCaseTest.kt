@@ -1,12 +1,15 @@
 package dev.antigravity.classevivaexpressive.core.domain.usecase
 
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 
 class PredictiveTimetableUseCaseTest {
 
@@ -207,7 +210,134 @@ class PredictiveTimetableUseCaseTest {
     assertTrue("Confidence dovrebbe essere alta: ${mondaySlot.confidence}", mondaySlot.confidence >= 0.95f)
   }
 
+  /** Il registro conosce solo la posizione, e la prima ora vale sempre le 8: chi ha scritto le 8:10 non ne vede due. */
+  @Test
+  fun aLessonMovedByHandAndThenSignedStaysOneAtTheCorrectedHour() {
+    val corrected = correctedMonday("1:08:00" to slot("08:10", "Latino"), "1:10:00" to slot("12:00", "Greco"))
+
+    assertEquals(listOf("08:10 Latino", "09:00 Arte", "12:00 Greco"), shownOn(corrected))
+    assertEquals(
+      listOf("08:10 LATINO*", "09:00 Arte", "12:00 Greco*"),
+      shownOn(corrected, signed("08:00", "LATINO"), signed("10:00", "Greco")),
+    )
+    // L'orario e' cambiato davvero, e la firma e' gia' all'ora nuova.
+    assertEquals(listOf("08:10 Latino", "09:00 Arte", "12:00 Greco*"), shownOn(corrected, signed("12:00", "Greco")))
+    // Una riga da due ore resta lunga due ore anche all'ora corretta.
+    val twoHours = signed("08:00", "Latino").copy(durationMinutes = 120)
+    assertEquals(LocalTime.of(10, 10), useCase.getScheduleForDate(monday, listOf(twoHours), corrected).first().endTime)
+
+    // Un'ora aggiunta dove prima c'era Latino, e poi ritoccata: la sua chiave e' «1:08:00+1».
+    val added = correctedMonday("1:08:00" to slot("12:00", "Latino"), "1:08:00+1" to slot("08:10", "Musica"))
+    assertEquals(listOf("08:10 Musica*", "09:00 Arte", "10:00 Greco", "12:00 Latino"), shownOn(added, signed("08:00", "Musica")))
+  }
+
+  /** Lo studente l'ha spostata alle 9, e intanto l'app ha imparato che e' alle 9. */
+  @Test
+  fun theSameLessonAtTheSameHourIsShownOnce() {
+    val corrected = correctedMonday("1:08:00" to slot("09:00", "ARTE"))
+
+    assertEquals(listOf("09:00 Arte", "10:00 Greco"), shownOn(corrected))
+    assertEquals(listOf("09:00 Arte*", "10:00 Greco"), shownOn(corrected, signed("09:00", "Arte")))
+  }
+
+  /** Educazione civica la firma il docente nella sua ora: con l'ora vera scritta a mano non diventano due lezioni. */
+  @Test
+  fun civicsSignedByTheTeacherIsTheirOwnMovedHour() {
+    val corrected = correctedMonday("1:10:00" to slot("09:40", "Greco").copy(teacher = "Rossi"))
+    fun civics(time: String, teacher: String?) = signed(time, "EDUCAZIONE CIVICA").copy(teacher = teacher)
+
+    assertEquals(listOf("08:00 Latino", "09:00 Arte", "09:40 EDUCAZIONE CIVICA*"), shownOn(corrected, civics("10:00", "ROSSI ")))
+    // Di un altro docente, di chi non si sa, o alla prima ora: Greco deve ancora venire.
+    val beside = listOf("08:00 Latino", "09:00 Arte", "09:40 Greco", "10:00 EDUCAZIONE CIVICA*")
+    assertEquals(beside, shownOn(corrected, civics("10:00", "Verdi")))
+    assertEquals(beside, shownOn(corrected, civics("10:00", null)))
+    assertEquals(listOf("08:00 EDUCAZIONE CIVICA*", "09:00 Arte", "09:40 Greco"), shownOn(corrected, civics("08:00", "Rossi")))
+    // Ha scavalcato Arte: alle 10 non e' lei. E se in orario c'e' proprio Educazione civica, la riga e' quella.
+    val apart = correctedMonday("1:10:00" to slot("08:30", "Greco").copy(teacher = "Rossi"))
+    assertEquals(listOf("08:00 Latino", "08:30 Greco", "09:00 Arte", "10:00 EDUCAZIONE CIVICA*"), shownOn(apart, civics("10:00", "Rossi")))
+    val planned = correctedMonday("1:10:00" to slot("09:40", "Greco").copy(teacher = "Rossi"), "1:10:00+1" to slot("10:00", "Educazione civica"))
+    assertEquals(listOf("08:00 Latino", "09:00 Arte", "09:40 Greco", "10:00 EDUCAZIONE CIVICA*"), shownOn(planned, civics("10:00", "Rossi")))
+  }
+
+  /** Meglio una lezione in piu': dov'era l'ora spostata puo' firmare chiunque, e quella spostata deve ancora venire. */
+  @Test
+  fun aLessonMovedByHandIsHiddenOnlyByItsOwnSubject() {
+    val corrected = correctedMonday("1:08:00" to slot("09:00", "Latino"), "1:10:00" to slot("10:50", "Greco"))
+
+    assertEquals(
+      listOf("08:00 Storia*", "09:00 Latino", "09:00 Arte", "10:00 Storia*", "10:50 Greco"),
+      shownOn(corrected, signed("08:00", "Storia"), signed("10:00", "Storia")),
+    )
+    // Due ore previste alla stessa ora: la riga ne copre una, la sua.
+    assertEquals(listOf("09:00 Arte*", "09:00 Latino", "10:50 Greco"), shownOn(corrected, signed("09:00", "Arte")))
+    assertEquals(listOf("09:00 Latino*", "09:00 Arte", "10:50 Greco"), shownOn(corrected, signed("09:00", "Latino")))
+  }
+
+  /** Il docente di un'ora spostata puo' firmare anche altrove, e la sua ora deve ancora venire. */
+  @Test
+  fun theTeacherOfAMovedLessonCanAlsoSignSomewhereElse() {
+    // Ha scavalcato Arte e Greco: alle 8 non e' lei.
+    val apart = correctedMonday("1:08:00" to slot("12:00", "Latino"))
+    assertEquals(listOf("08:00 Latino*", "09:00 Arte", "10:00 Greco", "12:00 Latino"), shownOn(apart, signed("08:00", "Latino")))
+    assertEquals(listOf("09:00 Arte", "10:00 Greco", "12:00 Latino*"), shownOn(apart, signed("12:00", "Latino")))
+
+    // Arriva da martedi' alle 8: il lunedi' alle 8 non c'entra, e la supplenza e' di Latino.
+    val fromTuesday = correctedMonday("2:08:00" to slot("12:00", "Musica"))
+    assertEquals(listOf("08:00 Supplenza*", "09:00 Arte", "10:00 Greco", "12:00 Musica"), shownOn(fromTuesday, signed("08:00", "Supplenza")))
+
+    // Spostata di un'ora, e il registro la scrive gia' li'.
+    val learned = TimetableTemplate(
+      slots = listOf(slot("08:00", "Latino"), slot("09:00", "Arte"), slot("10:00", "Arte")),
+      manualOverrides = mapOf("1:09:00" to slot("10:00", "Arte").copy(room = "12")),
+    ).withOverridesApplied()
+    assertEquals(listOf("08:00 Latino", "09:00 Arte*", "10:00 Arte"), shownOn(learned, signed("09:00", "Arte")))
+
+    // Con le campanelle da 45 minuti la terza ora e' alle 9:40, e la riga delle 10 e' la terza: Arte viene dopo.
+    val short = correctedMonday("1:09:00" to slot("09:00", "Latino"), "1:10:00" to slot("09:40", "Greco"), "1:11:00" to slot("10:05", "Arte"))
+    assertEquals(listOf("08:00 Latino", "09:00 Latino", "09:40 Greco", "10:00 Arte*", "10:05 Arte"), shownOn(short, signed("10:00", "Arte")))
+  }
+
+  /** Greco alle 9:40 e' rimasta la terza ora, qualunque cosa sia successa alle altre: la riga delle 10 e' la sua. */
+  @Test
+  fun aLessonIsShownOnceWhateverHappenedToTheOthers() {
+    val real = "1:10:00" to slot("09:40", "Greco")
+    val jumped = correctedMonday(real, "1:08:00" to slot("12:00", "Latino"))
+    assertEquals(listOf("09:00 Arte", "09:40 Greco*", "12:00 Latino"), shownOn(jumped, signed("10:00", "Greco")))
+    val added = correctedMonday(real, "1:09:55" to slot("09:55", "Musica").copy(sampleCount = 0))
+    assertEquals(listOf("08:00 Latino", "09:00 Arte", "09:40 Greco*", "09:55 Musica"), shownOn(added, signed("10:00", "Greco")))
+
+    // Senza correzioni la riga resta all'ora che dice il registro.
+    val learned = TimetableTemplate(slots = listOf(slot("08:05", "Latino")))
+    assertEquals(listOf("08:00 Latino*"), shownOn(learned, signed("08:00", "Latino")))
+  }
+
+  /** Due ore di fila della stessa materia, e lo studente ha scritto l'ora vera solo della seconda: sono sempre due. */
+  @Test
+  fun twoHoursOfTheSameSubjectStayTwo() {
+    val corrected = correctedMonday("1:09:00" to slot("08:55", "Greco"))
+    assertEquals(listOf("08:00 Latino", "08:55 Greco*", "10:00 Greco"), shownOn(corrected, signed("09:00", "Greco")))
+    val near = correctedMonday("1:10:00" to slot("09:05", "Arte"))
+    assertEquals(listOf("08:00 Latino", "09:00 Arte*", "09:05 Arte"), shownOn(near, signed("09:00", "Arte")))
+  }
+
   // --- Helpers ----------------------------------------------------------
+
+  private val monday = LocalDate.of(2026, 10, 12)
+
+  private fun slot(time: String, subject: String) =
+    TemplateSlot(dayOfWeek = 1, time = time, durationMinutes = 60, subject = subject, sampleCount = 6)
+
+  private fun correctedMonday(vararg overrides: Pair<String, TemplateSlot>) = TimetableTemplate(
+    slots = listOf(slot("08:00", "Latino"), slot("09:00", "Arte"), slot("10:00", "Greco")),
+    manualOverrides = mapOf(*overrides),
+  ).withOverridesApplied()
+
+  private fun signed(time: String, subject: String) = lesson("$time-$subject", subject, monday.toString(), time = time, endTime = null)
+
+  /** Ora e materia di ogni riga; con l'asterisco se viene dal registro. */
+  private fun shownOn(template: TimetableTemplate, vararg signed: Lesson): List<String> =
+    useCase.getScheduleForDate(monday, signed.toList(), template)
+      .map { "${it.time} ${it.subject}" + if (it.isPredicted) "" else "*" }
 
   private fun lesson(
     id: String,
