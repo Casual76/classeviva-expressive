@@ -491,6 +491,33 @@ class AppBackupRepositoryTest {
   }
 
   @Test
+  fun theQuestionIsNotAskedWhenTheAccountChangedWhileTheFileWasRead() = runTest {
+    stubEmptyStores()
+    val store = testSessionStore()
+    val readStarted = CompletableDeferred<Unit>()
+    val releaseRead = CompletableDeferred<Unit>()
+    val pending = async {
+      repository(store).importBackupFrom(store.accountGuard.authenticationEpoch(), acceptOtherStudents = false) {
+        readStarted.complete(Unit)
+        releaseRead.await()
+        """{"version":3,"exportedByStudentId":"student-2","settings":{}}"""
+      }
+    }
+    readStarted.await()
+    store.clearAndRun {}
+    releaseRead.complete(Unit)
+
+    val failure = pending.await().exceptionOrNull()
+    assertTrue("$failure", failure != null && failure !is OtherStudentBackupException)
+  }
+
+  @Test
+  fun aBlankOwnerIsNotAnotherStudent() = runTest {
+    stubEmptyStores()
+    assertTrue(repository().importBackup("""{"version":3,"exportedByStudentId":"   ","settings":{}}""").isSuccess)
+  }
+
+  @Test
   fun aBackupOfThePublishedVersionWithMoreStudentsStillImportsAfterTheQuestion() = runTest {
     // Come lo scrive la 7.17.1 su un telefono usato da due studenti: tutti i voti, e il proprietario preso dal primo.
     stubEmptyStores()

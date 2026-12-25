@@ -176,7 +176,7 @@ private data class AppBackupPayload(
     gradeMetadata.mapTo(this) { it.studentId }
     (gradeHistory + agendaHistory + homeworkHistory).mapTo(this) { it.studentId }
     homeworkCompletions.mapTo(this) { it.studentId }
-    remove("")
+    removeAll { it.isBlank() }
   }
 }
 
@@ -228,7 +228,10 @@ class DefaultAppBackupRepository @Inject constructor(
       val studentId = work.session.studentId
       // Eventi, orario, impostazioni e punteggi non dicono di chi sono: finirebbero nel profilo attivo e nel suo Account Pampa.
       val students = decoded.studentIds()
-      if (!acceptOtherStudents && students.any { it != studentId }) throw OtherStudentBackupException(studentId in students)
+      if (!acceptOtherStudents && students.any { it != studentId }) {
+        // Se intanto l'accesso e' cambiato si dice quello: la domanda sarebbe per chi non c'e' piu'.
+        sessionStore.commitAccountWork(work) { throw OtherStudentBackupException(studentId in students) }
+      }
       // La 8.0 scrive sempre le spunte dei compiti: un file che non le nomina viene dalla 7.17.1 o da prima, e il suo orario
       // ha le correzioni con le chiavi di allora.
       val backup = if ("\"homeworkCompletions\"" in payload) {
