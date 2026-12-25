@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import java.time.LocalDate
@@ -18,6 +19,11 @@ import org.junit.Test
 class SubjectHubLogicTest {
 
   private val today = LocalDate.of(2026, 3, 10)
+
+  private val periods = listOf(
+    Period("Q1", 1, "1° PERIODO", "1° PERIODO", false, "2025-09-10", "2026-01-31"),
+    Period("Q2", 2, "2° PERIODO", "2° PERIODO", true, "2026-02-01", "2026-06-10"),
+  )
 
   @Test
   fun routeKeyIsCanonicalWhetherItIsAKeyOrAName() {
@@ -62,13 +68,14 @@ class SubjectHubLogicTest {
       ),
       subjects = listOf(Subject(id = "s", description = "MATEMATICA", order = 1, teachers = listOf("ROSSI MARIO"))),
       goals = listOf(SubjectGoal(studentId = "me", subject = "MATEMATICA", targetAverage = 7.5)),
+      periods = emptyList(),
       today = today,
     )
 
     assertEquals("Matematica", hub.title)
     assertEquals(listOf("g2", "g1"), hub.grades.map { it.id })
     assertEquals(7.0, hub.average!!, 0.001)
-    assertEquals(7.5, hub.target!!, 0.001)
+    assertEquals(7.5, hub.yearTarget!!, 0.001)
     assertEquals("a-next", hub.nextAssessment?.id)
     assertEquals(listOf("h2", "h1"), hub.openHomework.map { it.id })
     assertEquals(listOf("l1", "l3"), hub.recentTopics.map { it.id })
@@ -79,12 +86,78 @@ class SubjectHubLogicTest {
     assertEquals(7.0, hub.trend.last().average, 0.001)
   }
 
+  private fun goal(target: Double, periodCode: String? = null) =
+    SubjectGoal(studentId = "me", subject = "MATEMATICA", periodCode = periodCode, targetAverage = target)
+
+  /** Due voti per periodo: riconosciuti dalla data, dal nome o dal codice, che valgono piu' della data. */
+  private fun goalHub(
+    vararg goals: SubjectGoal,
+    grades: List<Grade> = listOf(
+      grade("date-1", "MATEMATICA", 8.0, "2025-11-10"),
+      grade("late-1", "MATEMATICA", 9.0, "2026-02-03").copy(period = "1° PERIODO"),
+      grade("date-2", "MATEMATICA", 6.0, "2026-02-20"),
+      grade("code-2", "MATEMATICA", 7.0, "2026-01-30").copy(periodCode = "Q2"),
+    ),
+  ) = buildSubjectHub(
+    subjectKey = "matematica",
+    grades = grades, lessons = emptyList(), homeworks = emptyList(), agenda = emptyList(),
+    materials = emptyList(), subjects = emptyList(), goals = goals.toList(), periods = periods, today = today,
+  )
+
+  @Test
+  fun aGoalOfAFinishedPeriodIsNotUsed() {
+    val hub = goalHub(goal(9.0, "Q1"))
+    assertNull(hub.goal)
+    assertNull(hub.yearTarget)
+  }
+
+  @Test
+  fun theGoalOfTheCurrentPeriodIsMeasuredOnItsOwnGrades() {
+    val hub = goalHub(goal(9.0, "Q1"), goal(5.0), goal(7.0, "Q2"))
+
+    // L'anno fa 7,50; i voti del secondo periodo sono 6 e 7, e dicono tutt'altro dell'obiettivo.
+    assertEquals(7.5, hub.average!!, 0.001)
+    assertEquals("Media 2° PERIODO 6,50 · per il 7 serve almeno 8", goalLabel(hub.goal!!))
+    assertEquals(
+      listOf("Obiettivo (2° PERIODO): 7", "Media (2° PERIODO): 6.5", "Per l'obiettivo serve al prossimo voto: 8"),
+      goalAriaLines(hub.goal!!),
+    )
+    // Il quadrante e' la media dell'anno: la soglia di un periodo li' direbbe un'altra cosa.
+    assertNull(hub.yearTarget)
+
+    assertEquals("Media 2° PERIODO 6,50 · obiettivo 6,5 raggiunto", goalLabel(goalHub(goal(6.5, "Q2")).goal!!))
+    assertEquals("Media 2° PERIODO 6,50 · per il 9 non basta un voto solo", goalLabel(goalHub(goal(9.0, "Q2")).goal!!))
+  }
+
+  @Test
+  fun aGoalWithoutAPeriodIsAboutTheWholeYear() {
+    val hub = goalHub(goal(9.0, "Q1"), goal(7.0))
+    assertEquals("Obiettivo 7 raggiunto", goalLabel(hub.goal!!))
+    assertEquals("Obiettivo (tutto l'anno): 7", goalAriaLines(hub.goal!!).first())
+    assertEquals(7.0, hub.yearTarget!!, 0.001)
+    assertEquals("Per il 7,6 serve almeno 8", goalLabel(goalHub(goal(7.6)).goal!!))
+  }
+
+  @Test
+  fun aPeriodWithoutAnAverageKeepsItsGoalInSight() {
+    // Il voto del secondo periodo c'e', ma non fa media: ad Aria non si dice che non ci sono voti.
+    val hub = goalHub(goal(7.0, "Q2"), grades = listOf(
+      grade("g", "MATEMATICA", 8.0, "2025-11-10"),
+      grade("out", "MATEMATICA", 8.0, "2026-02-20", weight = 0.0),
+    ))
+    assertEquals("2° PERIODO · obiettivo 7, ancora senza media", goalLabel(hub.goal!!))
+    assertEquals(
+      listOf("Obiettivo (2° PERIODO): 7", "Media (2° PERIODO): nessun voto che fa media"),
+      goalAriaLines(hub.goal!!),
+    )
+  }
+
   @Test
   fun anUnknownSubjectIsEmptyNotBroken() {
     val hub = buildSubjectHub(
       subjectKey = "x:astronomia",
       grades = emptyList(), lessons = emptyList(), homeworks = emptyList(), agenda = emptyList(),
-      materials = emptyList(), subjects = emptyList(), goals = emptyList(), today = today,
+      materials = emptyList(), subjects = emptyList(), goals = emptyList(), periods = periods, today = today,
     )
     assertTrue(hub.isEmpty)
     assertNull(hub.average)
