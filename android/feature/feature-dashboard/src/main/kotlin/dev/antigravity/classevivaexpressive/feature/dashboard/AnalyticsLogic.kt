@@ -14,7 +14,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ANDAMENTO E MEDIA STUDENTE — logica pura (Wave 4-B)
+// ANDAMENTO E PUNTEGGIO — logica pura (Wave 4-B)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Il nome di una fascia come lo dice la legenda della ciambella. */
@@ -62,15 +62,6 @@ internal fun workloadEntries(workload: Map<String, Int>): List<Pair<String, Int>
   workload.entries.filter { it.value > 0 && it.key.isNotBlank() }
     .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
     .map { it.key.trim().replaceFirstChar { c -> c.uppercase() } to it.value }
-
-/** Il giudizio a parole del punteggio studente, per l'etichetta sotto l'arco. */
-internal fun studentScoreQuality(score: Double): String = when {
-  score >= 85.0 -> "Eccellente"
-  score >= 70.0 -> "Molto buono"
-  score >= 55.0 -> "Buono"
-  score >= 40.0 -> "Discreto"
-  else -> "Da migliorare"
-}
 
 /** Un componente del punteggio, riportato su 0–100 per gli anelli. */
 internal fun StudentScoreComponent.percent(): Float {

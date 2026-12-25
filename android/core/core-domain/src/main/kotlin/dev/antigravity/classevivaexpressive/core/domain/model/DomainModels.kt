@@ -1320,9 +1320,11 @@ interface StatsRepository {
 }
 
 interface StudentScoreRepository {
+  /** Il punteggio di adesso; null finché non ci sono voti che fanno media. */
   fun observeCurrentScore(): Flow<StudentScoreSnapshot?>
   fun observeSnapshots(): Flow<List<StudentScoreSnapshot>>
-  suspend fun refreshStudentScore(force: Boolean = false): Result<StudentScoreSnapshot>
+  /** Aggiorna i dati e aggiunge il punteggio allo storico; senza voti non c'è niente da aggiungere. */
+  suspend fun refreshStudentScore(force: Boolean = false): Result<StudentScoreSnapshot?>
   suspend fun exportCurrentPayload(): Result<String>
   suspend fun importPayload(payload: String): Result<StudentScoreComparison>
 }

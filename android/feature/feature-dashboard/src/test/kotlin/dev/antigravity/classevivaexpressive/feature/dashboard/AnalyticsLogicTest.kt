@@ -63,9 +63,6 @@ class AnalyticsLogicTest {
 
   @Test
   fun studentScoreHelpers() {
-    assertEquals("Eccellente", studentScoreQuality(90.0))
-    assertEquals("Buono", studentScoreQuality(60.0))
-    assertEquals("Da migliorare", studentScoreQuality(10.0))
     assertEquals(75f, StudentScoreComponent("Media", 7.5, 10.0, 0.5).percent(), 0.001f)
     assertEquals(100f, StudentScoreComponent("Frequenza", 12.0, 10.0, 0.3).percent(), 0.001f)
     assertEquals(0f, StudentScoreComponent("Costanza", 1.0, 0.0, 0.2).percent(), 0.001f)

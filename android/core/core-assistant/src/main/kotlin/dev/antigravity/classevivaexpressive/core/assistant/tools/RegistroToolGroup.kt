@@ -51,7 +51,7 @@ enum class RegistroToolGroup(
   STATISTICHE(
     "statistiche",
     "stats",
-    "statistiche generali e andamento dei voti, statistiche sui professori (presenza, rigore), punteggio studente",
+    "statistiche generali e andamento dei voti, statistiche sui professori (presenza, rigore), punteggio calcolato dall'app",
   ),
   DIDATTICA(
     "didattica",

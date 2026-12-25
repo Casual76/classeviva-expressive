@@ -67,7 +67,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ANDAMENTO — Wave 4-B: la casa di StatsRepository e del punteggio studente
+// ANDAMENTO — Wave 4-B: la casa di StatsRepository e del punteggio
 // ─────────────────────────────────────────────────────────────────────────────
 
 data class AnalyticsUiState(
@@ -130,7 +130,7 @@ fun AnalyticsRoute(
         kind = "analytics",
         lines = listOfNotNull(
           stats.overallAverage?.let { "Media generale: ${GradeMath.format(it)}" },
-          state.studentScore?.let { "Punteggio studente: ${it.score.roundToInt()}/100" },
+          state.studentScore?.let { "Punteggio: ${it.score.roundToInt()}/100" },
           bands.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Voti per fascia: ") { (band, count) -> "${band.legendLabel()} $count" },
           ranking.best.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Migliori: ") { "${it.subject} ${GradeMath.format(it.average)}" },
           ranking.toRecover.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Da recuperare: ") { "${it.subject} ${GradeMath.format(it.average)}" },
@@ -277,7 +277,7 @@ private fun OverviewCard(
       }
     }
     if (score != null) {
-      // Il punteggio studente in anteprima: un tocco e si apre la sua pagina.
+      // Il punteggio in anteprima: un tocco e si apre la sua pagina.
       FluidCard(modifier = Modifier.weight(1f), glass = true, onClick = onOpenStudentScore) {
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
           FluidGauge(
@@ -287,9 +287,9 @@ private fun OverviewCard(
             valueText = { it.roundToInt().toString() },
             size = 96.dp,
           )
-          Text("Punteggio studente", style = MaterialTheme.typography.labelLarge)
+          Text("Punteggio", style = MaterialTheme.typography.labelLarge)
           Text(
-            text = studentScoreQuality(score.score),
+            text = score.label,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
           )

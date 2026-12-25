@@ -19,7 +19,7 @@ enum class AppPage(val id: String, val label: String) {
   DIDATTICA("didattica", "Didattica"),
   DOCUMENTI("documenti", "Documenti e libri"),
   PROFESSORI("professori", "Professori"),
-  PUNTEGGIO("punteggio", "Punteggio studente"),
+  PUNTEGGIO("punteggio", "Punteggio"),
   IMPOSTAZIONI("impostazioni", "Impostazioni"),
   ASSISTENTE("assistente", "Assistente"),
   ;
