@@ -1,4 +1,7 @@
-<!-- BOZZA. Non pubblicata. Il primo giorno esce solo il telefono: qui non si parla dell'orologio. -->
+<!-- BOZZA. Non pubblicata. Il primo giorno esce solo il telefono: qui non si parla dell'orologio.
+Solo per noi, non da pubblicare. Limite noto passando dalla 7.17.1: con almeno quattro correzioni dell'orario nello stesso giorno, incrociate
+e sulla stessa materia, un'ora può comparire al posto e con l'aula di un'altra. Le lezioni non calano. Si corregge di nuovo quell'ora; il
+rimedio è nella 8.0.1 (STATO.md). -->
 # Classeviva Expressive 8.0.0
 
 L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versione che hai: accesso, orari personalizzati, eventi, obiettivi e punteggi restano.

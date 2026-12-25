@@ -43,7 +43,9 @@ Come il giro 1, ma al passo 4: `am start` e subito `am force-stop $P`, cinque vo
 `adb install -r` della 7.17.1 vera sopra la 8.0.0: deve rispondere `INSTALL_FAILED_VERSION_DOWNGRADE`. Riapri la 8.0.0: niente è cambiato.
 
 ## Giro 5: la prima apertura
-Con la 8.0.0 installata da zero, venti volte: `adb shell pm clear $P`, `am start` della schermata principale, 5 secondi, poi avanti. Ogni volta deve comparire la schermata d'accesso. Logcat senza nessun `FATAL EXCEPTION`: con la DataStore di prima ne cadeva una su diciannove.
+Serve un emulatore con `adb root` (immagine Google APIs): l'APK di rilascio non è debuggable. Venti volte: `adb uninstall $P`, `adb install` della 8.0.0, `am start` della schermata principale, 5 secondi, poi si guarda.
+- Compare la schermata d'accesso, e in logcat nessun `FATAL EXCEPTION`: con la DataStore di prima ne cadeva una su diciannove.
+- `/data/data/$P/files/datastore/` esiste e contiene almeno un file. Se è vuota non c'è stata nessuna prima scrittura, e quell'apertura non prova niente: va scritto nella tabella.
 
 ## Alla fine
 Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella dei cinque giri con le foto prima e dopo.
