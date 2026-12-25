@@ -65,7 +65,13 @@ data class SchoolCalendar(
       val resume = listOfNotNull(end?.plusDays(1), back).minOrNull()
       if (resume != null) {
         if (day < resume) {
-          if (christmas) return SchoolDay.Closed
+          // Un avviso può essere pubblicato prima dell'inizio delle vacanze.
+          val title = event.title.trim()
+          val firstDay = ChristmasStart.matchEntire(title)?.groupValues?.get(1)?.toIntOrNull()
+          if (christmas && (PlainClosure.matches(title) ||
+              (start.monthValue == 12 && firstDay != null && firstDay in 1..31 && day >= start.withDayOfMonth(firstDay)))) {
+            return SchoolDay.Closed
+          }
           unconfirmedBreak = true
         }
         if (start.monthValue == 12 && start.dayOfMonth >= 20) christmasEnded = true
@@ -103,6 +109,12 @@ data class SchoolCalendar(
 
     private fun announcesClosure(title: String): Boolean =
       Closure.containsMatchIn(if (Announcement.containsMatchIn(title)) title else title.replace(HolidayMention, " "))
+
+    // «Vacanze di Natale dal 24/12 al 06/01»: il giorno in cui cominciano davvero.
+    private val ChristmasStart = Regex(
+      """vacanze (?:di natale|natalizie) dal (\d{1,2})(?:[/.-]12| dicembre) al \d{1,2}(?:[/.-]0?1| gennaio)[.!]?""",
+      RegexOption.IGNORE_CASE,
+    )
 
     // «Dal 10/12 al 14/12» oppure «dal 10 al 14 dicembre». Il giorno finale è incluso.
     private val ClosureRange = Regex(

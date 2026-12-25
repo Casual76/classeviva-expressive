@@ -618,13 +618,13 @@ class SchoolWearSnapshotMapperTest {
     val election = event("2026-12-10", "Sospensione delle lezioni per elezioni")
     val back = event("2027-01-07", "Ripresa delle lezioni")
     for (agenda in listOf(listOf(election, back), listOf(back, election))) {
-      assertTrue(windows("2026-12-10", agenda).all { it.uncertain })
+      assertTrue(windows("2026-12-10", agenda).let { day -> day.isNotEmpty() && day.all { it.uncertain } })
       val slots = windows("2026-12-11", agenda)
       assertTrue(slots.isNotEmpty() && slots.none { it.uncertain })
     }
     for (dates in listOf("dal 10/12 al 14/12", "dal 10 al 14 dicembre")) {
       val range = event("2026-12-10", "Sospensione delle lezioni $dates")
-      assertTrue(windows("2026-12-14", listOf(range, back)).all { it.uncertain })
+      assertTrue(windows("2026-12-14", listOf(range, back)).let { day -> day.isNotEmpty() && day.all { it.uncertain } })
       assertTrue(windows("2026-12-17", listOf(range, back)).isNotEmpty())
     }
   }

@@ -206,8 +206,8 @@ class AppBackupRepositoryTest {
     val written = mutableListOf<Map<String, TimetableTemplate>>()
     coEvery { timetableTemplateStore.writeAllTemplates(capture(written)) } returns Unit
 
-    repository().importBackup("""{"version":3,"settings":{},$templates}""").getOrThrow()
-    repository().importBackup("""{"version":3,"settings":{},$templates,"homeworkCompletions":[]}""").getOrThrow()
+    repository().importBackup("""{"version":3,"settings":{},$templates}""", acceptOtherStudents = true).getOrThrow()
+    repository().importBackup("""{"version":3,"settings":{},$templates,"homeworkCompletions":[]}""", acceptOtherStudents = true).getOrThrow()
 
     val (published, today) = written.map { it.getValue("2026-2027").manualOverrides }
     assertEquals(mapOf("1:08:00" to "10:00"), published.mapValues { it.value.time })
@@ -408,6 +408,7 @@ class AppBackupRepositoryTest {
   fun importRebuildsTheGradesSnapshot() = runTest {
     stubEmptyStores()
     coEvery { gradeDao.getAll() } returns listOf(grade("g1"), grade("g2"))
+    coEvery { gradeDao.getByYearOnce("student-1", "2024-2025") } returns listOf(grade("g1"), grade("g2"))
     val payload = repository().exportBackup().getOrThrow()
 
     val written = mutableListOf<SnapshotCacheEntity>()
@@ -509,6 +510,36 @@ class AppBackupRepositoryTest {
 
     val failure = pending.await().exceptionOrNull()
     assertTrue("$failure", failure != null && failure !is OtherStudentBackupException)
+  }
+
+  /** Un file della 7.17.1 fatto prima del primo voto non dice di chi e': si chiede. Con un voto di chi importa, no. */
+  @Test
+  fun personalDataWithoutAnOwnerAreImportedOnlyAfterTheQuestion() = runTest {
+    stubEmptyStores()
+    val timetable = """"timetableTemplates":{"2026-2027":{"slots":[{"dayOfWeek":1,"time":"08:00","durationMinutes":60,"subject":"ARTE"}]}}"""
+
+    val question = repository().importBackup("""{"version":3,"settings":{},"grades":[],$timetable}""").exceptionOrNull()
+
+    assertTrue("$question", (question as OtherStudentBackupException).unknownOwner)
+    coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+
+    val mine = """{"version":3,"settings":{},"exportedByStudentId":"student-1","grades":[${legacyGrade("g1", "student-1")}],$timetable}"""
+    assertTrue(repository().importBackup(mine).isSuccess)
+  }
+
+  /** L'import aggiunge un voto ai trenta che ci sono: la copia per il confronto li tiene tutti, o tornerebbero nuovi. */
+  @Test
+  fun aPartialBackupDoesNotMakeTheOtherGradesNewAgain() = runTest {
+    stubEmptyStores()
+    val saved = (1..30).map { grade("g$it", year = "2025-2026") }
+    coEvery { gradeDao.getByYearOnce("student-1", "2025-2026") } returns saved
+    val written = mutableListOf<SnapshotCacheEntity>()
+    coEvery { snapshotCacheDao.upsert(capture(written)) } returns Unit
+
+    repository().importBackup("""{"version":3,"settings":{},"exportedByStudentId":"student-1","grades":[${legacyGrade("g1", "student-1")}]}""").getOrThrow()
+
+    val snapshot = json.parseToJsonElement(written.single { it.cacheKey.endsWith("::grades") }.payload).jsonArray
+    assertEquals(saved.map { it.id }, snapshot.map { it.jsonObject.getValue("id").jsonPrimitive.content })
   }
 
   @Test

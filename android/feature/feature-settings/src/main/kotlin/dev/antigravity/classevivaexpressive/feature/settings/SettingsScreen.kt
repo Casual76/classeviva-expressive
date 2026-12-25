@@ -304,13 +304,18 @@ data class BackupConfirmation(
 )
 
 /** Un file di backup con i dati di altri studenti, in attesa di una risposta. */
-data class OtherStudentBackup(
-  val uri: Uri,
+class OtherStudentBackup(
   val authenticationEpoch: Long,
   val includesActiveStudent: Boolean,
+  val unknownOwner: Boolean,
+  internal val read: suspend () -> String,
 ) {
   val title: String
-    get() = if (includesActiveStudent) "Questo backup contiene i dati di più studenti" else "Questo backup è di un altro studente"
+    get() = when {
+      unknownOwner -> "Non si sa di chi siano i dati personali di questo backup"
+      includesActiveStudent -> "Questo backup contiene i dati di più studenti"
+      else -> "Questo backup è di un altro studente"
+    }
 
   val message: String
     get() = "Se continui, nel profilo che stai usando entrano impostazioni, colori delle materie, orario, eventi personali " +
@@ -729,20 +734,29 @@ class SettingsViewModel private constructor(
   fun answerOtherStudentBackup(accepted: Boolean) {
     val pending = _otherStudentBackup.value ?: return
     _otherStudentBackup.value = null
-    if (accepted) importBackup(pending.uri, pending.authenticationEpoch, acceptOtherStudents = true)
+    if (accepted) importOwned(pending.authenticationEpoch, true, pending.read)
   }
 
-  fun importBackup(uri: Uri?, expectedAuthenticationEpoch: Long?, acceptOtherStudents: Boolean = false) {
-    if (uri == null || expectedAuthenticationEpoch == null) return
+  private var importing = false
+
+  fun importBackup(uri: Uri?, expectedAuthenticationEpoch: Long?) {
+    if (uri == null || expectedAuthenticationEpoch == null || importing || _otherStudentBackup.value != null) return
+    // Lettura solo dentro il controllo del repository. Il consenso vale per questi byte, anche su un file cloud.
+    var content: String? = null
+    importOwned(expectedAuthenticationEpoch, false) {
+      content ?: withContext(Dispatchers.IO) {
+        applicationContext.contentResolver.openInputStream(uri)?.use { stream ->
+          stream.readBytes().decodeToString()
+        } ?: error("Impossibile aprire il file selezionato.")
+      }.also { content = it }
+    }
+  }
+
+  private fun importOwned(epoch: Long, accepted: Boolean, read: suspend () -> String) {
+    importing = true
     viewModelScope.launch {
       try {
-        val summary = appBackupRepository.importBackupFrom(expectedAuthenticationEpoch, acceptOtherStudents) {
-          withContext(Dispatchers.IO) {
-            applicationContext.contentResolver.openInputStream(uri)?.use { stream ->
-              stream.readBytes().decodeToString()
-            } ?: error("Impossibile aprire il file selezionato.")
-          }
-        }.getOrThrow()
+        val summary = appBackupRepository.importBackupFrom(epoch, accepted, read).getOrThrow()
         val description = summary.describe()
         lastMessage.value = description
         _backupConfirmation.value = BackupConfirmation(
@@ -752,9 +766,11 @@ class SettingsViewModel private constructor(
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (other: OtherStudentBackupException) {
-        _otherStudentBackup.value = OtherStudentBackup(uri, expectedAuthenticationEpoch, other.includesActiveStudent)
+        _otherStudentBackup.value = OtherStudentBackup(epoch, other.includesActiveStudent, other.unknownOwner, read)
       } catch (_: Exception) {
         lastMessage.value = "Importazione backup non riuscita."
+      } finally {
+        importing = false
       }
     }
   }

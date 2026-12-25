@@ -192,7 +192,18 @@ class SessionStore(private val persistence: SecureSessionPersistence) : SessionS
     accountGuard.mutateBlocking {
       if (publication.storageUnavailable) throw SecureSessionStorageException()
       if (snapshot != expected || (lease != null && !accountGuard.isCurrent(lease, requireReady = false))) null else {
-        persist(updated)
+        try {
+          persist(updated)
+        } catch (failure: SecureSessionStorageException) {
+          // A disco pieno possiamo solo togliere il permesso di riprovare per questo processo.
+          // Partiamo dalla copia già pubblicata. Mai pubblicare token o credenziali non salvati.
+          val before = snapshot ?: throw failure
+          val blocked = before.copy(authenticationState = before.authenticationState.copy(
+            rest = RestAuthenticationState.REAUTHENTICATION_REQUIRED,
+          ))
+          if (before.authenticationState.rest != RestAuthenticationState.READY || updated != blocked) throw failure
+          publish(blocked)
+        }
         publication
       }
     }

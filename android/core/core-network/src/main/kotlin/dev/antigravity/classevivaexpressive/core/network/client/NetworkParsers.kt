@@ -88,9 +88,19 @@ private fun hasExpectedArray(payload: JsonElement, vararg keys: String): Boolean
   else -> false
 }
 
-/** Rifiuta un «200» senza nessuna delle [keys] e ne lascia la forma, senza valori, nel log. */
+/** Una risposta che dichiara un errore, anche se accanto porta un elenco vuoto. */
+private fun declaresError(payload: JsonElement): Boolean = payload is JsonObject && payload.any { (key, value) ->
+  key.lowercase() in setOf("error", "errors", "exception") && when (value) {
+    JsonNull -> false
+    is JsonArray -> value.isNotEmpty()
+    is JsonObject -> value.isNotEmpty()
+    is JsonPrimitive -> value.content.isNotBlank() && value.content !in setOf("false", "0")
+  }
+}
+
+/** Rifiuta un «200» che dichiara un errore o senza nessuna delle [keys], e ne lascia la forma, senza valori, nel log. */
 internal fun requireExpectedArray(payload: JsonElement, vararg keys: String) {
-  if (hasExpectedArray(payload, *keys)) return
+  if (!declaresError(payload) && hasExpectedArray(payload, *keys)) return
   logCieDiag("payload ${keys.first()}: shape=${jsonShape(payload)}")
   throw ClassevivaUnrecognizedPayloadException()
 }

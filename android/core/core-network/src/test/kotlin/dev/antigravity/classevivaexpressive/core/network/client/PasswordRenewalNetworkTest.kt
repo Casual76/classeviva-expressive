@@ -157,16 +157,45 @@ class PasswordRenewalNetworkTest {
     assertEquals("fresh-token", manager.refreshTokenBlocking("stale-token"))
   }
 
+  /** A telefono pieno il rifiuto non si puo' scrivere, ma la password non si riprova lo stesso: cinque errori sospendono l'account. */
+  @Test fun aFullPhoneStillTriesARejectedPasswordOnlyOnce() = runBlocking {
+    persistence.failCommit = true
+    login = { MockResponse().setResponseCode(422) }
+
+    repeat(5) { assertTrue(runCatching { rest.getGrades() }.isFailure) }
+
+    assertEquals(1, paths.count { it == "/rest/v1/auth/login" })
+    assertEquals(RestAuthenticationState.REAUTHENTICATION_REQUIRED, storage.authenticationState.value.rest)
+  }
+
+  /** Un «200» con un errore accanto a un elenco vuoto, o con le note in una forma diversa, non vuol dire «niente». */
+  @Test fun aSuccessThatDeclaresAnErrorIsNotAnEmptySection() = runBlocking {
+    data = { MockResponse().setBody("""{"error":"temporarily unavailable","grades":[]}""") }
+    assertTrue(runCatching { rest.getGrades() }.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
+    data = { MockResponse().setBody("""{"error":null,"grades":[]}""") }
+    assertEquals(0, rest.getGrades().size)
+
+    data = { MockResponse().setBody("""{"NTCL":{"items":[{"evtId":"1","evtText":"Avviso","evtDate":"2026-12-10"}]}}""") }
+    assertTrue(runCatching { rest.getNotes() }.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
+    data = { MockResponse().setBody("""{"NTTE":[{"evtId":"1","evtText":"Avviso","evtDate":"2026-12-10"}],"NTCL":null}""") }
+    assertEquals(1, rest.getNotes().size)
+  }
+
   /** Il rinnovo gira sul filo di OkHttp: un'eccezione che esce da li' chiude l'app. */
   @Test fun aFullPhoneDoesNotCloseTheAppWhileTheSessionIsRenewed() = runBlocking {
-    persistence.failCommit = true
     val uncaught = CopyOnWriteArrayList<Throwable>()
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { _, error -> uncaught += error }
     try {
       for (answer in listOf(MockResponse().setResponseCode(422), MockResponse().setBody("""{"token":"fresh-token","ident":"S1234567X"}"""))) {
+        persistence.failCommit = false
+        storage.writeAuthSnapshot(passwordSnapshot())
+        persistence.failCommit = true
+        paths.clear()
         login = { answer }
         assertTrue(runCatching { rest.getGrades() }.exceptionOrNull() is ClassevivaNetworkException)
+        assertEquals(1, paths.count { it == "/rest/v1/auth/login" })
+        assertEquals("stale-token", storage.readCurrentSession()?.token)
       }
       Thread.sleep(300)
     } finally {

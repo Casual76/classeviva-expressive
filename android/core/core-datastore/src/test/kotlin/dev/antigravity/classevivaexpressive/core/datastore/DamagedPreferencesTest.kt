@@ -110,4 +110,16 @@ class DamagedPreferencesTest {
     assertTrue(runCatching { store.writeAllTemplates(emptyMap()) }.isFailure)
     assertFalse(File(file.path + ".rovinato").exists())
   }
+
+  /** «Disconnetti» puo' essere la prima cosa che tocca il file: la copia nasce proprio mentre lo si svuota. */
+  @Test
+  fun leavingAsTheFirstOperationKeepsNoCopy() = runBlocking<Unit> {
+    val context = reopened("timetable", { TimetableTemplateStore(it).writeOverride(year, "1:08:00", slot) })
+    val store = TimetableTemplateStore(context)
+
+    store.writeAllTemplates(emptyMap())
+
+    assertTrue(store.readAllTemplates().isEmpty())
+    assertFalse(File(context.preferences("timetable").path + ".rovinato").exists())
+  }
 }

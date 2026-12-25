@@ -1271,7 +1271,10 @@ interface StudentScoreRepository {
  * Il file di backup contiene i dati di altri studenti: prima di mescolarli al profilo attivo decide chi importa.
  * [includesActiveStudent] distingue un file fatto quando il backup prendeva tutti gli studenti del telefono.
  */
-class OtherStudentBackupException(val includesActiveStudent: Boolean) :
+class OtherStudentBackupException(
+  val includesActiveStudent: Boolean,
+  val unknownOwner: Boolean = false,
+) :
   IllegalStateException("Il backup contiene i dati di un altro studente.")
 
 interface AppBackupRepository {

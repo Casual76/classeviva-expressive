@@ -228,9 +228,14 @@ class DefaultAppBackupRepository @Inject constructor(
       val studentId = work.session.studentId
       // Eventi, orario, impostazioni e punteggi non dicono di chi sono: finirebbero nel profilo attivo e nel suo Account Pampa.
       val students = decoded.studentIds()
-      if (!acceptOtherStudents && students.any { it != studentId }) {
+      val foreign = students.any { it != studentId }
+      val personalData = decoded.customEvents.isNotEmpty() || decoded.scoreSnapshots.isNotEmpty() ||
+        decoded.timetableTemplates.isNotEmpty() || decoded.settings.subjectColors.isNotEmpty()
+      // La 7.17.1 prendeva il proprietario dal primo voto: senza voti il file non dice di chi e'.
+      val unknownOwner = students.isEmpty() && personalData
+      if (!acceptOtherStudents && (foreign || unknownOwner)) {
         // Se intanto l'accesso e' cambiato si dice quello: la domanda sarebbe per chi non c'e' piu'.
-        sessionStore.commitAccountWork(work) { throw OtherStudentBackupException(studentId in students) }
+        sessionStore.commitAccountWork(work) { throw OtherStudentBackupException(studentId in students, unknownOwner) }
       }
       // La 8.0 scrive sempre le spunte dei compiti: un file che non le nomina viene dalla 7.17.1 o da prima, e il suo orario
       // ha le correzioni con le chiavi di allora.
@@ -411,9 +416,10 @@ class DefaultAppBackupRepository @Inject constructor(
    */
   private suspend fun rebuildGradesSnapshot(grades: List<GradeEntity>) {
     val now = System.currentTimeMillis()
-    grades.groupBy { it.studentId to it.schoolYearId }.forEach { (key, entities) ->
-      val (studentId, yearId) = key
+    grades.map { it.studentId to it.schoolYearId }.distinct().forEach { (studentId, yearId) ->
       val year = yearId.toSchoolYearRefOrNull() ?: return@forEach
+      // L'import aggiorna solo una parte delle righe. Le altre sono già note e restano nella tabella.
+      val entities = gradeDao.getByYearOnce(studentId, yearId)
       snapshotCacheDao.upsert(
         SnapshotCacheEntity(
           cacheKey = yearScopedCacheKey(studentId, GradesSection, year),

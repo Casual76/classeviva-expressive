@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -433,6 +434,34 @@ class SettingsViewModelTest {
     assertEquals(null, vm.otherStudentBackup.value)
     assertEquals("Backup ripristinato", vm.backupConfirmation.value?.title)
     coVerify(exactly = 1) { appBackupRepository.importBackupFrom(42L, true, any()) }
+  }
+
+  /** Un file nel cloud puo' cambiare mentre la domanda e' aperta: il si' vale per quello che era stato letto. */
+  @Test
+  fun theYesAppliesToTheFileThatWasRead() = kotlinx.coroutines.runBlocking {
+    val uri = mockk<Uri>()
+    val resolver = mockk<android.content.ContentResolver>()
+    every { context.contentResolver } returns resolver
+    var content = "file di B"
+    every { resolver.openInputStream(uri) } answers { ByteArrayInputStream(content.toByteArray()) }
+    val applied = CompletableDeferred<String>()
+    coEvery { appBackupRepository.importBackupFrom(42L, any(), any()) } coAnswers {
+      val payload = thirdArg<suspend () -> String>()()
+      if (secondArg<Boolean>()) {
+        applied.complete(payload)
+        Result.success(AppBackupImportSummary(settingsImported = true))
+      } else {
+        Result.failure(OtherStudentBackupException(includesActiveStudent = false))
+      }
+    }
+    val vm = buildViewModel()
+
+    vm.importBackup(uri, 42L)
+    kotlinx.coroutines.withTimeout(5_000L) { vm.otherStudentBackup.first { it != null } }
+    content = "file di C"
+    vm.answerOtherStudentBackup(accepted = true)
+
+    assertEquals("file di B", kotlinx.coroutines.withTimeout(5_000L) { applied.await() })
   }
 
   @Test

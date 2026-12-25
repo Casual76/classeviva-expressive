@@ -28,6 +28,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import retrofit2.HttpException
 
 private val NoticeboardAttachmentIndexedUrl = Regex("""(.*/noticeboard/attach/[^/]+/[^/?#]+)/(\d+)([?#].*)?$""")
@@ -476,7 +477,10 @@ class ClassevivaRestClient @Inject constructor(
     val session = requireSession()
     apiCall {
       val root = apiService.getNotes(session.studentId).toPayload().also { validateSchoolNotes(it) }
-      requireExpectedArray(root, "NTTE", "NTCL", "NTWN", "NTST")
+      val categories = arrayOf("NTTE", "NTCL", "NTWN", "NTST")
+      requireExpectedArray(root, *categories)
+      // Le categorie si leggono direttamente: un oggetto al posto dell'elenco sparirebbe. Una categoria nulla e' vuota.
+      if (categories.any { root[it] is JsonObject }) throw ClassevivaUnrecognizedPayloadException()
       root.entries
         .flatMap { (categoryCode, items) ->
           items.array().map { normalizeNote(it.obj(), categoryCode) }

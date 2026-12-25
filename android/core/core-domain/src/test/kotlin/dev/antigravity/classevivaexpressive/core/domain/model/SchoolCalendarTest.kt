@@ -146,6 +146,18 @@ class SchoolCalendarTest {
     }
   }
 
+  /** Un avviso scritto prima, con le sue date: si chiude dal giorno che dice, non da quando l'hanno scritto. */
+  @Test
+  fun aBreakStartsOnTheDayItsTitleSays() {
+    for (dates in listOf("dal 24/12 al 06/01", "dal 24 dicembre al 6 gennaio")) {
+      val calendar = SchoolCalendar.of(emptyList(), listOf(event("2026-12-18", "Vacanze di Natale $dates")))
+      val expected = mapOf(
+        "2026-12-23" to SchoolDay.Uncertain, "2026-12-24" to SchoolDay.Closed, "2027-01-05" to SchoolDay.Closed, "2027-01-07" to SchoolDay.Regular,
+      )
+      assertEquals(dates, expected, days(calendar, *expected.keys.toTypedArray()))
+    }
+  }
+
   /** Chiude solo il titolo che dice la chiusura e nient'altro: una frase più lunga può parlare di un altro giorno o di altre persone. */
   @Test
   fun onlyAPlainTitleHidesTheHours() {

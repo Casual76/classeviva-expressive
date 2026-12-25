@@ -405,7 +405,12 @@ class TimetableTemplateStore internal constructor(
   suspend fun writeAllTemplates(templates: Map<String, TimetableTemplate>) {
     // Prima la copia: a telefono pieno cancellarla riesce, scrivere no.
     val removed = runCatching { if (templates.isEmpty()) damagedCopy()?.let { Files.deleteIfExists(it.toPath()) } }
-    change { templates }
+    try {
+      change { templates }
+    } finally {
+      // La prima edit può aver appena creato la copia durante il recupero del file.
+      if (templates.isEmpty()) damagedCopy()?.let { Files.deleteIfExists(it.toPath()) }
+    }
     removed.getOrThrow()
   }
 }
