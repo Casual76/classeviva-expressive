@@ -386,8 +386,8 @@ class SchoolSyncCoordinatorTest {
     val second = communicationEntity(id = "ko-2", pubId = "22", evtCode = "CIR")
 
     coEvery { communicationDao.getUnread(session.studentId, currentYear.id) } returns listOf(first, second)
-    coEvery { restClient.markNoticeboardRead(pubId = "11", evtCode = "CIR") } returns null
-    coEvery { restClient.markNoticeboardRead(pubId = "22", evtCode = "CIR") } throws
+    coEvery { restClient.markNoticeboardRead(match { it.pubId == "11" && it.evtCode == "CIR" }) } returns null
+    coEvery { restClient.markNoticeboardRead(match { it.pubId == "22" && it.evtCode == "CIR" }) } throws
       ClassevivaNetworkException("Errore remoto")
 
     val result = coordinator.markAllCommunicationsReadRemotely()
@@ -410,6 +410,59 @@ class SchoolSyncCoordinatorTest {
     assertTrue(result.isSuccess)
     coVerify(exactly = 1) { communicationDao.markRead(session.studentId, currentYear.id, "local-1") }
     coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
+    coVerify(exactly = 0) { restClient.markNoticeboardRead(any()) }
+  }
+
+  /** Le chiamate alla bacheca passano dal client vero, contro un ClasseViva finto. */
+  private fun useNoticeboard(server: NoticeboardServer) {
+    coEvery { restClient.getCommunications() } coAnswers { server.client.getCommunications() }
+    coEvery { restClient.markNoticeboardRead(any(), any()) } coAnswers { server.client.markNoticeboardRead(firstArg(), secondArg()) }
+    coEvery { restClient.markNoticeboardRead(any()) } coAnswers { server.client.markNoticeboardRead(firstArg()) }
+  }
+
+  @Test
+  fun markAllRead_sendsOneRequestForEachAndNeverRereadsTheBoard() = runTest {
+    val coordinator = buildCoordinator()
+    val unread = (1..12).map { communicationEntity(id = "c$it", pubId = "$it", evtCode = "CF").copy(needsAck = it == 1) }
+    coEvery { communicationDao.getUnread(session.studentId, currentYear.id) } returns unread
+
+    NoticeboardServer(session).use { server ->
+      useNoticeboard(server)
+      val result = coordinator.markAllCommunicationsReadRemotely()
+
+      assertTrue("${result.exceptionOrNull()}", result.isSuccess)
+      assertEquals("elenchi scaricati", 0, server.lists.get())
+      assertEquals("circolari segnate", 12, server.reads.get())
+      assertEquals(unread.map { it.pubId }.toSet(), server.accepted.toSet())
+    }
+    unread.drop(1).forEach { entity -> coVerify(exactly = 1) { communicationDao.saveRead(entity, entity) } }
+    // La lettura non spegne la firma ancora da dare.
+    coVerify(exactly = 1) { communicationDao.saveRead(unread.first().copy(signReply = "PENDING"), unread.first()) }
+  }
+
+  @Test
+  fun markAllRead_stopsAtTheFirstTooManyRequestsAndSaysHowManyAreLeft() = runTest {
+    val coordinator = buildCoordinator()
+    val unread = (1..40).map { communicationEntity(id = "c$it", pubId = "$it", evtCode = "CF") }
+    coEvery { communicationDao.getUnread(session.studentId, currentYear.id) } returns unread
+
+    NoticeboardServer(session, acceptedReads = 5).use { server ->
+      useNoticeboard(server)
+      val result = coordinator.markAllCommunicationsReadRemotely()
+
+      assertEquals(
+        "Troppe richieste a Classeviva: restano 35 comunicazioni da leggere. Riprova tra qualche minuto.",
+        result.exceptionOrNull()?.message,
+      )
+      // Le 5 accettate, il primo rifiuto e al piu' le 3 gia' partite insieme.
+      assertTrue("richieste: ${server.reads.get()}", server.reads.get() in 6..9)
+      assertEquals(5, server.accepted.size)
+      unread.forEach { entity ->
+        coVerify(exactly = if (entity.pubId in server.accepted) 1 else 0) { communicationDao.saveRead(entity, any()) }
+      }
+    }
+    coVerify(exactly = 0) { communicationDao.markRead(any(), any(), any()) }
+    coVerify(exactly = 0) { communicationDao.markAllRead(any(), any()) }
   }
 
   private fun answerableDetail(
@@ -583,7 +636,7 @@ class SchoolSyncCoordinatorTest {
     val coordinator = buildCoordinator()
     val entity = communicationEntity(id = "c2", pubId = "12", evtCode = "CF").copy(needsAck = true)
     coEvery { communicationDao.getUnread(session.studentId, currentYear.id) } returns listOf(entity)
-    coEvery { restClient.markNoticeboardRead(pubId = "12", evtCode = "CF") } returns
+    coEvery { restClient.markNoticeboardRead(match { it.pubId == "12" && it.evtCode == "CF" }) } returns
       NoticeboardServerReplies(joined = false, signed = true)
 
     val result = coordinator.markAllCommunicationsReadRemotely()
