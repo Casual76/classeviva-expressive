@@ -51,6 +51,12 @@ private const val PortalUserAgent = UserAgent
 private const val PortalAuthApiPath = "/auth-p7/app/default/AuthApi4.php"
 private const val PortalAuthApiLoginQuery = "a=aLoginPwd"
 private val PortalLoggedInPattern = Regex("\"loggedIn\"\\s*:\\s*true")
+private val PortalRefusedPattern = Regex("\"loggedIn\"\\s*:\\s*false")
+
+/** Dopo un no il portale non rivede la stessa password per sei ore: al quinto ClasseViva sospende l'accesso per un'ora. */
+private const val RefusedPasswordPauseMillis = 6L * 60L * 60L * 1000L
+
+private class PortalPasswordRefusedException : ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
 
 
 class NetworkDocumentStream internal constructor(
@@ -380,6 +386,10 @@ class PortalClient private constructor(
    */
   private val sessionMutex = Mutex()
 
+  /** L'accesso con cui il portale ha detto di no, e quando. Un nuovo accesso ne ha un altro e si riprova. Sotto [sessionMutex]. */
+  private var refusedLease: AccountSessionLease? = null
+  private var refusedAtEpochMillis = 0L
+
   /** L'id numerico che le API `w1` del sito vogliono nel percorso, letto da `whoami`. */
   @Volatile
   private var portalStudentId: String? = null
@@ -440,6 +450,9 @@ class PortalClient private constructor(
     if (snapshot?.authenticationState?.rest == RestAuthenticationState.REAUTHENTICATION_REQUIRED) {
       throw ClassevivaNetworkException("Accesso scaduto. Accedi di nuovo per aggiornare i dati.")
     }
+    if (refusedLease == lease && nowEpochMillis() - refusedAtEpochMillis in 0L until RefusedPasswordPauseMillis) {
+      throw PortalPasswordRefusedException()
+    }
     val credentials = sessionStorage.readStoredCredentials()
       ?: throw ClassevivaNetworkException("Credenziali non disponibili per il portale.")
 
@@ -455,6 +468,14 @@ class PortalClient private constructor(
       val api = runCatching { loginWithAuthApi(credentials) }
       requireCurrentOperation(lease)
       if (api.isSuccess && hasUsablePortalSessionCookie()) return@passwordLogin
+      // Un no scritto vale per tutte e due le strade: il form manderebbe la stessa password un'altra volta.
+      (api.exceptionOrNull() as? PortalPasswordRefusedException)?.let { refusal ->
+        refusedLease = lease
+        refusedAtEpochMillis = nowEpochMillis()
+        // Il cookie anonimo arrivato con il no non deve sembrare una sessione.
+        clearSessionFor(lease)
+        throw refusal
+      }
       clearSessionFor(lease)
       requireCurrentOperation(lease)
       cookieAccountLease = lease
@@ -733,9 +754,9 @@ class PortalClient private constructor(
         throw ClassevivaNetworkException("Accesso al portale non riuscito (${response.code}).")
       }
       val payload = response.body?.string().orEmpty()
-      if (!PortalLoggedInPattern.containsMatchIn(payload)) {
-        throw ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
-      }
+      if (PortalLoggedInPattern.containsMatchIn(payload)) return
+      if (PortalRefusedPattern.containsMatchIn(payload)) throw PortalPasswordRefusedException()
+      throw ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
     }
   }
 

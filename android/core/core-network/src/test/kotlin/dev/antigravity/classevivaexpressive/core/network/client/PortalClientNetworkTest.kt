@@ -301,29 +301,31 @@ class PortalClientNetworkTest {
     )
   }
 
+  /** ClasseViva sospende l'accesso dopo cinque password sbagliate: un no non si riprova, ne' col form ne' al giro dopo. */
   @Test
-  fun portalLogin_reportsRejectedCredentialsFromAuthApi() = runBlocking {
-    server.enqueue(
-      MockResponse()
-        .setResponseCode(200)
-        .addHeader("Content-Type", "application/json")
-        .setBody("""{"data":{"auth":{"loggedIn":false,"errors":["credenziali"]}}}"""),
+  fun portalLogin_sendsARefusedPasswordOnlyOnce() = runBlocking {
+    var now = 1_000_000L
+    portalClient = PortalClient(
+      sessionStorage = sessionStorage,
+      loggingInterceptor = HttpLoggingInterceptor(),
+      portalLoginUrl = server.url("/login").toString(),
+      nowEpochMillis = { now },
     )
-    server.enqueue(
-      MockResponse()
-        .setResponseCode(302)
-        .addHeader("Location", "https://eid.example.invalid/spid/start"),
-    )
+    fun refusal() = jsonResponse("""{"data":{"auth":{"loggedIn":false,"errors":["credenziali"]}}}""")
+      .addHeader("Set-Cookie", "PHPSESSID=anonima; Path=/; HttpOnly")
+    suspend fun open() = runCatching {
+      portalClient.openSchoolReport(viewUrl = server.url("/reports/view?id=demo").toString(), confirmUrl = null).close()
+    }.exceptionOrNull()
 
-    try {
-      portalClient.openSchoolReport(
-        viewUrl = server.url("/reports/view?id=demo").toString(),
-        confirmUrl = null,
-      ).close()
-      fail("Expected ClassevivaNetworkException")
-    } catch (exception: ClassevivaNetworkException) {
-      assertEquals("Il portale ha rifiutato l'accesso.", exception.message)
-    }
+    server.enqueue(refusal())
+    enqueueLoginForm(cookieValue = "form-session")
+    repeat(3) { assertEquals("Il portale ha rifiutato l'accesso.", open()?.message) }
+    assertEquals(1, server.requestCount)
+    assertEquals(PortalLoginApiPath, server.takeRequest().path)
+
+    now += 6L * 60L * 60L * 1000L
+    open()
+    assertTrue("dopo sei ore si puo' riprovare", server.requestCount > 1)
   }
 
   @Test
