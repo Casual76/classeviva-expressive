@@ -30,6 +30,9 @@ internal inline fun <T> runSyncCatching(block: () -> T): Result<T> = try {
 internal class SyncErrors {
 
   private val recorded = LinkedHashMap<String, String>()
+  // Una prima risposta indecifrabile resta silenziosa, ma non certifica un aggiornamento.
+  val unknown = mutableSetOf<String>()
+  fun skip(section: String) { unknown += section }
 
   /** True once any section failed because the school year is not open yet. */
   var schoolYearNotStarted: Boolean = false

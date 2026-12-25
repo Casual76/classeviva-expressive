@@ -1215,13 +1215,14 @@ class SchoolSyncCoordinator @Inject constructor(
     }
     // Quelle lette davvero: una sezione che il registro non pubblica per quell'anno non e' riuscita e non e' un errore.
     val readSections = selectedSections.filter {
-      it !in errors && it !in unavailableForYear && (it != ProfileSection || refreshProfile)
+      it !in errors && it !in errors.unknown && it !in unavailableForYear &&
+        (it != SchoolbooksSection || isCurrentYear) && (it != ProfileSection || refreshProfile)
     }
     recordSyncResults(operation, selectedYear, selectedSections, readSections, errors, completedAt)
     val stoppedBy = requestsStoppedBy()
     // Senza rete non si sa se ClasseViva frena ancora: la pausa la chiude solo un giro che ha letto qualcosa.
     if (stoppedBy != null) recordRequestPause(operation, stoppedBy)
-    else if (initialPause != null && readSections.any { it != SchoolbooksSection || isCurrentYear }) {
+    else if (initialPause != null && readSections.isNotEmpty()) {
       // Un 429 della Bacheca arrivato durante questo giro resta valido.
       commitOperation(operation) {
         if (snapshotCacheDao.getByKey(initialPause.cacheKey) == initialPause) {
@@ -1230,25 +1231,30 @@ class SchoolSyncCoordinator @Inject constructor(
       }
     }
     if (mode != BackgroundSyncMode.FAST) {
-      readSections.forEach { section ->
+      // Mantieni i cinque minuti di attesa anche fra pagine diverse e dopo il riavvio.
+      (readSections + errors.unknown).forEach { section ->
         commitOperation(operation) {
           snapshotCacheDao.upsert(SnapshotCacheEntity(
             cacheKey = fullRefreshFreshnessCacheKey(session.studentId, section, selectedYear),
-            payload = completedAt.toString(),
+            payload = if (section in errors.unknown) "unknown" else completedAt.toString(),
             updatedAtEpochMillis = completedAt,
           ))
         }
       }
     }
     val hasSuccessfulSection = readSections.isNotEmpty()
-    val next = SyncStatusFactory.completed(
+    val completed = SyncStatusFactory.completed(
       failures = errors.reasons,
       previous = previousStatus,
       completedAtEpochMillis = completedAt,
       unavailableSections = unavailableForYear,
       anySectionSucceeded = hasSuccessfulSection,
     ).copy(schoolYearNotStarted = errors.schoolYearNotStarted, tooManyRequests = stoppedBy != null)
-    val visibleStatus = next.visibleStatusFor(
+    val next = if (publishForegroundStatus && errors.unknown.isNotEmpty()) {
+      val note = "Dati non verificati per " + errors.unknown.joinToString { it.syncSectionLabel() } + "."
+      completed.copy(message = listOfNotNull(completed.message, note).joinToString(" "))
+    } else completed
+    val visibleStatus = completed.visibleStatusFor(
       publishForegroundStatus = publishForegroundStatus,
       hasSuccessfulSection = hasSuccessfulSection,
       previous = previousStatus,
@@ -1327,11 +1333,12 @@ class SchoolSyncCoordinator @Inject constructor(
     } else {
       yearScopedCacheKey(operation.session.studentId, section, schoolYear)
     }
-    snapshotCacheDao.getByKey(cacheKey) ?: return false
+    val saved = snapshotCacheDao.getByKey(cacheKey)
     val metadata = syncMetadataDao.get(operation.session.studentId, schoolYear.id, section)
     val fullRefresh = snapshotCacheDao.getByKey(fullRefreshFreshnessCacheKey(operation.session.studentId, section, schoolYear))
     ensureSessionUnchanged(operation)
-    if (metadata?.lastError != null) return false
+    if (fullRefresh?.payload == "unknown") return now - fullRefresh.updatedAtEpochMillis in 0..InteractiveRefreshCooldownMillis
+    if (saved == null || metadata?.lastError != null) return false
     // FAST only validates today-14..today+60 for dated sections. Neither its successful metadata
     // nor a changed payload can certify the annual cache. Legacy caches revalidate once too.
     val updatedAt = fullRefresh?.payload?.toLongOrNull() ?: return false
@@ -1431,7 +1438,7 @@ class SchoolSyncCoordinator @Inject constructor(
             gradeDao.getByYearOnce(session.studentId, schoolYear.id).isNotEmpty()
         },
         fetch = fetch,
-      ) ?: return@runSyncCatching
+      ) ?: return@runSyncCatching errors.skip(GradesSection)
       val existingGrades = gradeDao.getByYearOnce(session.studentId, schoolYear.id)
       val existingById = existingGrades.associateBy { it.id }
       val existingByIdentity = uniqueByIdentityKeys(existingGrades) { it.gradeIdentityKeys() }
@@ -1607,7 +1614,7 @@ class SchoolSyncCoordinator @Inject constructor(
       if (!dedicatedRefreshed && agendaResult.isFailure && legacyResult?.isSuccess != true) {
         // None of the sources answered. Preserve the complete last snapshot, including links
         // between its sources, and never turn an unknown first load into a saved empty list.
-        return@runSyncCatching
+        return@runSyncCatching errors.skip(HomeworkSection)
       }
       val previousAgendaSide = previousMerged.filter { it.source == HomeworkSource.AGENDA }
       val agendaSide = agendaResult.fold(
@@ -1723,7 +1730,7 @@ class SchoolSyncCoordinator @Inject constructor(
             agendaDao.getByYearOnce(session.studentId, schoolYear.id).isNotEmpty()
         },
         fetch = fetch,
-      ) ?: return@runSyncCatching
+      ) ?: return@runSyncCatching errors.skip(AgendaSection)
       val existingAgenda = agendaDao.getByYearOnce(session.studentId, schoolYear.id)
       val existingById = existingAgenda.associateBy { it.id }
       val existingByIdentity = uniqueByIdentityKeys(existingAgenda) { it.agendaIdentityKeys() }
@@ -1815,7 +1822,7 @@ class SchoolSyncCoordinator @Inject constructor(
     runSyncCatching {
       val session = operation.session
       val absences = recognizedOrUnused({ hasSavedRows(operation, AbsencesSection, schoolYear) }, fetch)
-        ?: return@runSyncCatching
+        ?: return@runSyncCatching errors.skip(AbsencesSection)
       val entities = absences.map { record ->
         AbsenceEntity(
           id = record.id,
@@ -1883,7 +1890,7 @@ class SchoolSyncCoordinator @Inject constructor(
     runSyncCatching {
       val studentId = operation.session.studentId
       val communications = recognizedOrUnused({ hasSavedRows(operation, CommunicationsSection, schoolYear) }, fetch)
-        ?: return@runSyncCatching
+        ?: return@runSyncCatching errors.skip(CommunicationsSection)
       val entities = communications.map { it.toEntity(studentId, schoolYear.id) }
       commitOperation(operation) {
         val saved = communicationDao.replaceByYearKeepingReplies(studentId, schoolYear.id, entities)
@@ -1906,7 +1913,7 @@ class SchoolSyncCoordinator @Inject constructor(
     runSyncCatching {
       val session = operation.session
       val materials = recognizedOrUnused({ hasSavedRows(operation, MaterialsSection, schoolYear) }, fetch)
-        ?: return@runSyncCatching
+        ?: return@runSyncCatching errors.skip(MaterialsSection)
       val entities = materials.map { mat ->
         MaterialEntity(
           id = mat.id,
@@ -1941,7 +1948,7 @@ class SchoolSyncCoordinator @Inject constructor(
     runSyncCatching {
       val session = operation.session
       val documents = recognizedOrUnused({ hasSavedRows(operation, DocumentsSection, schoolYear) }, fetch)
-        ?: return@runSyncCatching
+        ?: return@runSyncCatching errors.skip(DocumentsSection)
       val entities = documents.map { doc ->
         DocumentEntity(
           id = persistedDocumentId(doc),
@@ -2025,7 +2032,7 @@ class SchoolSyncCoordinator @Inject constructor(
     crossinline fetch: suspend () -> List<T>,
   ) {
     runSyncCatching {
-      val value = recognizedOrUnused({ hasSavedRows(operation, section, schoolYear) }) { fetch() } ?: return@runSyncCatching
+      val value = recognizedOrUnused({ hasSavedRows(operation, section, schoolYear) }) { fetch() } ?: return@runSyncCatching errors.skip(section)
       storeYearScopedValue(operation, section, schoolYear, value)
     }.onFailure { cause ->
       errors.record(section, cause)
@@ -2139,7 +2146,11 @@ class SchoolSyncCoordinator @Inject constructor(
           section = section,
           lastAttemptAtEpochMillis = previous?.lastAttemptAtEpochMillis ?: completedAt,
           lastSuccessAtEpochMillis = if (section in readSections) completedAt else previous?.lastSuccessAtEpochMillis,
-          lastError = if (section in errors) errors.reasonFor(section) ?: GenericSyncFailure else null,
+          lastError = when (section) {
+            in errors -> errors.reasonFor(section) ?: GenericSyncFailure
+            in errors.unknown -> previous?.lastError
+            else -> null
+          },
         ),
       )
       }

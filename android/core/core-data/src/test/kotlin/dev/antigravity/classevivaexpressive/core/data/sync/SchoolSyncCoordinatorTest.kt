@@ -1116,6 +1116,8 @@ class SchoolSyncCoordinatorTest {
 
     assertEquals(emptyList<String>(), status.failedSections)
     assertEquals(SyncState.IDLE, status.state)
+    assertEquals(null, status.lastSuccessfulSyncEpochMillis)
+    assertTrue(metadataRows.values.none { it.lastSuccessAtEpochMillis != null })
     // Non si salva niente: una lista vuota inventata farebbe sembrare nuovi tutti i voti della prima risposta buona.
     val saved = sectionsFromAnArray.filter { yearScopedCacheKey(session.studentId, it, currentYear) in cache }
     assertEquals(listOf(NotesSection), saved)

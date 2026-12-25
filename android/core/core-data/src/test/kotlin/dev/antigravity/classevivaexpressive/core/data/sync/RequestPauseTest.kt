@@ -142,6 +142,18 @@ class RequestPauseTest {
     assertFalse(background(coordinator).tooManyRequests)
   }
 
+  @Test fun unknownFirstAnswerDoesNotLiftThePauseOrStampSuccess() = runBlocking {
+    limited = tooMany("1800")
+    val runner = coordinator()
+    runner.refreshSections(force = true, sections = setOf(LessonsSection))
+    limited = MockResponse().setBody("{}")
+    val status = runner.refreshSections(force = true, sections = setOf(LessonsSection))
+    assertNull(status.lastSuccessfulSyncEpochMillis)
+    assertNull(metadata.getValue(LessonsSection).lastSuccessAtEpochMillis)
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(2, server.requestCount)
+  }
+
   /** Un tentativo a mano senza rete non dice che il registro ha smesso di frenare. */
   @Test fun refreshByHandWithoutNetworkDoesNotEndTheWait() = runBlocking {
     limited = tooMany("1800")

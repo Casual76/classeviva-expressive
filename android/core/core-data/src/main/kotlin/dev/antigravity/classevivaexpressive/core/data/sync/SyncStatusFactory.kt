@@ -82,7 +82,7 @@ private fun failureSentence(reason: String, sections: List<String>): String {
   }
 }
 
-private fun String.syncSectionLabel(): String = when (this) {
+internal fun String.syncSectionLabel(): String = when (this) {
   ProfileSection -> "profilo"
   GradesSection -> "voti"
   PeriodsSection -> "periodi"
