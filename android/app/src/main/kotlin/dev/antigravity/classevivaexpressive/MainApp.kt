@@ -2216,7 +2216,7 @@ private fun AuthenticatedApp(
             onReauthenticate = onReauthenticate,
             onCieLogin = onCieLogin,
             onLogout = onLogout,
-            additionalLicenses = FluidPdfLicensesItalian + FluidOfficeLicensesItalian + WatchDeliveryLicensesItalian,
+            additionalLicenses = AppLicensesItalian + FluidPdfLicensesItalian + FluidOfficeLicensesItalian + WatchDeliveryLicensesItalian,
             notifyCenter = notifyCenter,
             onOpenWatch = { navController.navigate(WatchAppDestination.Name) }.takeIf { WatchAppDestination.InSettings },
             onBack = navController::navigateUp,
