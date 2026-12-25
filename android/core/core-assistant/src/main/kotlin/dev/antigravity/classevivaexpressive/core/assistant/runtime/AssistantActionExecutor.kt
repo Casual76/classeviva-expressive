@@ -18,12 +18,14 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Esecutore delle azioni chieste dai tool federati (`RegistroToolHostProvider`).
@@ -164,8 +166,20 @@ class AssistantActionExecutor @Inject constructor(
 
   private suspend fun refresh(section: RefreshSection): ActionResult {
     val failures = mutableListOf<String>()
+    val notes = linkedSetOf<String>()
     suspend fun run(name: String, block: suspend () -> Result<*>) {
-      block().onFailure { failures += "$name (${it.message ?: "errore"})" }
+      block().exceptionOrNull()?.let { error ->
+        failures += "$name (${error.message ?: "errore"})"
+        return
+      }
+      // Riesce anche senza rete, coi dati salvati: se il registro ha risposto lo dice solo lo stato.
+      val status = dashboard.observeSyncStatus().first()
+      val message = status.message?.trim()?.trimEnd('.')
+      when (status.state) {
+        SyncState.SYNCING -> Unit
+        SyncState.IDLE -> if (message != null) notes += message
+        else -> failures += "$name (${message ?: "errore"})"
+      }
     }
     when (section) {
       RefreshSection.TUTTO -> {
@@ -186,7 +200,7 @@ class AssistantActionExecutor @Inject constructor(
       RefreshSection.DIDATTICA -> run("didattica") { materials.refreshMaterials(force = true) }
       RefreshSection.DOCUMENTI -> run("documenti") { documents.refreshDocuments(force = true) }
     }
-    return if (failures.isEmpty()) ActionResult(ActionOutcome.DONE, "dati aggiornati (${section.id})")
+    return if (failures.isEmpty()) ActionResult(ActionOutcome.DONE, (listOf("dati aggiornati (${section.id})") + notes).joinToString(". "))
     else ActionResult(ActionOutcome.FAILED, "non aggiornati: ${failures.joinToString(", ")}")
   }
 }

@@ -1,14 +1,22 @@
 package dev.antigravity.classevivaexpressive.core.assistant.runtime
 
 import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionOutcome
+import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionResult
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantAction
+import dev.antigravity.classevivaexpressive.core.assistant.actions.RefreshSection
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -34,5 +42,24 @@ class AssistantActionExecutorTest {
     assertEquals(ActionOutcome.FAILED, join.outcome)
     coVerify(exactly = 0) { communications.acknowledgeCommunication(any(), any()) }
     coVerify(exactly = 0) { communications.joinCommunication(any(), any()) }
+  }
+
+  /** I repository riescono anche senza rete, coi dati salvati: senza guardare lo stato l'assistente diceva «dati aggiornati». */
+  @Test fun aRefreshThatReadNothingIsNotReportedAsDone() = runTest {
+    val status = MutableStateFlow(SyncStatus())
+    val grades = mockk<GradesRepository> { coEvery { refreshGrades(any()) } returns Result.success(emptyList()) }
+    val dashboard = mockk<DashboardRepository> { every { observeSyncStatus() } returns status }
+    val executor = AssistantActionExecutor(
+      settings = mockk(), communications = mockk(), agenda = mockk(), grades = grades,
+      homework = mockk(), lessons = mockk(), absences = mockk(), materials = mockk(),
+      documents = mockk(), dashboard = dashboard, schoolYear = mockk(),
+    )
+    suspend fun refresh() = executor.perform(AssistantAction.Refresh(RefreshSection.VOTI))
+
+    assertEquals(ActionResult(ActionOutcome.DONE, "dati aggiornati (voti)"), refresh())
+    status.value = SyncStatus(state = SyncState.PARTIAL, message = "Nessuna connessione a Internet: voti.", failedSections = listOf("grades"))
+    assertEquals(ActionResult(ActionOutcome.FAILED, "non aggiornati: voti (Nessuna connessione a Internet: voti)"), refresh())
+    status.value = SyncStatus(message = "Il registro non pubblica voti per l'anno scolastico selezionato.")
+    assertEquals("dati aggiornati (voti). Il registro non pubblica voti per l'anno scolastico selezionato", refresh().message)
   }
 }
