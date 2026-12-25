@@ -30,7 +30,7 @@ L'APK della 7.17.1 resta nella sua release: non si cancella. Chi ha già la 8.0.
 
 - Certificato `825738500ce9605429ffba3c4019228f992f2c37d1b70a2230a7ce2c25637e43`, non debuggable, `zipalign -c -P 16 4`.
 - Nessuno dei tre segni dell'orologio nel manifest finale.
-- **Verifica sviluppatori di Google:** pacchetto `dev.antigravity.classevivaexpressive` e certificato qui sopra risultano registrati nella Android Developer Console. Google la applica nel mondo durante il 2027, agli altri store entro marzo: da quel momento un'app non registrata non si installa e non si aggiorna, se non con adb o con la procedura avanzata. La data prudente è il 1° marzo 2027. Fino alla registrazione questo punto è **aperto**.
+- **Verifica sviluppatori di Google:** pacchetto `dev.antigravity.classevivaexpressive` e certificato qui sopra risultano registrati nella Android Developer Console. Google la applica in tutto il mondo durante il 2027 (il mese non è annunciato, controllato il 25/12/2026 su `developer.android.com/developer-verification`): da quel momento un'app non registrata non si installa e non si aggiorna, se non con adb o con la procedura avanzata. Conviene farlo all'inizio dell'anno. Fino alla registrazione questo punto è **aperto**.
 - 8.0.1 installata sopra la 8.0.0 **e** sopra la 7.17.1, su emulatore: accesso, orari, eventi e punteggi ci sono (`store/prova-7171/COPIONE.md`).
 
 ## 4. Pubblicare
