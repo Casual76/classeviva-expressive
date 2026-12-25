@@ -38,6 +38,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectIcon
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
+import dev.antigravity.classevivaexpressive.core.domain.math.formatAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
@@ -509,9 +510,11 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
         value = (average ?: 0.0).toFloat().coerceIn(0f, 10f),
         range = 0f..10f,
         style = FluidGaugeStyle.Arc,
-        label = "Media",
-        valueText = { if (average == null) "—" else GradeMath.format(it.toDouble()) },
-        thresholds = hub.target?.let { listOf(FluidGaugeThreshold(it.toFloat(), "Obiettivo ${GradeMath.format(it)}", primary)) }
+        label = "Media annua",
+        valueText = remember(average) { averageGaugeText(average) },
+        minLabel = "0",
+        maxLabel = "10",
+        thresholds = hub.target?.let { listOf(FluidGaugeThreshold(it.toFloat(), "Obiettivo", primary)) }
           ?: listOf(FluidGaugeThreshold(6f, "Sufficienza", MaterialTheme.colorScheme.outline)),
         size = 140.dp,
       )
@@ -524,7 +527,7 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
             startAtZero = false,
             showLegend = false,
             height = 110.dp,
-            valueText = { GradeMath.format(it.toDouble()) },
+            valueText = { formatAverage(it.toDouble()) },
             contentDescription = "Andamento della media di ${hub.title}",
           )
         } else {
@@ -539,9 +542,9 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
     if (needed != null && hub.target != null) {
       Text(
         text = when {
-          average != null && average >= hub.target -> "Obiettivo ${GradeMath.format(hub.target)} raggiunto"
-          needed > 10.0 -> "Per il ${GradeMath.format(hub.target)} non basta un voto solo"
-          else -> "Per il ${GradeMath.format(hub.target)} serve almeno ${GradeMath.format(needed.coerceAtLeast(1.0))}"
+          average != null && average >= hub.target -> "Obiettivo ${gradeText(hub.target)} raggiunto"
+          needed > 10.0 -> "Per il ${gradeText(hub.target)} non basta un voto solo"
+          else -> "Per il ${gradeText(hub.target)} serve almeno ${gradeText(needed.coerceAtLeast(1.0))}"
         },
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
@@ -553,12 +556,12 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
         Column(modifier = Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text(
             text = buildString {
-              append("Con un ${GradeMath.format(simulated.toDouble())} la media va a ")
-              append(GradeMath.format(simulation.simulatedAverage))
+              append("Con un ${gradeText(simulated.toDouble())} la media va a ")
+              append(simulation.simulatedAverage?.let(::formatAverage) ?: "—")
               simulation.delta?.let { delta ->
                 append(" (")
                 if (delta >= 0) append("+")
-                append(GradeMath.format(delta))
+                append(formatAverage(delta))
                 append(")")
               }
             },
@@ -571,7 +574,7 @@ private fun SubjectAverageCard(hub: SubjectHubSnapshot) {
             step = 0.25f,
             majorEvery = 4,
             neutralValue = null,
-            valueText = { GradeMath.format(it.toDouble()) },
+            valueText = { gradeText(it.toDouble()) },
             contentDescription = "Voto ipotetico",
           )
         }

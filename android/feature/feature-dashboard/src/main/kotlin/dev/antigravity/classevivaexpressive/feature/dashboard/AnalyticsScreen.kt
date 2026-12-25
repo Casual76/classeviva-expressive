@@ -28,6 +28,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.gradeVividColors
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
+import dev.antigravity.classevivaexpressive.core.domain.math.formatAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.StatsRepository
@@ -195,11 +196,11 @@ fun AnalyticsRoute(
             xLabels = trend.map { it.label },
             fill = true,
             startAtZero = false,
-            valueText = { GradeMath.format(it.toDouble()) },
+            valueText = { gradeText(it.toDouble()) },
             contentDescription = "Andamento della media nel tempo",
             deltaText = { from, to ->
               val delta = to - from
-              (if (delta >= 0) "+" else "") + GradeMath.format(delta.toDouble())
+              (if (delta >= 0) "+" else "") + gradeText(delta.toDouble())
             },
           )
         }
@@ -261,7 +262,9 @@ private fun OverviewCard(
           range = 0f..10f,
           style = FluidGaugeStyle.Arc,
           label = "Media generale",
-          valueText = { if (average == null) "—" else GradeMath.format(it.toDouble()) },
+          valueText = remember(average) { averageGaugeText(average) },
+          minLabel = "0",
+          maxLabel = "10",
           thresholds = listOf(FluidGaugeThreshold(6f, "6", MaterialTheme.colorScheme.outline)),
           size = 130.dp,
         )
@@ -306,7 +309,7 @@ private fun SubjectRankingGroup(subjects: List<SubjectSummary>, onOpenSubject: (
           summary.teacherLabel.takeIf(String::isNotBlank),
           if (summary.count == 1) "1 voto" else "${summary.count} voti",
         ).joinToString(" · "),
-        leading = { GradePill(value = GradeMath.format(summary.average), numericValue = summary.average) },
+        leading = { GradePill(value = summary.average?.let(::formatAverage) ?: "—", numericValue = summary.average) },
         leadingTile = false,
         onClick = { onOpenSubject(summary.hubKey()) },
       )

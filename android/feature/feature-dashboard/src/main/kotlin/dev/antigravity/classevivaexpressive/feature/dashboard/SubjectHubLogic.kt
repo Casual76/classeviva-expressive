@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
+import dev.antigravity.classevivaexpressive.core.domain.math.formatAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
@@ -83,6 +84,18 @@ internal fun simulateNextGrade(grades: List<Grade>, value: Double, weight: Doubl
 /** Il voto che serve al prossimo per arrivare all'obiettivo, o null se non si sa. */
 internal fun neededForTarget(grades: List<Grade>, target: Double?): Double? =
   target?.let { GradeMath.neededForWeighted(grades, it) }
+
+/** Un voto o un obiettivo com'e' scritto in pagina: «8», «7,5». */
+internal fun gradeText(value: Double): String = GradeMath.format(value).replace('.', ',')
+
+/** Il quadrante scrive con la stessa funzione la media e la soglia: i due decimali vanno solo alla media. */
+internal fun averageGaugeText(average: Double?): (Float) -> String = { value ->
+  when {
+    average == null -> "—"
+    value == average.toFloat() -> formatAverage(average)
+    else -> gradeText(value.toDouble())
+  }
+}
 
 /** Tutto quello che la Scheda Materia mostra, gia' filtrato e ordinato. */
 internal data class SubjectHubSnapshot(

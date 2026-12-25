@@ -4,6 +4,7 @@ import dev.antigravity.classevivaexpressive.core.data.sync.toNoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.hasOpenRequest
 import dev.antigravity.classevivaexpressive.core.domain.change.fieldChangesTo
 import dev.antigravity.classevivaexpressive.core.domain.change.meaningfulVersionChain
+import dev.antigravity.classevivaexpressive.core.domain.math.formatAverage
 
 import android.app.DownloadManager
 import android.content.Context
@@ -785,7 +786,7 @@ class SchoolDataRepository @Inject constructor(
         profile = profile,
         headline = "",
         subheadline = "Lezioni, voti da aprire e comunicazioni da leggere restano al centro.",
-        averageLabel = average?.let { "%.1f".format(it) } ?: "--",
+        averageLabel = average?.let(::formatAverage) ?: "--",
         averageNumeric = average,
         stats = listOf(
           DashboardStat("lessons", "Lezioni", todayLessonsList.size.toString(), "Lezioni visibili oggi"),

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -430,7 +432,7 @@ internal fun buildDashboardKpis(snapshot: DashboardSnapshot, today: LocalDate): 
   val average = DashboardKpi(
     label = "Media generale",
     value = snapshot.averageNumeric?.let { snapshot.averageLabel } ?: "--",
-    detail = if (snapshot.averageNumeric != null) "tutte le materie" else "nessun voto ancora",
+    detail = if (snapshot.averageNumeric != null) "tutto l'anno, tutte le materie" else "nessun voto ancora",
     badge = when {
       unseen <= 0 -> null
       unseen == 1 -> "1 nuovo"
@@ -867,6 +869,8 @@ private fun KpiTile(kpi: DashboardKpi, modifier: Modifier, stacked: Boolean, onC
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f, fill = false),
+        // Col bollino accanto e il testo ingrandito «7,46» non ci sta a 360 dp: si stringe, non si tronca.
+        autoSize = if (kpi.badge == null) null else TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.headlineSmall.fontSize),
       )
       kpi.badge?.let { FluidStatusBadge(label = it, tone = FluidTone.Primary) }
     }

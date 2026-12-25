@@ -176,15 +176,17 @@ class DashboardHomeTest {
     val grade = Grade(id = "g", subject = "STORIA", valueLabel = "8", numericValue = 8.0, date = "2026-12-07", type = "Orale")
     val deadline = agenda("v", tomorrow.toString(), AgendaCategory.ASSESSMENT, "STORIA")
     val snapshot = DashboardSnapshot(
-      averageLabel = "7.5",
-      averageNumeric = 7.5,
+      averageLabel = "7,46",
+      averageNumeric = 7.46,
       unseenGrades = listOf(grade, grade.copy(id = "h")),
       upcomingItems = listOf(agenda("evento", today.toString(), AgendaCategory.EVENT), deadline),
     )
 
     val (average, next) = buildDashboardKpis(snapshot, today)
 
-    assertEquals("7.5", average.value)
+    assertEquals("7,46", average.value)
+    // In Voti la media e' del periodo: qui si dice che e' di tutto l'anno.
+    assertEquals("tutto l'anno, tutte le materie", average.detail)
     assertEquals("2 nuovi", average.badge)
     assertEquals("Prossima scadenza", next.label)
     assertEquals("Domani", next.value)

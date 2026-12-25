@@ -119,6 +119,16 @@ class SubjectHubLogicTest {
   }
 
   @Test
+  fun theGaugeWritesTheAverageLikeTheGradesPage() {
+    val text = averageGaugeText(7.455)
+    assertEquals("7,46", text(7.455f))
+    assertEquals("7,50", averageGaugeText(7.5)(7.5f))
+    // La soglia resta corta.
+    assertEquals(listOf("6", "8,5"), listOf(text(6f), text(8.5f)))
+    assertEquals("—", averageGaugeText(null)(0f))
+  }
+
+  @Test
   fun dateLabelsAreShortAndItalian() {
     assertEquals("domani", daysUntilLabel("2026-03-11", today))
     assertEquals("oggi", daysUntilLabel("2026-03-10", today))
