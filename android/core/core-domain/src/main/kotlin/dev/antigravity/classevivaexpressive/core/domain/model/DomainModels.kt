@@ -251,6 +251,8 @@ data class SyncStatus(
    * error to report so much as a cue to read the previous year instead.
    */
   val schoolYearNotStarted: Boolean = false,
+  /** ClasseViva ha chiesto di rallentare: il giro si e' fermato li', e in sottofondo si aspetta. */
+  val tooManyRequests: Boolean = false,
 )
 
 @Serializable
