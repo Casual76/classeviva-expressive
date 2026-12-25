@@ -15,6 +15,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.fluidengine.ai.bridge.BridgeProtocol
 import dev.antigravity.fluidengine.ai.bridge.RemoteResult
+import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.ToolCard
 import dev.antigravity.fluidengine.ai.tools.ToolOutcome
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
@@ -172,6 +173,29 @@ class SchoolToolCardsExtendedTest {
     val weekCard = assertValidSchoolCard(week, "agenda")
     assertEquals("2026-11-18", weekCard.fields["date"]!!.jsonPrimitive.content)
     assertNull(SettimanaScuolaTool().run(buildJsonObject {}, context()).result?.card)
+  }
+
+  @Test fun closedDaysHaveNoPredictedLessons() = runTest {
+    fun slot(subject: String, hour: Int, predicted: Boolean) = PredictiveTimetableUseCase.TimetableSlot(
+      time = LocalTime.of(hour, 0), durationMinutes = 60, subject = subject, confidence = 1f, isPredicted = predicted,
+    )
+    val ctx = context()
+    every { ctx.timetable.getScheduleForDate(any(), any(), any()) } returns listOf(slot("Storia", 8, true), slot("Recupero", 9, false))
+    suspend fun on(tool: AiTool<AssistantToolContext>, day: String) = tool.run(buildJsonObject { put("data", day); put("da", day) }, ctx).text
+
+    for (tool in listOf(OrarioGiornoTool(), GiornataScuolaTool())) {
+      val christmas = on(tool, "2026-12-25")
+      assertTrue(christmas, "Storia" !in christmas && "Recupero" in christmas)
+      val eve = on(tool, "2026-12-24")
+      assertTrue(eve, "prevista, da confermare" in eve)
+      val ordinary = on(tool, "2026-12-10")
+      assertTrue(ordinary, "prevista" in ordinary && "da confermare" !in ordinary)
+    }
+    val week = on(SettimanaScuolaTool(), "2026-12-24")
+    assertTrue(week, "2: Storia, Recupero (da confermare" in week && "1: Recupero" in week)
+
+    every { ctx.timetable.getScheduleForDate(any(), any(), any()) } returns listOf(slot("Storia", 8, true))
+    assertTrue("scuola chiusa" in on(OrarioGiornoTool(), "2027-07-05"))
   }
 
   @Test fun statisticsAndAveragesEmitAverageCards() = runTest {

@@ -2,7 +2,9 @@ package dev.antigravity.classevivaexpressive.feature.dashboard
 
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
+import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import java.time.LocalDate
@@ -147,6 +149,48 @@ class DashboardTodayMomentTest {
     assertEquals(5, moment.daysAhead)
     assertEquals("Mercoledì 16 dic", tomorrowCaption(moment))
     assertNull(tomorrowAgendaSummary(moment))
+  }
+
+  /** Lezioni da lunedi' a sabato. */
+  private val everyDay = TimetableTemplate(slots = (1..6).map { slot(it, "08:00", "GIORNO $it") })
+
+  @Test
+  fun closedDays_areNotTheNextSchoolDay() {
+    fun next(date: LocalDate, vararg events: Pair<String, String>) = nextSchoolDay(
+      date, everyDay, emptyList(),
+      SchoolCalendar.of(emptyList(), events.map { (day, title) -> agenda(title, day, AgendaCategory.EVENT) }),
+    )
+    val christmasEve = LocalDate.of(2026, 12, 24)
+    val vacation = arrayOf("2026-12-23" to "Vacanze di Natale", "2027-01-07" to "Rientro dalle vacanze")
+
+    // Senza date certe: Natale, Santo Stefano e domenica no; lunedi' 28 e' da confermare.
+    val unconfirmed = next(christmasEve)!!
+    assertEquals(LocalDate.of(2026, 12, 28), unconfirmed.date)
+    assertEquals("Lunedì 28 dic · da confermare", tomorrowCaption(unconfirmed))
+    // Con le date: niente «Domani» in vacanza, il rientro quando e' vicino.
+    assertNull(next(christmasEve, *vacation))
+    val back = next(LocalDate.of(2027, 1, 6), *vacation)!!
+    assertEquals("Domani", tomorrowCaption(back))
+    assertEquals(LocalDate.of(2027, 1, 7), back.date)
+    // Sabato 24 aprile: domenica 25 e' anche festa, si torna lunedi'. D'estate niente.
+    assertEquals(LocalDate.of(2027, 4, 26), next(LocalDate.of(2027, 4, 24))!!.date)
+    assertNull(next(LocalDate.of(2027, 7, 5)))
+    assertEquals(
+      TodayMoment.Empty,
+      resolveTodayMoment(emptyList(), LocalTime.of(8, 30), LocalDate.of(2027, 7, 5), everyDay, emptyList()),
+    )
+  }
+
+  /** Di giovedi', «Compito per giovedi'» e' oggi: a sette giorni ci vuole la data. */
+  @Test
+  fun homeworkForTheReturnAWeekAwaySaysTheDate() {
+    val today = LocalDate.of(2026, 12, 31)
+    val notice = agenda("Vacanze di Natale dal 23/12 al 06/01", "2026-12-23", AgendaCategory.EVENT)
+    val homework = agenda("Es. 1", "2027-01-07", AgendaCategory.HOMEWORK).copy(subject = "Matematica")
+    val next = nextSchoolDay(today, everyDay, listOf(homework), SchoolCalendar.of(emptyList(), listOf(notice)))!!
+    val todos = buildDashboardTodos(DashboardSnapshot(upcomingItems = listOf(homework)), today, next.date)
+    assertEquals(listOf("Compito per giovedì 7 gennaio: Matematica"), todos.map { it.label })
+    assertEquals("mercoledì", dueDayWord(LocalDate.of(2027, 1, 6), today))
   }
 
   @Test

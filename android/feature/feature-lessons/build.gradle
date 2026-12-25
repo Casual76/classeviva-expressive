@@ -26,6 +26,13 @@ android {
   kotlinOptions {
     jvmTarget = "17"
   }
+
+  testOptions {
+    unitTests {
+      // Quello che Orario annuncia nei giorni chiusi si prova in Robolectric, sulla pagina vera.
+      includeAndroidResources = true
+    }
+  }
 }
 
 dependencies {
@@ -42,4 +49,8 @@ dependencies {
   testImplementation libs.mockk
   testImplementation libs.kotlinx.coroutines.test
   testImplementation libs.turbine
+  testImplementation libs.robolectric
+  testImplementation platform(libs.compose.bom)
+  testImplementation libs.compose.ui.test.junit4
+  testImplementation libs.compose.ui.test.manifest
 }

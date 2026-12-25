@@ -6,18 +6,23 @@ import dev.antigravity.classevivaexpressive.core.database.database.*
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +32,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -249,6 +255,67 @@ class SchoolDashboardRepositoryTest {
     val snapshot = repository().observeDashboard().first()
     assertEquals(9, snapshot.upcomingItems.size)
     assertTrue(snapshot.upcomingItems.any { it.id == "assessment" })
+  }
+
+  @Test
+  fun closedDaysShowOnlyTheLessonsOfTheRegister() = runTest {
+    fun slot(subject: String, hour: Int, predicted: Boolean) = PredictiveTimetableUseCase.TimetableSlot(
+      time = LocalTime.of(hour, 0), durationMinutes = 60, subject = subject, confidence = 1f, isPredicted = predicted,
+    )
+    every { timetable.getScheduleForDate(any(), any(), any()) } returns listOf(slot("Storia", 8, true), slot("Recupero", 9, false))
+    val clock = "dev.antigravity.classevivaexpressive.core.data.repository.SchoolDateClockKt"
+    mockkStatic(clock)
+    try {
+      suspend fun on(day: LocalDate) = repository()
+        .also { every { observeSchoolDate(any(), any()) } returns flowOf(day) }
+        .observeDashboard().first()
+      val thursday = on(LocalDate.of(2026, 12, 10))
+      assertEquals(listOf("Storia", "Recupero"), thursday.todayLessons.map { it.subject })
+      assertEquals(emptySet<String>(), thursday.lessonsToConfirm)
+
+      // 24 dicembre senza date delle vacanze: l'ora prevista resta, da confermare.
+      val eve = on(LocalDate.of(2026, 12, 24))
+      assertEquals(listOf("Storia", "Recupero"), eve.todayLessons.map { it.subject })
+      assertEquals(setOf(eve.todayLessons.first().id), eve.lessonsToConfirm)
+
+      for (closed in listOf(LocalDate.of(2026, 12, 25), LocalDate.of(2027, 1, 10), LocalDate.of(2027, 7, 5))) {
+        val snapshot = on(closed)
+        assertEquals("$closed", listOf("Recupero"), snapshot.todayLessons.map { it.subject })
+        assertEquals("1", snapshot.stats.single { it.id == "lessons" }.value)
+        assertEquals(emptySet<String>(), snapshot.lessonsToConfirm)
+      }
+
+      // Le vacanze scritte in agenda e la fine dell'ultimo periodo chiudono anche i giorni feriali.
+      every { agenda.observeByYear(any(), any()) } returns flowOf(listOf(
+        agendaItem("Vacanze di Natale", AgendaCategory.EVENT, LocalDate.of(2026, 12, 23)),
+        agendaItem("Rientro", AgendaCategory.EVENT, LocalDate.of(2027, 1, 7)),
+      ))
+      assertEquals(listOf("Recupero"), on(LocalDate.of(2026, 12, 24)).todayLessons.map { it.subject })
+      val periodsKey = yearScopedCacheKey("student-1", PeriodsSection, currentYear)
+      val year = Period("p", 1, "", "", true, "2026-09-14", "2027-06-08")
+      every { cache.observeByKey(periodsKey) } returns flowOf(SnapshotCacheEntity(periodsKey, Json.encodeToString(listOf(year)), 1L))
+      assertEquals(listOf("Recupero"), on(LocalDate.of(2027, 6, 9)).todayLessons.map { it.subject })
+      assertEquals(2, on(LocalDate.of(2027, 6, 8)).todayLessons.size)
+
+      // Orario e la settimana dell'Agenda leggono le stesse chiusure della Home, senza rileggere voti, circolari e versioni.
+      val fromHome = on(LocalDate.of(2026, 12, 24)).calendar
+      clearMocks(grades, communications, history, answers = false)
+      val alone = repository().observeSchoolCalendar().first()
+      assertEquals(fromHome, alone)
+      assertEquals(SchoolDay.Closed, alone.on(LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 24)))
+      verify(exactly = 0) {
+        grades.observeByYear(any(), any())
+        communications.observeByYear(any(), any())
+        history.observeByYearAndKind(any(), any(), any())
+      }
+
+      // I periodi dell'anno prima, salvati sotto quello nuovo a inizio settembre, non nascondono l'orario.
+      val lastYear = year.copy(startDate = "2025-09-15", endDate = "2026-06-10")
+      every { cache.observeByKey(periodsKey) } returns flowOf(SnapshotCacheEntity(periodsKey, Json.encodeToString(listOf(lastYear)), 1L))
+      assertEquals(2, on(LocalDate.of(2026, 9, 14)).todayLessons.size)
+    } finally {
+      unmockkStatic(clock)
+    }
   }
 
   @Test

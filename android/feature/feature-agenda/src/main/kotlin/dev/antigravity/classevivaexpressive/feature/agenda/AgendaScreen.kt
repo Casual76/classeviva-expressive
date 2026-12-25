@@ -102,6 +102,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
@@ -210,6 +211,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -355,6 +357,11 @@ class AgendaViewModel @Inject constructor(
    */
   val timetable: StateFlow<TimetableTemplate> = lessonsRepository.observeTimetableTemplate()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TimetableTemplate())
+
+  /** I giorni di chiusura, gli stessi della Home: li' l'orario della settimana non si disegna. */
+  internal val schoolCalendar: StateFlow<SchoolCalendar> = lessonsRepository.observeSchoolCalendar()
+    .catch { emit(SchoolCalendar()) }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SchoolCalendar())
 
   /**
    * Le lezioni con il loro argomento e i voti, per il riquadro «Ripassa» di una verifica. Raccolte
@@ -853,10 +860,12 @@ fun AgendaRoute(
                   item(key = "agenda:week-grid") {
                     // Raccolto qui e non in cima: il flusso e il calendario non pagano l'orario.
                     val timetable by viewModel.timetable.collectAsStateWithLifecycle()
+                    val calendar by viewModel.schoolCalendar.collectAsStateWithLifecycle()
                     WeekAgendaGrid(
                       days = weekDays,
                       entriesByDate = entriesByDate,
                       timetable = timetable,
+                      calendar = calendar,
                       onOpen = { entry, origin ->
                         detailOrigin = origin
                         selectedEntry = entry
@@ -1321,13 +1330,14 @@ private fun WeekAgendaGrid(
   days: List<LocalDate>,
   entriesByDate: Map<LocalDate, List<AgendaEntry>>,
   timetable: TimetableTemplate,
+  calendar: SchoolCalendar,
   onOpen: (AgendaEntry, Rect?) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val today = rememberCurrentDate()
   val nowState = rememberMinuteTicker()
-  val layout = remember(days, entriesByDate, timetable) {
-    weekAgendaLayout(days, entriesByDate, timetable.slotsByDay())
+  val layout = remember(days, entriesByDate, timetable, calendar) {
+    weekAgendaLayout(days, entriesByDate, timetable.slotsByDay(), calendar)
   }
   val range = remember(layout) { timeGridRange(layout.events.map { it.span }) }
   val shortest = remember(layout) { layout.events.minOfOrNull { it.span.minutes } ?: 60 }
@@ -1359,7 +1369,7 @@ private fun WeekAgendaGrid(
         contentPadding = PaddingValues(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
       ) {
         Text(
-          text = item.band.subject.asReadableSubject(),
+          text = (if (item.band.toConfirm) "forse " else "") + item.band.subject.asReadableSubject(),
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -1390,10 +1400,11 @@ private fun weekAgendaLayout(
   days: List<LocalDate>,
   entriesByDate: Map<LocalDate, List<AgendaEntry>>,
   slotsByDay: Map<DayOfWeek, List<TemplateSlot>>,
+  calendar: SchoolCalendar,
 ): WeekAgendaLayout {
   val events = mutableListOf<TimeGridEvent<AgendaGridItem>>()
   val allDay = days.mapIndexed { index, day ->
-    val bands = lessonBands(slotsByDay[day.dayOfWeek].orEmpty())
+    val bands = lessonBandsOn(day, slotsByDay, calendar)
     bands.forEach { band ->
       events += TimeGridEvent(
         key = "lesson:$index:${band.span.start}",

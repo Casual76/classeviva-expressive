@@ -15,6 +15,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
@@ -176,6 +178,7 @@ internal data class MoreHubInputs(
   val schoolYearLabel: String? = null,
   val syncStatus: SyncStatus = SyncStatus(),
   val todayLessons: List<Lesson> = emptyList(),
+  val calendar: SchoolCalendar = SchoolCalendar(),
   val absences: List<AbsenceRecord> = emptyList(),
   val homeworks: List<Homework> = emptyList(),
   val lessons: List<Lesson> = emptyList(),
@@ -198,7 +201,7 @@ internal fun buildMoreHubSummary(inputs: MoreHubInputs): MoreHubSummary {
     totalAbsencesCount = inputs.absences.size,
     openHomeworksCount = openHomeworks.size,
     nextHomeworkSubject = nextHomework?.let { readableSubject(it.subject) ?: SubjectKeys.familyIn(it.description)?.let(SubjectKeys::familyLabel) },
-    nextLessonLabel = nextLessonLabel(inputs.now, inputs.todayLessons + inputs.lessons, inputs.timetable),
+    nextLessonLabel = nextLessonLabel(inputs.now, inputs.todayLessons + inputs.lessons, inputs.timetable, inputs.calendar),
     unreadNotesCount = inputs.notes.count { !it.read },
     totalNotesCount = inputs.notes.size,
     materialsCount = inputs.materials.size,
@@ -234,7 +237,9 @@ private fun professorsCount(timetable: TimetableTemplate): Int =
     .size
 
 /** Un'ora del giorno: una lezione firmata o uno slot dell'orario tipo. */
-private data class LessonWindow(val start: LocalTime, val end: LocalTime, val subject: String)
+private data class LessonWindow(val start: LocalTime, val end: LocalTime, val subject: String, val toConfirm: Boolean = false) {
+  val label: String get() = (if (toConfirm) "forse " else "") + (readableSubject(subject) ?: subject.trim())
+}
 
 /**
  * La lezione in corso o la prossima, in una riga breve.
@@ -242,11 +247,22 @@ private data class LessonWindow(val start: LocalTime, val end: LocalTime, val su
  * Oggi conta prima il registro (le lezioni firmate e quelle del giorno), poi l'orario tipo per le
  * ore non ancora firmate; i giorni dopo li conosce solo l'orario tipo. Nessuna lezione nei prossimi
  * sette giorni (estate, orario non ancora ricavato): null, e la card dice solo «Orario settimanale».
+ * L'orario tipo non vale nei giorni di chiusura, e dice «forse» in quelli incerti ([SchoolCalendar]).
  */
-internal fun nextLessonLabel(now: LocalDateTime, lessons: List<Lesson>, timetable: TimetableTemplate): String? {
+internal fun nextLessonLabel(
+  now: LocalDateTime,
+  lessons: List<Lesson>,
+  timetable: TimetableTemplate,
+  calendar: SchoolCalendar = SchoolCalendar(),
+): String? {
   val today = now.toLocalDate()
   val clock = now.toLocalTime()
   val template = timetable.withOverridesApplied()
+  fun expected(day: LocalDate): List<LessonWindow> = when (calendar.on(day, today)) {
+    SchoolDay.Closed -> emptyList()
+    SchoolDay.Regular -> template.windowsOn(day.dayOfWeek)
+    SchoolDay.Uncertain -> template.windowsOn(day.dayOfWeek).map { it.copy(toConfirm = true) }
+  }
   val fromRegister = lessons
     .filter { it.subject.isNotBlank() && it.date.take(10).toLocalDateOrNull() == today }
     .mapNotNull { lesson ->
@@ -255,20 +271,22 @@ internal fun nextLessonLabel(now: LocalDateTime, lessons: List<Lesson>, timetabl
       LessonWindow(start, end, lesson.subject)
     }
   val registerStarts = fromRegister.map { it.start }.toSet()
-  val todayWindows = (fromRegister + template.windowsOn(today.dayOfWeek).filter { it.start !in registerStarts })
+  val todayWindows = (fromRegister + expected(today).filter { it.start !in registerStarts })
     .distinctBy { it.start }
     .sortedBy { it.start }
 
   todayWindows.firstOrNull { !clock.isBefore(it.start) && clock.isBefore(it.end) }?.let { current ->
-    return "Adesso · ${readableSubject(current.subject) ?: current.subject.trim()}"
+    return "Adesso · ${current.label}"
   }
   todayWindows.firstOrNull { it.start.isAfter(clock) }?.let { next ->
-    return "${next.start.format(ClockFormat)} · ${readableSubject(next.subject) ?: next.subject.trim()}"
+    return "${next.start.format(ClockFormat)} · ${next.label}"
   }
   for (offset in 1L..7L) {
     val day = today.plusDays(offset)
-    val first = template.windowsOn(day.dayOfWeek).firstOrNull() ?: continue
-    return "${dayLabel(day, today)} ${first.start.format(ClockFormat)} · ${readableSubject(first.subject) ?: first.subject.trim()}"
+    val first = expected(day).firstOrNull() ?: continue
+    // A sette giorni il nome del giorno e' quello di oggi: ci vuole la data.
+    val date = if (offset == 7L) " ${day.format(DayMonthFormat)}" else ""
+    return "${dayLabel(day, today)}$date ${first.start.format(ClockFormat)} · ${first.label}"
   }
   return null
 }
@@ -304,6 +322,7 @@ internal fun readableSubject(raw: String?): String? {
 }
 
 private val ClockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val DayMonthFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
 
 private fun String.toLocalDateOrNull(): LocalDate? =
   takeIf(String::isNotBlank)?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }

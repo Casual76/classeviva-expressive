@@ -328,6 +328,23 @@ class SchoolWidgetMapperTest {
   }
 
   @Test
+  fun lessonLine_saysMaybeWhenTheSchoolMayBeClosed() {
+    val lessons = timetable()
+    fun line(now: LocalTime, privacy: WidgetPrivacyMode) = SchoolWidgetMapper.map(
+      DashboardSnapshot(todayLessons = lessons, lessonsToConfirm = lessons.map { it.id }.toSet()),
+      SchoolWidgetPreferences(privacyMode = privacy),
+      hasSession = true,
+      today = today,
+      now = now,
+    ).currentLessonLine!!.label
+
+    assertEquals("Ora: forse Matematica", line(LocalTime.of(8, 30), WidgetPrivacyMode.FULL))
+    assertEquals("Prossima: forse Fisica", line(LocalTime.of(9, 30), WidgetPrivacyMode.FULL))
+    assertEquals("Ora: forse lezione in corso", line(LocalTime.of(8, 30), WidgetPrivacyMode.DISCREET))
+    assertEquals("Forse lezione", line(LocalTime.of(9, 30), WidgetPrivacyMode.DISCREET))
+  }
+
+  @Test
   fun lessonLine_betweenLessonsShowsTheNextOne() {
     val line = SchoolWidgetMapper.lessonLine(timetable(), today, LocalTime.of(9, 30))!!
 

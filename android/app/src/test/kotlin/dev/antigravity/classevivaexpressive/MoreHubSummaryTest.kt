@@ -1,8 +1,11 @@
 package dev.antigravity.classevivaexpressive
 
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
@@ -60,6 +63,30 @@ class MoreHubSummaryTest {
       durationMinutes = 60,
     )
     assertEquals("Adesso · Filosofia", nextLessonLabel(thursday.atTime(9, 30), listOf(supply), week))
+  }
+
+  @Test
+  fun closedDaysAreSkippedAndUncertainOnesSayMaybe() {
+    val christmasEve = LocalDate.of(2026, 12, 24)
+    // Senza date delle vacanze: oggi e lunedi' 28 forse, venerdi' 25 no.
+    assertEquals("Adesso · forse Inglese", nextLessonLabel(christmasEve.atTime(8, 15), emptyList(), week))
+    assertEquals("Lun 08:00 · forse Italiano", nextLessonLabel(christmasEve.atTime(18, 0), emptyList(), week))
+    // Con le date: niente fino al rientro.
+    val holidays = SchoolCalendar.of(
+      emptyList(),
+      listOf("2026-12-23" to "Vacanze di Natale", "2027-01-07" to "Rientro").map { (date, title) ->
+        AgendaItem(id = date, title = title, subtitle = "", date = date, category = AgendaCategory.EVENT)
+      },
+    )
+    assertNull(nextLessonLabel(christmasEve.atTime(8, 15), emptyList(), week, holidays))
+    assertEquals("Domani 08:00 · Inglese", nextLessonLabel(LocalDate.of(2027, 1, 6).atTime(9, 0), emptyList(), week, holidays))
+    // Di giovedi', per il giovedi' dopo: senza la data sembrerebbe oggi.
+    assertEquals("Gio 7 gen 08:00 · Inglese", nextLessonLabel(LocalDate.of(2026, 12, 31).atTime(9, 0), emptyList(), week, holidays))
+    // D'estate non c'e' una prossima lezione; quella vera del registro si vede sempre.
+    val july = LocalDate.of(2027, 7, 8)
+    assertNull(nextLessonLabel(july.atTime(8, 15), emptyList(), week))
+    val real = Lesson(id = "l", subject = "FILOSOFIA", date = july.toString(), time = "08:00", durationMinutes = 60)
+    assertEquals("Adesso · Filosofia", nextLessonLabel(july.atTime(8, 15), listOf(real), week))
   }
 
   @Test

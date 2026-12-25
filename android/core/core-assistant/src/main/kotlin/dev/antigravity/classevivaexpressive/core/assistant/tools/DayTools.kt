@@ -34,17 +34,12 @@ class GiornataScuolaTool : AiTool<AssistantToolContext> {
 }
 
 /** W5-B · La scheda del riepilogo di un giorno: impegni e compiti (`school/agenda`), o le lezioni (`school/timetable`). */
-private suspend fun dayCard(ctx: AssistantToolContext, date: LocalDate): ToolCard? {
-  val lessons = ctx.lessons.observeLessons().first()
-  val template = ctx.lessons.observeTimetableTemplate().first().withOverridesApplied()
-  val slots = ctx.timetable.getScheduleForDate(date, lessons, template)
-  return SchoolToolCards.daySummary(
-    date = date,
-    agendaItems = ctx.agenda.observeAgenda().first(),
-    homework = ctx.homework.observeHomeworks().first(),
-    slots = slots,
-  )
-}
+private suspend fun dayCard(ctx: AssistantToolContext, date: LocalDate): ToolCard? = SchoolToolCards.daySummary(
+  date = date,
+  agendaItems = ctx.agenda.observeAgenda().first(),
+  homework = ctx.homework.observeHomeworks().first(),
+  slots = ctx.scheduleOn(date).slots,
+)
 
 /**
  * W5-B · La scheda della settimana: il primo giorno da [start] (entro [days]) che ha impegni o
@@ -66,16 +61,15 @@ private suspend fun weekCard(ctx: AssistantToolContext, start: LocalDate, days: 
 
 /** Le lezioni, gli impegni e i voti di un giorno, come righe. Condiviso con la settimana. */
 private suspend fun ToolText.Builder.day(ctx: AssistantToolContext, date: LocalDate, full: Boolean) {
-  val lessons = ctx.lessons.observeLessons().first()
-  val template = ctx.lessons.observeTimetableTemplate().first().withOverridesApplied()
-  val slots = ctx.timetable.getScheduleForDate(date, lessons, template)
+  val schedule = ctx.scheduleOn(date)
+  val slots = schedule.slots
   val agenda = ctx.agenda.observeAgenda().first().filter { item -> Dates.parseAppDate(item.date) == date }
   val homework = ctx.homework.observeHomeworks().first().filter { Dates.parseAppDate(it.dueDate) == date }
   val grades = ctx.grades.observeGrades().first().filter { Dates.parseAppDate(it.date) == date }
 
   line("giorno", "${Dates.label(date)}, ${Dates.longDay(date.dayOfWeek)}")
   if (slots.isEmpty()) {
-    line("lezioni", "nessuna (giorno libero, o orario non ancora appreso dall'app)")
+    line("lezioni", "nessuna (${schedule.whyEmpty})")
   } else if (full) {
     line("lezioni", slots.size)
     slots.forEach { slot ->
@@ -83,12 +77,12 @@ private suspend fun ToolText.Builder.day(ctx: AssistantToolContext, date: LocalD
         "  ${slot.time} · ${slot.subject}" +
           (slot.teacher?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
           (slot.room?.takeIf { it.isNotBlank() }?.let { " · aula $it" } ?: "") +
-          (if (slot.isPredicted) " · prevista" else "") +
+          schedule.predictedNote(slot) +
           (slot.topic?.takeIf { it.isNotBlank() }?.let { " · argomento: ${Text.clip(it, 70)}" } ?: ""),
       )
     }
   } else {
-    line("lezioni", "${slots.size}: " + slots.joinToString(", ") { it.subject })
+    line("lezioni", "${slots.size}: " + slots.joinToString(", ") { it.subject } + schedule.doubt)
   }
 
   val assessments = agenda.filter { it.category == AgendaCategory.ASSESSMENT }

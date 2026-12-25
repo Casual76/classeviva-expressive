@@ -2,8 +2,12 @@ package dev.antigravity.classevivaexpressive.feature.agenda
 
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.MinuteSpan
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.WeekTimeGridDefaults
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
 
 /**
@@ -28,7 +32,13 @@ internal enum class AgendaAnchor { OwnTime, SubjectLesson, TeacherLesson, TitleL
 internal data class AgendaPlacement(val id: String, val span: MinuteSpan?, val anchor: AgendaAnchor)
 
 /** Una lezione nella giornata: piu' ore di fila della stessa materia fanno una banda sola. */
-internal data class LessonBand(val subject: String, val teacher: String?, val span: MinuteSpan)
+internal data class LessonBand(
+  val subject: String,
+  val teacher: String?,
+  val span: MinuteSpan,
+  /** Quel giorno la scuola potrebbe essere chiusa. */
+  val toConfirm: Boolean = false,
+)
 
 /** Quanto puo' durare l'intervallo fra due ore della stessa materia perche' restino una banda. */
 private const val BandJoinGapMinutes = 5
@@ -51,6 +61,21 @@ internal fun lessonBands(daySlots: List<TemplateSlot>): List<LessonBand> {
     }
   }
   return bands
+}
+
+/**
+ * Le lezioni di [day]: nessuna a scuola chiusa, come in Home. L'anno e' quello del giorno guardato e non di oggi, cosi' con
+ * un anno passato scelto le sue settimane tengono l'orario.
+ */
+internal fun lessonBandsOn(
+  day: LocalDate,
+  slotsByDay: Map<DayOfWeek, List<TemplateSlot>>,
+  calendar: SchoolCalendar,
+): List<LessonBand> {
+  val schoolDay = calendar.on(day, today = day)
+  if (schoolDay == SchoolDay.Closed) return emptyList()
+  val bands = lessonBands(slotsByDay[day.dayOfWeek].orEmpty())
+  return if (schoolDay == SchoolDay.Uncertain) bands.map { it.copy(toConfirm = true) } else bands
 }
 
 internal fun placeAgendaDay(

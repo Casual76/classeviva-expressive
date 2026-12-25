@@ -5,7 +5,8 @@ import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.hasOpenRequest
 import dev.antigravity.classevivaexpressive.core.domain.model.joinPending
 import dev.antigravity.classevivaexpressive.core.domain.model.signPending
-import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearDueCounts
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearNoticeboardPayload
 import dev.antigravity.classevivaexpressive.core.domain.wear.WearSchoolDay
@@ -541,7 +542,7 @@ object SchoolWearSnapshotMapper {
           ?: start.plusMinutes(lesson.durationMinutes.coerceAtLeast(1).toLong())
         LessonWindow(start, end, lesson.subject, lesson.room?.takeIf(String::isNotBlank), lesson.teacher)
       }
-    val predicted = when (schoolDay(input, today)) {
+    val predicted = when (SchoolCalendar.of(input.periods, input.agenda).on(today, input.now.toLocalDate())) {
       SchoolDay.Closed -> emptyList()
       SchoolDay.Regular -> template.windowsOn(today.dayOfWeek)
       SchoolDay.Uncertain -> template.windowsOn(today.dayOfWeek).map { it.copy(uncertain = true) }
@@ -573,67 +574,6 @@ object SchoolWearSnapshotMapper {
     }
     .distinctBy { it.start }
     .sortedBy { it.start }
-
-  private enum class SchoolDay { Regular, Closed, Uncertain }
-
-  /** L'agenda conserva la data iniziale. Una sospensione isolata vale solo per quel giorno. */
-  private fun schoolDay(input: SchoolWearInput, day: LocalDate): SchoolDay {
-    val year = SchoolYearSelectionPolicy.current(input.now.toLocalDate())
-    if (day.dayOfWeek == DayOfWeek.SUNDAY || SchoolYearSelectionPolicy.current(day) != year ||
-      day.monthValue in 7..8 || day.toString().takeLast(5) in FixedHolidays
-    ) return SchoolDay.Closed
-    val periods = input.periods.mapNotNull {
-      val start = it.startDate.toLocalDateOrNull() ?: return@mapNotNull null
-      val end = it.endDate.toLocalDateOrNull() ?: return@mapNotNull null
-      if (end < start) null else start..end
-    }
-    if (periods.isNotEmpty() && periods.none { day in it }) return SchoolDay.Closed
-
-    // «Rientro dalle vacanze» è un rientro anche se contiene la parola «vacanze».
-    val (returns, events) = input.agenda.filter { it.category == AgendaCategory.EVENT }
-      .partition { ReturnToSchool.containsMatchIn(it.title) }
-    val returnDates = returns.mapNotNull { it.date.toLocalDateOrNull() }.sorted()
-    val christmas = (day.monthValue == 12 && day.dayOfMonth >= 23) || (day.monthValue == 1 && day.dayOfMonth <= 6)
-    var christmasEnded = false
-    var unconfirmedBreak = false
-    for (event in events) {
-      val start = event.date.toLocalDateOrNull() ?: continue
-      if (start > day || day > start.plusDays(30) || !Closure.containsMatchIn(event.title)) continue
-      if (day == start) return SchoolDay.Closed
-      val end = closureEnd(event.title, start)
-      val vacation = event.title.contains("vacanze", ignoreCase = true)
-      if (!vacation && end == null) continue
-      val back = returnDates.firstOrNull { it > start }?.takeIf { it <= start.plusDays(30) }
-      val resume = listOfNotNull(end?.plusDays(1), back).minOrNull()
-      if (resume != null) {
-        if (day < resume) return SchoolDay.Closed
-        if (start.monthValue == 12 && start.dayOfMonth >= 20) christmasEnded = true
-      } else if (day <= start.plusDays(14)) {
-        unconfirmedBreak = true
-      }
-    }
-    return if (unconfirmedBreak || (christmas && !christmasEnded)) SchoolDay.Uncertain else SchoolDay.Regular
-  }
-
-  private val ReturnToSchool = Regex("""\b(ripresa|rientro|riprendono\s+le\s+lezioni)\b""", RegexOption.IGNORE_CASE)
-  private val FixedHolidays = setOf("01-01", "01-06", "04-25", "05-01", "06-02", "11-01", "12-08", "12-25", "12-26")
-  private val Closure = Regex(
-    "vacanze|sospensione (delle )?(lezioni|attività didattiche)|scuola chiusa|festività", RegexOption.IGNORE_CASE,
-  )
-
-  // «Dal 10/12 al 14/12» oppure «dal 10 al 14 dicembre». Il giorno finale è incluso.
-  private val ClosureRange = Regex(
-    """\bdal\s+\d{1,2}\b.*?\bal\s+(\d{1,2})(?:[/.-](\d{1,2})|\s+(\p{L}+))\b""", RegexOption.IGNORE_CASE,
-  )
-
-  private fun closureEnd(title: String, start: LocalDate): LocalDate? {
-    val (day, number, name) = ClosureRange.find(title)?.destructured ?: return null
-    val month = number.toIntOrNull() ?: java.time.Month.values().firstOrNull {
-      it.getDisplayName(java.time.format.TextStyle.FULL, Locale.ITALIAN).equals(name, ignoreCase = true)
-    }?.value ?: return null
-    val year = if (month < start.monthValue) start.year + 1 else start.year
-    return runCatching { LocalDate.of(year, month, day.toInt()) }.getOrNull()?.takeIf { it in start..start.plusDays(30) }
-  }
 
   private fun progressBetween(nowMillis: Long, startMillis: Long, endMillis: Long): Float {
     if (endMillis <= startMillis) return 0f
