@@ -174,6 +174,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -731,14 +732,15 @@ class SchoolDataRepository @Inject constructor(
       observeGrades(),
       observeAgenda(),
       observeAbsences(),
-      observeLessons(),
+      observeLessonsWithTimetable(),
       observeSeenGradeStates(),
-    ) { grades, agenda, absences, lessons, seenGradeStates ->
+    ) { grades, agenda, absences, (lessons, timetable), seenGradeStates ->
       DashboardAcademicState(
         grades = grades,
         agenda = agenda,
         absences = absences,
         lessons = lessons,
+        timetable = timetable,
         seenGradeStates = seenGradeStates,
       )
     }
@@ -763,7 +765,7 @@ class SchoolDataRepository @Inject constructor(
       observeSchoolDate(),
     ) { profile, academic, school, syncStatus, today ->
       val average = overallGradeAverage(academic.grades)
-      val scheduleForToday = predictiveTimetableUseCase.getScheduleForDate(today, academic.lessons)
+      val scheduleForToday = predictiveTimetableUseCase.getScheduleForDate(today, academic.lessons, academic.timetable)
       val todayLessonsList = scheduleForToday.map { slot ->
         dev.antigravity.classevivaexpressive.core.domain.model.Lesson(
             id = "${slot.time}_${slot.subject}",
@@ -1165,11 +1167,33 @@ class SchoolDataRepository @Inject constructor(
     }.flowOn(Dispatchers.Default)
   }
 
-  override fun observeTimetableTemplate(): Flow<TimetableTemplate> {
-    val storedFlow = schoolYearStore.observeSelectedSchoolYear().flatMapLatest { schoolYear ->
+  private fun observeStoredTimetable(): Flow<TimetableTemplate> =
+    schoolYearStore.observeSelectedSchoolYear().flatMapLatest { schoolYear ->
       timetableTemplateStore.observeTemplate(schoolYear.id)
     }
-    return combine(storedFlow, observeLessons()) { stored, lessons ->
+
+  /**
+   * Le lezioni e l'orario di Home e widget: quello ricavato dalle lezioni di adesso, con le correzioni fatte a mano. Quello
+   * salvato puo' essere rimasto indietro e avere un'ora in meno; serve solo finche' non c'e' una lezione da cui ricavarlo.
+   * Se non si legge, la Home si apre lo stesso, senza le correzioni. Non dice di chi e': senza accesso non vale, o dopo
+   * «Disconnetti» resterebbero le ore di chi e' uscito.
+   */
+  private fun observeLessonsWithTimetable(): Flow<Pair<List<Lesson>, TimetableTemplate>> =
+    combine(
+      observeLessons(),
+      sessionStore.session.map { it?.studentId }.distinctUntilChanged()
+        .flatMapLatest { student -> if (student == null) flowOf(TimetableTemplate()) else observeStoredTimetable() }
+        .catch { emit(TimetableTemplate()) },
+    ) { lessons, stored ->
+      val learned = predictiveTimetableUseCase.generateTimetableTemplate(lessons)
+      lessons to learned.copy(
+        slots = learned.slots.ifEmpty { stored.slots },
+        manualOverrides = stored.manualOverrides,
+      ).withOverridesBesideNewLessons(lessons)
+    }
+
+  override fun observeTimetableTemplate(): Flow<TimetableTemplate> {
+    return combine(observeStoredTimetable(), observeLessons()) { stored, lessons ->
       // Mostra subito quello che abbiamo: stored se popolato, fallback a una computazione veloce solo
       // se non esiste alcun template ancora (primissimo avvio). NON ricomputiamo a ogni refresh.
       val base = if (stored.slots.isNotEmpty()) {
@@ -1946,6 +1970,7 @@ private data class DashboardAcademicState(
   val agenda: List<AgendaItem>,
   val absences: List<AbsenceRecord>,
   val lessons: List<Lesson>,
+  val timetable: TimetableTemplate,
   val seenGradeStates: List<SeenGradeState>,
 )
 

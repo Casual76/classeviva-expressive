@@ -577,6 +577,31 @@ data class TimetableTemplate(
   }
 
   /**
+   * [withOverridesApplied], ma la correzione di una lezione non ne nasconde un'altra. Si salva sotto l'ora: se poi il registro
+   * mette li' un'altra materia (l'orario definitivo dopo quello provvisorio), si vedono tutte e due. Una materia diversa e' la
+   * stessa lezione, rinominata a mano, solo se il docente e' lo stesso e in [lessons], a quell'ora, non c'e' mai stata, ne' il
+   * docente aveva cominciato con un'altra ancora: potrebbe essere quella, la lezione rinominata.
+   */
+  fun withOverridesBesideNewLessons(lessons: List<Lesson>): TimetableTemplate {
+    val hidden = slots.filter { slot ->
+      val edited = manualOverrides[slot.slotFingerprint()] ?: return@filter false
+      val (before, now) = SubjectKeys.normalize(edited.subject) to SubjectKeys.normalize(slot.subject)
+      if (before == now) return@filter false
+      val rows = lessons.filter { it.isAt(slot) }
+      !edited.teacher.isTeacher(slot.teacher) || rows.any { SubjectKeys.normalize(it.subject) == before } ||
+        rows.filter { it.teacher.isTeacher(slot.teacher) }.minByOrNull { it.date }?.let { SubjectKeys.normalize(it.subject) != now } == true
+    }
+    return withOverridesApplied().let { it.copy(slots = it.slots + hidden) }
+  }
+
+  private fun String?.isTeacher(other: String?): Boolean = this?.trim().equals(other?.trim(), ignoreCase = true)
+
+  /** Anche dalla seconda ora in poi di una riga che ne dura piu' d'una. */
+  private fun Lesson.isAt(slot: TemplateSlot): Boolean =
+    (time == slot.time || (time < slot.time && slot.time < endTime.orEmpty())) &&
+      runCatching { LocalDate.parse(date).dayOfWeek }.getOrNull() == slot.weekday
+
+  /**
    * Le correzioni di un orario **scritto dalla 7.17.1**, con una chiave sola per lezione.
    *
    * La 7.17.1 salvava la seconda correzione di una lezione già spostata sotto l'ora mostrata: «8 → 9» e poi «9 → 10». È la

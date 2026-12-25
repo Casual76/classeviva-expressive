@@ -4,12 +4,15 @@ import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.*
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
+import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
@@ -57,6 +60,7 @@ class SchoolDashboardRepositoryTest {
   private val overrides = mockk<AgendaCategoryOverrideDao>()
   private val completions = mockk<HomeworkCompletionDao>()
   private val sync = mockk<SchoolSyncCoordinator>()
+  private val templates = mockk<TimetableTemplateStore>()
   private val timetable = mockk<PredictiveTimetableUseCase>()
 
   init {
@@ -74,20 +78,22 @@ class SchoolDashboardRepositoryTest {
     every { overrides.observeByYear(any(), any()) } returns flowOf(emptyList())
     every { completions.observeForScope(any(), any()) } returns flowOf(emptyList())
     every { sync.syncStatus } returns MutableStateFlow(SyncStatus())
+    every { templates.observeTemplate(any()) } returns flowOf(TimetableTemplate())
     every { timetable.generateTimetableTemplate(any()) } returns TimetableTemplate()
-    every { timetable.getScheduleForDate(any(), any()) } returns emptyList()
+    every { timetable.getScheduleForDate(any(), any(), any()) } returns emptyList()
   }
 
   private fun repository(
     reminderRefresher: SchoolReminderRefresher = SchoolReminderRefresher.NoOp,
+    timetableUseCase: PredictiveTimetableUseCase = timetable,
   ) = SchoolDataRepository(
     json = Json, snapshotCacheDao = cache, syncMetadataDao = mockk(), customEventDao = customEvents,
     studentScoreDao = mockk(), downloadRecordDao = mockk(), seenGradeDao = seen, subjectGoalDao = mockk(),
     changeHistoryDao = history, gradeDao = grades, agendaDao = agenda, agendaCategoryOverrideDao = overrides, homeworkCompletionDao = completions,
     absenceDao = absences, communicationDao = communications, attachmentCacheDao = mockk(), materialDao = mockk(),
     documentDao = documents, syncCoordinator = sync, downloadManager = mockk(), sessionStore = store,
-    schoolYearStore = schoolYears, timetableTemplateStore = mockk(), capabilityResolver = mockk(),
-    predictiveTimetableUseCase = timetable, externalDashboardInvalidators = emptySet(), context = mockk(),
+    schoolYearStore = schoolYears, timetableTemplateStore = templates, capabilityResolver = mockk(),
+    predictiveTimetableUseCase = timetableUseCase, externalDashboardInvalidators = emptySet(), context = mockk(),
     reminderRefresher = reminderRefresher,
   )
 
@@ -135,6 +141,83 @@ class SchoolDashboardRepositoryTest {
       unmockkStatic(clock)
     }
   }
+
+  /**
+   * Le correzioni sull'orario ricavato dalle lezioni di adesso: a quello salvato, rimasto indietro, manca Storia. La conferma
+   * di Greco e' dell'orario provvisorio, e non la nasconde.
+   */
+  @Test
+  fun todayFollowsTheCorrectionsWithoutLosingAnHour() = runTest {
+    every { templates.observeTemplate(currentYear.id) } returns flowOf(
+      TimetableTemplate(
+        slots = listOf(slot("08:00", "Latino"), slot("09:00", "Arte"), slot("11:00", "Fisica")),
+        manualOverrides = mapOf(
+          "3:08:00" to slot("08:10", "Latino"),
+          "3:09:00" to slot("09:10", "Disegno"),
+          "3:10:00" to slot("10:00", "Greco").copy(teacher = "Un altro docente", confirmed = true),
+        ),
+      ),
+    )
+    val lessonsKey = lessonsOfTheWeeksBefore(lesson(wednesday, "08:00", "Latino"))
+
+    val expected = listOf("08:10" to "Latino", "09:10" to "Disegno", "10:00" to "Greco", "10:00" to "Storia")
+    assertEquals(expected, lessonsShownOn(wednesday))
+    // Una lettura per le lezioni e una, che c'era gia', per la data dell'ultimo aggiornamento: l'orario non ne aggiunge.
+    verify(exactly = 2) { cache.observeByKey(lessonsKey) }
+
+    // Senza lezioni salvate resta l'orario che c'e', intero: non solo le ore corrette.
+    every { cache.observeByKey(lessonsKey) } returns flowOf(null)
+    assertEquals(listOf("08:10" to "Latino", "09:10" to "Disegno", "10:00" to "Greco", "11:00" to "Fisica"), lessonsShownOn(wednesday))
+  }
+
+  @Test
+  fun homeKeepsItsLessonsEvenIfTheSavedTimetableCannotBeRead() = runTest {
+    every { templates.observeTemplate(any()) } returns flow { throw java.io.IOException("disco") }
+    lessonsOfTheWeeksBefore()
+
+    assertEquals(listOf("08:00" to "Latino", "09:00" to "Arte", "10:00" to "Storia"), lessonsShownOn(wednesday))
+  }
+
+  /** L'orario salvato e' di chi e' uscito: fra «Disconnetti» e la pulizia, o se la pulizia non riesce, non deve vedersi. */
+  @Test
+  fun withoutAccessTheSavedTimetableIsNotShown() = runTest {
+    val saved = TimetableTemplate(slots = listOf(slot("08:00", "Latino")), manualOverrides = mapOf("3:09:00" to slot("09:10", "Arte")))
+    every { templates.observeTemplate(any()) } returns flowOf(saved)
+    assertEquals(listOf("08:00" to "Latino", "09:10" to "Arte"), lessonsShownOn(wednesday))
+
+    store.clear()
+    assertEquals(emptyList<Pair<String, String>>(), lessonsShownOn(wednesday))
+  }
+
+  private val wednesday = LocalDate.of(2026, 10, 14)
+
+  private fun lessonsOfTheWeeksBefore(vararg signedToday: Lesson): String {
+    val before = (1L..4L).flatMap { week ->
+      listOf("08:00" to "Latino", "09:00" to "Arte", "10:00" to "Storia").map { (time, subject) -> lesson(wednesday.minusWeeks(week), time, subject) }
+    }
+    val key = yearScopedCacheKey("student-1", LessonsSection, currentYear)
+    every { cache.observeByKey(key) } returns flowOf(SnapshotCacheEntity(key, Json.encodeToString(before + signedToday), 1L))
+    return key
+  }
+
+  /** Le ore di oggi che Home e widget mostrano in quel giorno, con le regole vere dell'orario. */
+  private suspend fun lessonsShownOn(day: LocalDate): List<Pair<String, String>> {
+    val clock = "dev.antigravity.classevivaexpressive.core.data.repository.SchoolDateClockKt"
+    mockkStatic(clock)
+    try {
+      every { observeSchoolDate(any(), any()) } returns flowOf(day)
+      return repository(timetableUseCase = PredictiveTimetableUseCase()).observeDashboard().first()
+        .todayLessons.map { it.time to it.subject }
+    } finally {
+      unmockkStatic(clock)
+    }
+  }
+
+  private fun slot(time: String, subject: String) =
+    TemplateSlot(dayOfWeek = 3, time = time, durationMinutes = 60, subject = subject, teacher = "Docente", sampleCount = 4)
+
+  private fun lesson(date: LocalDate, time: String, subject: String) =
+    Lesson(id = "$date-$time", subject = subject, date = date.toString(), time = time, durationMinutes = 60, teacher = "Docente")
 
   /** Le voci di «Altro» e la sezione da cui ognuna prende il numero: [MoreHubSources] in `app`. */
   @Test
@@ -212,7 +295,7 @@ class SchoolDashboardRepositoryTest {
     val student = checkNotNull(store.session.value)
     val repository = repository()
     // L'altro account entra mentre il quadro del primo si sta ancora calcolando.
-    every { timetable.getScheduleForDate(any(), any()) } answers {
+    every { timetable.getScheduleForDate(any(), any(), any()) } answers {
       runBlocking { store.writeSession(UserSession("token-2", "student-2", "student-2", StudentProfile(id = "student-2"))) }
       emptyList()
     }
@@ -227,7 +310,7 @@ class SchoolDashboardRepositoryTest {
     var selected = currentYear
     every { schoolYears.lastSelectedSchoolYear } answers { selected }
     val repository = repository()
-    every { timetable.getScheduleForDate(any(), any()) } answers {
+    every { timetable.getScheduleForDate(any(), any(), any()) } answers {
       selected = SchoolYearRef(2025, 2026)
       emptyList()
     }

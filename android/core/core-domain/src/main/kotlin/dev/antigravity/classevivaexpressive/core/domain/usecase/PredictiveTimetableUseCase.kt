@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.core.domain.usecase
 
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import java.time.DayOfWeek
@@ -100,23 +101,100 @@ class PredictiveTimetableUseCase {
     history: List<Lesson>,
     template: TimetableTemplate = generateTimetableTemplate(history),
   ): List<TimetableSlot> {
+    val planned = template.hoursOn(date.dayOfWeek)
+    val signed = mutableSetOf<PlannedHour>()
     val actualToday = history
       .filter { runCatching { LocalDate.parse(it.date) }.getOrNull() == date }
       .mapNotNull(::toActualSlot)
-
-    val predictedToday = template.slots
-      .filter { it.weekday == date.dayOfWeek }
-      .mapNotNull(::toPredictedSlot)
-
-    val visiblePredictions = predictedToday.filter { predicted ->
-      actualToday.none { actual ->
-        val diff = abs(predicted.time.toSecondOfDay() - actual.time.toSecondOfDay())
-        diff < MergeToleranceMinutes * 60
+      .map { row ->
+        val hours = planned.signedBy(row)
+        signed += hours
+        row.atCorrectedTimeOf(hours)
       }
-    }
 
-    return (actualToday + visiblePredictions).sortedBy { it.time }
+    return (actualToday + planned.filterNot { it in signed }.map { it.slot }).sortedBy { it.time }
   }
+
+  /**
+   * Un'ora dell'orario tipo: [slot] e' quello che si vede, [registerTime] l'ora a cui il registro la scrive. Non e'
+   * [learned] se l'ha aggiunta lo studente, o arriva da un altro giorno: del registro si sa solo la materia.
+   */
+  private class PlannedHour(val slot: TimetableSlot, val registerTime: LocalTime, val corrected: Boolean, val learned: Boolean) {
+    val subject = SubjectKeys.normalize(slot.subject)
+  }
+
+  private fun TimetableTemplate.hoursOn(day: DayOfWeek): List<PlannedHour> = slots
+    .filter { it.weekday == day }
+    .mapNotNull { slot ->
+      val shown = toPredictedSlot(slot) ?: return@mapNotNull null
+      // La chiave di una correzione conserva il giorno e l'ora di prima: «1:08:00», o «1:08:00+1» (newSlotFingerprint).
+      val key = manualOverrides.entries.firstOrNull { it.value == slot }?.key
+      val before = key?.takeIf { it.substringBefore(':') == day.value.toString() }
+        ?.let { runCatching { LocalTime.parse(it.substringAfter(':').substringBefore('+')) }.getOrNull() }
+      PlannedHour(shown, before ?: shown.time, corrected = key != null, learned = key == null || (before != null && slot.sampleCount > 0))
+    }
+    // Spostata a mano dove intanto la mette anche il registro: e' una lezione sola, e l'ora di prima non e' piu' la sua.
+    .groupBy { it.slot.time to it.subject }
+    .map { (_, same) -> same.minBy { it.corrected } }
+
+  /**
+   * Le ore previste che [row] copre senza dubbi, al massimo una per ogni ora firmata: meglio una lezione in piu' che una in
+   * meno. Con un'altra materia (una supplenza) solo se l'ora e' rimasta dov'era: spostata, la riga puo' essere di un'altra.
+   * Le ore dopo la prima (il registro conta 60 minuti per ognuna) solo se sono della stessa materia.
+   */
+  private fun List<PlannedHour>.signedBy(row: TimetableSlot): List<PlannedHour> {
+    val subject = subjectOf(row)
+    val first = ofSubjectAt(subject, row.time)
+      ?: filter { it.learned && it.registerTime.isNear(row.time) }
+        .takeIf { hours -> hours.all { it.slot.time.isNear(it.registerTime) } }
+        ?.minByOrNull { it.registerTime.minutesFrom(row.time) }
+      ?: return emptyList()
+    // Una riga non passa la mezzanotte, qualunque durata dichiari.
+    val later = 1 until minOf(row.durationMinutes / DefaultDurationMinutes, 24 - row.time.hour)
+    return (listOf(first) + later.mapNotNull { ofSubjectAt(subject, row.time.plusMinutes(it * 60L)) }).distinct()
+  }
+
+  /** L'educazione civica un docente la firma nella sua ora: vale come la sua materia, come quando si ricava l'orario. */
+  private fun List<PlannedHour>.subjectOf(row: TimetableSlot): String {
+    val written = SubjectKeys.normalize(row.subject)
+    if (row.subject.trim().lowercase() !in CrossSubjectAliases || row.teacher.isNullOrBlank() || any { it.subject == written }) return written
+    return firstOrNull { it.learned && it.registerTime.isNear(row.time) && it.slot.teacher?.trim().equals(row.teacher.trim(), ignoreCase = true) }
+      ?.subject ?: written
+  }
+
+  /**
+   * L'ora di [subject] che nel registro sta alle [time]: quella di prima, se non ha cambiato posto, o proprio quella corretta.
+   * Non una corretta li' vicino: con le campanelle corte la sesta ora comincia alle 11:55, e le 12 del registro sono la quinta.
+   */
+  private fun List<PlannedHour>.ofSubjectAt(subject: String, time: LocalTime): PlannedHour? {
+    val same = filter { it.subject == subject }
+    return same.firstOrNull { it.learned && it.registerTime.isNear(time) && !hasChangedPlace(it) } ?: same.firstOrNull { it.slot.time == time }
+  }
+
+  private val PlannedHour.movedMinutes: Int get() = registerTime.minutesFrom(slot.time)
+
+  /**
+   * Se ha scavalcato un'altra lezione non e' l'orologio diverso dal registro: ha cambiato posto, e all'ora di prima firma un
+   * altro. Se l'altra si e' spostata di un'ora in piu', e' l'altra ad averlo cambiato.
+   */
+  private fun List<PlannedHour>.hasChangedPlace(hour: PlannedHour): Boolean = any {
+    it.learned && it.movedMinutes < hour.movedMinutes + DefaultDurationMinutes &&
+      (it.registerTime < hour.registerTime) != (it.slot.time < hour.slot.time)
+  }
+
+  /** Il registro dice solo la posizione dell'ora, e la prima vale sempre le 8: chi ha scritto l'ora vera continua a vederla. */
+  private fun TimetableSlot.atCorrectedTimeOf(hours: List<PlannedHour>): TimetableSlot {
+    if (hours.none { it.corrected }) return this
+    val start = hours.first().slot.time
+    // Se l'orario non ha tutte le ore della riga, vale la durata che dice il registro.
+    val end = hours.last().slot.endTime?.takeIf { hours.size * DefaultDurationMinutes >= durationMinutes }
+      ?: start.plusMinutes(durationMinutes.toLong())
+    return copy(time = start, endTime = end, durationMinutes = positiveDuration(start, end, durationMinutes))
+  }
+
+  private fun LocalTime.isNear(other: LocalTime): Boolean = minutesFrom(other) < MergeToleranceMinutes
+
+  private fun LocalTime.minutesFrom(other: LocalTime): Int = abs(toSecondOfDay() - other.toSecondOfDay()) / 60
 
   // -----------------------------------------------------------------------
   // STEP 1 — Parse lessons into ParsedLesson with start/end minute integers
@@ -344,7 +422,8 @@ class PredictiveTimetableUseCase {
 
   private fun toPredictedSlot(slot: TemplateSlot): TimetableSlot? {
     val start = runCatching { LocalTime.parse(slot.time) }.getOrNull() ?: return null
-    val end = slot.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    // Chi sposta solo l'inizio lascia la fine di prima: finirebbe prima di cominciare, e il widget la salterebbe.
+    val end = slot.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }?.takeIf(start::isBefore)
       ?: start.plusMinutes(slot.durationMinutes.toLong())
     return TimetableSlot(
       time = start,
