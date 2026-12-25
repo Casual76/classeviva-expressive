@@ -74,13 +74,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      # Con i 4 GB di gradle.properties la memoria arriva al limite mentre si impacchetta l'APK, e a volte la build cade.
+      # La macchina ne ha 16. Scritto qui, vale anche per il lint, che riusa lo stesso processo.
+      - name: Memoria della build
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" >> ~/.gradle/gradle.properties
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build
-        run: ./gradlew :app:assembleDebug :wear:assembleDebug :app:compileDebugAndroidTestKotlin
+        run: ./gradlew --stacktrace :app:assembleDebug :wear:assembleDebug :app:compileDebugAndroidTestKotlin
       - name: Lint
         run: ./gradlew --continue :app:lintDebug :wear:lintDebug
       - uses: actions/upload-artifact@v4
