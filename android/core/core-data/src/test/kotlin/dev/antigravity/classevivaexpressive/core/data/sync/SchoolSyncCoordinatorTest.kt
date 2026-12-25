@@ -4,14 +4,18 @@ import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionT
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import android.util.Log
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.data.repository.AbsencesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.AgendaSection
+import dev.antigravity.classevivaexpressive.core.data.repository.CommunicationsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.MaterialsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.DocumentsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
+import dev.antigravity.classevivaexpressive.core.data.repository.PeriodsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.SchoolbooksSection
+import dev.antigravity.classevivaexpressive.core.data.repository.SubjectsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey
 import dev.antigravity.classevivaexpressive.core.data.preview.PrivateAssetStore
 import dev.antigravity.classevivaexpressive.core.data.preview.CachedPrivateAsset
@@ -53,9 +57,13 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaApiService
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaAuthService
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaNetworkException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaSchoolYearNotStartedException
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.NetworkDocumentStream
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import java.io.ByteArrayInputStream
@@ -81,10 +89,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
 
 class SchoolSyncCoordinatorTest {
 
@@ -132,6 +144,7 @@ class SchoolSyncCoordinatorTest {
   private fun buildCoordinator(
     selectedYears: Flow<SchoolYearRef> = flowOf(currentYear),
     calendarCurrentYear: SchoolYearRef = currentYear,
+    restClient: ClassevivaRestClient = this.restClient,
   ): SchoolSyncCoordinator {
     sessionStore.writeSession(session)
     every { schoolYearStore.observeSelectedSchoolYear() } returns selectedYears
@@ -881,6 +894,137 @@ class SchoolSyncCoordinatorTest {
 
     assertTrue(cache.containsKey(dedicatedCacheKey()))
     coVerify(exactly = 0) { changeHistoryDao.upsertAll(any()) }
+  }
+
+  /** Ogni sezione risponde «200» senza la sua chiave. */
+  private fun stubUnrecognizedAnswers() {
+    val unrecognized = ClassevivaUnrecognizedPayloadException()
+    coEvery { restClient.getGrades() } throws unrecognized
+    coEvery { restClient.getPeriods() } throws unrecognized
+    coEvery { restClient.getSubjects() } throws unrecognized
+    coEvery { restClient.getLessons(any(), any()) } throws unrecognized
+    coEvery { restClient.getAgenda(any(), any()) } throws unrecognized
+    coEvery { restClient.getAbsences(any(), any()) } throws unrecognized
+    coEvery { restClient.getCommunications() } throws unrecognized
+    coEvery { restClient.getNotes() } throws unrecognized
+    coEvery { restClient.getMaterials() } throws unrecognized
+    coEvery { restClient.getDocuments() } throws unrecognized
+    coEvery { restClient.getSchoolbooks() } throws unrecognized
+  }
+
+  private val sectionsFromAnArray = setOf(
+    GradesSection, PeriodsSection, SubjectsSection, LessonsSection, AgendaSection, AbsencesSection,
+    CommunicationsSection, NotesSection, MaterialsSection, DocumentsSection, SchoolbooksSection,
+  )
+
+  @Test
+  fun refreshSections_unrecognizedAnswerNeverReplacesSavedRows() = runTest {
+    val cache = homeworkTestCache()
+    val saved = """[{"id":"saved"}]"""
+    val keys = sectionsFromAnArray.map { yearScopedCacheKey(session.studentId, it, currentYear) }
+    keys.forEach { cache[it] = SnapshotCacheEntity(it, saved, 1L) }
+    stubUnrecognizedAnswers()
+
+    val status = buildCoordinator().refreshSections(force = true, sections = sectionsFromAnArray)
+
+    assertEquals(sectionsFromAnArray, status.failedSections.toSet())
+    assertTrue(status.message.orEmpty(), status.message.orEmpty().startsWith("Risposta di ClasseViva non riconosciuta, restano i dati salvati: "))
+    keys.forEach { assertEquals(it, saved, cache.getValue(it).payload) }
+    coVerify(exactly = 0) { gradeDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 0) { agendaDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 0) { communicationDao.replaceByYearKeepingReplies(any(), any(), any()) }
+    coVerify(exactly = 0) { materialDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 0) { documentDao.replaceByYear(any(), any(), any()) }
+  }
+
+  /** La strada intera, dal «200 {}» del registro alla tabella dei voti. */
+  @Test
+  fun refreshGrades_emptyObjectFromTheRegisterDoesNotWipeTheSavedGrades() = kotlinx.coroutines.runBlocking {
+    val cache = homeworkTestCache()
+    val key = yearScopedCacheKey(session.studentId, GradesSection, currentYear)
+    val saved = """[{"id":"saved"}]"""
+    cache[key] = SnapshotCacheEntity(key, saved, 1L)
+    val server = MockWebServer().apply { start() }
+    try {
+      val retrofit = Retrofit.Builder().baseUrl(server.url("/rest/")).addConverterFactory(GsonConverterFactory.create()).build()
+      val manager = mockk<ApiSessionManager> {
+        every { currentSession() } returns session
+        every { canUseRest() } returns true
+      }
+      val rest = ClassevivaRestClient(
+        Json, retrofit.create(ClassevivaApiService::class.java), retrofit.create(ClassevivaAuthService::class.java), manager,
+      )
+      val coordinator = buildCoordinator(restClient = rest)
+
+      server.enqueue(MockResponse().setBody("{}"))
+      assertEquals(listOf(GradesSection), coordinator.refreshSections(force = true, sections = setOf(GradesSection)).failedSections)
+      assertEquals(saved, cache.getValue(key).payload)
+      coVerify(exactly = 0) { gradeDao.replaceByYear(any(), any(), any()) }
+
+      server.enqueue(MockResponse().setBody("""{"grades":[]}"""))
+      assertEquals(emptyList<String>(), coordinator.refreshSections(force = true, sections = setOf(GradesSection)).failedSections)
+      coVerify(exactly = 1) { gradeDao.replaceByYear(session.studentId, currentYear.id, emptyList()) }
+    } finally {
+      server.shutdown()
+    }
+  }
+
+  @Test
+  fun refreshSections_unrecognizedAnswerIsNotAFixedErrorWhereNothingWasEverSaved() = runTest {
+    val cache = homeworkTestCache()
+    val neverUsed = yearScopedCacheKey(session.studentId, NotesSection, currentYear)
+    cache[neverUsed] = SnapshotCacheEntity(neverUsed, "[]", 1L)
+    stubUnrecognizedAnswers()
+
+    val status = buildCoordinator().refreshSections(force = true, sections = sectionsFromAnArray + HomeworkSection)
+
+    assertEquals(emptyList<String>(), status.failedSections)
+    assertEquals(SyncState.IDLE, status.state)
+  }
+
+  @Test
+  fun refreshSections_emptyListUnderTheRightKeyStillEmptiesTheSection() = runTest {
+    val cache = homeworkTestCache()
+    val key = yearScopedCacheKey(session.studentId, NotesSection, currentYear)
+    cache[key] = SnapshotCacheEntity(key, """[{"id":"saved"}]""", 1L)
+    coEvery { restClient.getNotes() } returns emptyList()
+
+    val status = buildCoordinator().refreshSections(force = true, sections = setOf(NotesSection))
+
+    assertEquals(emptyList<String>(), status.failedSections)
+    assertEquals("[]", cache.getValue(key).payload)
+  }
+
+  /** Chi aggiorna da una versione molto vecchia ha la cache vuota e i voti solo nella tabella: contano come salvati. */
+  @Test
+  fun refreshGrades_unrecognizedAnswerKeepsGradesFoundOnlyInTheTable() = runTest {
+    homeworkTestCache()
+    stubUnrecognizedAnswers()
+    coEvery { gradeDao.getByYearOnce(session.studentId, currentYear.id) } returns
+      listOf(gradeEntity("g1", "Matematica", "8", 8.0, "2025-11-07", "Scritto"))
+
+    val status = buildCoordinator().refreshSections(force = true, sections = setOf(GradesSection))
+
+    assertEquals(listOf(GradesSection), status.failedSections)
+    coVerify(exactly = 0) { gradeDao.replaceByYear(any(), any(), any()) }
+  }
+
+  @Test
+  fun refreshHomeworks_unrecognizedAnswerKeepsSavedHomeworkAndIsSilentWhereTheSectionIsUnused() = runTest {
+    val cache = homeworkTestCache()
+    val unrecognized = ClassevivaUnrecognizedPayloadException()
+    coEvery { portalClient.getHomeworksIndex(any()) } throws unrecognized
+    coEvery { restClient.getHomeworksIndex() } throws unrecognized
+    coEvery { restClient.getHomeworks() } throws unrecognized
+    coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
+
+    cache.putJson(dedicatedCacheKey(), emptyList())
+    assertEquals(emptyList<String>(), buildCoordinator().refreshSections(force = true, sections = setOf(HomeworkSection)).failedSections)
+
+    cache.putJson(dedicatedCacheKey(), listOf(dedicatedHomework()))
+    assertEquals(listOf(HomeworkSection), buildCoordinator().refreshSections(force = true, sections = setOf(HomeworkSection)).failedSections)
+    assertEquals(listOf("hw-1"), Json.decodeFromString<List<Homework>>(cache.getValue(dedicatedCacheKey()).payload).map { it.id })
   }
 
   private fun homeworkTestCache(): MutableMap<String, SnapshotCacheEntity> {
