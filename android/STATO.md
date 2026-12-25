@@ -90,6 +90,18 @@
   - **Copia di prova:** si chiama «Classeviva Expressive prova», telefono e orologio.
   - **Tastiera:** una pagina coperta perde il fuoco. Qui nessuna pagina lo chiede da sola e i campi stanno nei fogli o nella ricerca in alto, che si comporta come prima.
 
+- **Il telefono esce senza librerie proprietarie di Google (2026-12-25).** L'engine contiene codice GPL-3.0 (LibrePods) e la 7.17.1 non ne aveva nessuna. Le quattro che erano entrate (`play-services-wearable`, `base`, `basement`, `tasks`) servivano solo a parlare con l'orologio, che il primo giorno non esce.
+  - **Un interruttore solo:** `watchBridge` in `app/build.gradle`, spento; `-Porologio=true` lo riaccende per una build di prova (`BuildConfig.WATCH_BRIDGE`). Da spento mancano la libreria, il servizio in ascolto (`src/orologio/AndroidManifest.xml`), il trasporto, l'invio dell'APK e la pagina «Orologio». `:wear` non cambia. `:wear-delivery*` compilano contro la libreria senza portarla.
+  - **Controllo:** `checkSenzaPlayServices` ferma la build di rilascio se una libreria di Google rientra, anche portata da un'altra. Le prove di `:app` girano senza la libreria, come sul telefono.
+  - **Quando esce l'orologio:** `true` in `app/build.gradle`, poi decidere della voce nelle Impostazioni (`WatchAppDestination.InSettings`, ancora spenta) e della licenza.
+  - **Due critici** (Astra, `cv-pr-cloud/OROLOGIO/` e `OROLOGIO-2/`). Nessuna strada verso le classi mancanti per chi viene dalla 7.17.1 o installa da zero. Tre difetti solo per chi aveva la beta, corretti con una prova: la pagina «Orologio» salvata faceva cadere l'app, sotto un'altra pagina tornava vuota, e il «Riprova» di una vecchia notifica cercava una classe che non c'è.
+  - **Resta, solo per l'orologio di prova di Alessio:** i voti già arrivati lì non si cancellano più dal telefono. Va tolta l'app di prova dall'orologio prima di aggiornare il telefono.
+
+- **DataStore 1.1.7 (2026-12-25, chiesta dall'engine).** Con la 1.1.1 la primissima apertura dopo l'installazione poteva cadere (trovato da PampAI, 1 volta su 19). Il numero nel catalogo basta: `dependencyInsight` su `releaseRuntimeClasspath` dice 1.1.7 anche per i pezzi chiesti da engine e widget. Porta `datastore-preferences-external-protobuf`, BSD-3-Clause: è nei crediti (`AppLicenses.kt`). La lettura cambia dalla 1.1.4: impostazioni e accesso si controllano sopra la 7.17.1 col file firmato (`store/prova-7171/COPIONE.md`).
+
+- **Commit congelato per la 8.0.0 (2026-12-25):** l'ultimo di oggi sul ramo della release. **Verifica:** `cv-800-serie-c` su `5fb7caaf`, 1.975 prove su 20 moduli, nessuna rossa, APK di telefono (50,6 MB, erano 51,2) e orologio allineati a 16 KB; l'unico errore era del lint in una prova nuova, corretto. Sopra ci sono la pagina vuota, la DataStore e quattro accenti: la serie intera su quel commit è nei controlli di GitHub, l'APK di rilascio in `cv-finale-1`.
+  - **Parole a schermo:** quattro accenti scritti con l'apostrofo («sparira'», «non e'») corretti; «Liquid Glass», il nome di Apple, stava solo in questi documenti. Per la 8.0.1: gli stessi accenti in circa cinquanta frasi di `core-assistant`, che legge solo il modello di PampAI.
+
 - **Engine R39.1 (2026-12-21, `034738700`, tag `v4.0.0-r39.1`)**, adottata al posto della R39 e pubblicata sul ramo il 23/12 con l'ok di Alessio (`5f3d240`):
   - **Correzioni dell'engine:** ritorno del vetro sulle schede ferme dopo scorrimento pesante (`PS-04` su `FluidTabPages`/`FluidPageHost`), rimozione del modello del telefono dallo `User-Agent` verso il server Account Pampa (`E-209`) e `MG-35` (PampAI). Zero rotture API/ABI e nessuna modifica al codice dell'app.
   - **Audit trappole test R39.1:** verificato sull'intero codice — nessuna asserzione di riservatezza usa `.toString()` su `Message.Assistant`/`AiStatusStep`/`ChatDelta.Raw`, nessun mock di `AiAssistHost`, nessun `ProfileVerifier.get()`.
@@ -147,7 +159,7 @@
 |---|---|---|---|
 | **Audit & Piano** | Submodule R35, lettura docs engine, audit `android/`, `PIANO.md` & `STATO.md`, conferme A1–A5 | ✅ Completato | Tutte le scelte di prodotto bloccate |
 | **Fase 0** | Fondamenta Engine 4.0 R35, build verde via `gradle-slots`, shell 4.0, fix P2 CIE | ✅ Completato | 841/841 unit test verdi, review Opus 5.5 + sign-off GPT-6.2 Sol `APPROVATA` |
-| **Fase 1** | Design System Liquid Glass 4.0, `FluidIcons`, toolbar dichiarativa, Salto Estetico R35 | ✅ Completato | 855/855 unit test verdi, review & sign-off Claude Opus 5.5 `APPROVATA` |
+| **Fase 1** | Design System Fluid Glass 4.0, `FluidIcons`, toolbar dichiarativa, Salto Estetico R35 | ✅ Completato | 855/855 unit test verdi, review & sign-off Claude Opus 5.5 `APPROVATA` |
 | **Fase 2** | Solo Aria via PampAI (`FluidAskAria`, `ScopeFile`, `assist_import`, `ToolCard` v1, ritiro BYOK) | ✅ Completato | 935/935 unit test verdi (`cv-f2-recheck-fixes-22`), sign-off GPT-6.2 Sol `APPROVATA` |
 | **Fase 3** | Visori in-app (`engine-viewer`, `-pdf`, `-office`, `-data` + «Chiedi ad Aria» `F9.17`) | ✅ Completato | 958/958 unit test verdi (`cv-f3-viewers-fixes-15`), ELF 16 KB `ok`, Opus 5.5 + GPT-6.2 Sol `APPROVATA` |
 | **Fase 4** | Widget (`SchoolOverviewWidget` su `engine-widget`) & Notifiche (`engine-notify` + Orario Live) | ✅ Completato | 980/980 unit test verdi (`cv-f4-widget-notify-14`), ELF 16 KB `ok`, Opus 5.5 + GPT-6.2 Sol Pass 12 `APPROVATA` |

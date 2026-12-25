@@ -42,5 +42,8 @@ Come il giro 1, ma al passo 4: `am start` e subito `am force-stop $P`, cinque vo
 ## Giro 4: indietro
 `adb install -r` della 7.17.1 vera sopra la 8.0.0: deve rispondere `INSTALL_FAILED_VERSION_DOWNGRADE`. Riapri la 8.0.0: niente è cambiato.
 
+## Giro 5: la prima apertura
+Con la 8.0.0 installata da zero, venti volte: `adb shell pm clear $P`, `am start` della schermata principale, 5 secondi, poi avanti. Ogni volta deve comparire la schermata d'accesso. Logcat senza nessun `FATAL EXCEPTION`: con la DataStore di prima ne cadeva una su diciannove.
+
 ## Alla fine
-Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella dei quattro giri con le foto prima e dopo.
+Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella dei cinque giri con le foto prima e dopo.
