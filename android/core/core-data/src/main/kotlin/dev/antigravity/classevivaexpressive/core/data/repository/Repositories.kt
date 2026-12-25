@@ -1983,13 +1983,12 @@ internal fun buildLessonsWithFallback(
     .distinct()
     .sorted()
 
-  val dates = (lessons.map { it.date } + agendaLessons.map { it.date })
-    .distinct()
-    .sorted()
+  val lessonsByDay = lessons.groupBy { it.date }
+  val agendaLessonsByDay = agendaLessons.groupBy { it.date }
+  val dates = (lessonsByDay.keys + agendaLessonsByDay.keys).sorted()
 
   return dates.flatMap { date ->
-    val dayLessons = lessons.filter { it.date == date }
-    val source = dayLessons.ifEmpty { agendaLessons.filter { it.date == date } }
+    val source = lessonsByDay[date] ?: agendaLessonsByDay[date].orEmpty()
     if (source.none { !it.teacher.isNullOrBlank() }) {
       emptyList()
     } else {
@@ -2077,8 +2076,10 @@ private fun inferSlotDuration(commonTimes: List<String>): Int {
   return diffs.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 60
 }
 
+private val LessonIdNumber = Regex("""(\d+)""")
+
 private fun lessonSortIndex(lesson: Lesson): Int {
-  return Regex("""(\d+)""").find(lesson.id)?.value?.toIntOrNull() ?: Int.MAX_VALUE
+  return LessonIdNumber.find(lesson.id)?.value?.toIntOrNull() ?: Int.MAX_VALUE
 }
 
 private fun Lesson.toDashboardAgendaItem(): AgendaItem {

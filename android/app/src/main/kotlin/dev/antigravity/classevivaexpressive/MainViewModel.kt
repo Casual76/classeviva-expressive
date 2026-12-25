@@ -377,19 +377,17 @@ class MainViewModel private constructor(
           MoreHubInputs(materials = materials, documents = documents)
         }
         combine(shell, registro, archive, score.of(moreHubSources.studentScore, scope)) { base, school, files, score ->
-          buildMoreHubSummary(
-            base.copy(
-              absences = school.absences,
-              homeworks = school.homeworks,
-              lessons = school.lessons,
-              timetable = school.timetable,
-              notes = school.notes,
-              materials = files.materials,
-              documents = files.documents,
-              studentScore = score,
-            ),
+          base.copy(
+            absences = school.absences,
+            homeworks = school.homeworks,
+            lessons = school.lessons,
+            timetable = school.timetable,
+            notes = school.notes,
+            materials = files.materials,
+            documents = files.documents,
+            studentScore = score,
           )
-        }
+        }.map { inputs -> withContext(moreHubSources.computeOn) { buildMoreHubSummary(inputs) } }
       }
       .distinctUntilChanged()
       // Un riepilogo e' un di piu': se il calcolo stesso fallisce resta l'ultimo valore buono.

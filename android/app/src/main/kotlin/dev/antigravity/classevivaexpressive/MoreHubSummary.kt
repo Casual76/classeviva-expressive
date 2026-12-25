@@ -33,6 +33,8 @@ import java.time.format.TextStyle
 import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -132,6 +134,8 @@ class MoreHubSources(
   val studentScore: Flow<StudentScoreSnapshot?> = emptyFlow(),
   /** L'ora con cui si leggono «adesso» e «domani»: di serie l'orologio, ribattuto ogni minuto. */
   val clock: Flow<LocalDateTime> = minuteClock(),
+  /** Dove si calcola il riepilogo: rilegge le lezioni di tutto l'anno, e il thread principale sta animando la pagina. */
+  val computeOn: CoroutineDispatcher = Dispatchers.Default,
 ) {
   @Inject
   constructor(
