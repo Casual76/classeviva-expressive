@@ -65,6 +65,8 @@ class PortalClientNetworkTest {
     val reportRequest = server.takeRequest()
     assertEquals("POST", loginRequest.method)
     assertEquals("/auth-p7/app/default/AuthApi4.php?a=aLoginPwd", loginRequest.path)
+    // Il portale vuole la stessa firma del registro.
+    assertEquals("CVVS/std/4.1.7 Android/10", loginRequest.getHeader("User-Agent"))
     assertEquals("/reports/view?id=demo", reportRequest.path)
     assertTrue(reportRequest.getHeader("Cookie").orEmpty().contains("PHPSESSID=session-demo"))
   }

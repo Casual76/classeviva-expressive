@@ -435,7 +435,7 @@ class CieLoginActivity : ComponentActivity() {
         if (location.origin !== 'https://web.spaggiari.eu') return null;
         const token = document.getElementById('spid-patoken');
         const error = document.getElementById('mspidauth-error-code');
-        const link = Array.from(document.querySelectorAll('a[href]')).find(a => a.href.startsWith('eu.spaggiari.classevivastudente://spid-callback'));
+        const link = Array.from(document.querySelectorAll('a[href]')).find(a => a.href.startsWith('${CieNavigationPolicy.CallbackScheme}://spid-callback'));
         return JSON.stringify({pa: token ? token.value : null, callback: link ? link.href : null, error: !!(error && error.value && error.value.trim())});
       })()
     """.trimIndent()
