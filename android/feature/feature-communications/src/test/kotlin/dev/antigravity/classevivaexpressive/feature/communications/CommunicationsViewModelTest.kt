@@ -402,7 +402,7 @@ class CommunicationsViewModelTest {
   }
 
   @Test
-  fun markSelectedAsReadOnlyAttemptsSelectedUnreadRowsAndReportsPartialFailure() = runTest {
+  fun markSelectedAsReadSendsTheSelectedUnreadRowsOnceAndSaysWhatTheRegisterRefused() = runTest {
     val first = buildCommunication("first")
     val second = buildCommunication("second")
     val read = buildCommunication("read").copy(read = true)
@@ -411,11 +411,11 @@ class CommunicationsViewModelTest {
     val request = CompletableDeferred<Result<Unit>>()
     every { communicationsRepository.observeCommunications() } returns listed
     every { communicationsRepository.observeNotes() } returns flowOf(emptyList())
-    coEvery { communicationsRepository.markCommunicationRead(first.id) } coAnswers {
-      request.await().onSuccess { listed.value = listOf(first.copy(read = true), second, read, unselected) }
+    val refusal = "Una comunicazione non è stata segnata come letta sul registro."
+    coEvery { communicationsRepository.markCommunicationsRead(setOf(first.id, second.id)) } coAnswers {
+      listed.value = listOf(first.copy(read = true), second, read, unselected)
+      request.await()
     }
-    coEvery { communicationsRepository.markCommunicationRead(second.id) } returns
-      Result.failure(IllegalStateException("Offline"))
     val vm = buildViewModel()
 
     vm.state.test {
@@ -424,17 +424,17 @@ class CommunicationsViewModelTest {
       val ids = setOf(first.id, second.id, read.id, "removed")
       vm.markSelectedAsRead(ids)
       vm.markSelectedAsRead(ids)
-      request.complete(Result.success(Unit))
+      request.complete(Result.failure(IllegalStateException(refusal)))
 
       var updated = expectMostRecentItem()
       while (updated.isSubmittingAction || updated.lastMessage == null || !updated.communications.first().read) {
         updated = awaitItem()
       }
-      assertEquals(CommunicationsMessageKind.Error, updated.lastMessage?.kind)
+      assertEquals(CommunicationsMessage(refusal, CommunicationsMessageKind.Error), updated.lastMessage)
       assertEquals(listOf(second.id, unselected.id), updated.communications.filterNot { it.read }.map { it.id })
-      coVerify(exactly = 2) { communicationsRepository.markCommunicationRead(any()) }
-      coVerify(exactly = 1) { communicationsRepository.markCommunicationRead(first.id) }
-      coVerify(exactly = 1) { communicationsRepository.markCommunicationRead(second.id) }
+      // Tutte insieme e una volta sola: una alla volta, dopo un rifiuto si insisteva con le altre.
+      coVerify(exactly = 1) { communicationsRepository.markCommunicationsRead(any()) }
+      coVerify(exactly = 0) { communicationsRepository.markCommunicationRead(any()) }
       cancelAndIgnoreRemainingEvents()
     }
   }
