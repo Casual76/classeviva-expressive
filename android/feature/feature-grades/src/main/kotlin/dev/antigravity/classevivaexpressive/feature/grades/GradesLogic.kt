@@ -266,3 +266,17 @@ internal fun gradesSummaryLine(overallAverage: Double?, periodGradeCount: Int): 
   overallAverage?.let { "Anno ${it.format2()}" },
   countLabel(periodGradeCount, "voto", "voti"),
 ).joinToString(" · ")
+
+/**
+ * Perche' la media della fascia non e' quella che esce mettendo insieme tutti i voti [grades]; null quando le due si
+ * leggono uguali e non c'e' niente da spiegare. Dice anche se qualche voto resta fuori dal conto, e se i pesi contano:
+ * chi rifa' il conto a mano senza saperlo troverebbe un terzo numero.
+ */
+internal fun averageMethodNote(grades: List<Grade>): String? {
+  val shown = calculateOverallAverage(grades)?.format2() ?: return null
+  val counted = grades.filter { it.numericValue?.isFinite() == true && it.effectiveWeight() > 0.0 }
+  val together = GradeMath.weightedAverage(counted)?.format2()?.takeIf { it != shown } ?: return null
+  val which = if (counted.size < grades.size) "che fanno media" else "insieme"
+  val weights = if (GradeMath.simpleAverage(counted)?.format2() != together) ", ognuno col suo peso," else ""
+  return "Ogni materia conta una volta. Con tutti i voti $which$weights sarebbe $together."
+}

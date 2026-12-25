@@ -70,6 +70,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
@@ -407,6 +408,8 @@ fun GradesRoute(
     calculateOverallAverage(filteredGrades)
   }
 
+  val averageMethod = remember(filteredGrades) { averageMethodNote(filteredGrades) }
+
   val subjectRows = remember(filteredGrades, state.subjectGoals, effectivePeriodCode) {
     buildSubjectRows(filteredGrades, state.subjectGoals, effectivePeriodCode)
   }
@@ -567,6 +570,20 @@ fun GradesRoute(
             }
           },
         )
+      }
+    }
+
+    // Chi rifa' il conto con tutti i voti trova un altro numero e pensa a un errore: la spiegazione sta
+    // sotto la media, chiusa, e solo quando i due numeri sono davvero diversi.
+    if (query.isEmpty() && averageMethod != null) {
+      item(key = "grades:average-method") {
+        FluidDisclosureGroup(title = "Come si calcola la media") {
+          Text(
+            text = averageMethod,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(16.dp),
+          )
+        }
       }
     }
 
