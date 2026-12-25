@@ -80,9 +80,19 @@ class GradesWave2Test {
     assertFalse(row.detail.contains(" / "))
     val goal = assertNotNullAndGet(row.goal)
     assertEquals(8.0, goal.target, 0.0)
-    assertEquals("→ serve 9,0", goal.label)
+    assertEquals("Anno · → serve 9,0", goal.label)
     assertFalse(goal.label.contains(" / "))
     assertEquals(7.5f / 8f, goal.progress, 0.0001f)
+  }
+
+  @Test
+  fun annualGoalUsesBothPeriodsEvenWhenOnlyTheSecondIsVisible() {
+    val second = listOf(grade("b", 6.0))
+    val goals = listOf(SubjectGoal(studentId = "s", subject = "Matematica", periodCode = null, targetAverage = 7.0))
+    val row = buildSubjectRows(second, goals, "Q2", second + grade("a", 9.0)).single()
+    assertEquals(6.0, row.average!!, 0.001)
+    assertTrue(row.goal!!.reached)
+    assertTrue(row.goal!!.label.startsWith("Anno"))
   }
 
   @Test

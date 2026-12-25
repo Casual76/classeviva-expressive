@@ -105,6 +105,16 @@ class SubjectHubLogicTest {
   )
 
   @Test
+  fun aGoalNeverUsesGradesOfADifferentSubjectInTheSameFamily() {
+    val hub = goalHub(goal(7.0, "Q2"), grades = listOf(
+      grade("a", "MATEMATICA", 4.0, "2026-03-01"),
+      grade("b", "COMPLEMENTI DI MATEMATICA", 10.0, "2026-03-02"),
+    ))
+    assertNull(hub.goal)
+    assertEquals("Non basta un voto solo", goalAriaLines(goalHub(goal(9.0, "Q2")).goal!!).last())
+  }
+
+  @Test
   fun aGoalOfAFinishedPeriodIsNotUsed() {
     val hub = goalHub(goal(9.0, "Q1"))
     assertNull(hub.goal)

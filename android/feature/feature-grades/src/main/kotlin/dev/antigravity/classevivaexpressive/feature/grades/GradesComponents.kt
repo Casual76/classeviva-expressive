@@ -412,7 +412,7 @@ internal fun SubjectDetailBody(
       GradeSimulator(
         subject = subject,
         grades = numeric,
-        target = goal?.target,
+        target = goal?.takeUnless { it.annualInPeriod }?.target,
         initiallyOpen = simulatorInitiallyOpen,
       )
     }
@@ -657,8 +657,9 @@ internal fun GoalContent(
   onDismiss: () -> Unit,
   onClear: () -> Unit,
   onSave: (Double) -> Unit,
+  onNewPeriodGoal: (() -> Unit)? = null,
 ) {
-  var value by rememberSaveable(subject, initialValue) {
+  var value by rememberSaveable(subject, initialValue, periodLabel) {
     mutableStateOf(initialValue.toFloat().coerceIn(4f, 10f))
   }
   val working = actionState is FluidActionState.Working || actionState == FluidActionState.Succeeded
@@ -700,6 +701,9 @@ internal fun GoalContent(
       style = MaterialTheme.typography.titleMedium,
       fontWeight = FontWeight.SemiBold,
     )
+    if (onNewPeriodGoal != null) {
+      FluidButton(text = "Crea obiettivo per il periodo", onClick = onNewPeriodGoal, style = FluidButtonStyle.Plain, enabled = !working)
+    }
     FluidInputErrorPill(message = error, trigger = if (error != null) 1 else 0)
     // «Salva» da solo, come nell'orario: in fila con gli altri due, su un telefono, si scriveva una sillaba per riga.
     FluidDropletActionButton(

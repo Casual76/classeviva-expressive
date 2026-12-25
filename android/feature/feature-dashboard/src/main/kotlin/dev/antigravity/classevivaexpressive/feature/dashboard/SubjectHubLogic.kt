@@ -112,9 +112,12 @@ internal fun currentGoal(
   today: LocalDate,
 ): SubjectHubGoal? {
   val currentCode = selectCurrentPeriodCode(periods, null, today)
+    ?.takeIf { code -> code.isNotBlank() && periods.count { it.code == code } == 1 }
   val goal = goals.firstOrNull { it.periodCode == currentCode }
     ?: goals.firstOrNull { it.periodCode == null }
     ?: return null
+  // Una famiglia può comprendere materie distinte, con obiettivi distinti.
+  if (grades.any { !it.subject.equals(goal.subject, ignoreCase = true) }) return null
   val period = periods.firstOrNull { it.code == goal.periodCode }
   val measured = filterGradesByPeriod(grades, periods, period?.code)
   return SubjectHubGoal(
@@ -136,7 +139,7 @@ internal fun goalLabel(goal: SubjectHubGoal): String? {
   }
   val state = when {
     goal.average >= goal.target - 1e-9 -> "obiettivo $target raggiunto"
-    goal.needed > 10.0 -> "per il $target non basta un voto solo"
+    goal.needed > 10.0 + 1e-9 -> "per il $target non basta un voto solo"
     else -> "per il $target serve almeno ${gradeText(goal.needed.coerceAtLeast(1.0))}"
   }
   return goal.periodLabel?.let { "Media $it ${formatAverage(goal.average)} · $state" }
@@ -149,7 +152,12 @@ internal fun goalAriaLines(goal: SubjectHubGoal): List<String> {
   return listOfNotNull(
     "Obiettivo ($span): ${GradeMath.format(goal.target)}",
     goal.periodLabel?.let { "Media ($span): ${goal.average?.let(GradeMath::format) ?: "nessun voto che fa media"}" },
-    goal.needed?.let { "Per l'obiettivo serve al prossimo voto: ${GradeMath.format(it)}" },
+    when {
+      goal.average == null || goal.needed == null -> null
+      goal.average >= goal.target - 1e-9 -> "Obiettivo raggiunto"
+      goal.needed > 10.0 + 1e-9 -> "Non basta un voto solo"
+      else -> "Per l'obiettivo serve al prossimo voto: ${GradeMath.format(goal.needed.coerceAtLeast(1.0))}"
+    },
   )
 }
 

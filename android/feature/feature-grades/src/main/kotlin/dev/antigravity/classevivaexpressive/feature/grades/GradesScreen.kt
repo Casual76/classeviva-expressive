@@ -389,12 +389,8 @@ fun GradesRoute(
   var gradeOrigin by remember { mutableStateOf<Rect?>(null) }
   var subjectOrigin by remember { mutableStateOf<Rect?>(null) }
 
-  val effectivePeriodCode = remember(state.periods, state.selectedPeriodCode, state.grades) {
-    if (state.selectedPeriodCode != null) state.selectedPeriodCode else {
-      val latestGrade = state.grades.maxByOrNull { it.date }
-      latestGrade?.periodCode ?: selectCurrentPeriodCode(state.periods, null)
-    }
-  }
+  val effectivePeriodCode = selectCurrentPeriodCode(state.periods, state.selectedPeriodCode)
+    ?.takeIf { code -> code.isNotBlank() && state.periods.count { it.code == code } == 1 }
 
   val filteredGrades = remember(state.grades, state.periods, effectivePeriodCode) {
     filterGradesByPeriod(state.grades, state.periods, effectivePeriodCode)
@@ -410,8 +406,8 @@ fun GradesRoute(
 
   val averageMethod = remember(filteredGrades) { averageMethodNote(filteredGrades) }
 
-  val subjectRows = remember(filteredGrades, state.subjectGoals, effectivePeriodCode) {
-    buildSubjectRows(filteredGrades, state.subjectGoals, effectivePeriodCode)
+  val subjectRows = remember(filteredGrades, state.grades, state.subjectGoals, effectivePeriodCode) {
+    buildSubjectRows(filteredGrades, state.subjectGoals, effectivePeriodCode, state.grades)
   }
 
   val riskSubjectsCount = remember(subjectRows) { subjectRows.count { it.atRisk } }
@@ -857,22 +853,30 @@ fun GradesRoute(
     },
     paneTitle = "Obiettivo materia",
   ) { subject ->
-    val selectedGoal = goalFor(state.subjectGoals, subject, effectivePeriodCode)
-
+    val goal = goalFor(state.subjectGoals, subject, effectivePeriodCode)
+    var editingCode by rememberSaveable(subject) {
+      mutableStateOf(if (goal == null) effectivePeriodCode else goal.periodCode)
+    }
+    val annual = editingCode == null && effectivePeriodCode != null
+    val selectedGoal = state.subjectGoals.firstOrNull { it.subject == subject && it.periodCode == editingCode }
     GoalContent(
       subject = subject,
-      grades = filteredGrades.filter { it.subject == subject },
+      grades = filterGradesByPeriod(state.grades.filter { it.subject == subject }, state.periods, editingCode),
       initialValue = selectedGoal?.targetAverage ?: 6.0,
       hasGoal = selectedGoal != null,
-      periodLabel = periodLabel,
+      periodLabel = if (editingCode == null) "Tutto l'anno" else effectivePeriodLabel(state.periods, editingCode),
+      onNewPeriodGoal = if (annual) ({
+        editingCode = effectivePeriodCode
+        viewModel.clearGoalSaveFailure()
+      }) else null,
       actionState = goalSaveState,
       onEdit = viewModel::clearGoalSaveFailure,
       onDismiss = { goalDialogSubject = null },
       onClear = {
-        viewModel.clearGoal(subject, effectivePeriodCode)
+        viewModel.clearGoal(subject, editingCode)
         goalDialogSubject = null
       },
-      onSave = { target -> viewModel.saveGoalWithFeedback(subject, effectivePeriodCode, target) },
+      onSave = { target -> viewModel.saveGoalWithFeedback(subject, editingCode, target) },
     )
   }
 

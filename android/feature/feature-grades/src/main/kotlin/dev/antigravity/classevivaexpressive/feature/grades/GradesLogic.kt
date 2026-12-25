@@ -55,6 +55,7 @@ internal data class SubjectGoalHint(
   val progress: Float,
   val label: String,
   val reached: Boolean,
+  val annualInPeriod: Boolean = false,
 )
 
 /**
@@ -99,6 +100,7 @@ internal fun buildSubjectRows(
   grades: List<Grade>,
   subjectGoals: List<SubjectGoal>,
   periodCode: String?,
+  yearGrades: List<Grade> = grades,
 ): List<SubjectRow> = grades.groupBy { it.subject }.map { (subject, items) ->
   val numeric = items.filter { it.numericValue != null }
   val goal = goalFor(subjectGoals, subject, periodCode)
@@ -107,7 +109,12 @@ internal fun buildSubjectRows(
     average = calculateSubjectAverage(numeric),
     gradeCount = items.size,
     lastLabel = numeric.maxByOrNull { it.date }?.valueLabel,
-    goal = goal?.let { subjectGoalHint(numeric, it.targetAverage) },
+    goal = goal?.let {
+      if (it.periodCode == null && periodCode != null) {
+        val hint = subjectGoalHint(yearGrades.filter { g -> g.subject == subject }, it.targetAverage)
+        hint.copy(label = "Anno · ${hint.label}", annualInPeriod = true)
+      } else subjectGoalHint(numeric, it.targetAverage)
+    },
   )
 }.sortedBy { it.subject.lowercase(italianLocale) }
 
