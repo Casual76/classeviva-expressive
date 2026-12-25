@@ -86,7 +86,7 @@ class DashboardHomeTest {
         "Verifica domani: Storia",
         "Compito per domani: Matematica",
         "1 circolare da firmare",
-        "2 giustificazioni da inviare",
+        "2 giustificazioni da fare",
         "1 nota da leggere",
       ),
       todos.map { it.label },
@@ -126,7 +126,7 @@ class DashboardHomeTest {
         "1 circolare a cui rispondere",
         "1 adesione a cui rispondere",
         "2 circolari da firmare",
-        "1 giustificazione da inviare",
+        "1 giustificazione da fare",
       ),
       todos.map { it.label },
     )

@@ -378,8 +378,8 @@ class WearStateMapperTest {
     assertEquals("2 da firmare\n1 adesione\n3 da leggere",
       WearStateMapper.boardSummary(snapshot.copy(requests = WearNoticeboardPayload(3, 2, 1)), 0))
     assertEquals("Tutto letto", WearStateMapper.boardSummary(snapshot.copy(requests = WearNoticeboardPayload()), 0))
-    assertEquals("1 assenza da giustificare", WearStateMapper.absenceLabel(1))
-    assertEquals("3 assenze da giustificare", WearStateMapper.absenceLabel(3))
+    assertEquals("1 giustificazione da fare\nApri Assenze sul telefono", WearStateMapper.absenceLabel(1))
+    assertEquals("3 giustificazioni da fare\nApri Assenze sul telefono", WearStateMapper.absenceLabel(3))
   }
 
   @Test fun bachecaDistingueNoteECircolariAncheSenzaRichieste() {
