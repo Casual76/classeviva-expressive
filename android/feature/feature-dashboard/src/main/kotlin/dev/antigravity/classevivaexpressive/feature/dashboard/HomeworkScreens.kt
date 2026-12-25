@@ -53,6 +53,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.annotatedCha
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeHighlight
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.changeMetaLabel
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.openClassevivaSite
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.paneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectIcon
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
@@ -347,6 +348,10 @@ class HomeworkViewModel @Inject constructor(
         extras.update { it.copy(isSubmitting = false) }
       }
     }
+  }
+
+  fun reportSiteOpenFailure() {
+    extras.update { it.copy(message = "Impossibile aprire ClasseViva.") }
   }
 
   fun reportSubmissionError(message: String) {
@@ -738,7 +743,7 @@ fun HomeworkDetailRoute(
 
 /**
  * Il corpo del dettaglio, uguale nella pagina e nel pannello: «Fatto», testo, date, allegati che si
- * aprono nel visore, consegna quando la scuola la abilita, Aria.
+ * aprono nel visore, consegna quando c'è dove mandarla (altrimenti ClasseViva), Aria.
  */
 @Composable
 private fun HomeworkDetailBody(
@@ -854,16 +859,28 @@ private fun HomeworkDetailBody(
       fillWidth = true,
       leading = { FluidIcon(FluidIcons.Send, contentDescription = null) },
     )
-    HomeworkSubmitMode.Portal -> FluidButton(
-      text = "Apri sul portale",
-      onClick = {
-        allowLeaving()
-        context.openUrl(detail?.portalSubmitUrl().orEmpty())
-      },
-      style = FluidButtonStyle.Tinted,
-      fillWidth = true,
-      leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
-    )
+    HomeworkSubmitMode.Portal -> {
+      FluidButton(
+        text = "Apri ClasseViva",
+        onClick = {
+          val link = detail?.portalSubmitUrl()
+          if (link != null) {
+            allowLeaving()
+            context.openUrl(link)
+          } else if (!context.openClassevivaSite(allowLeaving)) {
+            viewModel.reportSiteOpenFailure()
+          }
+        },
+        style = FluidButtonStyle.Tinted,
+        fillWidth = true,
+        leading = { FluidIcon(FluidIcons.OpenInNew, contentDescription = null) },
+      )
+      Text(
+        text = "Se il docente chiede una consegna, si fa sul sito.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
     HomeworkSubmitMode.None -> Unit
   }
   AskAriaButton()
@@ -880,7 +897,7 @@ private fun HomeworkDetailBody(
     HomeworkSubmitSheet(
       homework = hw,
       state = state,
-      onSubmit = { text, attachments -> viewModel.submitHomework(hw.id, text, attachments) },
+      onSubmit = { text, attachments -> viewModel.submitHomework(hw.id, text, attachments, detail?.submitUrl) },
       onError = viewModel::reportSubmissionError,
       onClose = {
         showSubmit = false

@@ -80,6 +80,14 @@ class CiePortalNetworkTest {
     assertEquals("/rest/w1/students/1234567/homeworks/index", server.takeRequest().path)
   }
 
+  @Test fun aPageWithoutAFormPointsToTheSite() = runBlocking {
+    server.enqueue(whoami())
+    assertTrue(portal.importCieCookies("PHPSESSID=initial", "S1234567X"))
+    server.enqueue(MockResponse().setBody("<p>Niente da consegnare</p>"))
+    val failure = runCatching { portal.submitHomework(server.url("/compito").toString(), "Svolto", null) }.exceptionOrNull()
+    assertEquals("Dall'app non è riuscito: prova sul sito di ClasseViva.", failure?.message)
+  }
+
   @Test fun importValidatesWhoamiAndUsesPortalRoutingId() = runBlocking {
     server.enqueue(whoami())
     assertTrue(portal.importCieCookies("PHPSESSID=initial", "S1234567X"))

@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.feature.dashboard
 import dev.antigravity.classevivaexpressive.core.domain.model.FeatureCapabilityMode
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.HomeworkSource
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import java.time.LocalDate
@@ -126,15 +127,21 @@ internal fun pruneDoneOverrides(homeworks: List<Homework>, overrides: Map<String
 /** Come si consegna un compito, se si consegna. */
 internal enum class HomeworkSubmitMode { InApp, Portal, None }
 
+/**
+ * Dall'app solo con un indirizzo vero a cui mandare la consegna. Senza, si apre ClasseViva: solo per i compiti della
+ * sezione Compiti, gli unici che possono chiedere un file. Un compito scritto in agenda non si consegna.
+ */
 internal fun HomeworkDetail?.submitMode(): HomeworkSubmitMode {
-  val capability = this?.capability
-  if (capability != null && capability.enabled && capability.mode != FeatureCapabilityMode.UNSUPPORTED) {
-    return HomeworkSubmitMode.InApp
+  if (this == null) return HomeworkSubmitMode.None
+  val allowed = capability?.let { it.enabled && it.mode != FeatureCapabilityMode.UNSUPPORTED } == true
+  return when {
+    allowed && !submitUrl.isNullOrBlank() -> HomeworkSubmitMode.InApp
+    portalSubmitUrl() != null || homework.source == HomeworkSource.DEDICATED -> HomeworkSubmitMode.Portal
+    else -> HomeworkSubmitMode.None
   }
-  return if (this?.portalSubmitUrl() != null) HomeworkSubmitMode.Portal else HomeworkSubmitMode.None
 }
 
-/** Il link del portale dove il compito si consegna, quando la scuola non abilita la consegna in app. */
+/** Il link del portale di questo compito, se c'è: altrimenti si apre il sito. */
 internal fun HomeworkDetail.portalSubmitUrl(): String? =
   capability?.detail?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
     ?: homework.attachments.firstOrNull { it.portalOnly && !it.url.isNullOrBlank() }?.url

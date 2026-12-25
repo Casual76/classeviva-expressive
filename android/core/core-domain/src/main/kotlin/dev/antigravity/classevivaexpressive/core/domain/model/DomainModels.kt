@@ -417,6 +417,8 @@ data class HomeworkDetail(
   val assignedDate: String? = null,
   val teacher: String? = null,
   val capability: FeatureCapability? = null,
+  /** Dove si consegna dall'app. Oggi il registro non lo dà mai, e senza «Consegna» non compare. */
+  val submitUrl: String? = null,
 )
 
 @Serializable

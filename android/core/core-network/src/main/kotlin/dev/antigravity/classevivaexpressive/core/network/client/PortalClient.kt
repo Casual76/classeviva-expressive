@@ -1032,7 +1032,7 @@ class PortalClient private constructor(
       }
     }
 
-    throw ClassevivaNetworkException("Azione portale non riconosciuta per questo tenant.")
+    throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
   }
 
   suspend fun justifyAbsence(
