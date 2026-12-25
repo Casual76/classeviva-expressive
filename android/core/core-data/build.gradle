@@ -25,6 +25,16 @@ android {
   }
 }
 
+// Android 16 finto (Robolectric, sdk 36) vuole Java 21 e un pezzo di JDK aperto. Con un JDK piu' vecchio quelle prove si
+// saltano, come in engine-notify.
+tasks.withType(Test).configureEach {
+  if (JavaVersion.current() >= JavaVersion.VERSION_21) {
+    jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED', '--add-opens=java.base/jdk.internal.access=ALL-UNNAMED'
+  } else {
+    filter.excludeTestsMatching '*Android16*'
+  }
+}
+
 dependencies {
   implementation project(":core:core-domain")
   implementation project(":core:core-network")
