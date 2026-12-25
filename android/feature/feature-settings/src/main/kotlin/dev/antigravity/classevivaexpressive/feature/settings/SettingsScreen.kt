@@ -809,7 +809,7 @@ fun SettingsRoute(
     FluidAlert(
       onDismissRequest = { confirmLogout = false },
       title = "Disconnettere questo dispositivo?",
-      message = "I dati scaricati, gli eventi personali, l’analisi studente e l’orario personalizzato su questo dispositivo vengono cancellati. Puoi conservarli prima in un backup. Per rientrare servirà un nuovo accesso con le credenziali o la CIE.",
+      message = DisconnectDeviceMessage,
       actions = listOf(
         FluidAlertAction("Annulla", { confirmLogout = false }),
         FluidAlertAction(
@@ -1600,6 +1600,18 @@ private fun SubjectColorPicker(
     )
   }
 }
+
+/**
+ * Che cosa toglie davvero l'uscita, e che cosa no: i dati del registro restano, perché i voti degli anni passati non si
+ * possono riscaricare. L'elenco è quello di `LogoutResidueTest`: se cambia lì, cambia anche qui.
+ */
+internal const val DisconnectDeviceMessage =
+  "Da questo dispositivo si cancellano l’accesso e i file scaricati, e anche l’orario personalizzato, gli eventi che hai " +
+    "aggiunto, l’analisi studente e i «Fatto» dei compiti: questi puoi salvarli prima in un backup. Per rientrare " +
+    "serviranno le credenziali o la CIE.\n\n" +
+    "Voti, obiettivi, agenda, comunicazioni e gli altri dati già scaricati dal registro restano nella memoria dell’app: li " +
+    "vede solo chi rientra con questo account. Se dai il dispositivo a qualcun altro, toglili cancellando i dati dell’app " +
+    "dalle impostazioni di Android, oppure disinstallala."
 
 /** La pagina radice della pila delle impostazioni (le altre hanno il nome della sezione). */
 private const val SettingsRootPage = "root"
