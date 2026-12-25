@@ -271,6 +271,43 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun refreshSections_aFailureAlreadyToldKeepsItsWords() = runTest {
+    stubLog()
+    coEvery { restClient.getNotes() } throws java.io.IOException("Nessuna connessione a Internet.")
+    coEvery { restClient.getMaterials() } throws java.io.IOException("Nessuna connessione a Internet.")
+    val coordinator = buildCoordinator()
+
+    coordinator.refreshSections(force = true, sections = setOf(NotesSection))
+    val told = coordinator.syncStatus.value.message
+    coordinator.refreshSections(force = false, sections = setOf(MaterialsSection))
+
+    assertTrue("$told", told!!.contains("note"))
+    assertEquals(told, coordinator.syncStatus.value.message)
+    assertEquals(SyncState.PARTIAL, coordinator.syncStatus.value.state)
+  }
+
+  /** Assenze appena aggiornate non si richiedono: quello che torna e' lo stato dell'app, che puo' parlare di altro. */
+  @Test
+  fun refreshAbsences_doesNotReportTheFailureOfAnotherSection() = runTest {
+    stubLog()
+    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    val coordinator = buildCoordinator()
+    fun failed(section: String) = dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus(
+      state = SyncState.PARTIAL,
+      message = "Nessuna connessione a Internet: $section.",
+      failedSections = listOf(section),
+    )
+    assertTrue(coordinator.refreshAbsences(force = true).isSuccess)
+
+    coordinator.syncStatus.value = failed(MaterialsSection)
+    assertEquals(null, coordinator.refreshAbsences(force = false).exceptionOrNull())
+
+    coordinator.syncStatus.value = failed(AbsencesSection)
+    assertTrue(coordinator.refreshAbsences(force = false).isFailure)
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
   fun refreshHomeworks_cancelledPortalFetchDoesNotStartRestFallbackOrAgenda() = runTest {
     homeworkTestCache()
     val coordinator = buildCoordinator()
