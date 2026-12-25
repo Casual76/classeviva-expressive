@@ -611,7 +611,7 @@ class RestClientNetworkTest {
     val error = runCatching { restClient.getCommunications() }.exceptionOrNull()
 
     assertTrue("$error", error is ClassevivaTooManyRequestsException)
-    assertEquals("Troppe richieste a Classeviva: riprova tra qualche minuto.", error?.message)
+    assertEquals("ClasseViva riceve troppe richieste, riprova tra qualche minuto.", error?.message)
   }
 
   @Test
@@ -841,6 +841,23 @@ class RestClientNetworkTest {
     } catch (exception: ClassevivaNetworkException) {
       assertEquals(1, server.requestCount)
     }
+  }
+
+  @Test
+  fun aRoundStopsAtTheFirst429AndOneOffRequestsDoNot() = runBlocking {
+    setActiveSession(token = "token", studentId = "312345")
+    server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "120"))
+    server.enqueue(jsonResponse("""{ "agenda": [] }"""))
+
+    withRequestBrake {
+      val first = runCatching { restClient.getGrades() }.exceptionOrNull() as ClassevivaRateLimitedException
+      assertEquals(120_000L, first.retryAfterMillis)
+      assertTrue(runCatching { restClient.getAgenda("2026-03-01", "2026-03-07") }.exceptionOrNull() is ClassevivaRateLimitedException)
+      assertTrue(runCatching { restClient.getHomeworksSection() }.exceptionOrNull() is ClassevivaRateLimitedException)
+      assertEquals(1, server.requestCount)
+    }
+    restClient.getAgenda("2026-03-01", "2026-03-07")
+    assertEquals(2, server.requestCount)
   }
 
   private fun buildAuthService(

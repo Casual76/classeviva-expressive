@@ -45,8 +45,8 @@ internal fun ClassevivaNetworkException.isHttpNotFound(): Boolean =
   generateSequence<Throwable>(this) { it.cause }.take(8).any { it is HttpException && it.code() == 404 }
 
 /** ClasseViva ha risposto 429. Tipato a parte: chi sta mandando una serie di richieste deve fermarsi, non insistere. */
-class ClassevivaTooManyRequestsException(
-  message: String = "Troppe richieste a Classeviva: riprova tra qualche minuto.",
+open class ClassevivaTooManyRequestsException(
+  message: String,
   cause: Throwable? = null,
 ) : ClassevivaNetworkException(message, cause)
 
@@ -70,7 +70,6 @@ class ClassevivaUnrecognizedPayloadException(
 ) : ClassevivaNetworkException(message, cause)
 
 private const val MaxErrorPayloadChars = 160
-private const val TooManyRequestsCode = 429
 
 private const val SchoolYearNotStartedCode = 422
 private const val SchoolYearNotStartedMarker = "school year not started"
@@ -222,7 +221,7 @@ class ClassevivaRestClient @Inject constructor(
     }
     if (!response.isSuccessful) {
       logHomeworksIndexAttempt("rest", response.code(), contentType, null)
-      throw httpError(response.code(), text)
+      throw httpError(response.code(), text, HttpException(response))
     }
     if (!looksLikeJsonPayload(text)) {
       logHomeworksIndexAttempt("rest", response.code(), contentType, null)
@@ -648,6 +647,7 @@ class ClassevivaRestClient @Inject constructor(
   }
 
   private suspend fun <T> apiCall(block: suspend () -> T): T {
+    ensureRequestsAllowed()
     return try {
       block()
     } catch (exception: HttpException) {
@@ -672,7 +672,9 @@ class ClassevivaRestClient @Inject constructor(
         cause,
       )
     }
-    if (code == TooManyRequestsCode) return ClassevivaTooManyRequestsException(cause = cause)
+    if (code == TooManyRequestsCode) {
+      return rateLimited({ name -> (cause as? HttpException)?.response()?.headers()?.get(name) }, cause)
+    }
     val message = when (code) {
       401 -> "Sessione scaduta o credenziali non più valide."
       403 -> "Questa sezione non è abilitata per il tuo profilo Classeviva."

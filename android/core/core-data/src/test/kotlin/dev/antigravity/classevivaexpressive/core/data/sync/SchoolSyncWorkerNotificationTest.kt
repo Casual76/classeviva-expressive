@@ -99,12 +99,35 @@ class SchoolSyncWorkerNotificationTest {
     assertEquals(fixture.scope, fixture.savedCheckpoint()?.scope)
   }
 
+  @Test fun aRoundStoppedBy429SlowsDownAndSkipsTheMaintenance() = runTest {
+    val fixture = Fixture(maintenanceDone = false)
+    coEvery { fixture.coordinator.refreshCurrentSchoolYearForNotifications(any(), any(), any()) } returns
+      SyncStatus(state = SyncState.PARTIAL, failedSections = listOf("notes"), tooManyRequests = true)
+    fixture.run()
+    // Riuscito a meta', ma non torna al ritmo pieno; le notifiche gia' in casa partono lo stesso.
+    assertEquals(listOf(1), fixture.nextFailures)
+    assertEquals(1, fixture.dispatches.size)
+    coVerify(exactly = 0) { fixture.coordinator.refreshCurrentSchoolYearMaintenance(any()) }
+  }
+
+  @Test fun maintenanceStoppedBy429IsNotCountedAsDone() = runTest {
+    val fixture = Fixture(maintenanceDone = false)
+    coEvery { fixture.coordinator.refreshCurrentSchoolYearForNotifications(any(), any(), any()) } returns SyncStatus()
+    coEvery { fixture.coordinator.refreshCurrentSchoolYearMaintenance(any()) } returns
+      SyncStatus(state = SyncState.PARTIAL, failedSections = listOf("notes"), tooManyRequests = true)
+    fixture.run()
+    fixture.run()
+    assertEquals(listOf(1, 1), fixture.nextFailures)
+    coVerify(exactly = 2) { fixture.coordinator.refreshCurrentSchoolYearMaintenance(any()) }
+  }
+
   private class Fixture(maintenanceDone: Boolean = true) {
     val year = SchoolYearRef(2026, 2027)
     val scope = NotificationScope("student-1", year.id)
     val coordinator = mockk<SchoolSyncCoordinator>(relaxed = true)
     val rows = mutableMapOf<String, SnapshotCacheEntity>()
     val dispatches = mutableListOf<Pair<SyncSnapshotPayloads, SyncSnapshotPayloads>>()
+    val nextFailures = mutableListOf<Int>()
     var acknowledge = true
     private val dao = mockk<SnapshotCacheDao>()
     private val dispatcher = mockk<SyncNotificationDispatcher>()
@@ -151,7 +174,7 @@ class SchoolSyncWorkerNotificationTest {
 
     suspend fun run() {
       mockkObject(SyncWorkScheduler)
-      every { SyncWorkScheduler.scheduleNext(any(), any()) } just Runs
+      every { SyncWorkScheduler.scheduleNext(any(), any()) } answers { nextFailures += secondArg<Int>() }
       every { SyncWorkScheduler.cancel(any()) } just Runs
       try {
         SchoolSyncWorker(context, params, store, settings, years, dao, coordinator, dispatcher,

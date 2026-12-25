@@ -360,6 +360,21 @@ class PortalClientNetworkTest {
   }
 
   @Test
+  fun homeworksIndex_a429StopsThePortalForTheRestOfTheRound() = runBlocking {
+    enqueuePortalLogin()
+    server.enqueue(jsonResponse("""{ "id": 9123456 }"""))
+    server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "60"))
+
+    withRequestBrake {
+      assertTrue(runCatching { portalClient.getHomeworksIndex(fallbackStudentId = null) }.isFailure)
+      assertEquals(60_000L, requestsStoppedBy()?.retryAfterMillis)
+      val sent = server.requestCount
+      assertTrue(runCatching { portalClient.getHomeworksIndex(fallbackStudentId = null) }.isFailure)
+      assertEquals(sent, server.requestCount)
+    }
+  }
+
+  @Test
   fun homeworksIndex_usesFallbackIdWhenWhoAmIFails() = runBlocking {
     enqueuePortalLogin()
     server.enqueue(MockResponse().setResponseCode(404))

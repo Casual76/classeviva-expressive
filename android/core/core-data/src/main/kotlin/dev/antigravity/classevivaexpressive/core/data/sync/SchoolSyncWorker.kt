@@ -80,10 +80,12 @@ class SchoolSyncWorker @AssistedInject constructor(
         val checkpoint = decodeNotificationCheckpoint(snapshotCacheDao.getByKey(checkpointKey)?.payload)
           ?.takeIf { it.scope == scope } ?: before
         val fastSections = BackgroundSyncPolicy.fastSections(settings.notificationPreferences)
+        var tooManyRequests = false
         if (fastSections.isNotEmpty()) {
           val status = syncCoordinator.refreshCurrentSchoolYearForNotifications(
             force = true, sections = fastSections, mode = BackgroundSyncMode.FAST,
           )
+          tooManyRequests = status.tooManyRequests
           consecutiveFailures = status.nextFastFailureCount(consecutiveFailures, fastSections)
         } else consecutiveFailures = 0
         // The notification checkpoint is independent of UI/maintenance cache writes. Even if this
@@ -105,9 +107,11 @@ class SchoolSyncWorker @AssistedInject constructor(
             }
           }
         }
-        if (maintenanceDue(work.session.studentId)) {
+        // Dopo un 429 il giro finisce qui: restano le notifiche gia' in casa, non altre richieste.
+        if (!tooManyRequests && maintenanceDue(work.session.studentId)) {
           val maintenanceSections = BackgroundSyncPolicy.maintenanceSections()
           val status = syncCoordinator.refreshCurrentSchoolYearMaintenance(force = true)
+          if (status.tooManyRequests) consecutiveFailures = inputData.getInt(ConsecutiveFailuresKey, 0) + 1
           if (status.shouldAdvanceMaintenanceWindow(maintenanceSections)) markMaintenanceCompleted(work)
           if (status.state == SyncState.IDLE) regenerateTemplateIfStale()
         }
@@ -228,6 +232,8 @@ private fun maintenanceCacheKey(studentId: String, schoolYearId: String): String
 
 private fun SyncStatus.nextFastFailureCount(current: Int, attemptedSections: Set<String>): Int {
   if (state == SyncState.IDLE) return 0
+  // Un giro fermato da un 429 non e' riuscito a meta': azzerare qui farebbe ripartire subito al ritmo pieno.
+  if (tooManyRequests) return current + 1
   val hasSuccessfulSection = attemptedSections.any { section -> section !in failedSections }
   if (state == SyncState.PARTIAL && hasSuccessfulSection) return 0
   return current + 1
@@ -235,5 +241,6 @@ private fun SyncStatus.nextFastFailureCount(current: Int, attemptedSections: Set
 
 private fun SyncStatus.shouldAdvanceMaintenanceWindow(attemptedSections: Set<String>): Boolean {
   if (state == SyncState.IDLE) return true
+  if (tooManyRequests) return false
   return state == SyncState.PARTIAL && attemptedSections.any { section -> section !in failedSections }
 }

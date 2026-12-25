@@ -191,6 +191,8 @@ class PortalClient private constructor(
 
   /** A coroutine carries one epoch through discovery, parsing, retries and submission. */
   private suspend fun <T> withPortalOperation(block: suspend () -> T): T {
+    // Prima di tutto: il biglietto che riapre il portale passa dal servizio REST, non dal client di qui.
+    ensureRequestsAllowed()
     val enclosing = operationLease.get()
     val expected = expectedAccountLease()
     if (enclosing != null && expected != null && enclosing != expected) {
@@ -331,6 +333,7 @@ class PortalClient private constructor(
       requestAccount.set(account)
       try { chain.proceed(chain.request()) } finally { requestLease.remove(); requestAccount.remove() }
     }
+    .addInterceptor(RequestBrakeInterceptor)
     .addInterceptor(loggingInterceptor)
     .addNetworkInterceptor { chain ->
       val requestUrl = chain.request().url

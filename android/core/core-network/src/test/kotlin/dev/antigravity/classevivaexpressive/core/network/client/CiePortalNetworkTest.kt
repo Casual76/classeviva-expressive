@@ -3,6 +3,8 @@ package dev.antigravity.classevivaexpressive.core.network.client
 import dev.antigravity.classevivaexpressive.core.domain.model.PortalAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
+import io.mockk.coEvery
+import io.mockk.mockk
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -10,6 +12,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.logging.HttpLoggingInterceptor
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -19,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import retrofit2.Response
 
 class CiePortalNetworkTest {
   private lateinit var server: MockWebServer
@@ -207,6 +213,26 @@ class CiePortalNetworkTest {
     assertEquals("/repx/app/default/restbridge.php", server.takeRequest().requestUrl?.encodedPath)
     assertEquals("PHPSESSID=renewed", server.takeRequest().getHeader("Cookie"))
     assertEquals(PortalAuthenticationState.READY, storage.readAuthSnapshot()?.authenticationState?.portal)
+  }
+
+  /** Il biglietto passa dal servizio REST: un suo 429 ferma il giro, e nel giro fermato non si chiede piu'. */
+  @Test fun aRoundToldToSlowDownAsksForNoOtherTicket() = runBlocking {
+    var tickets = 0
+    val api = mockk<ClassevivaApiService> {
+      coEvery { getPortalTicket() } answers {
+        tickets++
+        Response.error("".toResponseBody(), okhttp3.Response.Builder().code(429).message("Too Many Requests")
+          .protocol(Protocol.HTTP_1_1).request(Request.Builder().url(server.url("/")).build()).header("Retry-After", "600").build())
+      }
+    }
+    portal = client(ticket = { fetchPortalTicket(api) })
+    withRequestBrake {
+      assertTrue(runCatching { portal.getHomeworksIndex("1234567") }.isFailure)
+      assertEquals(600_000L, requestsStoppedBy()?.retryAfterMillis)
+      assertTrue(runCatching { portal.getHomeworksIndex("1234567") }.exceptionOrNull() is ClassevivaRateLimitedException)
+    }
+    assertEquals(1, tickets)
+    assertEquals(0, server.requestCount)
   }
 
   @Test fun serverCookieRotationPreservesRealAttributesAndDistinctPaths() = runBlocking {

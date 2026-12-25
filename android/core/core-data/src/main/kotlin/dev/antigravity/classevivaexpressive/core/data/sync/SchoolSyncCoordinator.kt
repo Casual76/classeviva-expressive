@@ -95,11 +95,14 @@ import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaTooManyRequestsException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaNetworkException
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.LoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import dev.antigravity.classevivaexpressive.core.network.client.requestsStoppedBy
 import dev.antigravity.classevivaexpressive.core.network.client.withExpectedAccount
+import dev.antigravity.classevivaexpressive.core.network.client.withRequestBrake
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Base64
@@ -132,6 +135,12 @@ private const val DedicatedHomeworkFastIntervalMillis = 20L * 60L * 1000L
 
 /** Quante circolari «Segna tutte lette» manda insieme. */
 private const val MarkReadsAtOnce = 4
+
+/** La pausa dopo un 429: quella che chiede `Retry-After`, o un quarto d'ora se manca, fra un minuto e sei ore. */
+private const val RequestPauseKey = "requests_paused_until"
+private const val DefaultRequestPauseMillis = 15L * 60L * 1000L
+private const val MinRequestPauseMillis = 60L * 1000L
+private const val MaxRequestPauseMillis = 6L * 60L * 60L * 1000L
 
 /** Separate from content and from successful background reads of a limited date window. */
 internal fun fullRefreshFreshnessCacheKey(studentId: String, section: String, schoolYear: SchoolYearRef): String =
@@ -167,6 +176,8 @@ class SchoolSyncCoordinator @Inject constructor(
   private val authenticationMutex = Mutex()
   private val lastInteractiveRefreshAttempts = java.util.concurrent.ConcurrentHashMap<String, Long>()
   private val lastDedicatedHomeworkFetch = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  /** L'orologio della pausa dopo un 429, sostituibile nelle prove. */
+  internal var requestPauseClock: () -> Long = System::currentTimeMillis
 
   @Synchronized
   fun attachSession(session: UserSession?) {
@@ -608,6 +619,8 @@ class SchoolSyncCoordinator @Inject constructor(
                 commitOperation(operation) { saveServerReplies(entity, server) }
               }.exceptionOrNull()?.let { error ->
                 if (error is ClassevivaTooManyRequestsException) refused.set(true)
+                // Vale anche per il sottofondo, che altrimenti riparte fra due minuti.
+                if (error is ClassevivaRateLimitedException) runSyncCatching { recordRequestPause(operation, error) }
                 entity.id
               }
             }
@@ -979,7 +992,7 @@ class SchoolSyncCoordinator @Inject constructor(
         )
     }
     return withExpectedAccount(operation.lease) {
-      performSchoolYearRefresh(operation, selectedYear, force, refreshProfile, sections, mode)
+      withRequestBrake { performSchoolYearRefresh(operation, selectedYear, force, refreshProfile, sections, mode) }
     }
   }
 
@@ -1010,6 +1023,18 @@ class SchoolSyncCoordinator @Inject constructor(
       return recognizedOrUnused({ hasSavedRows(operation, AgendaSection, selectedYear) }) {
         restClient.getAgenda(dateWindow.start.toString(), dateWindow.end.toString())
       }.also { agendaForWindow = it }
+    }
+
+    // «Aggiorna» lo chiede una persona e passa sempre. Il sottofondo e le schermate che si aprono aspettano.
+    val askedByPerson = mode == BackgroundSyncMode.FULL && force
+    if (!askedByPerson && requestPauseLeft(operation) > 0L) {
+      if (mode == BackgroundSyncMode.FULL) return syncStatus.value
+      return SyncStatus(
+        state = SyncState.ERROR,
+        lastSuccessfulSyncEpochMillis = syncStatus.value.lastSuccessfulSyncEpochMillis,
+        failedSections = selectedSections.toList(),
+        tooManyRequests = true,
+      )
     }
 
     if (mode == BackgroundSyncMode.FULL) {
@@ -1168,10 +1193,14 @@ class SchoolSyncCoordinator @Inject constructor(
       return aborted
     }
     recordSyncResults(operation, selectedYear, selectedSections, errors, completedAt)
+    val stoppedBy = requestsStoppedBy()
+    val readSections = selectedSections.filter {
+      it !in errors && it !in unavailableForYear && (it != ProfileSection || refreshProfile)
+    }
+    // Senza rete non si sa se ClasseViva frena ancora: la pausa la chiude solo un giro che ha letto qualcosa.
+    if (stoppedBy != null || readSections.isNotEmpty()) recordRequestPause(operation, stoppedBy)
     if (mode != BackgroundSyncMode.FAST) {
-      selectedSections.filter {
-        it !in errors && it !in unavailableForYear && (it != ProfileSection || refreshProfile)
-      }.forEach { section ->
+      readSections.forEach { section ->
         commitOperation(operation) {
           snapshotCacheDao.upsert(SnapshotCacheEntity(
             cacheKey = fullRefreshFreshnessCacheKey(session.studentId, section, selectedYear),
@@ -1188,7 +1217,7 @@ class SchoolSyncCoordinator @Inject constructor(
       completedAtEpochMillis = completedAt,
       unavailableSections = unavailableForYear,
       anySectionSucceeded = hasSuccessfulSection,
-    ).copy(schoolYearNotStarted = errors.schoolYearNotStarted)
+    ).copy(schoolYearNotStarted = errors.schoolYearNotStarted, tooManyRequests = stoppedBy != null)
     val visibleStatus = next.visibleStatusFor(
       publishForegroundStatus = publishForegroundStatus,
       attemptedSections = selectedSections,
@@ -1201,6 +1230,26 @@ class SchoolSyncCoordinator @Inject constructor(
       runSyncCatching { commitOperation(operation) { snapshotCacheDao.recordSuccessfulSync(session.studentId, completedAt) } }
     }
     return next
+  }
+
+  /** Quanto manca alla fine della pausa chiesta da ClasseViva. Sta su disco: vale anche dopo un riavvio dell'app. */
+  private suspend fun requestPauseLeft(operation: SessionOperation): Long {
+    val until = snapshotCacheDao.getByKey(studentScopedCacheKey(operation.session.studentId, RequestPauseKey))
+      ?.payload?.toLongOrNull() ?: return 0L
+    ensureSessionUnchanged(operation)
+    // Oltre il tetto vuol dire che l'orologio e' tornato indietro, non che c'e' da aspettare di piu'.
+    return (until - requestPauseClock()).takeIf { it in 1L..MaxRequestPauseMillis } ?: 0L
+  }
+
+  /** Un 429 apre la pausa, un giro che ha letto qualcosa la chiude. */
+  private suspend fun recordRequestPause(operation: SessionOperation, stoppedBy: ClassevivaRateLimitedException?) {
+    if (stoppedBy == null && requestPauseLeft(operation) == 0L) return
+    val now = requestPauseClock()
+    val until = if (stoppedBy == null) 0L else {
+      now + (stoppedBy.retryAfterMillis ?: DefaultRequestPauseMillis).coerceIn(MinRequestPauseMillis, MaxRequestPauseMillis)
+    }
+    val key = studentScopedCacheKey(operation.session.studentId, RequestPauseKey)
+    commitOperation(operation) { snapshotCacheDao.upsert(SnapshotCacheEntity(key, until.toString(), now)) }
   }
 
   private suspend fun shouldSkipInteractiveRefresh(
