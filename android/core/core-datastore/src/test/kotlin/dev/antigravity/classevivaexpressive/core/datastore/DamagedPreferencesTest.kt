@@ -96,4 +96,18 @@ class DamagedPreferencesTest {
     store.writeAllTemplates(emptyMap())
     assertFalse(copy.exists())
   }
+
+  @Test
+  fun theDamagedFileLeavesWithTheStudentEvenWhenThePhoneIsFull() = runBlocking<Unit> {
+    val context = reopened("timetable", { TimetableTemplateStore(it).writeOverride(year, "1:08:00", slot) })
+    val file = context.preferences("timetable")
+    val store = TimetableTemplateStore(context)
+    store.readAllTemplates()
+    assertTrue(File(file.path + ".rovinato").exists())
+    // Una cartella piena al posto del file provvisorio: la scrittura non riesce, come a telefono pieno.
+    File(file.path + ".tmp/piena").mkdirs()
+
+    assertTrue(runCatching { store.writeAllTemplates(emptyMap()) }.isFailure)
+    assertFalse(File(file.path + ".rovinato").exists())
+  }
 }

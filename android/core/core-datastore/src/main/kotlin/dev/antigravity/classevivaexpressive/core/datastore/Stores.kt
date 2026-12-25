@@ -403,8 +403,10 @@ class TimetableTemplateStore internal constructor(
 
   /** Svuotare e' l'uscita dello studente: se ne va anche la copia del file rovinato, che era sua. */
   suspend fun writeAllTemplates(templates: Map<String, TimetableTemplate>) {
+    // Prima la copia: a telefono pieno cancellarla riesce, scrivere no.
+    val removed = runCatching { if (templates.isEmpty()) damagedCopy()?.let { Files.deleteIfExists(it.toPath()) } }
     change { templates }
-    if (templates.isEmpty()) damagedCopy()?.let { Files.deleteIfExists(it.toPath()) }
+    removed.getOrThrow()
   }
 }
 
