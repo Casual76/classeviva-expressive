@@ -608,7 +608,8 @@ class SchoolSyncCoordinator @Inject constructor(
     require(unread.all { it.studentId == operation.session.studentId })
     // Poche alla volta, con la riga gia' salvata. Al primo «troppe richieste» non ne parte un'altra: insistere farebbe
     // rifiutare anche voti e agenda.
-    val slots = Semaphore(MarkReadsAtOnce)
+    // La selezione era seriale. Un accesso respinto non deve trovare altre tre richieste già partite.
+    val slots = Semaphore(if (operation.requireReady) MarkReadsAtOnce else 1)
     val refused = AtomicBoolean(false)
     val failures = coroutineScope {
       unread.map { entity ->

@@ -651,7 +651,7 @@ class CommunicationsViewModel @Inject constructor(
         // Il testo del guasto dice gia' quante restano: quelle accettate dal registro sono lette.
         lastMessage.value = communicationsRepository.markCommunicationsRead(unread).rethrowCancellation().fold(
           onSuccess = {
-            CommunicationsMessage("Comunicazioni selezionate segnate come lette.", CommunicationsMessageKind.Success)
+            CommunicationsMessage("Comunicazioni selezionate segnate come lette sul telefono.", CommunicationsMessageKind.Success)
           },
           onFailure = { error ->
             CommunicationsMessage(error.message ?: "Errore durante l'operazione.", CommunicationsMessageKind.Error)

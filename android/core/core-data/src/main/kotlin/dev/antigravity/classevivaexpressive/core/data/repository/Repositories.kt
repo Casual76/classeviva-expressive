@@ -1439,8 +1439,13 @@ class SchoolDataRepository @Inject constructor(
   override suspend fun markAllAsRead(): Result<Unit> = runCatching {
     val work = sessionStore.captureAccountWork()
     withAccountWork(work) {
-      syncCoordinator.markAllCommunicationsReadRemotely().getOrThrow()
-      sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
+      try {
+        syncCoordinator.markAllCommunicationsReadRemotely().getOrThrow()
+      } finally {
+        withContext(kotlinx.coroutines.NonCancellable) {
+          sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
+        }
+      }
     }
   }
 
@@ -1451,7 +1456,10 @@ class SchoolDataRepository @Inject constructor(
     withAccountWork(work) {
       val studentId = work.session.studentId
       val yearId = schoolYearStore.observeSelectedSchoolYear().first().id
-      val chosen = ids.mapNotNull { id -> communicationDao.getById(studentId, yearId, id) }
+      val chosen = ids.map { id ->
+        communicationDao.getById(studentId, yearId, id)
+          ?: error("La bacheca è cambiata. Seleziona di nuovo le comunicazioni.")
+      }.filterNot { it.read }
       try {
         syncCoordinator.markCommunicationsReadRemotely(chosen).getOrThrow()
       } finally {

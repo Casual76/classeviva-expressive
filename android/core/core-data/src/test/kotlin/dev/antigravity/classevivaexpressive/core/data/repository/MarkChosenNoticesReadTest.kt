@@ -86,6 +86,36 @@ class MarkChosenNoticesReadTest {
     assertEquals(1, widgetUpdates)
   }
 
+  @Test fun selectionStopsAfterOneRefusal() = runBlocking {
+    seed(8)
+    NoticeboardServer(session, acceptedReads = 0).use { server ->
+      assertTrue(repository(server).markCommunicationsRead(ids(1..8)).isFailure)
+      assertEquals(1, server.reads.get())
+    }
+  }
+
+  @Test fun explicitRefusalIsNotAFilterPageAndMissingRowsAreNotSuccess() = runBlocking {
+    seed(2)
+    for (code in listOf(403, 200)) {
+      NoticeboardServer(session, acceptedReads = 0, refusal = code, errorJson = true).use { server ->
+        val repo = repository(server)
+        assertTrue(repo.markCommunicationsRead(setOf("c1", "missing")).isFailure)
+        assertEquals(0, server.reads.get())
+        assertTrue(repo.markCommunicationRead("c1").isFailure)
+        assertEquals(ids(1..2), unread())
+      }
+    }
+  }
+
+  @Test fun partiallyReadBoardUpdatesWidgetsToo() = runBlocking {
+    seed(4)
+    NoticeboardServer(session, acceptedReads = 1).use { server ->
+      assertTrue(repository(server).markAllAsRead().isFailure)
+    }
+    assertEquals(3, unread().size)
+    assertEquals(1, widgetUpdates)
+  }
+
   @Test fun aNoticeTheRegisterRefusesStaysUnread() = runBlocking {
     seed(2)
     for (refusal in listOf(429, 403, 500)) {

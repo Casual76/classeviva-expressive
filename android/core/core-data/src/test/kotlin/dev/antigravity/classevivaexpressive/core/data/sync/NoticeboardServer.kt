@@ -29,6 +29,7 @@ internal class NoticeboardServer(
   refusal: Int? = 429,
   webPage: Boolean = false,
   accessReady: Boolean = true,
+  errorJson: Boolean = false,
 ) : AutoCloseable {
   val lists = AtomicInteger()
   val reads = AtomicInteger()
@@ -44,6 +45,7 @@ internal class NoticeboardServer(
         }
         if (reads.getAndIncrement() >= acceptedReads) {
           val answer = refusal?.let { MockResponse().setResponseCode(it) } ?: return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+          if (errorJson) return answer.setHeader("Content-Type", "text/html").setBody("""{"error":"Invalid payload"}""")
           return if (webPage) answer.setHeader("Content-Type", "text/html; charset=UTF-8").setBody("<html>Bloccato</html>") else answer
         }
         accepted += pubId

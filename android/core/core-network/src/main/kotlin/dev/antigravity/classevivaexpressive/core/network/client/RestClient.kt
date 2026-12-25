@@ -55,11 +55,11 @@ open class ClassevivaTooManyRequestsException(
  * la pagina web di un filtro al posto del registro. Risale la catena delle cause come [isHttpNotFound].
  */
 fun ClassevivaNetworkException.isServerRefusal(): Boolean =
-  this is ClassevivaTooManyRequestsException ||
-    generateSequence<Throwable>(this) { it.cause }.take(8).any { it is HttpException && it.code() != 401 && !it.isWebPage() }
+  this is ClassevivaTooManyRequestsException || this is ClassevivaUnrecognizedPayloadException ||
+    (this !is FilterPageException &&
+      generateSequence<Throwable>(this) { it.cause }.take(8).any { it is HttpException && it.code() != 401 })
 
-private fun HttpException.isWebPage(): Boolean =
-  response()?.errorBody()?.contentType()?.subtype.equals("html", ignoreCase = true)
+private class FilterPageException(message: String, cause: Throwable) : ClassevivaNetworkException(message, cause)
 
 /**
  * Classeviva refuses every request for a school year the school has not opened yet, answering 422
@@ -696,6 +696,9 @@ class ClassevivaRestClient @Inject constructor(
       else -> "Classeviva ha risposto con $code" +
         (payload.trim().takeIf(String::isNotBlank)?.take(MaxErrorPayloadChars)?.let { ": $it" } ?: "")
     }
+    if (cause is HttpException && cause.response()?.errorBody()?.contentType()?.subtype.equals("html", ignoreCase = true) &&
+      payload.trimStart().startsWith("<")
+    ) return FilterPageException(message, cause)
     return ClassevivaNetworkException(message, cause)
   }
 
