@@ -527,7 +527,12 @@ fun TimetableTemplate.newSlotFingerprint(added: TemplateSlot): String {
 /** Se questa correzione ha aula e docente di un'altra delle lezioni mostrate alla stessa ora, e non quelli di [lesson]. */
 private fun TemplateSlot.belongsToAnother(lesson: TemplateSlot, shown: List<TemplateSlot>): Boolean {
   fun sameClass(other: TemplateSlot) = subject == other.subject && room == other.room && teacher == other.teacher
-  return !sameClass(lesson) && shown.any(::sameClass)
+  val candidates = shown.filter { it.subject == subject }
+  if (candidates.size < 2) return false
+  // Cambiando aula si perde la corrispondenza esatta. Nel dubbio conserviamo tutte le chiavi.
+  val exact = candidates.filter(::sameClass)
+  val owners = exact.ifEmpty { candidates.filter { !teacher.isNullOrBlank() && it.teacher == teacher } }
+  return owners.singleOrNull() !== lesson
 }
 
 @Serializable

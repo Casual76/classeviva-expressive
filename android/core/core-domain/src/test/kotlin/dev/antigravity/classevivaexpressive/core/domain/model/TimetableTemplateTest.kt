@@ -165,6 +165,20 @@ class TimetableTemplateTest {
     assertEquals(mapOf("1:08:00" to last), published.withPublishedMovesFolded().manualOverrides)
   }
 
+  @Test
+  fun changingRoomDoesNotStealTheOtherTeachersHour() {
+    val a = slot(1, "08:00", "ARTE").copy(teacher = "Rossi", room = "A")
+    val b = slot(1, "11:00", "ARTE").copy(teacher = "Verdi", room = "B")
+    val both = mapOf("1:08:00" to a.copy(time = "09:00"), "1:11:00" to b.copy(time = "09:00"))
+    val last = b.copy(time = "10:00", room = "C")
+    for (order in listOf(listOf(a, b), listOf(b, a))) {
+      val old = TimetableTemplate(slots = order, manualOverrides = both + ("1:09:00" to last))
+      assertEquals(both + ("1:11:00" to last), old.withPublishedMovesFolded().manualOverrides)
+      val ambiguous = old.copy(manualOverrides = both + ("1:09:00" to last.copy(teacher = null)))
+      assertEquals(ambiguous, ambiguous.withPublishedMovesFolded())
+    }
+  }
+
   /**
    * Storie a caso della 7.17.1, fino a tre correzioni in un giorno spostando solo in ore libere: ogni lezione che si vedeva
    * si vede ancora, con la sua aula, e riunire due volte non cambia niente. Dalla quarta correzione in poi i dati di allora
