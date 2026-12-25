@@ -148,7 +148,7 @@ object GradeMath {
     var sum = 0.0
     var weights = 0.0
     grades.forEach { grade ->
-      val value = grade.numericValue ?: return@forEach
+      val value = grade.numericValue?.takeIf(Double::isFinite) ?: return@forEach
       val w = grade.effectiveWeight()
       if (w <= 0.0) return@forEach
       sum += value * w

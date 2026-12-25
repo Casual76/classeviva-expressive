@@ -4,6 +4,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.GradeDistribution
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataAccess
@@ -229,7 +230,9 @@ class SchoolToolCardsExtendedTest {
     every { ctx.stats.observeStats() } returns flowOf(
       StatsSnapshot(
         overallAverage = 7.6,
-        subjectSummaries = listOf(SubjectSummary("Matematica", 7.0, count = 2), SubjectSummary("Storia", 9.0, count = 1)),
+        // Il terzo voto di matematica non fa media. La scheda conta i tre voti utili.
+        gradeDistribution = GradeDistribution(sufficient = 1, veryGood = 1, excellent = 1),
+        subjectSummaries = listOf(SubjectSummary("Matematica", 7.0, count = 3), SubjectSummary("Storia", 9.0, count = 1)),
       ),
     )
     val stats = StatisticheTool().run(buildJsonObject {}, ctx)

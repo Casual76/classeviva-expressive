@@ -24,6 +24,9 @@ class GradeMathTest {
     val grades = listOf(grade(6.0, 1.0))
     assertEquals(6.0, GradeMath.simulateAverage(grades, listOf(10.0 to 0.0, Double.NaN to 1.0, 9.0 to -1.0))!!, 1e-9)
     assertNull(GradeMath.simulateAverage(emptyList(), emptyList()))
+    val malformed = grades + grade(Double.POSITIVE_INFINITY)
+    assertEquals(6.0, GradeMath.weightedAverage(malformed)!!, 1e-9)
+    assertEquals(7.0, GradeMath.simulateAverage(malformed, listOf(8.0 to 1.0))!!, 1e-9)
     assertEquals(9.0, GradeMath.simulateAverage(emptyList(), listOf(9.0 to 1.0))!!, 1e-9)
     // le percentuali del registro diventano frazioni anche nella base: (4*0.5 + 8*1) / 1.5
     assertEquals(10.0 / 1.5, GradeMath.simulateAverage(listOf(grade(4.0, 50.0)), listOf(8.0 to 1.0))!!, 1e-9)

@@ -36,7 +36,9 @@ class StatisticheTool : AiTool<AssistantToolContext> {
         SchoolToolCards.average(
           subject = "Media generale",
           average = overall,
-          gradesCount = stats.subjectSummaries.sumOf { it.count }.takeIf { it > 0 },
+          gradesCount = with(stats.gradeDistribution) {
+            insufficient + sufficient + good + veryGood + excellent
+          }.takeIf { it > 0 },
         )
       },
     )

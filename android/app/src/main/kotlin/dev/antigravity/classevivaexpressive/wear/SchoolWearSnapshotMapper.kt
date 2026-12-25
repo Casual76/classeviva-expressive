@@ -258,7 +258,7 @@ object SchoolWearSnapshotMapper {
         key = SchoolWearKeys.Average,
         title = "Media",
         value = EmptyValue,
-        detail = "Nessun voto",
+        detail = if (input.grades.isEmpty()) "Nessun voto" else "Nessun voto che fa media",
         progress = null,
         staleAfterMillis = null,
         openUri = SchoolWearUris.Grades,

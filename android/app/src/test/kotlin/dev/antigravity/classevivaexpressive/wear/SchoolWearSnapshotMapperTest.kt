@@ -277,6 +277,14 @@ class SchoolWearSnapshotMapperTest {
   }
 
   @Test
+  fun excludedGradesAreStillThere() {
+    val grades = listOf(grade("blue", "FISICA", 4.0).copy(color = "blue"))
+    val status = SchoolWearSnapshotMapper.average(input(thursday.atTime(10, 0), grades = grades))
+    assertEquals("—", status.value)
+    assertEquals("Nessun voto che fa media", status.detail)
+  }
+
+  @Test
   fun averageWithoutGradesShowsADash() {
     val status = SchoolWearSnapshotMapper.average(input(thursday.atTime(10, 0)))
 
