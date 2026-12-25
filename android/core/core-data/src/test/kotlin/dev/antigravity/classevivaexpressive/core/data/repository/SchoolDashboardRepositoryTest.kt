@@ -5,6 +5,7 @@ import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.*
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
@@ -340,6 +341,48 @@ class SchoolDashboardRepositoryTest {
       grade("history").copy(subject = "Storia", numericValue = 8.0, weight = 1.0),
     ))
     assertEquals(7.0, repository().observeDashboard().first().averageNumeric!!, 0.0001)
+  }
+
+  /** «Sospensione delle lezioni» e' salvata come lezione, anche dalle versioni di prima: e' un avviso, non un'ora alle 00:00. */
+  @Test
+  fun aNoticeSavedAsALessonIsNeverALesson() = runTest {
+    fun saved(title: String, day: String, teacher: String? = "Segreteria") = agendaItem(title, AgendaCategory.LESSON, LocalDate.parse(day))
+      .copy(subtitle = "", subject = null, time = "00:00", teacher = teacher)
+    every { agenda.observeByYear(any(), any()) } returns flowOf(listOf(
+      saved("Sospensione delle lezioni", "2026-11-03"),
+      saved("Sospensione lezioni", "2026-11-04"), saved("Lezione di chimica", "2026-11-04", teacher = null),
+      saved("Sospensione delle lezioni per le classi quinte", "2026-11-05"),
+      saved("Lezione sullo sciopero e sulla sospensione delle lezioni nel 1943", "2026-11-06"),
+      agendaItem("Vacanze di Natale", AgendaCategory.EVENT, LocalDate.of(2026, 12, 23)),
+      saved("Inizio delle lezioni dopo le vacanze di Natale", "2027-01-07"),
+    ))
+    every { timetable.getScheduleForDate(any(), any(), any()) } answers {
+      fun slot(time: String, subject: String, predicted: Boolean) = PredictiveTimetableUseCase.TimetableSlot(
+        time = LocalTime.parse(time), durationMinutes = 60, subject = subject, confidence = 1f, isPredicted = predicted,
+      )
+      secondArg<List<Lesson>>().filter { it.date == firstArg<LocalDate>().toString() }.map { slot(it.time, it.subject, false) } +
+        slot("08:00", "Latino", true)
+    }
+    val clock = "dev.antigravity.classevivaexpressive.core.data.repository.SchoolDateClockKt"
+    mockkStatic(clock)
+    try {
+      suspend fun on(day: String) = repository()
+        .also { every { observeSchoolDate(any(), any()) } returns flowOf(LocalDate.parse(day)) }
+        .observeDashboard().first()
+      suspend fun lessonsOn(day: String) = on(day).todayLessons.map { it.subject }
+      assertEquals(emptyList<String>(), lessonsOn("2026-11-03"))
+      assertEquals("la lezione vera resta anche se il docente ce l'ha solo l'avviso", listOf("Lezione di chimica"), lessonsOn("2026-11-04"))
+      assertEquals(listOf("Latino"), lessonsOn("2026-11-05"))
+      assertEquals("solo da confermare", 1, on("2026-11-05").lessonsToConfirm.size)
+      assertEquals(listOf("Lezione sullo sciopero e sulla sospensione delle lezioni nel 1943", "Latino"), lessonsOn("2026-11-06"))
+      assertEquals("il 7 gennaio si torna a scuola", listOf("Latino"), lessonsOn("2027-01-07"))
+      assertEquals(emptySet<String>(), on("2027-01-07").lessonsToConfirm)
+      // L'avviso si legge come gli altri eventi: prima in Agenda e in Home non compariva.
+      val shown = on("2026-11-03").upcomingItems.map { it.title to it.category }
+      assertTrue("$shown", "Sospensione delle lezioni" to AgendaCategory.EVENT in shown)
+    } finally {
+      unmockkStatic(clock)
+    }
   }
 
   @Test

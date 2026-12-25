@@ -1960,8 +1960,14 @@ internal fun buildLessonsWithFallback(
   lessons: List<Lesson>,
   agenda: List<AgendaItem>,
 ): List<Lesson> {
+  // «Sospensione delle lezioni» non e' un'ora, ma esce solo alla fine: il suo docente puo' essere l'unico del giorno, e
+  // senza di lui sparirebbero anche le lezioni vere salvate con lui.
+  val notices = agenda
+    .filter { it.category == AgendaCategory.LESSON || it.category == AgendaCategory.EVENT }
+    .filter { SchoolCalendar.isNotice(it.title, it.subject) }
+    .mapTo(HashSet()) { "agenda-${it.id}" }
   val agendaLessons = agenda
-    .filter { it.category == AgendaCategory.LESSON }
+    .filter { it.category == AgendaCategory.LESSON || "agenda-${it.id}" in notices }
     .map { item ->
       Lesson(
         id = "agenda-${item.id}",
@@ -1995,7 +2001,7 @@ internal fun buildLessonsWithFallback(
     } else {
       assignLessonSlots(source, commonTimes, date)
     }
-  }.sortedBy { "${it.date}-${it.time}" }
+  }.filterNot { it.id in notices }.sortedBy { "${it.date}-${it.time}" }
 }
 
 private fun assignLessonSlots(
@@ -2273,11 +2279,15 @@ internal fun AgendaItemEntity.toAgendaItem(
   detail = detail,
   subject = subject,
   teacher = teacher,
-  category = AgendaCategory.valueOf(category),
+  category = shownCategory(AgendaCategory.valueOf(category), title, subject),
   sharePayload = sharePayload,
   createdAt = createdAt ?: fallbackCreatedAt,
-  history = history,
+  history = history.map { it.copy(category = shownCategory(it.category, it.title, it.subject)) },
 )
+
+/** «Sospensione delle lezioni» e' salvata come lezione, e l'Agenda le nasconde: si legge come l'evento che e'. */
+private fun shownCategory(saved: AgendaCategory, title: String, subject: String?): AgendaCategory =
+  if (saved == AgendaCategory.LESSON && SchoolCalendar.isNotice(title, subject)) AgendaCategory.EVENT else saved
 
 /**
  * Applica le spunte locali «Fatto» / «Da fare»: quando esiste una riga per l'id del compito, il suo
