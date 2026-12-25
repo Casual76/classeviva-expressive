@@ -1534,7 +1534,7 @@ private fun AuthenticatedApp(
       } else if (link?.route == AccessLinkRoute) {
         onIncomingIntentHandled(intent)
         // Un avviso toccato quando si e' gia' rientrati apre l'app e basta.
-        if (currentAuthentication.rest != RestAuthenticationState.READY) currentOnReauthenticate()
+        if (currentAuthentication.rest == RestAuthenticationState.REAUTHENTICATION_REQUIRED) currentOnReauthenticate()
       } else {
         val handled = navController.handleIncomingIntent(intent)
         onIncomingIntentHandled(intent)

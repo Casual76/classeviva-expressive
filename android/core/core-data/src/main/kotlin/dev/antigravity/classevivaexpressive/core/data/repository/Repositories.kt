@@ -209,6 +209,10 @@ class SchoolAuthRepository @Inject constructor(
     val captured = sessionStore.captureAuthSnapshot()
     if (captured.storageUnavailable) return null
     return sessionStore.accountGuard.withCurrentAccount(captured.lease, requireReady = false) {
+      // L'app potrebbe essersi fermata fra la scrittura dell'accesso (o dell'uscita) e la pulizia.
+      if (captured.snapshot?.session == null ||
+        captured.snapshot?.authenticationState?.rest == dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState.READY
+      ) withContext(Dispatchers.IO) { privateSessionDataCleaner.clearAccessNotice() }
       sessionStore.readCurrentSession().also(syncCoordinator::attachSession)
     }
   }

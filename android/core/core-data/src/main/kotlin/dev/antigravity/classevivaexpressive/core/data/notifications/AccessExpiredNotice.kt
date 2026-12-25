@@ -36,8 +36,16 @@ internal fun reconcileAccessExpiredNotice(context: Context, rest: RestAuthentica
       if (!allowed) return
       val prefs = context.getSharedPreferences(AccessNoticePrefsName, Context.MODE_PRIVATE)
       if (prefs.getBoolean(AccessNoticeShownKey, false)) return
-      if (postSchoolMessages(context, listOf(buildAccessExpiredMessage())).isSuccess) {
-        prefs.edit().putBoolean(AccessNoticeShownKey, true).commit()
+      // Prima il segno durevole. Un arresto non deve riannunciare una scadenza già vista.
+      if (!prefs.edit().putBoolean(AccessNoticeShownKey, true).commit()) {
+        prefs.edit().remove(AccessNoticeShownKey).commit()
+        return
+      }
+      var accepted = false
+      try {
+        accepted = postSchoolMessages(context, listOf(buildAccessExpiredMessage())).isSuccess
+      } finally {
+        if (!accepted) prefs.edit().remove(AccessNoticeShownKey).commit()
       }
     }
     else -> Unit
@@ -48,7 +56,8 @@ internal fun reconcileAccessExpiredNotice(context: Context, rest: RestAuthentica
 internal fun clearAccessExpiredNotice(context: Context) {
   val prefs = context.getSharedPreferences(AccessNoticePrefsName, Context.MODE_PRIVATE)
   if (!prefs.getBoolean(AccessNoticeShownKey, false)) return
-  tryEnsureSchoolNotifications(context)?.cancel(AccessExpiredMessageId)
+  val notify = tryEnsureSchoolNotifications(context) ?: return
+  notify.cancel(AccessExpiredMessageId)
   prefs.edit().clear().commit()
 }
 

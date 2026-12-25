@@ -159,17 +159,21 @@ class PrivateSessionDataCleaner @Inject constructor(
   private val downloadManager: DownloadManager,
   private val homeworkCompletionDao: HomeworkCompletionDao,
 ) {
+  fun clearAccessNotice() {
+    runCatching { dev.antigravity.classevivaexpressive.core.data.notifications.clearAccessExpiredNotice(context) }
+  }
+
   fun markNotificationSessionActive(studentId: String?) {
     runCatching {
       dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationSessionActive(context, studentId)
     }
-    runCatching { dev.antigravity.classevivaexpressive.core.data.notifications.clearAccessExpiredNotice(context) }
+    clearAccessNotice()
   }
 
   suspend fun clear(studentId: String?) {
     runCatching { dev.antigravity.classevivaexpressive.core.data.sync.SyncWorkScheduler.cancel(context) }
     runCatching { dev.antigravity.classevivaexpressive.core.data.notifications.clearSchoolNotificationsForLogout(context, studentId) }
-    runCatching { dev.antigravity.classevivaexpressive.core.data.notifications.clearAccessExpiredNotice(context) }
+    clearAccessNotice()
     runCatching { context.getSystemService(android.app.NotificationManager::class.java)?.cancelAll() }
     val targetStudentId = studentId?.takeIf(String::isNotBlank) ?: return
     var failure: Exception? = null

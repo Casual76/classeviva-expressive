@@ -141,6 +141,28 @@ class AccessExpiredNoticeTest {
     assertNull(notice())
   }
 
+  @Test fun restoreChecksTheDurableSessionAfterInterruptedCleanup() = runBlocking {
+    val auth = dev.antigravity.classevivaexpressive.core.data.repository.SchoolAuthRepository(
+      store, coordinator, mockk(relaxed = true), cleaner,
+    )
+    expireDuringNextRun()
+    run()
+    auth.restore()
+    drain()
+    assertNotNullNotice()
+    renew()
+    auth.restore()
+    drain()
+    assertNull(notice())
+    expireDuringNextRun()
+    run()
+    assertNotNullNotice()
+    store.clear()
+    auth.restore()
+    drain()
+    assertNull(notice())
+  }
+
   @Test fun logoutRemovesItAndForgetsIt() = runBlocking {
     expireDuringNextRun()
     run()
