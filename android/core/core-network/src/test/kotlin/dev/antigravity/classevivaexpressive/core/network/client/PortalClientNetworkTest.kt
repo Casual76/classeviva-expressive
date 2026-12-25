@@ -301,6 +301,20 @@ class PortalClientNetworkTest {
     )
   }
 
+  @Test
+  fun portalLogin_respectsAnExplicitRefusalEvenOnHttpError() = runBlocking {
+    server.enqueue(jsonResponse("""{"data":{"auth":{"loggedIn":false}}}""").setResponseCode(403))
+    enqueueLoginForm(cookieValue = "form-session")
+    repeat(3) { server.enqueue(MockResponse().setResponseCode(404)) }
+    repeat(2) {
+      val error = runCatching {
+        portalClient.openSchoolReport(server.url("/reports/demo").toString(), null).close()
+      }.exceptionOrNull()
+      assertEquals("Il portale ha rifiutato l'accesso.", error?.message)
+    }
+    assertEquals(1, server.requestCount)
+  }
+
   /** ClasseViva sospende l'accesso dopo cinque password sbagliate: un no non si riprova, ne' col form ne' al giro dopo. */
   @Test
   fun portalLogin_sendsARefusedPasswordOnlyOnce() = runBlocking {

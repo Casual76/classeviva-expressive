@@ -469,17 +469,20 @@ class PortalClient private constructor(
       requireCurrentOperation(lease)
       if (api.isSuccess && hasUsablePortalSessionCookie()) return@passwordLogin
       // Un no scritto vale per tutte e due le strade: il form manderebbe la stessa password un'altra volta.
-      (api.exceptionOrNull() as? PortalPasswordRefusedException)?.let { refusal ->
+      fun stopOnRefusal(error: Throwable?) {
+        val refusal = error as? PortalPasswordRefusedException ?: return
         refusedLease = lease
         refusedAtEpochMillis = nowEpochMillis()
         // Il cookie anonimo arrivato con il no non deve sembrare una sessione.
         clearSessionFor(lease)
         throw refusal
       }
+      stopOnRefusal(api.exceptionOrNull())
       clearSessionFor(lease)
       requireCurrentOperation(lease)
       cookieAccountLease = lease
       runCatching { loginWithPortalForm(credentials) }.onFailure { formFailure ->
+        stopOnRefusal(formFailure)
         // Se falliscono tutte e due, vale il motivo della strada principale quando e' leggibile.
         throw (api.exceptionOrNull() as? ClassevivaNetworkException)
           ?: formFailure
@@ -720,6 +723,7 @@ class PortalClient private constructor(
         .post(formBody.build())
         .build()
     ).execute().use { loginResponse ->
+      if (loginResponse.code == 401) throw PortalPasswordRefusedException()
       if (!loginResponse.isSuccessful || !isPortalOrigin(loginResponse.request.url)) {
         throw ClassevivaNetworkException("Accesso al portale non riuscito (${loginResponse.code}).")
       }
@@ -750,12 +754,13 @@ class PortalClient private constructor(
         .post(body)
         .build()
     ).execute().use { response ->
+      if (response.code == 401) throw PortalPasswordRefusedException()
+      val payload = response.body?.string().orEmpty()
+      if (PortalRefusedPattern.containsMatchIn(payload)) throw PortalPasswordRefusedException()
       if (!response.isSuccessful) {
         throw ClassevivaNetworkException("Accesso al portale non riuscito (${response.code}).")
       }
-      val payload = response.body?.string().orEmpty()
       if (PortalLoggedInPattern.containsMatchIn(payload)) return
-      if (PortalRefusedPattern.containsMatchIn(payload)) throw PortalPasswordRefusedException()
       throw ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
     }
   }
