@@ -40,5 +40,5 @@ L'app è tutta nuova nell'aspetto e in molte pagine. Si aggiorna sopra la versio
 
 - È un'app non ufficiale: non è fatta né approvata dal Gruppo Spaggiari.
 - Si entra con utente e password o con la CIE. Se la tua scuola ha spento le password, serve la CIE. **SPID non è ancora supportato.** Con la CIE entra solo il profilo di uno studente, non i genitori.
-- Se cambi telefono, i dati scolastici non passano da soli: per portarli esporta un backup. L'Account Pampa porta solo quello che scrivi tu: eventi, obiettivi, orario corretto, colori, categorie dell'agenda, compiti fatti e scelta delle notifiche.
+- Se cambi telefono, i dati scolastici non passano da soli: per portarli esporta un backup. L'Account Pampa sincronizza eventi, obiettivi, colori, categorie dell'agenda, compiti fatti, scelta delle notifiche e ore che confermi o correggi, inclusi materia, docente e aula se presenti.
 - Per tornare alla 7.17.1 bisogna disinstallare l'app, reinstallarla e reimportare il backup.
