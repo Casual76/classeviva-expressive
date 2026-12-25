@@ -133,7 +133,7 @@ class HomeworkCompletionRepositoryTest {
     every { overrides.observeByYear(any(), any()) } returns flowOf(emptyList())
     every { sync.syncStatus } returns MutableStateFlow(SyncStatus())
     every { timetable.generateTimetableTemplate(any()) } returns TimetableTemplate()
-    every { timetable.getScheduleForDate(any(), any()) } returns emptyList()
+    every { timetable.getScheduleForDate(any(), any(), any()) } returns emptyList()
   }
 
   private fun repository(
