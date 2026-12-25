@@ -396,6 +396,10 @@ class NetworkParsersTest {
     assertEquals(NoticeboardReply.PENDING, open.joinReply)
     assertEquals(NoticeboardReply.PENDING, open.signReply)
 
+    val invalid = """{"replJoin":"read","replSign":"letto"}"""
+    assertEquals(open, detail(invalid, open))
+    assertFalse(noticeboardReplyRegistered(Json.parseToJsonElement(invalid).obj(), null, true))
+
     val answered = detail("""{ "replJoin": true, "replSign": false }""")
     assertEquals(NoticeboardReply.YES, answered.joinReply)
     assertEquals(NoticeboardReply.NO, answered.signReply)

@@ -559,6 +559,16 @@ class RestClientNetworkTest {
   }
 
   @Test
+  fun markNoticeboardRead_rejectsErrorsInsideHttp200() = runBlocking {
+    setActiveSession(token = "fixture", studentId = "312345")
+    for (body in listOf("""{"error":"Invalid payload","reply":{}}""", """{"success":false,"item":{}}""", "{}")) {
+      server.enqueue(jsonResponse(body))
+      val result = runCatching { restClient.markNoticeboardRead(answerableCommunication()) }
+      assertTrue(result.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
+    }
+  }
+
+  @Test
   fun markNoticeboardRead_returnsTheRepliesSavedOnClasseViva() = runBlocking {
     setActiveSession(token = "token-notice", studentId = "312345")
     server.enqueue(jsonResponse("""{ "items": [ { "pubId": "24510451", "cntId": "9357479", "evtCode": "CF", "cntTitle": "Gita" } ] }"""))

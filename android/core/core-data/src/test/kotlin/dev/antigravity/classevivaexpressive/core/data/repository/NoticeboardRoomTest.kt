@@ -34,6 +34,13 @@ class NoticeboardRoomTest {
     joinReply = "PENDING", signReply = "PENDING",
   )
 
+  @Test fun anOldReadCannotHideRequestsAddedDuringTheCall() = runBlocking {
+    val old = pending.copy(needsAck = false, needsJoin = false, signReply = null, joinReply = null)
+    dao.upsertAll(listOf(old))
+    dao.replaceByYearKeepingReplies("A", old.schoolYearId, listOf(pending.copy(signReply = null, joinReply = null)))
+    assertEquals(pending.copy(read = true), dao.saveRead(old, old))
+  }
+
   @After fun close() = db.close()
 
   @Test fun migrateAnExistingRefusalFromVersion15() = runBlocking {

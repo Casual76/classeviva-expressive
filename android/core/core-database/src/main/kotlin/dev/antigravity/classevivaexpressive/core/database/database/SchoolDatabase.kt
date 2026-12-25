@@ -639,16 +639,19 @@ interface CommunicationDao {
       if (latest == "NO" && received == "PENDING") return latest
       return received ?: latest ?: "PENDING".takeIf { requested }
     }
+    // Se nel frattempo l'elenco ha aggiunto una richiesta, la vecchia lettura non può toglierla.
+    val joinRequested = incoming.needsJoin || (current?.needsJoin == true && previous?.needsJoin == false)
+    val signRequested = incoming.needsAck || (current?.needsAck == true && previous?.needsAck == false)
     val saved = (current ?: incoming).copy(
       read = true,
-      needsJoin = incoming.needsJoin,
-      needsAck = incoming.needsAck,
+      needsJoin = joinRequested,
+      needsAck = signRequested,
       joinReply = merge(
-        NoticeboardActionType.JOIN, incoming.needsJoin, previous?.joinReply,
+        NoticeboardActionType.JOIN, joinRequested, previous?.joinReply,
         current?.joinReply ?: archived?.joinReply, incoming.joinReply,
       ),
       signReply = merge(
-        NoticeboardActionType.ACKNOWLEDGE, incoming.needsAck, previous?.signReply,
+        NoticeboardActionType.ACKNOWLEDGE, signRequested, previous?.signReply,
         current?.signReply ?: archived?.signReply, incoming.signReply,
       ),
     )

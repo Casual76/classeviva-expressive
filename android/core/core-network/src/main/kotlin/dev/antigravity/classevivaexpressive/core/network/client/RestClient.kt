@@ -337,6 +337,9 @@ class ClassevivaRestClient @Inject constructor(
           pubId = communication.pubId,
           body = noticeboardDetailPayload(communication),
         ).toPayload()
+        if (declaresError(root) || root.bool("success") == false ||
+          listOf("item", "event", "communication", "notice", "content", "reply").none { root[it].obj().isNotEmpty() }
+        ) throw ClassevivaUnrecognizedPayloadException()
         (root["reply"] as? kotlinx.serialization.json.JsonObject)?.takeIf { it.isNotEmpty() }?.let { reply ->
           NoticeboardServerReplies(
             joined = reply.bool("replJoin"),

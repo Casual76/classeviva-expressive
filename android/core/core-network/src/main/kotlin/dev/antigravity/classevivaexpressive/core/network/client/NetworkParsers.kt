@@ -89,7 +89,7 @@ private fun hasExpectedArray(payload: JsonElement, vararg keys: String): Boolean
 }
 
 /** Una risposta che dichiara un errore, anche se accanto porta un elenco vuoto. */
-private fun declaresError(payload: JsonElement): Boolean = payload is JsonObject && payload.any { (key, value) ->
+internal fun declaresError(payload: JsonElement): Boolean = payload is JsonObject && payload.any { (key, value) ->
   key.lowercase() in setOf("error", "errors", "exception") && when (value) {
     JsonNull -> false
     is JsonArray -> value.isNotEmpty()
@@ -550,7 +550,9 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   )
 }
 
-internal fun JsonObject.hasAnswerField(key: String) = this[key] is JsonNull || bool(key) != null
+// Lo stato di lettura ("read", "letto"…) non è una risposta alla firma o all'adesione.
+internal fun JsonObject.hasAnswerField(key: String) =
+  this[key] is JsonNull || (this[key] as? JsonPrimitive)?.booleanOrNull != null
 
 /**
  * L'adesione salvata su ClasseViva, dal blocco `reply` della lettura dell'avviso.
@@ -579,8 +581,8 @@ internal fun mergeSignReply(reply: JsonObject, local: NoticeboardReply?): Notice
 internal fun noticeboardReplyRegistered(reply: JsonObject?, join: Boolean?, sign: Boolean?): Boolean {
   if (reply == null) return false
   // Il «no» all'adesione vuole il `false` scritto: un blocco vuoto o senza `replJoin` non prova niente.
-  if (join != null) return reply.bool("replJoin") == join
-  if (sign != null) return reply.bool("replSign") == sign
+  if (join != null) return reply.hasAnswerField("replJoin") && reply.bool("replJoin") == join
+  if (sign != null) return reply.hasAnswerField("replSign") && reply.bool("replSign") == sign
   return false
 }
 
