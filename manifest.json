@@ -15,24 +15,33 @@
       "ref": "main"
     },
     "stable": {
-      "version": "7.17.1",
-      "releaseDate": "2026-11-22",
-      "changelog": "## Accesso CIE e portale\n\n- I compiti si aggiornano direttamente con la sessione dell'app, senza dipendere dal portale.\n- Colloqui, pagella e azioni in Bacheca riaprono automaticamente la sessione del portale quando scade, senza richiedere di nuovo la CIE.\n- Corretto il rinnovo del portale introdotto nella beta precedente.\n\n## Problemi noti\n\n- Durante l'accesso CIE può comparire brevemente un avviso che si risolve con l'aggiornamento successivo.\n- Se l'archivio protetto dell'accesso è illeggibile e un nuovo accesso fallisce al salvataggio, possono andare persi orari personalizzati, eventi e punteggi offline.",
-      "releaseTag": "stable-classeviva-expressive-v7.17.1",
-      "apkAsset": "classeviva-expressive-7.17.1.apk",
-      "sizeBytes": 34655197,
-      "sha256": "3f67193d46338f51ab4de0ea6e682a50bc628c3e8fdea42d524f2cd3126a1084"
+      "version": "8.0.0",
+      "releaseDate": "2026-12-25",
+      "changelog": "L'app è tutta nuova nell'aspetto e in molte pagine, anche su tablet.\n\n- **Novità:** simuli un voto e vedi come cambia la media, spunti i compiti, in Bacheca firmi, aderisci o rifiuti e la risposta resta scritta, apri gli allegati senza uscire dall'app.\n- **Cambia:** Aria ora passa da PampAI. I colloqui non ci sono più: si prenotano dal sito o dall'app ufficiale.\n- **Prima di aggiornare** esporta un backup da Impostazioni › Dati e backup: dalla 8.0 non si torna indietro senza disinstallare. Accesso, orari, eventi e obiettivi restano.",
+      "releaseTag": "stable-classeviva-expressive-v8.0.0",
+      "apkAsset": "classeviva-expressive-8.0.0.apk",
+      "sizeBytes": 50863569,
+      "sha256": "96dab67230ffdb1f53c02097e6eeeb2c86c7f192fcdf7131cb205c104e2388bd"
     },
     "beta": {
-      "version": "7.17.1",
-      "releaseDate": "2026-11-22",
-      "changelog": "## Accesso CIE e portale\n\n- I compiti si aggiornano direttamente con la sessione dell'app, senza dipendere dal portale.\n- Colloqui, pagella e azioni in Bacheca riaprono automaticamente la sessione del portale quando scade, senza richiedere di nuovo la CIE.\n- Corretto il rinnovo del portale introdotto nella beta precedente.\n\n## Problemi noti\n\n- Durante l'accesso CIE può comparire brevemente un avviso che si risolve con l'aggiornamento successivo.\n- Se l'archivio protetto dell'accesso è illeggibile e un nuovo accesso fallisce al salvataggio, possono andare persi orari personalizzati, eventi e punteggi offline.",
-      "releaseTag": "stable-classeviva-expressive-v7.17.1",
-      "apkAsset": "classeviva-expressive-7.17.1.apk",
-      "sizeBytes": 34655197,
-      "sha256": "3f67193d46338f51ab4de0ea6e682a50bc628c3e8fdea42d524f2cd3126a1084"
+      "version": "8.0.0",
+      "releaseDate": "2026-12-25",
+      "changelog": "L'app è tutta nuova nell'aspetto e in molte pagine, anche su tablet.\n\n- **Novità:** simuli un voto e vedi come cambia la media, spunti i compiti, in Bacheca firmi, aderisci o rifiuti e la risposta resta scritta, apri gli allegati senza uscire dall'app.\n- **Cambia:** Aria ora passa da PampAI. I colloqui non ci sono più: si prenotano dal sito o dall'app ufficiale.\n- **Prima di aggiornare** esporta un backup da Impostazioni › Dati e backup: dalla 8.0 non si torna indietro senza disinstallare. Accesso, orari, eventi e obiettivi restano.",
+      "releaseTag": "stable-classeviva-expressive-v8.0.0",
+      "apkAsset": "classeviva-expressive-8.0.0.apk",
+      "sizeBytes": 50863569,
+      "sha256": "96dab67230ffdb1f53c02097e6eeeb2c86c7f192fcdf7131cb205c104e2388bd"
     },
     "history": [
+      {
+        "version": "7.17.1",
+        "releaseDate": "2026-11-22",
+        "changelog": "## Accesso CIE e portale\n\n- I compiti si aggiornano direttamente con la sessione dell'app, senza dipendere dal portale.\n- Colloqui, pagella e azioni in Bacheca riaprono automaticamente la sessione del portale quando scade, senza richiedere di nuovo la CIE.\n- Corretto il rinnovo del portale introdotto nella beta precedente.\n\n## Problemi noti\n\n- Durante l'accesso CIE può comparire brevemente un avviso che si risolve con l'aggiornamento successivo.\n- Se l'archivio protetto dell'accesso è illeggibile e un nuovo accesso fallisce al salvataggio, possono andare persi orari personalizzati, eventi e punteggi offline.",
+        "releaseTag": "stable-classeviva-expressive-v7.17.1",
+        "apkAsset": "classeviva-expressive-7.17.1.apk",
+        "sizeBytes": 34655197,
+        "sha256": "3f67193d46338f51ab4de0ea6e682a50bc628c3e8fdea42d524f2cd3126a1084"
+      },
       {
         "version": "7.17.1-beta.1",
         "releaseDate": "2026-11-21",
