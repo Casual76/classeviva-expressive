@@ -161,6 +161,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.model.readableGradeLabel
 import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyCount
+import dev.antigravity.classevivaexpressive.core.domain.model.ofSchoolYear
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
 import dev.antigravity.classevivaexpressive.core.data.sync.AccountWork
@@ -917,7 +918,9 @@ class SchoolDataRepository @Inject constructor(
       }.flowOn(Dispatchers.Default)
     }
   }
-  override fun observePeriods(): Flow<List<Period>> = observeYearScopedValue(PeriodsSection, emptyList())
+  override fun observePeriods(): Flow<List<Period>> = schoolYearStore.observeSelectedSchoolYear().flatMapLatest { year ->
+    observeYearScopedValue(PeriodsSection, emptyList<Period>()).map { it.ofSchoolYear(year) }
+  }
   override fun observeSubjects(): Flow<List<Subject>> = observeYearScopedValue(SubjectsSection, emptyList())
   override fun observeSeenGradeStates(): Flow<List<SeenGradeState>> {
     return sessionStore.session.flatMapLatest { session ->

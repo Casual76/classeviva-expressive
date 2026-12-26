@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.feature.grades
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.GradeBand
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import java.time.LocalDate
@@ -36,6 +37,14 @@ class GradesWave2Test {
   )
 
   // ─── Formattazione ─────────────────────────────────────────────────────────
+
+  /** «Corrente» su un anno passato, senza periodi, non voleva dire niente. */
+  @Test
+  fun withoutPeriodsTheHeadingSaysTheWholeYear() {
+    assertEquals("Tutto l'anno", effectivePeriodLabel(emptyList(), null))
+    val first = Period("Q1", 1, "Primo quadrimestre", "I quadrimestre", false, "2025-09-11", "2026-01-31")
+    assertEquals("I quadrimestre", effectivePeriodLabel(listOf(first), "Q1"))
+  }
 
   @Test
   fun formatGradeValue_usesItalianCommaAndDropsTrailingZeros() {

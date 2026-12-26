@@ -27,6 +27,15 @@ internal data class WidgetRowItem(
 )
 
 /**
+ * La frase del widget vuoto. Nel formato [compact] la riga «Aggiornato …» sotto il titolo non c'è, quindi i dati fermi da
+ * oltre un giorno li dice il messaggio stesso.
+ */
+internal fun SchoolWidgetModel.emptyMessageFor(compact: Boolean): String =
+  if (showsStaleMessage(compact)) "Dati non aggiornati" else emptyMessage
+
+internal fun SchoolWidgetModel.showsStaleMessage(compact: Boolean): Boolean = compact && emptyButStale
+
+/**
  * Distribuisce lezione, impegni e segnali (voti nuovi, circolari, assenze) sul budget concesso da
  * [WidgetLayout]: una lista per colonna, ognuna di al piu' [rowLimit] righe.
  *

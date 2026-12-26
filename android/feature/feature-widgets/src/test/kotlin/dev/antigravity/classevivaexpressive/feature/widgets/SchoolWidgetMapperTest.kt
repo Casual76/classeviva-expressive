@@ -142,6 +142,29 @@ class SchoolWidgetMapperTest {
     assertFalse(model.syncWarning)
   }
 
+  /** Nel formato piccolo la riga «Aggiornato …» non c'è: dopo un giorno «Nessun impegno» non si può più dire. */
+  @Test
+  fun aSmallEmptyWidgetSaysWhenItsDataIsOlderThanADay() {
+    val lastSync = 1_772_000_000_000L
+    val day = 24L * 60L * 60L * 1000L
+    val snapshot = DashboardSnapshot(
+      syncStatus = SyncStatus(lastSuccessfulSyncEpochMillis = lastSync),
+      cachedFeatures = setOf(RegistroFeature.AGENDA, RegistroFeature.HOMEWORKS, RegistroFeature.GRADES, RegistroFeature.NOTICEBOARD),
+    )
+    fun at(now: Long, shown: DashboardSnapshot = snapshot) =
+      SchoolWidgetMapper.map(shown, SchoolWidgetPreferences(), hasSession = true, today = today, nowEpochMillis = now)
+
+    assertTrue(at(lastSync + day).emptyMessageFor(compact = true).contains("Nessun impegno"))
+    assertEquals("Dati non aggiornati", at(lastSync + day + 1).emptyMessageFor(compact = true))
+    // Più grande lo dice già la riga sotto il titolo, col colore di avviso.
+    assertTrue(at(lastSync + day + 1).emptyMessageFor(compact = false).contains("Nessun impegno"))
+    assertTrue(at(lastSync + day + 1).syncWarning)
+    // Mai letti è un'altra cosa, e uscito dall'accesso pure.
+    assertEquals("Dati non ancora disponibili.", at(lastSync + day + 1, snapshot.copy(cachedFeatures = emptySet())).emptyMessageFor(compact = true))
+    val signedOut = SchoolWidgetMapper.map(snapshot, SchoolWidgetPreferences(), hasSession = false, today = today, nowEpochMillis = lastSync + day + 1)
+    assertTrue(signedOut.emptyMessageFor(compact = true).contains("Accedi"))
+  }
+
   @Test
   fun map_offlineAndStaleSnapshotShowsNonBlockingWarning() {
     val model = SchoolWidgetMapper.map(

@@ -107,6 +107,8 @@ data class SchoolWidgetModel(
   val unseenGradeCount: Int,
   val unreadCommunicationCount: Int,
   val emptyMessage: String,
+  /** Vuoto, ma con dati di oltre un giorno fa: «Nessun impegno» potrebbe non essere più vero. */
+  val emptyButStale: Boolean = false,
   /** Assenze da giustificare: compaiono fra i segnali, senza pillola propria nel piede. */
   val pendingJustificationCount: Int = 0,
   /** Voti nuovi, circolari non lette e assenze da giustificare in ordine di priorita'. */
@@ -199,6 +201,7 @@ object SchoolWidgetMapper {
       } else {
         "Nessun impegno o elemento da leggere nei prossimi giorni."
       },
+      emptyButStale = !hasContent && known && lastSync != null && stale,
       pendingJustificationCount = pendingJustifications,
       signals = signals,
       currentLessonLine = lessonLine,

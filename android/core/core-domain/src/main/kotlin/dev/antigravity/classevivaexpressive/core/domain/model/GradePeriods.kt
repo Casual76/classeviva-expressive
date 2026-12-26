@@ -25,6 +25,22 @@ fun selectCurrentPeriodCode(
     ?: periods.sortedBy { it.order }.firstOrNull()?.code
 }
 
+/**
+ * I periodi salvati per [year], se sono davvero suoi. Il registro risponde solo per l'anno in corso, e le versioni fino alla
+ * 8.0.0 salvavano quella risposta anche sotto un anno passato: li' i suoi periodi non ci sono piu' e si vede tutto l'anno.
+ * Senza una data leggibile non si puo' dire, e restano.
+ */
+fun List<Period>.ofSchoolYear(year: SchoolYearRef): List<Period> {
+  val yearStart = LocalDate.of(year.startYear, 9, 1)
+  val yearEnd = LocalDate.of(year.endYear, 8, 31)
+  val dated = mapNotNull { period ->
+    val start = period.startDate.toLocalDateOrNull() ?: return@mapNotNull null
+    start to (period.endDate.toLocalDateOrNull() ?: start)
+  }
+  val foreign = dated.isNotEmpty() && dated.none { (start, end) -> !start.isAfter(yearEnd) && !end.isBefore(yearStart) }
+  return if (foreign) emptyList() else this
+}
+
 /** I voti di un periodo: quello dichiarato dal registro (codice o nome), altrimenti quello della data. */
 fun filterGradesByPeriod(
   grades: List<Grade>,

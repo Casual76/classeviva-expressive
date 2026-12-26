@@ -877,7 +877,7 @@ fun GradesRoute(
       grades = filterGradesByPeriod(state.grades.filter { it.subject == subject }, state.periods, editingCode),
       initialValue = selectedGoal?.targetAverage ?: 6.0,
       hasGoal = selectedGoal != null,
-      periodLabel = if (editingCode == null) "Tutto l'anno" else effectivePeriodLabel(state.periods, editingCode),
+      periodLabel = effectivePeriodLabel(state.periods, editingCode),
       onNewPeriodGoal = if (annual) ({
         editingCode = effectivePeriodCode
         viewModel.clearGoalSaveFailure()
@@ -1095,10 +1095,11 @@ internal fun calculateOverallAverage(grades: List<Grade>): Double? {
   return overallGradeAverage(grades)
 }
 
-private fun effectivePeriodLabel(periods: List<Period>, periodCode: String?): String {
+/** Senza un periodo si guardano tutti i voti: succede quando il registro non li ha dati, o sono di un altro anno. */
+internal fun effectivePeriodLabel(periods: List<Period>, periodCode: String?): String {
   return periods.firstOrNull { it.code == periodCode }?.label
     ?: periods.firstOrNull { it.code == periodCode }?.description
-    ?: "Corrente"
+    ?: "Tutto l'anno"
 }
 
 private fun String.toReadableDate(): String {

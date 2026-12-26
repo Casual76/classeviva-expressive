@@ -182,11 +182,11 @@ private fun SchoolOverviewWidgetContent(
         detail = model.lastRefreshError.takeIf { it.isNotBlank() && !layout.compact },
       )
       WidgetStatus.EMPTY -> EngineWidgetMessage(
-        message = model.emptyMessage,
+        message = model.emptyMessageFor(layout.compact),
         palette = palette,
         layout = layout.engine,
-        icon = R.drawable.ic_widget_event,
-        tone = palette.successTone,
+        icon = if (model.showsStaleMessage(layout.compact)) R.drawable.ic_widget_alert else R.drawable.ic_widget_event,
+        tone = if (model.showsStaleMessage(layout.compact)) palette.warningTone else palette.successTone,
         detail = model.lastRefreshError.takeIf { it.isNotBlank() && !layout.compact },
       )
       WidgetStatus.CONTENT -> {
