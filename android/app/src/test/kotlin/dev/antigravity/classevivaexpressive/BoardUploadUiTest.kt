@@ -1,0 +1,82 @@
+package dev.antigravity.classevivaexpressive
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.Communication
+import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsRoute
+import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsViewModel
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+class BoardUploadUiTest : PageTest() {
+  private fun detail(id: String) = CommunicationDetail(
+    communication = Communication(id, id, "CIR", "Circolare $id", "Testo", "Scuola", "2026-12-10", true),
+    content = "Testo",
+    fileUploadUrl = "https://scuola.test/$id",
+    sourceStudentId = "studente",
+    sourceSchoolYearId = "2026",
+  )
+
+  @Test
+  @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
+  fun pickerReturnsToOriginalNoticeOnceAfterScreenRecreation() {
+    val first = detail("a")
+    val next = detail("b")
+    val repository = mockk<CommunicationsRepository>(relaxed = true)
+    every { repository.observeCommunications() } returns flowOf(listOf(first.communication, next.communication))
+    every { repository.observeNotes() } returns flowOf(emptyList())
+    coEvery { repository.refreshCommunications(any()) } returns Result.success(emptyList())
+    coEvery { repository.getCommunicationDetail("a", "CIR") } returns Result.success(first)
+    coEvery { repository.getCommunicationDetail("b", "CIR") } returns Result.success(next)
+    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(first)
+    val dashboard = mockk<DashboardRepository>(relaxed = true)
+    every { dashboard.observeSyncStatus() } returns flowOf(SyncStatus())
+    every { dashboard.latestDashboard() } returns null
+    val vm = CommunicationsViewModel(repository, dashboard, mockk<AgendaRepository>(relaxed = true))
+    val visible = mutableStateOf(true)
+    show {
+      val saved = rememberSaveableStateHolder()
+      if (visible.value) saved.SaveableStateProvider("board") {
+        CommunicationsRoute(viewModel = vm)
+      }
+    }
+    vm.openCommunication("a", "CIR")
+    advance(1_500)
+    tap("Carica file")
+    val picker = shadowOf(compose.activity).nextStartedActivityForResult
+    assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.intent.action)
+
+    // Come al cambio di lingua, restano il ViewModel e lo stato salvabile del launcher.
+    visible.value = false
+    advance(300)
+    vm.openCommunication("b", "CIR")
+    visible.value = true
+    advance(1_500)
+    val uri = Uri.parse("content://scuola.test/modulo.pdf")
+    val bytes = byteArrayOf(1, 2, 3)
+    shadowOf(compose.activity.contentResolver).registerInputStreamSupplier(uri) { bytes.inputStream() }
+    compose.runOnUiThread {
+      shadowOf(compose.activity).receiveResult(picker.intent, Activity.RESULT_OK, Intent().setData(uri))
+    }
+    advance(1_500)
+
+    coVerify(exactly = 1) { repository.uploadCommunicationFile(first, any(), any(), bytes) }
+    coVerify(exactly = 1) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
+    assertEquals("b", vm.state.value.selectedCommunication?.communication?.id)
+  }
+}
