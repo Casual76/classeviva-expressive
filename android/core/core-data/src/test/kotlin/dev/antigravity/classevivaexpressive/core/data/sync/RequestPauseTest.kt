@@ -195,6 +195,19 @@ class RequestPauseTest {
     assertFalse(background(coordinator).tooManyRequests)
   }
 
+  @Test fun successfulManualRefreshDoesNotEndTheWaitForSchoolPosts() = runBlocking {
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
+    coEvery { portal.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
+    coordinator().justifyAbsence(a)
+    coordinator().refreshSections(force = true, sections = setOf(GradesSection))
+    now += 599_000L
+    coordinator().justifyAbsence(a)
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+    now += 2_000L
+    coordinator().justifyAbsence(a)
+    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
   @Test fun unknownFirstAnswerDoesNotLiftThePauseOrStampSuccess() = runBlocking {
     limited = tooMany("1800")
     val runner = coordinator()

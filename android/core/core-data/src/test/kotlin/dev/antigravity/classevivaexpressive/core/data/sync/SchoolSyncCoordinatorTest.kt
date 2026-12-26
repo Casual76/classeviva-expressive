@@ -1024,6 +1024,42 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun aFile429BehindARedirectStopsTheQueuedReplyEvenWithFullStorage() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "/pagina")
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } coAnswers {
+      entered.complete(Unit)
+      release.await()
+      coEvery { snapshotCacheDao.upsert(any()) } throws IllegalStateException("Disco pieno")
+      throw PortalSubmissionUnconfirmedException(
+        dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L),
+      )
+    }
+    val first = async { sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)) }
+    entered.await()
+    val queued = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { sync.replyToCommunication(detail, "Sì") }
+    release.complete(Unit)
+    assertTrue(first.await().exceptionOrNull() is SubmissionUncertain)
+    assertTrue(queued.await().isFailure)
+    coVerify(exactly = 0) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun a429ReadingTheReplyAlsoStopsTheFile() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } throws
+      dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L)
+    assertTrue(sync.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain)
+    assertTrue(sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).isFailure)
+    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
   fun oldScopeCannotSubmitAReplyOrFile() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
