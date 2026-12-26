@@ -4,10 +4,12 @@ import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionOutcome
 import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionResult
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantAction
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantActionSink
+import dev.antigravity.classevivaexpressive.core.assistant.actions.RefreshSection
 import dev.antigravity.classevivaexpressive.core.assistant.runtime.AssistantActionExecutor
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.fluidengine.ai.tools.ToolOutcome
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -104,5 +106,23 @@ class AriaActionsTest {
     assertFalse(tool.describe(empty, context())!!.title.endsWith("?"))
     tool.run(empty, context())
     assertTrue(actions.isEmpty())
+  }
+
+  @Test fun refreshingEverythingRequiresAnExplicitChoice() = runTest {
+    val tool = AllTools.registry().find("aggiorna_dati")!!
+    fun section(value: String) = JsonObject(mapOf("sezione" to JsonPrimitive(value)))
+    for (args in listOf(empty, section("  "))) {
+      assertTrue(tool.run(args, context()).text.contains("Quale sezione"))
+      assertTrue(actions.isEmpty())
+    }
+    val unknown = tool.run(section("votii"), context())
+    assertEquals(ToolOutcome.ERROR, unknown.result?.outcome)
+    for (valid in RefreshSection.entries) assertTrue(unknown.text.contains(valid.id))
+    assertTrue(actions.isEmpty())
+    assertEquals(null, RefreshSection.fromId("votii"))
+    assertEquals(null, RefreshSection.fromId(null))
+    tool.run(section("voti"), context())
+    tool.run(section("tutto"), context())
+    assertEquals(listOf(AssistantAction.Refresh(RefreshSection.VOTI), AssistantAction.Refresh(RefreshSection.TUTTO)), actions)
   }
 }
