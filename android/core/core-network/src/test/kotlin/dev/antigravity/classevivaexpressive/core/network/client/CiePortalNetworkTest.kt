@@ -27,6 +27,7 @@ import org.junit.Test
 import retrofit2.Response
 
 class CiePortalNetworkTest {
+
   private lateinit var server: MockWebServer
   private lateinit var storage: SessionStore
   private lateinit var persistence: NetworkMemorySessionPersistence
@@ -323,7 +324,7 @@ class CiePortalNetworkTest {
       override fun dispatch(request: RecordedRequest): MockResponse {
         if (request.path == "/action-page") {
           entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
-          return MockResponse().setBody("<form action='/submit'><textarea name='reply'></textarea></form>")
+          return MockResponse().setBody("<form action='/submit'><textarea name='consegna'></textarea></form>")
         }
         return whoami("S7654321X")
       }
@@ -331,7 +332,7 @@ class CiePortalNetworkTest {
     val pool = Executors.newSingleThreadExecutor()
     try {
       val old = pool.submit<Boolean> { runBlocking {
-        runCatching { portal.replyNoticeboard(server.url("/action-page").toString(), "private-text-A", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {}) }.isFailure
+        runCatching { portal.submitHomework(server.url("/action-page").toString(), "private-text-A", null) }.isFailure
       } }
       assertTrue(entered.await(5, TimeUnit.SECONDS))
       storage.clear()
@@ -367,7 +368,7 @@ class CiePortalNetworkTest {
         if (request.getHeader("Cookie") == "PHPSESSID=session-A") {
           entered.countDown()
           check(release.await(5, TimeUnit.SECONDS))
-          return if (action) MockResponse().setBody("<form action='/submit'><textarea name='reply'></textarea></form>")
+          return if (action) MockResponse().setBody("<form action='/submit'><textarea name='consegna'></textarea></form>")
             else MockResponse().setResponseCode(401)
         }
         return whoami()
@@ -377,7 +378,7 @@ class CiePortalNetworkTest {
     try {
       val old = pool.submit<Boolean> { runBlocking {
         runCatching {
-          if (action) portal.replyNoticeboard(server.url("/action-page").toString(), "old-private-text", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {})
+          if (action) portal.submitHomework(server.url("/action-page").toString(), "old-private-text", null)
           else portal.getHomeworksIndex("1234567")
         }.isFailure
       } }

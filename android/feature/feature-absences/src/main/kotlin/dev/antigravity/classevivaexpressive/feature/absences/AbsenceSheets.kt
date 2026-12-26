@@ -1,7 +1,5 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,180 +12,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.PaintedChips
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidChip
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidTextField
-import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
-import dev.antigravity.fluidengine.ui.fluid.action.FluidDropletActionButton
-import dev.antigravity.fluidengine.ui.fluid.icons.AttachFile
 import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
 import dev.antigravity.fluidengine.ui.fluid.icons.Folder
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.MenuBook
-import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
-
-// ─── Giustificazione ──────────────────────────────────────────────────────
-
-/**
- * Il foglio della giustificazione: cinque motivi rapidi, la motivazione modificabile e, se serve, il certificato.
- * Lo stesso foglio giustifica una registrazione o tutte quelle giustificabili insieme.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun JustificationSheetContent(
-  target: JustificationTarget,
-  attachment: PickedAttachment?,
-  attachmentError: String?,
-  isReadingAttachment: Boolean,
-  error: String?,
-  isSubmitting: Boolean,
-  onClearError: () -> Unit,
-  onRefresh: () -> Unit,
-  onPickAttachment: () -> Unit,
-  onRemoveAttachment: () -> Unit,
-  onDismiss: () -> Unit,
-  submitModifier: Modifier,
-  onReasonChange: (String) -> Unit,
-  onSubmit: () -> Unit,
-) {
-  val reason = target.reason
-  val updateReason: (String) -> Unit = {
-    onReasonChange(it)
-    if (error != null) onClearError()
-  }
-
-  Column(
-    modifier = Modifier.verticalScroll(rememberScrollState()),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
-  ) {
-    Text(
-      text = justificationSummary(target),
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    FlowRow(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      JustificationReasonPresets.forEach { preset ->
-        PaintedChips {
-          FluidChip(
-            label = preset,
-            selected = reason == preset,
-            onClick = { updateReason(if (reason == preset) "" else preset) },
-            enabled = !isSubmitting,
-          )
-        }
-      }
-    }
-    FluidTextField(
-      value = reason,
-      onValueChange = updateReason,
-      modifier = Modifier.fillMaxWidth(),
-      label = "Motivazione",
-      enabled = !isSubmitting,
-      isError = error != null,
-      supportingText = error,
-      singleLine = false,
-      minLines = 3,
-      showClearButton = true,
-      clearDroplet = true,
-      glass = false,
-    )
-    if (attachment == null) {
-      FluidButton(
-        text = "Allega certificato",
-        onClick = onPickAttachment,
-        style = FluidButtonStyle.Tinted,
-        enabled = !isSubmitting && !isReadingAttachment,
-        leading = { FluidIcon(imageVector = FluidIcons.AttachFile, contentDescription = null) },
-      )
-    } else {
-      FluidListGroup {
-        FluidListRow(
-          title = attachment.fileName,
-          subtitle = attachmentSizeLabel(attachment.sizeBytes),
-          leading = { FluidIcon(imageVector = FluidIcons.AttachFile, contentDescription = null) },
-          badge = {
-            FluidButton(
-              text = "Rimuovi",
-              onClick = onRemoveAttachment,
-              style = FluidButtonStyle.Plain,
-              size = FluidButtonSize.Small,
-              enabled = !isSubmitting,
-            )
-          },
-          disclosure = false,
-          titleMaxLines = 1,
-        )
-      }
-    }
-    if (attachmentError != null) {
-      Text(
-        text = attachmentError,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-      )
-    }
-    FlowRow(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-    ) {
-      FluidButton(
-        text = "Annulla",
-        onClick = onDismiss,
-        style = FluidButtonStyle.Plain,
-        enabled = !isSubmitting,
-      )
-      val site = target.site
-      if (site != null) {
-        val context = LocalContext.current
-        val allowLeaving = LocalAllowAppLeaving.current
-        FluidButton(text = "Completa sul sito", onClick = {
-          allowLeaving()
-          runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(site))) }
-        })
-      } else if (target.blocked && !isSubmitting) {
-        FluidButton(text = "Aggiorna le assenze", onClick = onRefresh)
-      } else FluidDropletActionButton(
-        label = if (target.isBatch) "Invia (${target.absences.size})" else "Invia",
-        pendingLabel = "Invio…",
-        errorLabel = if (target.absences.all { it.check == AbsenceCheck.NOT_FOUND }) "Riprova" else "Invia",
-        icon = FluidIcons.Send,
-        state = when {
-          isSubmitting -> FluidActionState.Working()
-          error != null -> FluidActionState.Failed
-          else -> FluidActionState.Idle
-        },
-        enabled = !isReadingAttachment,
-        onClick = onSubmit,
-        modifier = submitModifier,
-        style = FluidGlassButtonStyle.Prominent,
-      )
-    }
-  }
-}
 
 // ─── Dettaglio e «Cosa ho perso» ──────────────────────────────────────────
 
@@ -196,7 +38,8 @@ internal fun JustificationSheetContent(
 internal fun AbsenceDetailContent(
   absence: AbsenceRecord,
   missed: MissedDay?,
-  onJustify: (() -> Unit)?,
+  /** Per una registrazione da giustificare. */
+  onOpenSite: (() -> Unit)?,
   onClose: () -> Unit,
 ) {
   Column(
@@ -276,8 +119,8 @@ internal fun AbsenceDetailContent(
       verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
       FluidButton(text = "Chiudi", onClick = onClose, style = FluidButtonStyle.Plain)
-      if (onJustify != null) {
-        FluidButton(text = "Giustifica", onClick = onJustify, style = FluidButtonStyle.Filled)
+      if (onOpenSite != null) {
+        FluidButton(text = "Apri il sito", onClick = onOpenSite, style = FluidButtonStyle.Filled)
       }
     }
   }

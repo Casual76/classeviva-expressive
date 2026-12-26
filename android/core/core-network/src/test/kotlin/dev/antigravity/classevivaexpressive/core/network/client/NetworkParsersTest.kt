@@ -486,6 +486,10 @@ class NetworkParsersTest {
       """{"reply":{"replText":"Sì","replyText":"No"}}""",
       """{"reply":{"replText":1}}""",
       """{"item":{"pubId":"99"},"reply":{"replText":"Sì"}}""",
+      """{"item":{"commId":"99"},"reply":{"replText":"Sì"}}""",
+      """{"item":{"id":"99"},"reply":{"replText":"Sì"}}""",
+      """{"item":{"code":"ALTRO"},"reply":{"replText":"Sì"}}""",
+      """{"item":{"cntId":"9357479"},"event":{"pubId":"99"},"reply":{"replText":"Sì"}}""",
       """{}""",
     )) {
       assertFalse(normalizeCommunicationDetail(Json.parseToJsonElement(payload).obj(), base).replyChecked)
@@ -544,7 +548,12 @@ class NetworkParsersTest {
     val complete = Json.parseToJsonElement("""{"reply":{"replText":"Contatto Anna &lt;anna@example.org&gt;"}}""").obj()
     assertTrue(isSameReply(normalizeCommunicationDetail(complete, base), "Contatto Anna <anna@example.org>"))
     val asWritten = Json.parseToJsonElement("""{"reply":{"replText":"Contatto Anna <anna@example.org>"}}""").obj()
-    assertTrue(isSameReply(normalizeCommunicationDetail(asWritten, base), "Contatto Anna <anna@example.org>"))
+    val full = normalizeCommunicationDetail(asWritten, base)
+    assertTrue(full.replyChecked)
+    assertTrue(isSameReply(full, "Contatto Anna <anna@example.org>"))
+    assertFalse(isSameReply(full, "Contatto Anna"))
+    val conflict = Json.parseToJsonElement("""{"reply":{"text":"Contatto Anna","replText":"Contatto Anna <anna@example.org>"}}""").obj()
+    assertFalse(normalizeCommunicationDetail(conflict, base).replyChecked)
   }
 
   @Test fun changingTheDateChangesTheReply() {
@@ -611,6 +620,29 @@ class NetworkParsersTest {
       assertEquals("Gita", detail.content)
       assertFalse(detail.replyChecked)
     }
+  }
+
+  @Test
+  fun aReplyOfSomeoneOrSomethingElseCannotConfirmMine() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"21","pubId":"22","evtCode":"CIR"}"""))
+    fun checked(extra: String) = normalizeCommunicationDetail(
+      Json.parseToJsonElement("""{"item":{"pubId":"22"},"reply":{$extra,"replText":"Sì"}}""").obj(), base, "55",
+    ).replyChecked
+    for (other in listOf(
+      """"student_id":"56"""", """"student":{"id":56}""", """"idComunicazione":23""", """"circolare":23""", """"comunicazione_id":"23"""",
+      """"evtCode":"CF"""", """"communication":{"pubId":23}""", """"communication":{"id":23}""", """"communication":[{"pubId":23}]""", """"pubId":21""", """"cntId":22""",
+    )) assertFalse(other, checked(other))
+    for (ours in listOf(
+      """"student_id":"S55A"""", """"student":{"id":55,"name":"Anna"}""", """"idComunicazione":21""", """"circolare":"Gita"""", """"id":901""", """"communication":{"pubId":22,"title":"Gita"}""",
+      """"replFile":{"url":"/file.php?id=7"}""",
+    )) assertTrue(ours, checked(ours))
+  }
+
+  @Test
+  fun anotherStudentsJustificationCannotConfirmMine() {
+    val event = """{"evtId":"18","evtDate":"2026-03-25","evtCode":"ABA0","student_id":"56","justified":true}"""
+    assertFalse(normalizeAbsence(Json.parseToJsonElement(event), "55").explicit)
+    assertTrue(normalizeAbsence(Json.parseToJsonElement(event), "56").explicit)
   }
 
   @Test(expected = java.time.format.DateTimeParseException::class)

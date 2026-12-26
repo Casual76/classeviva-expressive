@@ -49,6 +49,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 
 private val IsoDateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 private const val PortalBaseUrl = "https://web.spaggiari.eu"
@@ -394,8 +395,36 @@ internal fun JsonObject.reportsFailure(): Boolean =
     }
 
 internal fun JsonObject.matchesStudent(student: String?): Boolean {
-  val id = scalar("studentId") ?: return true
-  return student == null || id == student || normalizeStudentId(id) == student
+  if (student == null) return true
+  return entries.none { (key, value) -> key.plainKey() in StudentKeys && value.numbers().any { it != student && normalizeStudentId(it) != student } }
+}
+
+private val StudentKeys = setOf("studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "student", "studente", "alunno")
+private val NoticeKeys = setOf("comunicazione", "circolare", "pubblicazione", "communication", "publication", "notice", "event", "item")
+private fun String.plainKey() = lowercase().replace("_", "").replace("-", "")
+
+/** I numeri e i codici studente dentro un valore, anche se e' un oggetto. */
+private fun JsonElement.numbers(): List<String> = when (this) {
+  is JsonObject -> values.flatMap { it.numbers() }
+  is JsonArray -> flatMap { it.numbers() }
+  is JsonPrimitive -> listOfNotNull(contentOrNull?.trim()?.takeIf { normalizeStudentId(it) != null })
+}
+
+/** Falso se qualcosa che ha il nome di un id non e' di questa circolare. L'«id» dentro la risposta ([reply]) puo' essere della risposta. */
+private fun JsonObject.isAbout(notice: Communication, student: String?, reply: Boolean): Boolean = entries.all { (key, value) ->
+  val name = key.plainKey()
+  when {
+    name in setOf("evtcode", "eventcode") -> scalar(key).let { it == null || it == notice.evtCode }
+    name == "code" -> scalar(key).let { it == null || it.none(Char::isLetter) || it == notice.evtCode }
+    name in StudentKeys || reply && name == "id" -> true
+    name == "pubid" -> value.numbers().all { it == notice.pubId }
+    name == "cntid" -> value.numbers().all { it == notice.id }
+    name in NoticeKeys && value !is JsonPrimitive -> (if (value is JsonArray) value.toList() else listOf(value)).filterIsInstance<JsonObject>()
+      .all { it.isAbout(notice, student, reply = false) && it.matchesStudent(student) }
+    name.startsWith("id") || name.endsWith("id") || value is JsonPrimitive && name in NoticeKeys ->
+      value.numbers().all { it == notice.id || it == notice.pubId || student != null && normalizeStudentId(it) == student }
+    else -> true
+  }
 }
 
 internal fun normalizeAbsence(data: JsonElement, student: String? = null): AbsenceRecord {
@@ -552,9 +581,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
     val text = (it as? JsonPrimitive)?.contentOrNull
     (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
       (text.isNullOrBlank() || text.plainReply() == registered?.plainReply())
-  } && listOf(root, item, reply).none {
-    it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
-      it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true
+  } && (listOf(root, reply) + NoticeObjects.map { root[it].obj() }).all {
+    !it.reportsFailure() && it.matchesStudent(student) && it.isAbout(base, student, reply = it === reply)
   }
   val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)
@@ -655,8 +683,10 @@ internal fun noticeboardReplyRegistered(reply: JsonObject?, join: Boolean?, sign
   return false
 }
 
+private val NoticeObjects = listOf("item", "event", "communication", "notice", "content")
+
 private fun firstNoticeboardDetailObject(root: JsonObject): JsonObject {
-  return listOf("item", "event", "communication", "notice", "content")
+  return NoticeObjects
     .firstNotNullOfOrNull { key -> root[key].obj().takeIf { it.isNotEmpty() } }
     ?: root
 }
@@ -1405,7 +1435,12 @@ internal fun preview(value: String, fallback: String): String {
 }
 
 private fun String.replySpacing() = replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
-private fun String.plainReply() = Jsoup.parse(this).text().replySpacing()
+private fun String.plainReply(): String {
+  val doc = Jsoup.parse(this)
+  // «Anna <anna@example.org>» non e' HTML: un elemento sconosciuto e' testo, e toglierlo cambierebbe la risposta.
+  val html = doc.body().allElements.all { it.tag().isKnownTag }
+  return (if (html) doc.text() else Parser.unescapeEntities(this, false)).replySpacing()
+}
 
 /** A capo e spazi non contano. Date e «<…>» si': possono essere la risposta, anche se a schermo si tolgono. */
 fun isSameReply(detail: CommunicationDetail, written: String): Boolean =

@@ -485,12 +485,23 @@ class CommunicationsViewModel @Inject constructor(
       (sourceSchoolYearId == null || sourceSchoolYearId == owner.year)
   }
 
+  private fun String.oneLine() = trim().replace(Regex("\\s+"), " ")
+
+  private fun CommunicationDetail.registers(text: String) =
+    (replyForComparison ?: replyText)?.oneLine() == text.oneLine()
+
+  /** Toglie quello che si era scritto, quando sul registro c'e' un'altra risposta. */
+  internal fun discardDraft(communicationId: String) = replyDrafts.put(communicationId, null)
+
   private fun acceptRegisteredReply(detail: CommunicationDetail) {
     if (!detail.matchesOwner() || !detail.replyChecked) return
     val id = detail.communication.id
     val draft = replyDrafts.current.value[id]
-    if (detail.replyText != null) replyDrafts.put(id, null)
-    else if (draft?.started == true && !detail.verifyReply && submission.value?.answer?.communicationId != id) {
+    if (detail.replyText != null) {
+      // Se il registro ha un'altra risposta, quella che si e' scritta resta leggibile: non si rimanda, ma non si butta.
+      if (draft == null || draft.text.isBlank() || detail.registers(draft.text)) replyDrafts.put(id, null)
+      else if (draft.started) replyDrafts.put(id, draft.copy(started = false))
+    } else if (draft?.started == true && !detail.verifyReply && submission.value?.answer?.communicationId != id) {
       replyDrafts.put(id, draft.copy(started = false))
       lastMessage.value = CommunicationsMessage(MissingSubmission, CommunicationsMessageKind.Info)
     }

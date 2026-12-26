@@ -509,7 +509,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence)
     val first = sync.justifyAbsence(absence).exceptionOrNull()
     assertTrue(first is SubmissionUncertain)
-    assertEquals("Giustificazione mandata, ma sul registro non risulta ancora. Ricontrolla più tardi.", first?.message)
+    assertEquals("Richiesta mandata, ma sul registro l'assenza non risulta ancora giustificata. Ricontrolla più tardi.", first?.message)
     assertTrue(sync.justifyAbsence(absence).isFailure)
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     sync.refreshAbsences(force = true)
@@ -543,6 +543,21 @@ class SchoolSyncCoordinatorTest {
     for (row in listOf(absence, b)) assertTrue(sync.justifyAbsence(row).exceptionOrNull() is SubmissionUncertain)
     sync.refreshAbsences(force = true).getOrThrow()
     for (row in listOf(absence, b)) assertTrue(sync.justifyAbsence(row).exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun anUnverifiedChangeOfBStopsItsFirstSubmission() = runTest {
+    stubLog()
+    val b = absence.copy(id = "b")
+    val changes = listOf(b.copy(explicit = false, detailUrl = "/altra"), b.copy(explicit = false, canJustify = false))
+    for (changed in changes) {
+      keepSnapshots()
+      val sync = buildCoordinator()
+      coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true), changed)
+      assertTrue(sync.justifyAbsence(absence).isSuccess)
+      assertTrue(sync.justifyAbsence(b).isFailure)
+    }
     coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
@@ -1080,7 +1095,7 @@ class SchoolSyncCoordinatorTest {
     val detail = answerableDetail().copy(replyUrl = "/pagina")
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true)
     val result = sync.replyToCommunication(detail, "Sì")
-    assertEquals("Risposta mandata, ma sul registro non risulta ancora. Ricontrolla più tardi.", result.exceptionOrNull()?.message)
+    assertEquals("Testo mandato, ma sul registro la risposta non risulta ancora. Ricontrolla più tardi.", result.exceptionOrNull()?.message)
     assertTrue(sync.replyToCommunication(detail, "Sì").isFailure)
     coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
   }

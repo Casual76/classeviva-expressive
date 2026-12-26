@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
 import androidx.lifecycle.SavedStateHandle
@@ -133,7 +134,7 @@ class CommunicationsRestoreTest {
   }
 
   @Test
-  fun registeredReplyRemovesTheLocalDraftEvenIfTheNextReadingIsIncomplete() = runTest(dispatcher) {
+  fun aDifferentRegisteredReplyStopsTheDraftWithoutThrowingItAway() = runTest(dispatcher) {
     val vm = open()
     vm.updateReplyDraft("c1", "Sì")
     coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "No"))
@@ -142,9 +143,29 @@ class CommunicationsRestoreTest {
     vm.updateReplyDraft(detail, "Bozza tardiva")
     vm.reply(detail, "Sì")
     coVerify(exactly = 0) { repository.replyToCommunication(any(), any()) }
-    assertNull(vm.state.value.replyDrafts["c1"])
-    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail)
+    assertEquals("Sì", vm.state.value.replyDrafts["c1"])
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "Sì"))
     assertNull(restore(vm).state.value.replyDrafts["c1"])
+  }
+
+  @Test
+  fun aDraftEqualOnlyToTheShortenedReplyIsNotThrownAway() = runTest(dispatcher) {
+    // A schermo la data e il recapito si tolgono: il testo registrato resta diverso da quello scritto.
+    for ((written, registered) in listOf("ore 15" to "2026-12-20 ore 15", "Contatto Anna" to "Contatto Anna <anna@example.org>")) {
+      saved = SavedStateHandle()
+      coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail)
+      val vm = open()
+      vm.updateReplyDraft("c1", written)
+      coEvery { repository.getCommunicationDetail("c1", "CIR") } returns
+        Result.success(detail.copy(replyChecked = true, replyText = written, replyForComparison = registered))
+      vm.openCommunication("c1", "CIR")
+      assertEquals(written, vm.state.value.replyDrafts["c1"])
+      val again = restore(vm)
+      again.openCommunication("c1", "CIR")
+      again.reply(detail, written)
+      assertEquals(written, again.state.value.replyDrafts["c1"])
+    }
+    coVerify(exactly = 0) { repository.replyToCommunication(any(), any()) }
   }
 
   @Test
@@ -163,7 +184,12 @@ class CommunicationsRestoreTest {
     coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "No"))
     restored.openCommunication("c1", "CIR")
     assertTrue(restored.state.value.repliesToVerify.isEmpty())
-    assertTrue(restored.state.value.replyDrafts.isEmpty())
+    // Il registro ha un'altra risposta: quella che si era scritta resta leggibile finche' non la si toglie.
+    assertEquals("Sì", restored.state.value.replyDrafts["c1"])
+    val again = restore(restored)
+    assertEquals("Sì", again.state.value.replyDrafts["c1"])
+    again.discardDraft("c1")
+    assertTrue(again.state.value.replyDrafts.isEmpty())
     assertTrue(saved.keys().isEmpty())
     coVerify(exactly = 1) { repository.replyToCommunication(any(), any()) }
   }
@@ -195,7 +221,7 @@ class CommunicationsRestoreTest {
     )
     vm.reply(detail, "Sì") { error("Non è stata confermata") }
     assertEquals("No", vm.state.value.selectedCommunication?.replyText)
-    assertTrue(vm.state.value.replyDrafts.isEmpty())
+    assertEquals("Sì", vm.state.value.replyDrafts["c1"])
     assertTrue(vm.state.value.repliesToVerify.isEmpty())
   }
 
@@ -351,13 +377,13 @@ class CommunicationsRestoreTest {
     assertTrue(vm.beginUpload(both))
     vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("a.pdf", null, byteArrayOf(1)) }
     val page = checkNotNull(vm.state.value.selectedCommunication)
-    assertFalse(shouldShowUploadAction(page))
+    assertTrue(NoticeboardActionType.UPLOAD in page.siteActions)
     assertFalse(vm.beginUpload(page))
-    assertTrue(shouldShowReplyComposer(page))
+    assertFalse(NoticeboardActionType.REPLY in page.siteActions)
     coEvery { repository.replyToCommunication(any(), any()) } returns Result.success(both.copy(replyText = "Sì"))
     vm.reply(page, "Sì")
     coVerify(exactly = 1) { repository.replyToCommunication(any(), "Sì") }
-    assertFalse(shouldShowUploadAction(checkNotNull(vm.state.value.selectedCommunication)))
+    assertTrue(NoticeboardActionType.UPLOAD in checkNotNull(vm.state.value.selectedCommunication).siteActions)
   }
 
   @Test
@@ -370,8 +396,8 @@ class CommunicationsRestoreTest {
     )
     vm.reply(both, "Sì")
     val page = checkNotNull(vm.state.value.selectedCommunication)
-    assertFalse(shouldShowReplyComposer(page))
-    assertTrue(shouldShowUploadAction(page))
+    assertTrue(NoticeboardActionType.REPLY in page.siteActions)
+    assertFalse(NoticeboardActionType.UPLOAD in page.siteActions)
     assertTrue(vm.beginUpload(page))
     assertEquals("Sì", vm.state.value.replyDrafts["c1"])
   }
