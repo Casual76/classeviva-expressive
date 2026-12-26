@@ -1041,11 +1041,12 @@ class PortalClient private constructor(
     textValue: String? = null,
     fileAttachment: AttachmentPayload? = null,
   ): Unit = withPortalOperation {
-    ensurePortalSession()
-
     val homework = "consegna" in formKeywords
+    if (homework) ensurePortalSession() else checkingPortalLimit { ensurePortalSession() }
+
     val page = portalRequest().url(pageUrl).header("User-Agent", PortalUserAgent).build()
     val doc = portalHttpClient.newCall(page).execute().use { response ->
+      if (!homework && response.code == TooManyRequestsCode) throw rateLimited({ response.header(it) })
       if (!homework && (!response.isSuccessful || response.request.url.encodedPath.contains("login", true))) {
         throw ClassevivaNetworkException("Non riesco ad aprire il modulo di ClasseViva.")
       }
@@ -1299,7 +1300,12 @@ class PortalClient private constructor(
     val request = portalRequest().url(url).header("User-Agent", PortalUserAgent).post(SingleSubmission(body)).build()
     try {
       portalHttpClient.newCall(request).execute().use { response ->
-        if (response.code in 400..499 && response.code != 408) {
+        if (response.code == TooManyRequestsCode) {
+          val limit = rateLimited({ response.header(it) })
+          if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException(limit)
+          throw limit
+        }
+        if (response.code in 400..499 && response.code != 408 && response.request.method == "POST") {
           throw ClassevivaNetworkException("Il portale Classeviva ha rifiutato l'azione (${response.code}).")
         }
         val finalUrl = response.request.url

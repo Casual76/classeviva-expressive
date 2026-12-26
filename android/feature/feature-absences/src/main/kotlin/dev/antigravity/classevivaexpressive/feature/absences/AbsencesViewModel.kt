@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.feature.absences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationPausedException
 import dev.antigravity.classevivaexpressive.core.data.sync.JustificationUnconfirmedException
 import dev.antigravity.classevivaexpressive.core.data.sync.PendingJustification
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
@@ -297,6 +298,7 @@ class AbsencesViewModel @Inject constructor(
       val succeeded = mutableListOf<AbsenceRecord>()
       val failed = mutableListOf<Pair<AbsenceRecord, String>>()
       val unknown = mutableSetOf<String>()
+      var pause: String? = null
       try {
         for (absence in target.absences) {
           val result = absencesRepository.justifyAbsence(
@@ -304,13 +306,17 @@ class AbsencesViewModel @Inject constructor(
             reasonText,
             AbsenceJustificationRequest(absenceId = absence.id, reasonText = reasonText, attachment = attachment),
           )
-          result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-          result
-            .onSuccess { succeeded += absence }
-            .onFailure { error ->
-              if (error is JustificationUnconfirmedException) unknown += absence.id
-              else failed += absence to (error.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza.")
+          when (val error = result.exceptionOrNull()) {
+            null -> succeeded += absence
+            is CancellationException -> throw error
+            is JustificationPausedException -> pause = error.message
+            is JustificationUnconfirmedException -> {
+              unknown += absence.id
+              pause = error.pauseMessage
             }
+            else -> failed += absence to (error.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza.")
+          }
+          if (pause != null) break
         }
       } catch (cancelled: CancellationException) {
         control.update { it.copy(isSubmitting = false) }
@@ -322,34 +328,35 @@ class AbsencesViewModel @Inject constructor(
         target.absences.filterNot { it.id in tried || it.id in unknown }.forEach { failed += it to message }
       }
       val outcome = BatchJustificationOutcome(succeeded, failed)
-      control.update { current -> current.afterJustification(target, outcome, unknown.isNotEmpty()) }
+      control.update { current -> current.afterJustification(target, outcome, unknown, pause) }
     }
   }
 
   private fun AbsencesControl.afterJustification(
     target: JustificationTarget,
     outcome: BatchJustificationOutcome,
-    hasUnconfirmed: Boolean,
+    unknown: Set<String>,
+    pause: String?,
   ): AbsencesControl {
     // Il foglio si chiude o si restringe solo se mostra ancora quello che e' stato inviato.
     val stillShowing = justification?.ids == target.ids
-    return if (outcome.failed.isEmpty()) {
+    val remaining = target.absences.filterNot { it in outcome.succeeded || it.id in unknown }
+    return if (remaining.isEmpty()) {
       copy(
         isSubmitting = false,
         justification = if (stillShowing) null else justification,
         attachment = if (stillShowing) null else attachment,
-        notice = if (hasUnconfirmed) null else AbsencesNotice(
+        notice = if (unknown.isNotEmpty()) pause?.let { AbsencesNotice(it) } else AbsencesNotice(
           message = if (target.isBatch) outcome.summary else "Giustificazione inviata.",
           justificationSent = true,
         ),
       )
     } else {
-      val remaining = outcome.failed.map { it.first }
       copy(
         isSubmitting = false,
         justification = if (stillShowing) target.copy(absences = remaining) else justification,
         notice = AbsencesNotice(
-          message = if (target.isBatch && !hasUnconfirmed) outcome.summary else outcome.failed.first().second,
+          message = pause ?: if (target.isBatch && unknown.isEmpty()) outcome.summary else outcome.failed.first().second,
           justificationErrorAbsenceId = remaining.first().id,
         ),
       )

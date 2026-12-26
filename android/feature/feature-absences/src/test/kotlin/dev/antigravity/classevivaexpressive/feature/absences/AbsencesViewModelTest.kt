@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationPausedException
 import dev.antigravity.classevivaexpressive.core.data.sync.JustificationUnconfirmedException
 import dev.antigravity.classevivaexpressive.core.data.sync.PendingJustification
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
@@ -532,6 +533,34 @@ class AbsencesViewModelTest {
     assertEquals(listOf("b"), state.justification?.absences?.map { it.id })
     assertEquals("b", state.justificationErrorAbsenceId)
     coVerify(exactly = 3) { absencesRepository.justifyAbsence(any(), "Trasporti", any()) }
+  }
+
+  @Test
+  fun aPauseStopsTheBatchAndLeavesTheOthersUntouched() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    val b = absence("b", "2026-11-16")
+    val c = absence("c", "2026-11-15")
+    absencesFlow.value = listOf(a, b, c)
+    val vm = buildViewModel()
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } returns
+      Result.failure(JustificationPausedException("Attendi")) andThen
+      Result.failure(JustificationUnconfirmedException(pauseMessage = "Attendi"))
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(any(), any(), any()) }
+    assertEquals(setOf("a", "b", "c"), vm.state.value.justification?.ids)
+    assertEquals("Attendi", vm.state.value.lastMessage)
+    assertFalse(vm.state.value.justificationSent)
+    // Dopo la pausa l'invio parte, ma questa volta si ferma la rilettura.
+    vm.justify()
+    advanceUntilIdle()
+    coVerify(exactly = 2) { absencesRepository.justifyAbsence(a, "Visita", any()) }
+    coVerify(exactly = 2) { absencesRepository.justifyAbsence(any(), any(), any()) }
+    assertEquals(setOf("b", "c"), vm.state.value.justification?.ids)
+    assertEquals("Visita", vm.state.value.justification?.reason)
+    assertEquals("Attendi", vm.state.value.lastMessage)
+    assertFalse(vm.state.value.justificationSent)
   }
 
   @Test

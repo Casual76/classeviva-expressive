@@ -172,7 +172,10 @@ data class PendingJustification(
 
 const val JustificationUnconfirmedMessage = "Giustificazione da verificare. Controlla il registro prima di riprovare."
 
-class JustificationUnconfirmedException(cause: Throwable? = null) : Exception(JustificationUnconfirmedMessage, cause)
+class JustificationUnconfirmedException(cause: Throwable? = null, val pauseMessage: String? = null) :
+  Exception(JustificationUnconfirmedMessage, cause)
+
+class JustificationPausedException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 @Singleton
 class SchoolSyncCoordinator @Inject constructor(
@@ -962,6 +965,12 @@ class SchoolSyncCoordinator @Inject constructor(
     updatePendingJustifications(operation, year) { it - draft }
   }
 
+  private suspend fun justificationPause(operation: SessionOperation, cause: Throwable?): String? {
+    val limit = cause as? ClassevivaRateLimitedException ?: return null
+    runSyncCatching { recordRequestPause(operation, limit) }
+    return limit.message
+  }
+
   suspend fun justifyAbsence(
     record: AbsenceRecord,
     reason: String? = null,
@@ -973,6 +982,10 @@ class SchoolSyncCoordinator @Inject constructor(
     ),
   ): Result<List<AbsenceRecord>> = sessionResult { operation ->
     val selectedYear = schoolYearStore.observeSelectedSchoolYear().first()
+    activeRequestPause(operation)?.let { pause ->
+      val wait = ClassevivaRateLimitedException(pause.payload.toLong() - requestPauseClock())
+      throw JustificationPausedException(checkNotNull(wait.message), wait)
+    }
     val effectiveRequest = request.copy(
       absenceId = record.id,
       reasonText = request.reasonText ?: reason,
@@ -997,14 +1010,16 @@ class SchoolSyncCoordinator @Inject constructor(
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (unknown: PortalSubmissionUnconfirmedException) {
-      throw JustificationUnconfirmedException(unknown)
+      throw JustificationUnconfirmedException(unknown, justificationPause(operation, unknown.cause))
     } catch (error: Exception) {
+      val pause = justificationPause(operation, error)
       updatePendingJustifications(operation, selectedYear) { it - draft }
+      if (pause != null) throw JustificationPausedException(pause, error)
       throw error
     }
     val updated = runSyncCatching {
       restClient.getAbsences(schoolYearStart(selectedYear).toString(), schoolYearEnd(selectedYear).toString())
-    }.getOrElse { throw JustificationUnconfirmedException(it) }
+    }.getOrElse { throw JustificationUnconfirmedException(it, justificationPause(operation, it)) }
     val errors = SyncErrors()
     syncAbsences(selectedYear, errors, operation) { updated }
     ensureSessionUnchanged(operation)
