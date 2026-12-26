@@ -445,6 +445,77 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun missingAStillProtectsAlreadyJustifiedBOnAnotherPage() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(b.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).exceptionOrNull() is SubmissionUncertain)
+    assertTrue(sync.justifyAbsence(b).getOrThrow().single { it.id == "b" }.justified)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun bCannotUseTheAddressSupersededByTheReceiptOfA() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns
+      listOf(absence.copy(justified = true), b.copy(justifyUrl = "/nuova"))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    assertTrue(sync.justifyAbsence(b).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun immediateNegativeIsNotPermissionToRepeatThePost() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence)
+    val first = sync.justifyAbsence(absence).exceptionOrNull()
+    assertTrue(first is SubmissionUncertain)
+    assertEquals("Giustificazione mandata, ma sul registro non risulta ancora. Ricontrolla più tardi.", first?.message)
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    sync.refreshAbsences(force = true)
+    sync.justifyAbsence(absence)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun anOmittedRowCannotBePostedOnSecondTapOrAnotherSheet() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    repeat(2) { assertTrue(sync.justifyAbsence(b).isFailure) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(b)
+    sync.refreshAbsences(force = true)
+    sync.justifyAbsence(b)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aChangedUnconfirmedRowDoesNotBlockAnotherVerifiedRow() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
+    sync.justifyAbsence(absence)
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns
+      listOf(absence.copy(date = "2025-11-18"), b.copy(justified = true))
+    sync.refreshAbsences(force = true)
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    assertTrue(sync.justifyAbsence(b).getOrThrow().single { it.id == "b" }.justified)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
   fun missingTargetInTheReceiptCannotClearTheSavedYear() = runTest {
     val coordinator = buildCoordinator()
     val cache = keepSnapshots()
