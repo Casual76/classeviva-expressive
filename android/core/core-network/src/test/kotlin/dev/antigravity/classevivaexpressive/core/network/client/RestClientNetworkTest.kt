@@ -476,6 +476,18 @@ class RestClientNetworkTest {
   )
 
   @Test
+  fun anEmptyOrRateLimitedDetailCannotVerifyAReplyOrStartAnotherRequest() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    server.enqueue(jsonResponse("{}"))
+    server.enqueue(MockResponse().setResponseCode(429))
+    server.enqueue(jsonResponse("""{"items":[]}"""))
+    assertTrue(runCatching { restClient.getCommunicationDetail(answerableCommunication()) }.isFailure)
+    assertEquals(1, server.requestCount)
+    assertTrue(runCatching { restClient.getCommunicationDetail(answerableCommunication()) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
   fun informationalNoticeCannotBeDeclinedEvenIfTheServerWouldEchoFalse() = runBlocking {
     setActiveSession(token = "token-notice", studentId = "312345")
     val informational = answerableCommunication().copy(needsJoin = false, needsAck = false)

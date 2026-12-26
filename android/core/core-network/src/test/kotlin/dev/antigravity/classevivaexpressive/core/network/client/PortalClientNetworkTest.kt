@@ -494,6 +494,8 @@ class PortalClientNetworkTest {
     enqueuePortalLogin()
     val forms = listOf(
       "<form action='/giustifica?id=17'><input name='motivo'></form>",
+      "<form action='/giustifica' data-absence-id='17'><input name='motivo'></form>",
+      "<form action='/giustifica'><input name='motivo'><input type='checkbox' required></form>",
       "<form action='/giustifica'><input name='evtId' type='hidden' value='17'><input name='motivo'></form>",
       "<form action='/giustifica'><input name='conferma'></form>",
       "<form action='/giustifica'><input name='motivo'><input name='reason'></form>",
@@ -513,6 +515,22 @@ class PortalClientNetworkTest {
     val page = actionPage("<button class='rispondi_file' relazione_id='12'></button>") + "?relazione_id=13"
     assertTrue(runCatching { portalClient.uploadNoticeboard(page, file) }.isFailure)
     assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aDifferentPublicationCannotReceiveTheReplyOrFile() = runBlocking {
+    val notice = dev.antigravity.classevivaexpressive.core.domain.model.Communication(
+      "12", "13", "CIR", "Gita", "", "Scuola", "2026-03-20", false,
+    )
+    val target = SchoolForm(notice = notice)
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody("<form action='/rispondi?pubId=14'><input name='risposta'></form>"))
+    server.enqueue(MockResponse().setBody("<button class='rispondi_file' relazione_id='12' data-pub-id='14'></button>"))
+    server.enqueue(MockResponse().setBody("ok"))
+    val page = server.url("/pagina").toString()
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Sì", target) }.isFailure)
+    assertTrue(runCatching { portalClient.uploadNoticeboard(page, file, target) }.isFailure)
+    assertEquals(3, server.requestCount)
   }
 
   @Test

@@ -399,6 +399,8 @@ class NetworkParsersTest {
     assertNull(normalizeCommunicationDetail(description, base).replyText)
     val wrong = Json.parseToJsonElement("""{"item":{"pubId":"99"},"reply":{"replText":"Sì"}}""").obj()
     assertTrue(runCatching { normalizeCommunicationDetail(wrong, base) }.isFailure)
+    val rejected = Json.parseToJsonElement("""{"ok":false,"reply":{"replText":"Sì"}}""").obj()
+    assertTrue(runCatching { normalizeCommunicationDetail(rejected, base) }.isFailure)
 
     // Nessuna risposta: `replJoin` e' il suo `false` di serie, `replSign` e' null.
     val open = detail("""{ "replJoin": false, "replSign": null }""")
