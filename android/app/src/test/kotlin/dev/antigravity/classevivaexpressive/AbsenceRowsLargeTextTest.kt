@@ -65,7 +65,8 @@ class AbsenceRowsLargeTextTest : PageTest() {
     viewModel.setViewMode(AbsencesViewMode.Calendar)
     viewModel.selectCalendarDate(exit.date)
     advance(1_500)
-    scrollTo("Apri il sito")
+    // La legenda, che sta solo nel calendario.
+    scrollTo("Ritardo")
     assertReadable("Ven 20 nov 2026")
     val date = text("Ven 20 nov 2026")
     val label = text("Da giustificare")

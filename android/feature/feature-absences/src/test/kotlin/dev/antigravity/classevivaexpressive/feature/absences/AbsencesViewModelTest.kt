@@ -162,7 +162,11 @@ class AbsencesViewModelTest {
     val state = vm.state.value
     assertEquals(listOf("p-late"), state.pending.map { it.id })
     assertEquals(listOf("h-exit"), state.history.map { it.id })
-    assertEquals(setOf(LocalDate.of(2026, 10, 4)), state.calendarDays.keys)
+    // Nel calendario ci sono anche quelle da giustificare.
+    assertEquals(setOf(LocalDate.of(2026, 10, 4), LocalDate.of(2026, 11, 4)), state.calendarDays.keys)
+    vm.selectCalendarDate("2026-11-04")
+    advanceUntilIdle()
+    assertEquals(listOf("p-late"), vm.state.value.selectedDayAbsences.map { it.id })
     // Le pillole contano sempre tutto l'anno, non il filtro.
     assertEquals(2, state.typeCounts[AbsenceType.ABSENCE])
 

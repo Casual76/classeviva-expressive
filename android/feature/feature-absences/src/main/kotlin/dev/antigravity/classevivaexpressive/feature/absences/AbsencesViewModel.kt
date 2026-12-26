@@ -177,19 +177,20 @@ private fun buildState(
 ): AbsencesUiState {
   val allPending = pendingAbsences(absences)
   val allHistory = absenceHistory(absences, allPending)
-  val history = filterByType(allHistory, control.typeFilter)
+  // Il calendario le ha tutte, anche quelle che l'elenco mette sotto «Da giustificare».
+  val shown = filterByType(absences, control.typeFilter)
   val detail = control.detailAbsenceId?.let { id -> absences.firstOrNull { it.id == id } }
   return AbsencesUiState(
     absences = absences,
     pending = filterByType(allPending, control.typeFilter),
-    history = history,
+    history = filterByType(allHistory, control.typeFilter),
     typeCounts = typeCounts(absences),
     typeFilter = control.typeFilter,
     budget = context.template?.let { calculateAttendanceBudget(absences, it) },
     viewMode = control.viewMode,
-    calendarDays = absenceCalendarDays(history),
+    calendarDays = absenceCalendarDays(shown),
     selectedCalendarDate = control.selectedCalendarDate,
-    selectedDayAbsences = control.selectedCalendarDate?.let { absencesOn(it, history) }.orEmpty(),
+    selectedDayAbsences = control.selectedCalendarDate?.let { absencesOn(it, shown) }.orEmpty(),
     detailAbsence = detail,
     missedDay = detail?.let { missedOnDay(it.date, context.lessons, context.homeworks, context.materials) },
     lastMessage = control.lastMessage,

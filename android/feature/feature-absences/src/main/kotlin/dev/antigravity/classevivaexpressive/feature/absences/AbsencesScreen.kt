@@ -155,6 +155,7 @@ fun AbsencesRoute(
                 FluidGlassGroup(state.pending) { absence ->
                   AbsenceRow(absence, onOpen = { openDetail(absence) })
                 }
+                OnSiteNote(openSite)
               }
             },
             FluidColumnSection(key = "absences:history-section") {
@@ -162,12 +163,13 @@ fun AbsencesRoute(
                 HistoryHeader(state.viewMode, onViewMode = viewModel::setViewMode)
                 if (state.viewMode == AbsencesViewMode.Calendar) {
                   AbsencesCalendarSection(state, onSelect = viewModel::selectCalendarDate, onOpen = openDetail)
-                } else if (state.history.isNotEmpty()) {
+                } else if (state.history.isEmpty()) {
+                  NothingJustifiedNote()
+                } else {
                   FluidGlassGroup(state.history) { absence ->
                     AbsenceRow(absence, onOpen = { openDetail(absence) })
                   }
                 }
-                OnSiteNote(openSite)
               }
             },
           ),
@@ -181,6 +183,7 @@ fun AbsencesRoute(
           fluidGlassGroups(state.pending, key = "absences:pending") { absence ->
             AbsenceRow(absence, onOpen = { openDetail(absence) })
           }
+          item(key = "absences:portal-note") { OnSiteNote(openSite) }
         }
         item(key = "absences:history-header") {
           HistoryHeader(state.viewMode, onViewMode = viewModel::setViewMode)
@@ -190,14 +193,11 @@ fun AbsencesRoute(
             AbsencesCalendarSection(state, onSelect = viewModel::selectCalendarDate, onOpen = openDetail)
           }
           state.history.isEmpty() -> item(key = "absences:history-empty") {
-            if (state.pending.isEmpty()) HistoryEmptyState(filtered = state.typeFilter.isNotEmpty())
+            if (state.pending.isEmpty()) HistoryEmptyState(filtered = state.typeFilter.isNotEmpty()) else NothingJustifiedNote()
           }
           else -> fluidGlassGroups(state.history, key = "absences:history") { absence ->
             AbsenceRow(absence, onOpen = { openDetail(absence) })
           }
-        }
-        if (state.pending.isNotEmpty()) {
-          item(key = "absences:portal-note") { OnSiteNote(openSite) }
         }
       }
     }
@@ -323,6 +323,12 @@ private fun HistoryHeader(mode: AbsencesViewMode, onViewMode: (AbsencesViewMode)
       label = { it.label },
     )
   }
+}
+
+/** Tutte sotto «Da giustificare»: lo storico lo dice, invece di restare un titolo col vuoto sotto. */
+@Composable
+private fun NothingJustifiedNote() {
+  FluidSectionFootnote("Nessuna registrazione già giustificata.")
 }
 
 @Composable
