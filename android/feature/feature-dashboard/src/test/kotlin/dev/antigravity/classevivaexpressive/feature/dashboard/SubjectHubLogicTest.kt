@@ -237,6 +237,18 @@ class SubjectHubLogicTest {
       teachers("LINGUA E CULTURA STRANIERA INGLESE", listOf("INGLESE"), listOf("INGLESE" to "SMITH"),
         listOf("LINGUA E CULTURA STRANIERA INGLESE" to "ROSSI")),
     )
+    // Aperta col nome dell'elenco delle materie, che nei voti e in una parte delle lezioni e' scritto in un altro modo.
+    assertEquals(
+      listOf("ROSSI", "SMITH"),
+      teachers("LINGUA E CULTURA STRANIERA INGLESE", listOf("INGLESE"), listOf("LINGUA E CULTURA STRANIERA INGLESE" to "ROSSI"),
+        listOf("LINGUA E CULTURA STRANIERA INGLESE" to "ROSSI", "INGLESE" to "SMITH")),
+    )
+    // Dalle lezioni, senza l'elenco delle materie.
+    assertEquals(
+      setOf("ROSSI", "BIANCHI"),
+      teachers("FISICA / MATEMATICA", listOf("FISICA"), emptyList(),
+        listOf("FISICA" to "ROSSI", "FISICA / MATEMATICA" to "BIANCHI")).toSet(),
+    )
     // Senza voti nella seconda, l'elenco delle materie basta a distinguerle, in tutti e due i versi.
     val maths = listOf("MATEMATICA" to "ROSSI", "COMPLEMENTI DI MATEMATICA" to "VERDI")
     assertEquals(listOf("ROSSI"), teachers("MATEMATICA", listOf("MATEMATICA"), maths, maths))

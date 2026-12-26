@@ -195,17 +195,14 @@ internal data class SubjectHubSnapshot(
 }
 
 /**
- * Le materie della famiglia che sono di sicuro altre, non [name] scritta in un altro modo: il registro puo' chiamarla
- * «CHIMICA» nei voti e «SCIENZE INTEGRATE (CHIMICA)» nelle lezioni. E' un'altra se ha voti suoi, o se sta con [name]
- * nell'elenco delle materie. Se [name] non ha voti e in quell'elenco non c'e', e' lei il nome diverso. Nel dubbio il
- * docente resta: uno di troppo si riconosce, uno che manca no.
+ * Le materie della famiglia che sono di sicuro altre, non [name] scritta in un altro modo. Lo stesso elenco (i voti, le
+ * materie) non scrive una materia in due modi: un nome che sta con [name] nello stesso elenco e' un'altra materia. Fra
+ * elenchi diversi non prova niente: il registro puo' chiamarla «CHIMICA» nei voti e «SCIENZE INTEGRATE (CHIMICA)» nelle
+ * materie. Le lezioni non contano, li' anche una compresenza ha un nome suo. Nel dubbio il docente resta.
  */
-private fun otherSubjects(name: String, grades: List<String>, registry: List<String>): Set<String> {
-  val listed = registry.any { it.sameSubjectAs(name) }
-  if (!listed && registry.isNotEmpty() && grades.none { it.sameSubjectAs(name) }) return emptySet()
-  return (grades + if (listed) registry else emptyList())
+private fun otherSubjects(name: String, vararg lists: List<String>): Set<String> =
+  lists.filter { names -> names.any { it.sameSubjectAs(name) } }.flatMap { it }
     .filterNot { it.sameSubjectAs(name) }.mapTo(mutableSetOf(), SubjectKeys::exactKey)
-}
 
 internal const val SubjectHubTopics = 5
 internal const val SubjectHubMaterials = 6
@@ -245,8 +242,8 @@ internal fun buildSubjectHub(
   // materia della famiglia; finche' dalla famiglia c'e' da scegliere, di tutte.
   val others = if (family != null && choices.isNotEmpty()) emptySet() else otherSubjects(
     rawName,
-    grades = grades.map { it.subject }.filter { matchesSubject(it, key) },
-    registry = registrySubjects.map { it.description },
+    grades.map { it.subject }.filter { matchesSubject(it, key) },
+    registrySubjects.map { it.description },
   )
   val teacherNames = (
     registrySubjects.filter { SubjectKeys.exactKey(it.description) !in others }.flatMap { it.teachers } +

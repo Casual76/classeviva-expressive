@@ -188,9 +188,7 @@ class BackupRestoreTest {
     suspend fun lastUpdate(name: String, readAt: Long?, backup: String): Long? {
       val phone = Phone(folder.newFolder(), name)
       try {
-        if (readAt != null) for (key in listOf(gradesKey, periodsKey)) {
-          phone.db.snapshotCacheDao().upsert(SnapshotCacheEntity(key, "[]", readAt))
-        }
+        if (readAt != null) phone.db.snapshotCacheDao().upsert(SnapshotCacheEntity(gradesKey, "[]", readAt))
         phone.repo.importBackup(backup).getOrThrow()
         assertTrue("g1" in phone.db.snapshotCacheDao().getByKey(gradesKey)!!.payload)
         return observePersistedSyncStatus(phone.db.snapshotCacheDao(), "student-1", SchoolYearRef(2025, 2026)).first()
@@ -208,7 +206,13 @@ class BackupRestoreTest {
     for (time in listOf(0L, exportedAt, before + 86_400_000L)) {
       val periods = GradeMetadataBackupEntry("student-1", year, PeriodsSection, "[]", time)
       val withPeriods = JsonObject(root + ("gradeMetadata" to Json.encodeToJsonElement(listOf(periods))))
-      assertEquals("anche per i periodi resta la lettura vera", 5_000L, lastUpdate("periodi-$time.db", 5_000L, withPeriods.toString()))
+      val phone = Phone(folder.newFolder(), "periodi-$time.db")
+      try {
+        phone.db.snapshotCacheDao().upsert(SnapshotCacheEntity(periodsKey, "[]", 5_000L))
+        phone.repo.importBackup(withPeriods.toString()).getOrThrow()
+        val kept = phone.db.snapshotCacheDao().getByKey(periodsKey)!!.updatedAtEpochMillis
+        assertEquals("anche per i periodi resta la lettura vera, file del $time", 5_000L, kept)
+      } finally { phone.db.close() }
     }
   }
 
