@@ -233,6 +233,21 @@ class SchoolDashboardRepositoryTest {
   }
 
   @Test
+  fun septemberFallbackKeepsDatedRowsWithoutReusingTheAugustWeek() = runTest {
+    val past = SchoolYearRef.previousOf(currentYear)
+    every { schoolYears.observeSelectedSchoolYear() } returns flowOf(past)
+    every { schoolYears.lastSelectedSchoolYear } returns past
+    val day = LocalDate.of(2026, 9, 1)
+    val key = yearScopedCacheKey("student-1", LessonsSection, past)
+    val rows = listOf(lesson(day.minusDays(1), "08:00", "Esame"), lesson(day, "09:00", "Recupero"))
+    every { cache.observeByKey(key) } returns flowOf(SnapshotCacheEntity(key, Json.encodeToString(rows), 1L))
+    val old = slot("08:00", "Greco").copy(dayOfWeek = 2)
+    every { templates.observeTemplate(past.id) } returns flowOf(TimetableTemplate(manualOverrides = mapOf("2:08:00" to old)))
+    assertEquals(listOf("08:00" to "Esame"), lessonsShownOn(day.minusDays(1)))
+    assertEquals(listOf("09:00" to "Recupero"), lessonsShownOn(day))
+  }
+
+  @Test
   fun homeKeepsItsLessonsEvenIfTheSavedTimetableCannotBeRead() = runTest {
     every { templates.observeTemplate(any()) } returns flow { throw java.io.IOException("disco") }
     lessonsOfTheWeeksBefore()
@@ -354,7 +369,10 @@ class SchoolDashboardRepositoryTest {
     )
     file.writeAllTemplates(before)
 
-    repository(timetableStore = file).regenerateTimetableTemplate()
+    val result = repository(timetableStore = file).regenerateTimetableTemplate()
+    assertTrue(result.exceptionOrNull() is IllegalStateException)
+    verify(exactly = 1) { cache.observeByKey(yearScopedCacheKey("student-1", LessonsSection, currentYear)) }
+    verify(exactly = 0) { cache.observeByKey(yearScopedCacheKey("student-1", LessonsSection, past)) }
 
     assertEquals(before, file.readAllTemplates())
   }

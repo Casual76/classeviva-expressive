@@ -137,6 +137,37 @@ class LessonsViewModelTest {
   }
 
   @Test
+  fun aNewRoomWhileInspectingAMovedSlotCannotResetTheOtherLesson() = runTest {
+    val art = TemplateSlot(dayOfWeek = 1, time = "09:00", durationMinutes = 60, subject = "Arte", confirmed = true)
+    val physics = art.copy(time = "10:00", subject = "Fisica")
+    fun moved(first: TemplateSlot) = TimetableTemplate(
+      slots = listOf(first, physics), manualOverrides = mapOf("1:08:00" to first, "1:09:00" to physics),
+    )
+    val shown = MutableStateFlow(moved(art))
+    every { lessonsRepository.observeLessons() } returns flowOf(emptyList())
+    every { lessonsRepository.observeTimetableTemplate() } returns shown
+    val vm = buildViewModel()
+    vm.state.test {
+      while (awaitItem().timetableTemplate != shown.value) Unit
+      vm.openSlot(art)
+      val updated = art.copy(room = "A1")
+      shown.value = moved(updated)
+      while (awaitItem().timetableTemplate != shown.value) Unit
+      val days = buildTimetableDaySections(listOf(DayOfWeek.MONDAY), shown.value.slotsByDay())
+      val block = findBlockOf(art, days)
+      assertEquals(updated, block.primary)
+      vm.resetSlots(block.allSlots)
+      coVerify(exactly = 0) { lessonsRepository.deleteSlotOverride(any()) }
+      vm.dismissSlot()
+      vm.openSlot(updated)
+      vm.resetSlots(block.allSlots)
+      coVerify(exactly = 1) { lessonsRepository.deleteSlotOverride("1:08:00") }
+      coVerify(exactly = 0) { lessonsRepository.deleteSlotOverride("1:09:00") }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
   fun theEditorKeepsTheOriginalReferenceWhenTheTimetableChanges() = runTest {
     val moved = TemplateSlot(dayOfWeek = 1, time = "09:00", durationMinutes = 60, subject = "Arte")
     val first = TimetableTemplate(slots = listOf(moved), manualOverrides = mapOf("1:08:00" to moved))

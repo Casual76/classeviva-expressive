@@ -6,6 +6,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
@@ -30,6 +31,15 @@ class MoreHubSummaryTest {
       TemplateSlot(dayOfWeek = 1, time = "08:00", durationMinutes = 60, subject = "LINGUA E LETTERATURA ITALIANA"),
     ),
   )
+
+  @Test
+  fun oldWeekCannotAnnounceLessonsTodayOrTomorrow() {
+    val past = week.copy(sourceSchoolYear = SchoolYearRef(2025, 2026))
+    assertNull(nextLessonLabel(thursday.atTime(8, 15), emptyList(), past))
+    assertNull(nextLessonLabel(thursday.atTime(14, 0), emptyList(), past))
+    val signed = Lesson("l", "Filosofia", date = thursday.toString(), time = "08:00", durationMinutes = 60, isSigned = true)
+    assertEquals("Adesso · Filosofia", nextLessonLabel(thursday.atTime(8, 15), listOf(signed), past))
+  }
 
   @Test
   fun theLessonInProgressIsNow() {

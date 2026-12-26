@@ -12,6 +12,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataPage
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.StatsSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectSummary
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.fluidengine.ai.bridge.BridgeProtocol
@@ -194,6 +195,20 @@ class SchoolToolCardsExtendedTest {
     val weekCard = assertValidSchoolCard(week, "agenda")
     assertEquals("2026-11-18", weekCard.fields["date"]!!.jsonPrimitive.content)
     assertNull(SettimanaScuolaTool().run(buildJsonObject {}, context()).result?.card)
+  }
+
+  @Test fun archiveDoesNotPredictTodayOrMoveItsSignedLessons() = runTest {
+    val ctx = context()
+    val old = TimetableTemplate(
+      sourceSchoolYear = SchoolYearRef(2025, 2026),
+      slots = listOf(TemplateSlot(dayOfWeek = 1, time = "08:00", subject = "Storia", durationMinutes = 60)),
+    )
+    every { ctx.lessons.observeTimetableTemplate() } returns flowOf(old)
+    every { ctx.timetable } returns PredictiveTimetableUseCase()
+    assertTrue(ctx.scheduleOn(today).slots.isEmpty())
+    val real = Lesson("l", "Recupero", date = today.toString(), time = "09:00", durationMinutes = 60, isSigned = true)
+    every { ctx.lessons.observeLessons() } returns flowOf(listOf(real))
+    assertEquals(listOf("Recupero"), ctx.scheduleOn(today).slots.map { it.subject })
   }
 
   @Test fun closedDaysHaveNoPredictedLessons() = runTest {
