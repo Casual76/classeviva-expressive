@@ -678,6 +678,32 @@ class RestClientNetworkTest {
   }
 
   @Test
+  fun aRejectedListCannotConfirmAnAbsenceOrEraseTheYear() = runBlocking {
+    setActiveSession(token = "token-abs", studentId = "312345")
+    server.enqueue(jsonResponse("""{"success":false,"events":[]}"""))
+    server.enqueue(jsonResponse("""{"status":"error","events":[{"evtId":1,"evtCode":"ABA0","evtDate":"20260921","justified":true}]}"""))
+    repeat(2) {
+      val error = runCatching { restClient.getAbsences("2026-09-01", "2027-08-31", true) }.exceptionOrNull()
+      assertTrue(error is ClassevivaUnrecognizedPayloadException)
+    }
+  }
+
+  @Test
+  fun siblingListsAndNestedErrorsCannotProveAbsences() = runBlocking {
+    setActiveSession(token = "token-abs", studentId = "312345")
+    val rows = """[{"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":true}]"""
+    for (body in listOf(
+      """{"events":[],"absences":$rows}""", """{"events":$rows,"items":[]}""",
+      """{"events":{"success":false,"items":$rows}}""", """{"events":$rows,"data":{"events":[]}}""",
+    )) {
+      server.enqueue(jsonResponse(body))
+      assertTrue(runCatching { restClient.getAbsences() }.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
+    }
+    server.enqueue(jsonResponse("""{"events":$rows,"absences":$rows}"""))
+    assertTrue(restClient.getAbsences().single().justified)
+  }
+
+  @Test
   fun getAbsencesInRange_404FallsBackToFullListInsideRange() = runBlocking {
     setActiveSession(token = "token-abs", studentId = "312345")
     server.enqueue(MockResponse().setResponseCode(404).setBody("""{ "error": "not found" }"""))

@@ -392,6 +392,14 @@ class NetworkParsersTest {
       local,
     ).communication
 
+    for (payload in listOf(
+      """{"status":"error","reply":{"replText":"Sì"}}""",
+      """{"reply":{"replText":null,"text":"No"}}""",
+      """{"reply":{"replText":"Sì","replyText":"No"}}""",
+    )) {
+      val error = runCatching { normalizeCommunicationDetail(Json.parseToJsonElement(payload).obj(), base) }.exceptionOrNull()
+      assertTrue(error is ClassevivaUnrecognizedPayloadException)
+    }
     val written = Json.parseToJsonElement("""{"reply":{"replText":"No"}}""").obj()
     assertEquals("No", normalizeCommunicationDetail(written, base.copy(needsReply = true)).replyText)
 
@@ -469,6 +477,18 @@ class NetworkParsersTest {
 
     assertEquals("9357479", communication.id)
     assertEquals("24510451", communication.pubId)
+  }
+
+  @Test
+  fun aReadStatusIsNotAJustification() {
+    for (value in listOf("-1", "2", "\"read\"", "\"unread\"", "\"done\"", "true,\"giustificata\":false")) {
+      val row = normalizeAbsence(Json.parseToJsonElement(
+        """{"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":$value,"justifyUrl":"/giustifica"}""",
+      ))
+      assertFalse(row.explicit)
+      assertFalse(row.justified)
+      assertFalse(row.canJustify)
+    }
   }
 
   @Test

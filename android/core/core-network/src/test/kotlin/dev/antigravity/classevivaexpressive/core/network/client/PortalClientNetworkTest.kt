@@ -630,6 +630,25 @@ class PortalClientNetworkTest {
   }
 
   @Test
+  fun aFailedRedirectIsNotARefusalOfTheFile() = runBlocking {
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody("<form action='/carica'><input type='file' name='file'></form>"))
+    server.enqueue(MockResponse().setResponseCode(303).setHeader("Location", "/esito"))
+    server.enqueue(MockResponse().setBody("""{"success":false}"""))
+    val error = runCatching { portalClient.uploadNoticeboard(server.url("/pagina").toString(), file) }.exceptionOrNull()
+    assertTrue(error is PortalSubmissionUnconfirmedException)
+    assertEquals(4, server.requestCount)
+  }
+
+  @Test
+  fun loginHtmlUnderAnOrdinaryAddressCannotConfirmThePost() = runBlocking {
+    val page = actionPage("<form action='/giustifica'><input name='motivo'></form>",
+      "<form><input type='password'></form>")
+    assertTrue(runCatching { portalClient.justifyAbsence(page, null, "Visita") }.exceptionOrNull() is PortalSubmissionUnconfirmedException)
+    assertEquals(3, server.requestCount)
+  }
+
+  @Test
   fun aSessionChangeWhileThePostReturnsCannotOfferARetry() = runBlocking {
     server.dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse {
