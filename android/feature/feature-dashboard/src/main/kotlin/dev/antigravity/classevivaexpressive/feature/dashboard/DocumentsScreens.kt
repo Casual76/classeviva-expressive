@@ -729,7 +729,8 @@ private fun SchoolbookSheet(book: Schoolbook) {
       leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
     )
   }
-  // Un titolo lungo a testo grande e due tasti fermi non ci stanno insieme su un telefono basso: allora scorrono.
+  // Un titolo lungo a testo grande e due tasti fermi non ci stanno insieme su un telefono basso: allora scorrono, e il
+  // titolo prende anche il posto della copertina.
   val pinned = LocalDensity.current.fontScale < 1.5f
   FluidSheetScaffold(
     title = book.title,
@@ -739,7 +740,7 @@ private fun SchoolbookSheet(book: Schoolbook) {
       book.subject.takeIf(String::isNotBlank),
       book.recommendedFor?.takeIf(String::isNotBlank)?.let { "Consigliato per: $it" },
     ).joinToString("\n"),
-    icon = { SchoolbookCover(book, 56.dp) },
+    icon = if (pinned) ({ SchoolbookCover(book, 56.dp) }) else null,
     actions = actions.takeIf { pinned },
   ) {
     val badges = book.badges()

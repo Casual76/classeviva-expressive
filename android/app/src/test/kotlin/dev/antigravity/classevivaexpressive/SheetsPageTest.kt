@@ -472,14 +472,15 @@ class SheetsPageTest : PageTest() {
 
     var scrolled = false
     var steps = 0
-    while (steps < 30) {
+    while (steps < 50) {
       val panel = currentPanel()
       val scrollable = findVerticalScrollable(panel) ?: break
       val range = scrollable.config[SemanticsProperties.VerticalScrollAxisRange]
       val before = range.value()
       val maxVal = range.maxValue()
       if (maxVal <= 0f || (maxVal.isFinite() && before >= maxVal - 1e-3f)) break
-      val stepPx = (scrollable.boundsInRoot.height * 0.6f).coerceAtLeast(120f)
+      // Piccolo: un tasto alto quasi quanto la parte che scorre deve capitare intero almeno una volta.
+      val stepPx = (scrollable.boundsInRoot.height * 0.35f).coerceAtLeast(120f)
       var moved = false
       compose.runOnUiThread {
         moved = scrollable.config[SemanticsActions.ScrollBy].action?.invoke(0f, stepPx) == true
