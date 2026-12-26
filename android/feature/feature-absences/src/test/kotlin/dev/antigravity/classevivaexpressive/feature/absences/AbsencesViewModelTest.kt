@@ -176,7 +176,7 @@ class AbsencesViewModelTest {
   }
 
   @Test
-  fun calendar_marksHistoryDaysAndShowsTheTappedDay() = runTest(testDispatcher) {
+  fun calendar_marksEveryDayAndShowsTheTappedOne() = runTest(testDispatcher) {
     absencesFlow.value = listOf(
       absence("pending", "2026-11-03"),
       absence("late", "2026-10-06", AbsenceType.LATE, justified = true),
@@ -191,8 +191,9 @@ class AbsencesViewModelTest {
 
     val state = vm.state.value
     assertEquals(AbsencesViewMode.Calendar, state.viewMode)
-    // Lo storico non ripete le pendenti: il 3 novembre sta in «Da giustificare».
-    assertFalse(LocalDate.of(2026, 11, 3) in state.calendarDays)
+    // L'elenco non ripete quella da giustificare, il calendario si': un mese senza il 3 novembre direbbe che c'eri.
+    assertFalse("pending" in state.history.map { it.id })
+    assertEquals(AbsenceType.ABSENCE, state.calendarDays.getValue(LocalDate.of(2026, 11, 3)).dominant)
     assertEquals(AbsenceType.EXIT, state.calendarDays.getValue(LocalDate.of(2026, 10, 6)).dominant)
     assertEquals(AbsenceType.ABSENCE, state.calendarDays.getValue(LocalDate.of(2026, 10, 7)).dominant)
     assertEquals(setOf("late", "exit"), state.selectedDayAbsences.map { it.id }.toSet())
