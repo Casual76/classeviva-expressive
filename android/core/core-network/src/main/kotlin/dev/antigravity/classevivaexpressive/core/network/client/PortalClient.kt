@@ -1154,16 +1154,17 @@ class PortalClient private constructor(
     ).firstNotNullOfOrNull { selector ->
       doc.selectFirst(selector)?.text()?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.length > 20 }
     }
+    fun hasButton(kind: String) = doc.selectFirst(".rispondi_$kind[relazione_id]") != null
     PortalNoticeboardDetail(
       content = content,
       acknowledgeUrl = findNoticeboardActionUrl(doc, listOf("conferma", "presa", "visione", "sign", "firma", "ack"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardAcceptance(doc) },
+        ?: responseUrl.takeIf { hasButton("conferma") || hasButton("bottone") },
       replyUrl = findNoticeboardActionUrl(doc, listOf("rispondi", "risposta", "reply"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardClass(doc, ".rispondi_testo") },
+        ?: responseUrl.takeIf { hasButton("testo") },
       joinUrl = findNoticeboardActionUrl(doc, listOf("adesione", "aderisci", "join", "partecipa"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardClass(doc, ".rispondi_bottone") },
+        ?: responseUrl.takeIf { hasButton("bottone") },
       fileUploadUrl = findNoticeboardActionUrl(doc, listOf("carica", "upload", "allega", "file"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardClass(doc, ".rispondi_file") },
+        ?: responseUrl.takeIf { hasButton("file") },
     )
   }
 
@@ -1207,15 +1208,6 @@ class PortalClient private constructor(
       if (keywords.none { text.contains(it, true) }) null
       else listOf("href", "action", "formaction").firstNotNullOfOrNull { element.absUrl(it).takeIf(String::isNotBlank) }
     }.distinct().singleOrNull()
-
-  private fun hasPortalNoticeboardAcceptance(doc: Document): Boolean {
-    return hasPortalNoticeboardClass(doc, ".rispondi_conferma") ||
-      hasPortalNoticeboardClass(doc, ".rispondi_bottone")
-  }
-
-  private fun hasPortalNoticeboardClass(doc: Document, selector: String): Boolean {
-    return doc.selectFirst("$selector[relazione_id]") != null
-  }
 
   private fun schoolPosts(
     form: Element, base: String, keywords: List<String>, text: String?, file: Boolean,

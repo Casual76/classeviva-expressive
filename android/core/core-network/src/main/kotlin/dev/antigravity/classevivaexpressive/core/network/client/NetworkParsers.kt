@@ -39,6 +39,7 @@ import java.time.OffsetDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.security.MessageDigest
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -524,18 +525,32 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   }.distinct()
   if (texts.size > 1) throw ClassevivaUnrecognizedPayloadException()
   // Una risposta già scritta o un allegato da scaricare non è un indirizzo di invio.
-  fun submissionChannels(value: JsonElement): JsonElement = when (value) {
-    is JsonObject -> JsonObject(value.filterKeys { it !in setOf("attachments", "allegati", "reply") }.mapValues { submissionChannels(it.value) })
-    is JsonArray -> JsonArray(value.map(::submissionChannels))
-    else -> value
+  val ignored = setOf("attachments", "allegati", "replText", "replyText", "replFile", "fileName", "text")
+  val addressFields = setOf("url", "href", "link", "action", "path")
+  fun channel(vararg keys: String): String? {
+    val urls = mutableSetOf<String>()
+    fun visit(value: JsonElement, candidate: Boolean) {
+      when (value) {
+        is JsonArray -> value.forEach { visit(it, candidate) }
+        is JsonObject -> value.forEach { (name, child) ->
+          if (name !in ignored) {
+            visit(child, keys.any { name.contains(it, true) } || candidate && name in addressFields)
+          }
+        }
+        is JsonPrimitive -> if (candidate) normalizeUrlCandidate(value.contentOrNull)?.let(urls::add)
+      }
+    }
+    visit(root, false)
+    return urls.singleOrNull() ?: urls.singleOrNull { address ->
+      val url = address.toHttpUrlOrNull() ?: return@singleOrNull false
+      url.queryParameter("pubId") == base.pubId || url.queryParameter("cntId") == base.id
+    }
   }
-  val channels = submissionChannels(root).obj()
-  val portalDetailUrl = findActionUrl(channels, "detail", "notice", "view") ?: normalizeUrlCandidate(channels.string("href", "link"))
+  val portalDetailUrl = channel("detail", "notice", "view") ?: normalizeUrlCandidate(root.string("href", "link") ?: item.string("href", "link"))
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
-  val replyUrl = findActionUrl(channels, "reply", "response", "risposta")
-    ?: normalizeUrlCandidate(root.string("reply") ?: reply.string("url", "href", "link", "action", "path"))
+  val replyUrl = channel("reply", "response", "risposta")
   val joinUrl = findActionUrl(root, "join", "ades", "particip")
-  val fileUploadUrl = findActionUrl(channels, "upload", "file", "attach", "alleg")
+  val fileUploadUrl = channel("upload", "file", "attach", "alleg")
   val detailText = noticeboardText(item) ?: noticeboardText(root)
   val needsAck = item.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") ?: base.needsAck
   val needsReply = base.needsReply || item.bool("needReply", "needsReply", "cntValidInReply", "cntValidReply") == true
