@@ -524,19 +524,19 @@ class NetworkParsersTest {
   }
 
   @Test
-  fun aReadStatusIsNotAJustification() {
+  fun aReadStatusIsDisplayedAsBeforeButCannotConfirmAJustification() {
     for (value in listOf("-1", "2", "\"read\"", "\"unread\"", "\"done\"", "true,\"giustificata\":false")) {
       val row = normalizeAbsence(Json.parseToJsonElement(
         """{"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":$value,"justifyUrl":"/giustifica"}""",
       ))
       assertFalse(row.explicit)
-      assertFalse(row.justified)
-      assertFalse(row.canJustify)
+      assertEquals(value in listOf("\"read\"", "\"done\""), row.justified)
+      assertTrue(row.canJustify)
     }
   }
 
   @Test
-  fun inventedDatesAndTypesCannotEnableJustification() {
+  fun missingIdentityDoesNotDisableTheOriginalActionOrConfirmIt() {
     for (fields in listOf(
       """"evtId":"a","evtCode":"ABA0" """,
       """"evtId":"a","evtDate":"20260325" """,
@@ -544,8 +544,15 @@ class NetworkParsersTest {
       """"evtId":"a","evtCode":"ABA0","evtDate":"2026-02-31" """,
     )) {
       val row = normalizeAbsence(Json.parseToJsonElement("""{$fields,"justified":false,"justifyUrl":"/giustifica"}"""))
-      assertFalse(row.canJustify)
+      assertTrue(row.canJustify)
+      assertFalse(row.explicit)
     }
+    val row = normalizeAbsence(Json.parseToJsonElement(
+      """{"id":"a","evtDate":"20260325","type":"EXIT","justifyUrl":"/giustifica"}""",
+    ))
+    assertEquals(AbsenceType.ABSENCE, row.type)
+    assertTrue(row.canJustify)
+    assertFalse(row.explicit)
   }
 
   @Test

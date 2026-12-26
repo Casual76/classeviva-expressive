@@ -494,6 +494,20 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun theFirstJustificationOnlyNeedsTheOriginalAction() = runTest(testDispatcher) {
+    val row = absence("a", "2026-11-17").copy(explicit = false, justifyUrl = "/pagina")
+    absencesFlow.value = listOf(row)
+    coEvery { absencesRepository.justifyAbsence(row, any(), any()) } returns
+      Result.success(listOf(row.copy(justified = true)))
+    val vm = buildViewModel()
+    vm.requestJustification(row)
+    vm.justify("Visita")
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(row, "Visita", any()) }
+    assertFalse(vm.state.value.justificationSent)
+  }
+
+  @Test
   fun justify_sendsThePickedCertificate() = runTest(testDispatcher) {
     val target = absence("a1", "2026-11-17")
     absencesFlow.value = listOf(target)
