@@ -449,7 +449,7 @@ class PortalClientNetworkTest {
   @Test fun schoolSubmissions() = runBlocking {
     val cases = checkNotNull(PortalClientNetworkTest::class.java.getResource("/fixtures/invii.tsv")).readText().lines()
       .filter { it.isNotBlank() }.map { it.split('\t') }
-    assertEquals(91, cases.map { it.first() }.distinct().size)
+    assertEquals(95, cases.map { it.first() }.distinct().size)
     for (case in cases) {
       val (number, _, gesture, path, redirect) = case
       val expected = case[5]

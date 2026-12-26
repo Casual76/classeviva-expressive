@@ -398,7 +398,7 @@ internal fun JsonObject.matchesStudent(student: String?): Boolean {
 }
 
 private val StudentKeys = setOf("studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "student", "studente", "alunno")
-private val NoticeKeys = setOf("comunicazione", "circolare", "pubblicazione", "communication", "publication")
+private val NoticeKeys = setOf("comunicazione", "circolare", "pubblicazione", "communication", "publication", "notice", "event", "item")
 private fun String.plainKey() = lowercase().replace("_", "").replace("-", "")
 
 /** I numeri e i codici studente dentro un valore, anche se e' un oggetto. */
@@ -415,6 +415,9 @@ private fun JsonObject.isAbout(notice: Communication, student: String?, reply: B
     name in setOf("evtcode", "eventcode") -> scalar(key).let { it == null || it == notice.evtCode }
     name == "code" -> scalar(key).let { it == null || it.none(Char::isLetter) || it == notice.evtCode }
     name in StudentKeys || reply && name == "id" -> true
+    name == "pubid" -> value.numbers().all { it == notice.pubId }
+    name == "cntid" -> value.numbers().all { it == notice.id }
+    name in NoticeKeys && value is JsonObject -> value.isAbout(notice, student, reply = false) && value.matchesStudent(student)
     name.startsWith("id") || name.endsWith("id") || value is JsonPrimitive && name in NoticeKeys ->
       value.numbers().all { it == notice.id || it == notice.pubId || student != null && normalizeStudentId(it) == student }
     else -> true

@@ -630,10 +630,10 @@ class NetworkParsersTest {
     ).replyChecked
     for (other in listOf(
       """"student_id":"56"""", """"student":{"id":56}""", """"idComunicazione":23""", """"circolare":23""", """"comunicazione_id":"23"""",
-      """"evtCode":"CF"""",
+      """"evtCode":"CF"""", """"communication":{"pubId":23}""", """"communication":{"id":23}""", """"pubId":21""", """"cntId":22""",
     )) assertFalse(other, checked(other))
     for (ours in listOf(
-      """"student_id":"S55A"""", """"student":{"id":55,"name":"Anna"}""", """"idComunicazione":21""", """"circolare":"Gita"""", """"id":901""",
+      """"student_id":"S55A"""", """"student":{"id":55,"name":"Anna"}""", """"idComunicazione":21""", """"circolare":"Gita"""", """"id":901""", """"communication":{"pubId":22,"title":"Gita"}""",
       """"replFile":{"url":"/file.php?id=7"}""",
     )) assertTrue(ours, checked(ours))
   }

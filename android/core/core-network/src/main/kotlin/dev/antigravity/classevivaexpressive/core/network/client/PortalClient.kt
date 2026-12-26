@@ -121,8 +121,8 @@ private fun String.parameters(): List<Pair<String, String>> {
 private fun String.isNumber() = isNotEmpty() && all(Char::isDigit)
 
 /**
- * Riconosce il pulsante di una circolare: lo dicono lui, quello che ha intorno o la relazione dell'indirizzo dato dal registro ([page]).
- * Che la pagina parli della nostra circolare non basta: puo' averne il pulsante di un'altra. Meglio uno buono rifiutato.
+ * Riconosce il pulsante di una circolare: lo dicono lui, il suo modulo o la relazione dell'indirizzo dato dal registro ([page]).
+ * Che la pagina o il riquadro parlino della nostra non basta: possono avere il pulsante di un'altra. Meglio uno buono rifiutato.
  */
 private class NoticeRecipient(private val item: SchoolForm, page: String, private val location: String, private val route: String?) {
   private val address = page.parameters()
@@ -181,16 +181,22 @@ private class NoticeRecipient(private val item: SchoolForm, page: String, privat
   }
 
   fun owns(button: Element): Boolean {
-    val form = button.attr("form").takeIf(String::isNotBlank)?.let { button.ownerDocument()?.getElementById(it) } ?: button.closest("form")
-    // Un pulsante non porta gli id di quello accanto, anche se stanno nello stesso modulo.
-    val controls = form?.select("input, textarea, select")?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]").orEmpty()
-    val around = (listOf(button) + button.parents() + listOfNotNull(form) + controls).distinct()
-    return identifies(around.entries()) == true && around.none { element ->
-      element.id().hasStrangeNumber() || strange(element.field()) ||
-        element.attributes().asList().any { it.key.startsWith("data-") && strange(it.key to it.value) }
+    val document = button.ownerDocument() ?: return false
+    val form = button.attr("form").takeIf(String::isNotBlank)?.let { document.getElementById(it) } ?: button.closest("form")
+    // Un campo puo' stare fuori dal suo modulo. Un pulsante non porta gli id di quello accanto, anche se stanno nello stesso.
+    val outside = if (form?.id().isNullOrBlank()) emptyList() else document.select("[form]").filter { it.attr("form") == form?.id() }
+    val controls = (form?.select("input, textarea, select").orEmpty() + outside)
+      .filterNot { it !== button && it.`is`(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]") }
+    val own = (listOf(button) + listOfNotNull(form) + controls).distinct()
+    val around = (own + button.parents()).distinct()
+    return identifies(own.entries()) == true && identifies(around.entries()) != null && around.none { element ->
+      strange(element.field()) || element.attributes().asList().any { it.key !in SilentAttributes && it.value.hasStrangeNumber() }
     }
   }
 }
+
+/** Attributi in cui un numero non dice di chi e' il pulsante. La relazione la controlla `identifies`. */
+private val SilentAttributes = setOf("class", "style", "relazione_id")
 
 @Singleton
 class PortalClient private constructor(

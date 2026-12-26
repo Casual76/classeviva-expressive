@@ -80,8 +80,8 @@
 150	802	T	/p?tab=3&pubId=22	-	STOP	<button class=rispondi_testo relazione_id=31>Rispondi</button>
 151	802	T	/p?pubId=22	-	STOP	<form><input name='risposta[23]'><button class=rispondi_testo relazione_id=31>Rispondi</button></form>
 152	802	T	/p?pubId=22	-	STOP	<form><select name=pubId><option value=23 selected>23</option><option value=22>22</option></select><button class=rispondi_testo relazione_id=31>Rispondi</button></form>
-153	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<a href='/bacheca'>Bacheca</a><a href='/alunni/S55A'>Io</a><article data-pub-id=22><button class=rispondi_testo relazione_id=31>Rispondi</button></article>
-154	802	T	/p	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<article data-pub-id=22><a href='?pubId=22'>Gita</a><button class=rispondi_testo relazione_id=31>Rispondi</button></article><article data-pub-id=23><a href='?pubId=23'>Uscita</a><button class=rispondi_testo relazione_id=32>Rispondi</button></article>
+153	802	T	/p?pubId=22	-	STOP	<a href='/bacheca'>Bacheca</a><a href='/alunni/S55A'>Io</a><article data-pub-id=22><button class=rispondi_testo relazione_id=31>Rispondi</button></article>
+154	802	T	/p	-	STOP	<article data-pub-id=22><a href='?pubId=22'>Gita</a><button class=rispondi_testo relazione_id=31>Rispondi</button></article><article data-pub-id=23><a href='?pubId=23'>Uscita</a><button class=rispondi_testo relazione_id=32>Rispondi</button></article>
 155	802	T	/p?pubId=22	-	STOP	<article>Circolare 22</article><form method=post><button class=rispondi_testo relazione_id=31 formaction='/rispondi?pubId=23'>Rispondi</button></form>
 156	802	F	/p?pubId=22	-	STOP	<form><select name=studentId><option value=56>Bruno</option><option value=55>Anna</option></select><button class=rispondi_file relazione_id=31>Carica</button></form>
 157	802	T	/p?pubId=22	-	STOP	<article data-pub-id=22><button class=rispondi_testo relazione_id=31 formaction='/rispondi?pubId=23'>Rispondi</button></article>
@@ -89,3 +89,7 @@
 159	801	T	/p?relazione_id=31	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<a class=rispondi_testo relazione_id=31 href='#'>Rispondi</a>
 160	801	F	/p?relazione_id=31&pubId=22	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<button class=rispondi_file relazione_id=31></button>
 161	801	F	/p?pubId=22	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<form action='/bacheca?pubId=22'><input type=hidden name=studentId value=55><button class=rispondi_file relazione_id=31>Carica</button></form>
+162	802	T	/p?pubId=22	-	STOP	<main data-pub-id=22><h1>Circolare 22</h1><aside>Circolare collegata 23<button class=rispondi_testo relazione_id=31 data-url='/rispondi?pubId=23'>Rispondi</button></aside></main>
+163	802	F	/p?pubId=22	-	STOP	<form id=risposta data-pub-id=22 method=post><button class=rispondi_file relazione_id=31>Carica</button></form><input type=hidden form=risposta name=studentId value=56>
+164	802	T	/p?pubId=22	-	STOP	<button class=rispondi_testo relazione_id=31 data-pub-id=22 data-url='/rispondi?riga=23'>Rispondi</button>
+165	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<main data-pub-id=22><button class='rispondi_testo btn-2' relazione_id=31 data-pub-id=22 data-url='/rispondi?pubId=22'>Rispondi</button><input type=hidden name=pubId value=22></main>
