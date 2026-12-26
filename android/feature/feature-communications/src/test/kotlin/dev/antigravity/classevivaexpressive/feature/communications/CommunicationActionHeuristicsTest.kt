@@ -144,6 +144,13 @@ class CommunicationActionHeuristicsTest {
     assertEquals(page, siteAnswerUrl(answered))
     assertEquals("$page&a=reply", siteAnswerUrl(answered.copy(replyText = null)))
     assertEquals(board, siteAnswerUrl(asked.copy(replyUrl = "https://example.org/reply")))
+    // Quello che dice la riga dell'elenco vale anche se il dettaglio porta solo il testo.
+    val listed = plain.copy(communication = plain.communication.copy(
+      actions = listOf(NoticeboardAction(NoticeboardActionType.REPLY, "Rispondi", url = "$page&a=reply")),
+    ))
+    assertEquals(communicationActionLabel(listed.communication), detailActionLabel(listed))
+    assertEquals("La risposta si manda dal sito di ClasseViva.", siteRequestText(listed))
+    assertEquals("$page&a=reply", siteAnswerUrl(listed))
   }
 
   @Test

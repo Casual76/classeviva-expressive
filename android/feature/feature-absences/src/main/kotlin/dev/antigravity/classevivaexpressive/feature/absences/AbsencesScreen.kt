@@ -98,7 +98,7 @@ fun AbsencesRoute(
 
   val context = LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
-  val openSite: () -> Unit = { context.openClassevivaSite(allowLeaving) }
+  val openSite: () -> Unit = { if (!context.openClassevivaSite(allowLeaving)) viewModel.reportSiteOpenFailure() }
   val metrics = rememberFluidScreenMetrics()
   val urgent = remember(state.absences) { pendingAbsences(state.absences).isNotEmpty() }
 

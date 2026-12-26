@@ -1563,15 +1563,18 @@ internal fun detailActionLabel(detail: CommunicationDetail): String? = when {
 internal fun shouldShowAcknowledgeAction(detail: CommunicationDetail): Boolean =
   detail.communication.needsAck
 
+/** Lo chiede il registro: un indirizzo suo, un segno nell'elenco o un'azione. Il testo da solo conta se c'e' una pagina da aprire. */
+private fun CommunicationDetail.asks(type: NoticeboardActionType, flag: Boolean, url: String?, inTheText: Boolean) =
+  flag || !url.isNullOrBlank() || (actions + communication.actions).any { it.type == type } ||
+    inTheText && !portalDetailUrl.isNullOrBlank() && !hasPortalAnswerHint(this)
+
 /** La circolare aspetta una risposta. Si da' sul sito: l'app non la manda. */
-internal fun asksReply(detail: CommunicationDetail): Boolean {
-  if (detail.replyText != null) return false
-  if (detail.communication.needsReply || !detail.replyUrl.isNullOrBlank()) return true
-  return !detail.portalDetailUrl.isNullOrBlank() && (
-    detail.actions.any { it.type == NoticeboardActionType.REPLY } ||
-      (detectsReplyIntent(detail) && !hasPortalAnswerHint(detail))
-    )
-}
+internal fun asksReply(detail: CommunicationDetail): Boolean = detail.replyText == null &&
+  detail.asks(NoticeboardActionType.REPLY, detail.communication.needsReply, detail.replyUrl, detectsReplyIntent(detail))
+
+/** La circolare chiede un file. Si carica sul sito. */
+internal fun asksFile(detail: CommunicationDetail): Boolean =
+  detail.asks(NoticeboardActionType.UPLOAD, detail.communication.needsFile, detail.fileUploadUrl, detectsUploadIntent(detail))
 
 internal fun shouldShowJoinAction(detail: CommunicationDetail): Boolean = detail.communication.needsJoin
 
@@ -1584,7 +1587,9 @@ internal fun siteRequestText(detail: CommunicationDetail): String? = when {
 
 /** La pagina di questa circolare, se il registro l'ha data. Se no la Bacheca. */
 internal fun siteAnswerUrl(detail: CommunicationDetail): String =
-  listOf(detail.replyUrl.takeIf { asksReply(detail) }, detail.fileUploadUrl, detail.portalDetailUrl).firstNotNullOfOrNull(::registerPage)
+  (listOf(detail.replyUrl.takeIf { asksReply(detail) }, detail.fileUploadUrl, detail.portalDetailUrl) +
+    detail.communication.actions.filter { it.type == NoticeboardActionType.REPLY || it.type == NoticeboardActionType.UPLOAD }.map { it.url })
+    .firstNotNullOfOrNull(::registerPage)
     ?: "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php"
 
 private val registerHosts = setOf("web.spaggiari.eu", "classeviva.it", "www.classeviva.it")
@@ -1611,15 +1616,6 @@ private fun hasPortalAnswerHint(detail: CommunicationDetail): Boolean {
     (!detail.acknowledgeUrl.isNullOrBlank() || hintsAt(NoticeboardActionType.ACKNOWLEDGE) ||
       signatureHint.containsMatchIn(detailActionHaystack(detail)))
   return joinHint || signHint
-}
-
-/** La circolare chiede un file. Si carica sul sito. */
-internal fun asksFile(detail: CommunicationDetail): Boolean {
-  if (detail.communication.needsFile || !detail.fileUploadUrl.isNullOrBlank()) return true
-  return !detail.portalDetailUrl.isNullOrBlank() && (
-    detail.actions.any { it.type == NoticeboardActionType.UPLOAD } ||
-      (detectsUploadIntent(detail) && !hasPortalAnswerHint(detail))
-    )
 }
 
 private fun detailActionHaystack(detail: CommunicationDetail): String {

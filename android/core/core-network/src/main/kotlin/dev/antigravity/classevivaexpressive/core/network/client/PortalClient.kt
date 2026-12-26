@@ -88,6 +88,11 @@ class SchoolForm(
 
 private class FormPost(val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null)
 
+private fun HttpUrl.studentInPath(): String? {
+  val index = pathSegments.indexOf("students")
+  return if (index < 0) null else pathSegments.getOrNull(index + 1).orEmpty()
+}
+
 @Singleton
 class PortalClient private constructor(
   private val sessionStorage: SessionStorage,

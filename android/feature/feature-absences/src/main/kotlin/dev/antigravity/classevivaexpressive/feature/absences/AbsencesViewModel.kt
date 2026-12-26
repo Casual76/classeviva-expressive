@@ -331,6 +331,10 @@ class AbsencesViewModel @Inject constructor(
     }
   }
 
+  internal fun reportSiteOpenFailure() {
+    control.update { it.copy(notice = AbsencesNotice("Impossibile aprire il sito.")) }
+  }
+
   fun clearMessage() {
     control.update { it.copy(notice = null) }
   }
