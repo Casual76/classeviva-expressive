@@ -159,6 +159,17 @@ class RequestPauseTest {
     }
   }
 
+  @Test fun aFailedResultWriteCannotLoseThePause() = runBlocking {
+    limited = tooMany("600")
+    val sync = coordinator(failResults = true)
+    runCatching { background(sync) }
+    assertEquals(2, server.requestCount)
+    assertTrue(cache.values.any { it.payload == (now + 600_000L).toString() })
+    limited = null
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(2, server.requestCount)
+  }
+
   @Test fun theBackgroundWaitsAsLongAsAskedEvenAfterARestart() = runBlocking {
     limited = tooMany("1800")
     background(coordinator())
@@ -358,7 +369,7 @@ class RequestPauseTest {
   private suspend fun background(coordinator: SchoolSyncCoordinator) =
     coordinator.refreshCurrentSchoolYearForNotifications(force = true, sections = sections, mode = BackgroundSyncMode.FAST)
 
-  private fun coordinator(years: SchoolYearStore? = null): SchoolSyncCoordinator {
+  private fun coordinator(years: SchoolYearStore? = null, failResults: Boolean = false): SchoolSyncCoordinator {
     val retrofit = Retrofit.Builder().baseUrl(server.url("/rest/")).client(OkHttpClient())
       .addConverterFactory(GsonConverterFactory.create()).build()
     val auth = retrofit.create(ClassevivaAuthService::class.java)
@@ -369,7 +380,11 @@ class RequestPauseTest {
     }
     val syncMetadataDao = mockk<SyncMetadataDao>(relaxed = true) {
       coEvery { get(any(), any(), any()) } answers { metadata[thirdArg()] }
-      coEvery { upsert(any()) } answers { firstArg<SyncMetadataEntity>().let { metadata[it.section] = it } }
+      coEvery { upsert(any()) } answers {
+        val row = firstArg<SyncMetadataEntity>()
+        if (failResults && row.lastSuccessAtEpochMillis != null) error("Disco pieno")
+        metadata[row.section] = row
+      }
     }
     coEvery { gradeDao.getByYearOnce(any(), any()) } returns emptyList()
     coEvery { agendaDao.getByYearOnce(any(), any()) } returns emptyList()
