@@ -135,6 +135,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearFallback
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SeenGradeState
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
@@ -699,16 +700,11 @@ class SchoolDataRepository @Inject constructor(
     return DashboardScope(studentId, schoolYear)
   }
 
-  override fun observeDashboard(): Flow<DashboardSnapshot> = combine(
-    sessionStore.session.map { it?.studentId },
-    schoolYearStore.observeSelectedSchoolYear(),
-    ::DashboardScope,
-  )
-    .distinctUntilChanged()
+  override fun observeDashboard(): Flow<DashboardSnapshot> = observeSchoolScope()
     .flatMapLatest { scope ->
       // Cambiato studente o anno, il quadro di prima non e' piu' di nessuno.
       if (heldDashboard?.scope != scope) heldDashboard = null
-      dashboardSnapshots().map { dashboard ->
+      dashboardSnapshots(scope).map { dashboard ->
         // Account o anno possono cambiare mentre questo quadro si calcola: allora non si sa di chi sia.
         if (currentDashboardScope() == scope) heldDashboard = HeldDashboard(scope, dashboard)
         dashboard.snapshot
@@ -743,12 +739,12 @@ class SchoolDataRepository @Inject constructor(
       .distinctUntilChanged()
       .flowOn(Dispatchers.Default)
 
-  private fun dashboardSnapshots(): Flow<DatedDashboard> {
+  private fun dashboardSnapshots(scope: DashboardScope): Flow<DatedDashboard> {
     val academicFlow = combine(
       observeGrades(),
       observeAgenda(),
       observeAbsences(),
-      observeLessonsWithTimetable(),
+      observeLessonsWithTimetable(scope),
       observeSeenGradeStates(),
     ) { grades, agenda, absences, (lessons, timetable), seenGradeStates ->
       DashboardAcademicState(
@@ -781,7 +777,9 @@ class SchoolDataRepository @Inject constructor(
       observeSchoolDate(),
     ) { profile, academic, school, syncStatus, today ->
       val average = overallGradeAverage(academic.grades)
-      val scheduleForToday = predictiveTimetableUseCase.getScheduleForDate(today, academic.lessons, academic.timetable)
+      // Le righe datate valgono per la loro data. L'orario settimanale vale solo per l'anno di oggi.
+      val timetable = if (scope.schoolYear == SchoolYearSelectionPolicy.current(today)) academic.timetable else TimetableTemplate()
+      val scheduleForToday = predictiveTimetableUseCase.getScheduleForDate(today, academic.lessons, timetable)
       val todayLessonsList = scheduleForToday.map { slot ->
         dev.antigravity.classevivaexpressive.core.domain.model.Lesson(
             id = "${slot.isPredicted}_${slot.time}_${slot.subject}",
@@ -1196,13 +1194,13 @@ class SchoolDataRepository @Inject constructor(
     observeAgenda().firstValue()
   }
 
-  private fun observeLessonScope() = combine(
+  private fun observeSchoolScope() = combine(
     sessionStore.session.map { it?.studentId },
     schoolYearStore.observeSelectedSchoolYear(),
     ::DashboardScope,
   ).distinctUntilChanged()
 
-  override fun observeLessons(): Flow<List<Lesson>> = observeLessonScope()
+  override fun observeLessons(): Flow<List<Lesson>> = observeSchoolScope()
     .flatMapLatest { (student, year) -> observeLessons(student, year) }
     .flowOn(Dispatchers.Default)
 
@@ -1217,23 +1215,17 @@ class SchoolDataRepository @Inject constructor(
     }
   }
 
-  private fun observeStoredTimetable(): Flow<TimetableTemplate> =
-    schoolYearStore.observeSelectedSchoolYear().flatMapLatest { schoolYear ->
-      timetableTemplateStore.observeTemplate(schoolYear.id)
-    }
-
   /**
    * Le lezioni e l'orario di Home e widget: quello ricavato dalle lezioni di adesso, con le correzioni fatte a mano. Quello
    * salvato puo' essere rimasto indietro e avere un'ora in meno; serve solo finche' non c'e' una lezione da cui ricavarlo.
    * Se non si legge, la Home si apre lo stesso, senza le correzioni. Non dice di chi e': senza accesso non vale, o dopo
    * «Disconnetti» resterebbero le ore di chi e' uscito.
    */
-  private fun observeLessonsWithTimetable(): Flow<Pair<List<Lesson>, TimetableTemplate>> =
+  private fun observeLessonsWithTimetable(scope: DashboardScope): Flow<Pair<List<Lesson>, TimetableTemplate>> =
     combine(
-      observeLessons(),
-      sessionStore.session.map { it?.studentId }.distinctUntilChanged()
-        .flatMapLatest { student -> if (student == null) flowOf(TimetableTemplate()) else observeStoredTimetable() }
-        .catch { emit(TimetableTemplate()) },
+      observeLessons(scope.studentId, scope.schoolYear),
+      if (scope.studentId == null) flowOf(TimetableTemplate())
+      else timetableTemplateStore.observeTemplate(scope.schoolYear.id).catch { emit(TimetableTemplate()) },
     ) { lessons, stored ->
       val learned = predictiveTimetableUseCase.generateTimetableTemplate(lessons)
       if (stored.manualOverrides.isEmpty()) return@combine lessons to learned
@@ -1243,7 +1235,7 @@ class SchoolDataRepository @Inject constructor(
       ).withOverridesBesideNewLessons(lessons)
     }
 
-  override fun observeTimetableTemplate(): Flow<TimetableTemplate> = observeLessonScope()
+  override fun observeTimetableTemplate(): Flow<TimetableTemplate> = observeSchoolScope()
     .flatMapLatest { (student, year) ->
       combine(timetableTemplateStore.observeTemplate(year.id), observeLessons(student, year)) { stored, lessons ->
         // Ricalcola solo al primo avvio, quando non c'è ancora un orario salvato.

@@ -10,6 +10,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.fluidengine.ui.fluid.FluidVividColors
@@ -143,7 +144,7 @@ internal fun nextSchoolDay(
   calendar: SchoolCalendar = SchoolCalendar(),
   maxDaysAhead: Int = NextSchoolDayLookahead,
 ): TodayMoment.Tomorrow? {
-  val byDay = template.slotsByDay()
+  val byDay = if (template.sourceSchoolYear == SchoolYearSelectionPolicy.current(today)) template.slotsByDay() else emptyMap()
   for (offset in 1..maxDaysAhead) {
     val date = today.plusDays(offset.toLong())
     val iso = date.toString()
@@ -166,7 +167,7 @@ internal fun nextSchoolDay(
         toConfirm = schoolDay == SchoolDay.Uncertain,
       )
     }
-    if (template.slots.isEmpty() && assessments + homework > 0) {
+    if (byDay.isEmpty() && assessments + homework > 0) {
       return TodayMoment.Tomorrow(
         date = date,
         daysAhead = offset,

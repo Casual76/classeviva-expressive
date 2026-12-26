@@ -15,6 +15,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import io.mockk.every
@@ -69,7 +70,10 @@ class LessonsClosedDaysTest {
     every { repository.observeLessons() } returns flowOf(emptyList())
     // Un'ora che copre qualunque momento in cui gira la prova.
     every { repository.observeTimetableTemplate() } returns
-      flowOf(TimetableTemplate(slots = listOf(slot("00:00", "23:59", today.dayOfWeek.value))))
+      flowOf(TimetableTemplate(
+        slots = listOf(slot("00:00", "23:59", today.dayOfWeek.value)),
+        sourceSchoolYear = SchoolYearSelectionPolicy.current(today),
+      ))
     every { repository.observeSchoolCalendar() } returns flowOf(
       SchoolCalendar.of(
         emptyList(),

@@ -80,6 +80,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.LessonsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.overrideFingerprint
@@ -415,6 +416,7 @@ fun LessonsRoute(
   }
 
   val displayedTemplate = state.timetableTemplate
+  val currentTimetable = displayedTemplate.sourceSchoolYear == SchoolYearSelectionPolicy.current(today)
   val templateByDay = remember(displayedTemplate) { displayedTemplate.slotsByDay() }
   // Lo `State` si passa giu' come lambda e non si legge qui: leggerlo nel corpo della schermata
   // ricomporrebbe tutta la lista una volta al minuto per una card e una riga sole.
@@ -570,7 +572,7 @@ fun LessonsRoute(
 
       // Fuori dal `when` sulle schede di proposito: "in cosa sono adesso" e "cosa viene dopo" non
       // dipendono da quale scheda stai leggendo. Fuori dalla giornata di scuola non occupa spazio.
-      if (!searching) {
+      if (!searching && currentTimetable) {
         item(key = "lessons:live", contentType = LessonsContentType.LiveCard) {
           LiveLessonCard(
             blocksForToday = templateByDay[today.dayOfWeek].orEmpty(),
@@ -587,7 +589,7 @@ fun LessonsRoute(
             WeekTimetableGrid(
               sections = templateSections,
               timetable = displayedTemplate,
-              today = today.dayOfWeek,
+              today = today.dayOfWeek.takeIf { currentTimetable },
               now = now,
               onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary, displayedTemplate) },
               onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary, displayedTemplate) },
@@ -629,7 +631,7 @@ fun LessonsRoute(
                 DayTimeline(
                   blocks = section.blocks,
                   timetable = displayedTemplate,
-                  isToday = section.day == today.dayOfWeek && schoolDay != SchoolDay.Closed,
+                  isToday = currentTimetable && section.day == today.dayOfWeek && schoolDay != SchoolDay.Closed,
                   now = now,
                   onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary, displayedTemplate) },
                   onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary, displayedTemplate) },
@@ -1263,7 +1265,7 @@ private fun confirmedMarkColor(): Color =
 private fun WeekTimetableGrid(
   sections: List<TimetableDaySection>,
   timetable: TimetableTemplate,
-  today: DayOfWeek,
+  today: DayOfWeek?,
   now: () -> LocalTime,
   onOpen: (SlotBlock, Rect?) -> Unit,
   onEdit: (SlotBlock, Rect?) -> Unit,
