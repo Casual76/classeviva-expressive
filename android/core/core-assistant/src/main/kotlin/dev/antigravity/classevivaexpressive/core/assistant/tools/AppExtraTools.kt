@@ -22,12 +22,29 @@ import kotlinx.serialization.json.JsonObject
 
 private const val ACTIONS_OFF = "le azioni nell'app sono disattivate nelle impostazioni: l'utente può farlo a mano"
 
-/** Quale anno scolastico l'app sta leggendo, e come cambiarlo. */
+/** Quale anno scolastico l'app sta leggendo. Uno strumento a parte perche' la conferma vale per tutto lo strumento, e qui non serve. */
+class AnnoInUsoTool : AiTool<AssistantToolContext> {
+  override val name = "anno_in_uso"
+  override val group: AiToolGroup = RegistroToolGroup.APP
+  override val description = "Quale anno scolastico l'app sta mostrando e quali sono disponibili. Per passare a un altro anno: anno_scolastico"
+  override val parameters = Schema.obj(emptyMap())
+
+  override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
+    val selected = ctx.schoolYear.observeSelectedSchoolYear().first()
+    val available = ctx.schoolYear.observeAvailableSchoolYears().first()
+    return ToolText.output {
+      line("anno in uso", selected.label)
+      line("anni disponibili", available.joinToString(", ") { it.label })
+    }
+  }
+}
+
+/** Passa a un altro anno scolastico: sempre con una conferma. */
 class AnnoScolasticoTool : AiTool<AssistantToolContext> {
   override val name = "anno_scolastico"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Quale anno scolastico l'app sta mostrando e quali sono disponibili; con \"seleziona\" passa a un altro anno (l'app chiede conferma e ricarica tutto)"
-  override val parameters = Schema.obj(mapOf("seleziona" to Schema.str("l'anno a cui passare, es. 2025-26 o 2025; vuoto per sapere solo quello attuale")))
+  override val description = "Passa a un altro anno scolastico (l'app chiede conferma e ricarica tutto). Per sapere solo quale anno è in uso: anno_in_uso"
+  override val parameters = Schema.obj(mapOf("seleziona" to Schema.str("l'anno a cui passare, es. 2025-26 o 2025")), required = listOf("seleziona"))
   override val needsConfirmation = true
   override val isAction = true
 
@@ -42,18 +59,10 @@ class AnnoScolasticoTool : AiTool<AssistantToolContext> {
     target(args, ctx)?.let { ConfirmationText("Passare all'anno ${it.label}?", "L'app ricarica voti, agenda e orario dell'anno scelto.") }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
+    if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
     val selected = ctx.schoolYear.observeSelectedSchoolYear().first()
     val available = ctx.schoolYear.observeAvailableSchoolYears().first()
-    val requested = args.str("seleziona")
-    if (requested == null) {
-      return ToolText.output {
-        line("anno in uso", selected.label)
-        line("anni disponibili", available.joinToString(", ") { it.label })
-        line("nota", "per cambiarlo: anno_scolastico(seleziona=\"${available.lastOrNull()?.label ?: selected.label}\")")
-      }
-    }
-    if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val year = target(args, ctx) ?: return ToolOutput.error("anno \"$requested\" non disponibile; ci sono: ${available.joinToString(", ") { it.label }}")
+    val year = target(args, ctx) ?: return ToolOutput.error("a quale anno? ci sono: ${available.joinToString(", ") { it.label }}")
     if (year == selected) return ToolOutput("l'app sta già mostrando l'anno ${year.label}")
     val result = ctx.actions.perform(AssistantAction.SelectSchoolYear(year))
     return ToolOutput(result.toolText("fatto: ora l'app mostra l'anno ${year.label}"))
@@ -259,5 +268,5 @@ class FunzioniDisponibiliTool : AiTool<AssistantToolContext> {
 }
 
 fun appExtraTools(): List<AiTool<AssistantToolContext>> = listOf(
-  AnnoScolasticoTool(), VotoSegnaVistoTool(), EventoRimuoviTool(), ObiettivoRimuoviTool(), OrarioModificaTool(), FunzioniDisponibiliTool(),
+  AnnoInUsoTool(), AnnoScolasticoTool(), VotoSegnaVistoTool(), EventoRimuoviTool(), ObiettivoRimuoviTool(), OrarioModificaTool(), FunzioniDisponibiliTool(),
 )

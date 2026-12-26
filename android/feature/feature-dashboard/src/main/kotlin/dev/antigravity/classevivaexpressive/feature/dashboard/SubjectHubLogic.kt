@@ -217,7 +217,12 @@ internal fun buildSubjectHub(
   val names = (registrySubjects.map { it.description } + grades.map { it.subject } +
     goals.map { it.subject } + subjectLessons.map { it.subject })
     .filter { matchesSubject(it, key) }.distinctBy(SubjectKeys::exactKey)
-  val choices = if (family != null && names.size > 1) names else emptyList()
+  val choices = when {
+    family != null -> names.takeIf { it.size > 1 }.orEmpty()
+    grades.any { it.subject.sameSubjectAs(requested) } -> emptyList()
+    // Da Docenti può arrivare il nome della lezione. Anche un solo candidato può essere un'altra materia.
+    else -> grades.map { it.subject }.filter { matchesSubject(it, key) }.distinctBy(SubjectKeys::exactKey)
+  }
   val rawName = if (family != null) names.singleOrNull() ?: family
     else names.firstOrNull { it.sameSubjectAs(requested) } ?: requested
   val subjectGrades = grades.filter { choices.isEmpty() && it.subject.sameSubjectAs(rawName) }
