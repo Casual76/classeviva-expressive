@@ -403,6 +403,7 @@ class SchoolSyncCoordinator @Inject constructor(
       ?: throw ClassevivaNetworkException("L'accesso è cambiato. Ripeti l'operazione.")
     if (limit != null) {
       val operation = SessionOperation(provisional, committed.lease, requireReady = true)
+      publishWait(operation, limit)
       runSyncCatching { recordRequestPause(operation, limit) }
     } else {
       runSyncCatching { refreshAll(force = true) }
@@ -1034,6 +1035,13 @@ class SchoolSyncCoordinator @Inject constructor(
     updated
   }
 
+  private suspend fun publishWait(operation: SessionOperation, limit: ClassevivaRateLimitedException) =
+    commitOperation(operation) {
+      syncStatus.value = syncStatus.value.copy(
+        state = SyncState.ERROR, tooManyRequests = true, message = "I dati aggiornati non sono ancora arrivati. ${limit.message}",
+      )
+    }
+
   private suspend fun refreshSelectedSections(
     selectedYear: SchoolYearRef,
     force: Boolean,
@@ -1042,7 +1050,7 @@ class SchoolSyncCoordinator @Inject constructor(
     mode: BackgroundSyncMode = BackgroundSyncMode.FULL,
     allowAutomaticFallback: Boolean = true,
   ): SyncStatus {
-    if (!force && syncMutex.isLocked) return syncStatus.value
+    if (!force && (syncMutex.isLocked || authenticationMutex.isLocked)) return syncStatus.value
     val operation = captureSessionOperation()
     return withExpectedAccount(operation.lease) { syncMutex.withLock {
       ensureSessionUnchanged(operation)
@@ -1145,7 +1153,12 @@ class SchoolSyncCoordinator @Inject constructor(
     val askedByPerson = mode == BackgroundSyncMode.FULL && force
     val initialPause = activeRequestPause(operation)
     if (!askedByPerson && initialPause != null) {
-      if (mode == BackgroundSyncMode.FULL) return syncStatus.value.copy(tooManyRequests = true)
+      if (mode == BackgroundSyncMode.FULL) {
+        if (syncStatus.value == SyncStatus()) {
+          publishWait(operation, ClassevivaRateLimitedException(initialPause.payload.toLong() - requestPauseClock()))
+        }
+        return syncStatus.value.copy(tooManyRequests = true)
+      }
       return SyncStatus(
         state = SyncState.ERROR,
         lastSuccessfulSyncEpochMillis = syncStatus.value.lastSuccessfulSyncEpochMillis,

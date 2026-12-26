@@ -627,6 +627,10 @@ fun DashboardRoute(
         FluidSyncNotice(status = snapshot.syncStatus.toFluid(), onRetry = viewModel::refresh)
       }
     }
+    if (snapshot.syncStatus.tooManyRequests && snapshot.syncStatus.lastSuccessfulSyncEpochMillis == null &&
+      lessons.isEmpty() && recentGrades.isEmpty() && upcoming.isEmpty() && unreadCommunications.isEmpty() &&
+      todos.isEmpty() && snapshot.recentAbsences.isEmpty() && snapshot.averageNumeric == null
+    ) return@FluidScreen
     val columns = metrics.columns()
     if (columns > 1) {
       item(key = DashboardTabletKey) {
