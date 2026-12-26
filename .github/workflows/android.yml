@@ -58,6 +58,18 @@ jobs:
         run: |
           mapfile -t tasks < <(grep -oP '^include "\K:[^"]+' settings.gradle | grep -v '^:macrobenchmark$' | sed 's/$/:testDebugUnitTest/')
           test "${#tasks[@]}" -ge 20
+          # Di solito bastano cinque minuti. Una prova ferma dice dov'è e lascia finire le altre.
+          (
+            for _ in $(seq 90); do sleep 10; done
+            for pid in $(pgrep -f 'Gradle Test Executor'); do
+              echo "::warning::Prove ferme da 15 minuti, processo $pid"
+              jcmd "$pid" GC.heap_info || true
+              jstack "$pid" || true
+              kill "$pid"
+            done
+          ) &
+          guardia=$!
+          trap 'kill $guardia 2>/dev/null || true' EXIT
           ./gradlew --continue "${tasks[@]}"
       - uses: actions/cache/save@v4
         if: github.event_name != 'pull_request'

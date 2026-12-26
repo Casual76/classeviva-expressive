@@ -295,6 +295,7 @@ class CommunicationsDetailRaceTest {
       val signed = verified.copy(
         communication = verified.communication.copy(signReply = NoticeboardReply.YES),
         replyText = "Risposta dal registro",
+        replyChecked = true,
       )
       sending.complete(Result.success(signed))
       assertNull(vm.state.value.replyDrafts["a"])

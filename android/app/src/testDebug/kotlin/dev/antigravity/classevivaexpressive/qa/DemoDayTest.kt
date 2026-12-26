@@ -58,7 +58,10 @@ class DemoDayTest {
     val today = LocalDate.now()
     fill(fixtures, today)
 
-    val coordinator = mockk<SchoolSyncCoordinator>(relaxed = true) { every { syncStatus } returns MutableStateFlow(SyncStatus()) }
+    val coordinator = mockk<SchoolSyncCoordinator>(relaxed = true) {
+      every { syncStatus } returns MutableStateFlow(SyncStatus())
+      every { attempts } returns MutableStateFlow(emptyMap())
+    }
     val home = SchoolDataRepository(
       json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true },
       snapshotCacheDao = db.snapshotCacheDao(), syncMetadataDao = db.syncMetadataDao(), customEventDao = db.customEventDao(),
