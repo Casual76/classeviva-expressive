@@ -481,7 +481,7 @@ private fun GoalRow(goal: SubjectGoalHint?, onSetGoal: () -> Unit) {
   ) {
     PaintedChips {
       FluidChip(
-        label = "Obiettivo ${goal.target.format1()}",
+        label = "Obiettivo ${goal.target.formatTarget()}",
         selected = true,
         onClick = onSetGoal,
         leading = { FluidIcon(FluidIcons.Star, contentDescription = null, size = 16.dp) },

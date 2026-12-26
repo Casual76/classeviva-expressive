@@ -311,7 +311,8 @@ internal fun budgetHeadline(budget: AttendanceBudgetSnapshot): String =
   "${budget.estimatedHoursMissed.roundToInt()} / ${budget.estimatedAnnualHoursLimit.roundToInt()} ore"
 
 internal fun budgetStatusLabel(budget: AttendanceBudgetSnapshot): String = when {
-  budget.isCritical -> "Oltre il 25% stimato"
+  budget.isCritical && budget.estimatedHoursMissed > budget.estimatedAnnualHoursLimit + 1e-9 -> "Oltre il 25% stimato"
+  budget.isCritical -> "Raggiunto il 25% stimato"
   budget.isWarning -> "Da tenere d'occhio"
   else -> "Nella norma"
 }

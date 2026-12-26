@@ -252,6 +252,13 @@ class SubjectHubLogicTest {
   }
 
   @Test
+  fun hubAndAriaGiveTheSameSufficientMinimum() {
+    val result = goalHub(goal(7.0), grades = listOf(grade("g", "MATEMATICA", 6.75, "2026-03-01", 50.0))).goal!!
+    assertEquals("Per il 7 serve almeno 7,2", goalLabel(result))
+    assertEquals("Per l'obiettivo serve al prossimo voto: 7.2", goalAriaLines(result).last())
+  }
+
+  @Test
   fun simulatorAndTargetUseTheWeightedMath() {
     val grades = listOf(grade("1", "MATEMATICA", 6.0, "2026-01-10"), grade("2", "MATEMATICA", 7.0, "2026-01-20"))
 

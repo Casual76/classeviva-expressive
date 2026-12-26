@@ -25,6 +25,7 @@ object GradeMath {
     val max: Double?,
     val last: Double?,
     val insufficient: Int,
+    val lastLabel: String,
   ) {
     /** Vero se la ponderata dice qualcosa di diverso dalla semplice (oltre il centesimo). */
     val weightedDiffers: Boolean get() = simple != null && weighted != null && kotlin.math.abs(simple - weighted) >= 0.005
@@ -59,9 +60,14 @@ object GradeMath {
     return if (weights > 0.0) sum / weights else null
   }
 
+  fun latestAssessment(grades: List<Grade>): Grade? {
+    val date = grades.maxOfOrNull { it.date } ?: return null
+    return grades.singleOrNull { it.date == date }
+  }
+
   fun summary(grades: List<Grade>): Summary {
-    val sorted = grades.sortedBy { it.date }
-    val values = sorted.mapNotNull { it.averageValue() }
+    val latest = latestAssessment(grades)
+    val values = grades.mapNotNull { it.averageValue() }
     return Summary(
       count = grades.size,
       counted = values.size,
@@ -69,7 +75,8 @@ object GradeMath {
       weighted = weightedAverage(grades),
       min = values.minOrNull(),
       max = values.maxOrNull(),
-      last = sorted.lastOrNull { it.numericValue != null }?.numericValue,
+      last = latest?.numericValue,
+      lastLabel = latest?.valueLabel?.takeIf(String::isNotBlank) ?: format(latest?.numericValue),
       insufficient = values.count { it < 6.0 },
     )
   }
@@ -91,6 +98,9 @@ object GradeMath {
     if (weights <= 0.0) return null
     return (target * (weights + nextWeight) - sum) / nextWeight
   }
+
+  /** Il primo decimo sufficiente. La tolleranza evita uno scatto in più per il solo errore di calcolo. */
+  fun suggestedMinimum(value: Double): Double = kotlin.math.ceil(value * 10.0 - 1e-9) / 10.0
 
   /** Quanti voti da [value] servono, uno dopo l'altro, per portare la media semplice a [target]; null se non ci si arriva in 20. */
   fun countNeeded(grades: List<Grade>, target: Double, value: Double): Int? {

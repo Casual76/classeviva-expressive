@@ -744,6 +744,17 @@ class NetworkParsersTest {
   // ─── normalizeGrade ───────────────────────────────────────────────────────
 
   @Test
+  fun normalizeGrade_neverSuppliesTodayForAnUnknownDate() {
+    fun date(fields: String) = normalizeGrade(Json.parseToJsonElement("""{"grade":8$fields}""")).date
+    assertEquals("", date(""))
+    assertEquals("", date(""","date":"oggi" """))
+    assertEquals("", date(""","evtDate":"2026-02-29" """))
+    assertEquals("", date(""","dataRegistrazione":"20260229" """))
+    assertEquals("2026-02-28", date(""","evtDate":"20260228" """))
+    assertEquals("2026-02-28", date(""","date":"2026-02-28T15:40:00+01:00" """))
+  }
+
+  @Test
   fun normalizeGrade_parsesNumericGrade() {
     val grade = normalizeGrade(
       Json.parseToJsonElement(

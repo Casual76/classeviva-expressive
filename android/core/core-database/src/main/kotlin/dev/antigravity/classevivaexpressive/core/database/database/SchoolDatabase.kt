@@ -451,6 +451,9 @@ interface GradeDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertAll(entities: List<GradeEntity>)
 
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertMissing(entities: List<GradeEntity>)
+
   @Query("DELETE FROM grades WHERE studentId = :studentId AND schoolYearId = :schoolYearId")
   suspend fun deleteByYear(studentId: String, schoolYearId: String)
 

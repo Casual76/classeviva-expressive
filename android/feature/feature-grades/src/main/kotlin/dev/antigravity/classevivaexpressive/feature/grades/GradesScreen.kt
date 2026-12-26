@@ -58,7 +58,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearReposito
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
-import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
 import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
 import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
@@ -338,23 +337,37 @@ class GradesViewModel @Inject constructor(
 }
 
 /** I fatti di contorno di un voto per il suo dettaglio: peso, periodo, impatto sulla media. */
-private data class GradeDetailFacts(val weight: String?, val period: String?, val impact: String?)
+internal data class GradeDetailFacts(val weight: String?, val period: String?, val impact: String?)
 
-private fun gradeDetailFacts(
+internal fun gradeDetailFacts(
   grade: Grade,
   allGrades: List<Grade>,
   periods: List<Period>,
-  fallbackPeriodCode: String?,
+  @Suppress("UNUSED_PARAMETER") fallbackPeriodCode: String?,
 ): GradeDetailFacts {
-  val periodCode = grade.periodCode?.takeIf { code -> periods.any { it.code == code } } ?: fallbackPeriodCode
-  val subjectGrades = filterGradesByPeriod(allGrades.filter { it.subject == grade.subject }, periods, periodCode)
-    .let { if (it.any { g -> g.id == grade.id }) it else it + grade }
-  val periodLabel = periods.firstOrNull { it.code == grade.periodCode }?.let { it.label.ifBlank { it.description } }
+  // La pagina aperta non può sciogliere un dubbio fra due periodi.
+  val period = periods.singleOrNull { period ->
+    period.code.isNotBlank() && filterGradesByPeriod(listOf(grade), periods, period.code).isNotEmpty()
+  }
+  val own = allGrades.filter { it.subject == grade.subject }
+  val subjectGrades = when {
+    period != null -> filterGradesByPeriod(own, periods, period.code)
+    periods.isEmpty() && own.all { it.period.isNullOrBlank() && it.periodCode.isNullOrBlank() } -> own
+    else -> emptyList()
+  }
+  // Anche un altro voto che fa media può cadere in due periodi.
+  val ambiguous = period != null && periods.any { other ->
+    other.code.isNotBlank() && other.code != period.code &&
+      filterGradesByPeriod(subjectGrades, periods, other.code).any { it.averageValue() != null }
+  }
+  val periodLabel = period?.let { it.label.ifBlank { it.description } }
     ?: grade.period?.takeIf(String::isNotBlank)
   return GradeDetailFacts(
     weight = gradeWeightLabel(grade),
     period = periodLabel,
-    impact = gradeImpactLabel(GradeMath.gradeImpact(subjectGrades, grade)),
+    impact = if (!ambiguous && subjectGrades.any { it.id == grade.id }) {
+      gradeImpactLabel(GradeMath.gradeImpact(subjectGrades, grade))
+    } else null,
   )
 }
 
@@ -1063,17 +1076,8 @@ internal fun calculateRequiredGradeMessage(
   grades: List<Grade>,
   targetAverage: Double,
 ): String {
-  val numericGrades = grades.mapNotNull { grade ->
-    val value = grade.numericValue?.takeIf(Double::isFinite) ?: return@mapNotNull null
-    val weight = grade.effectiveWeight().takeIf { it > 0.0 } ?: return@mapNotNull null
-    value to weight
-  }
-  val currentAverage = numericGrades.takeIf { it.isNotEmpty() }?.let { values ->
-    values.sumOf { it.first * it.second } / values.sumOf { it.second }
-  }
-  val currentWeight = numericGrades.sumOf { it.second }
-  val weightedSum = numericGrades.sumOf { it.first * it.second }
-  val required = if (currentWeight == 0.0) targetAverage else (targetAverage * (currentWeight + 1.0)) - weightedSum
+  val currentAverage = GradeMath.weightedAverage(grades)
+  val required = GradeMath.suggestedMinimum(GradeMath.neededForWeighted(grades, targetAverage) ?: targetAverage)
 
   return when {
     required > 10.0 -> "Lontano dall'obiettivo"

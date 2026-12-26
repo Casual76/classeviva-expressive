@@ -56,6 +56,19 @@ class AppAverageToolsTest {
 
   private fun cardAverage(out: ToolOutput) = out.result!!.card!!.fields["average"]!!.jsonPrimitive.double
 
+  @Test fun theLatestJudgmentIsAlsoLastInTheSubjectSummary() = runTest {
+    val seven = grade("m1", "Matematica", 7.0, null)
+    val judgment = grade("m2", "Matematica", 7.0, null).copy(numericValue = null, valueLabel = "i")
+    val subject = buildJsonObject { put("materia", "Matematica") }
+    every { ctx.grades.observeGrades() } returns flowOf(listOf(seven, judgment))
+    assertSays(VotiMediaTool().run(JsonObject(emptyMap()), ctx), "Matematica: 7 · 2 · ultimo i")
+    assertSays(VotiMediaTool().run(subject, ctx), "ultimo voto: i", "1 che fanno media su 2")
+
+    every { ctx.grades.observeGrades() } returns flowOf(listOf(judgment.copy(date = seven.date), seven))
+    assertSays(VotiMediaTool().run(JsonObject(emptyMap()), ctx), "Matematica: 7 · 2 · ultimo —")
+    assertSays(VotiMediaTool().run(subject, ctx), "ultimo voto: —", "1 che fanno media su 2")
+  }
+
   @Test fun theOverallAverageIsTheOneOfTheApp() = runTest {
     val out = VotiMediaTool().run(JsonObject(emptyMap()), ctx)
     assertSays(
@@ -75,6 +88,13 @@ class AppAverageToolsTest {
     assertSays(MaterieTool().run(JsonObject(emptyMap()), ctx), "Matematica: 3 voti, media 6.4", "Inglese: 2 voti, media 6.33")
     // L'obiettivo di 6,3 e' raggiunto in Voti: con la media semplice (6) l'assistente diceva di no.
     assertSays(ObiettiviTool().run(JsonObject(emptyMap()), ctx), "media 6.4, raggiunto")
+  }
+
+  @Test fun bothToolsOfferTheFirstSufficientTenth() = runTest {
+    every { ctx.grades.observeGrades() } returns flowOf(listOf(grade("m1", "Matematica", 6.75, 50.0)))
+    val args = buildJsonObject { put("materia", "Matematica"); put("obiettivo", "7") }
+    assertSays(VotiServeTool().run(args, ctx), "voto necessario al prossimo (peso 1): 7.2")
+    assertSays(MediaSimulaTool().run(args, ctx), "per arrivare a 7 con un voto solo: 7.2")
   }
 
   @Test fun theNeededGradeStartsFromTheAverageOfTheApp() = runTest {
