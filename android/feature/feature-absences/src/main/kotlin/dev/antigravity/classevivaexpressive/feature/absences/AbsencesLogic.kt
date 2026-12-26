@@ -3,19 +3,16 @@ package dev.antigravity.classevivaexpressive.feature.absences
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceWarningRatio
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
-import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.fluidengine.ui.theme.FluidTone
-import java.io.IOException
-import java.io.InputStream
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Base64
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -28,46 +25,14 @@ enum class AbsencesViewMode(val label: String) {
 }
 
 /** Le assenze a cui si sta scrivendo la giustificazione: una, o tutte quelle giustificabili insieme. */
-data class JustificationTarget(val absences: List<AbsenceRecord>) {
+data class JustificationTarget(
+  val absences: List<AbsenceRecord>,
+  val reason: String = absences.singleOrNull()?.justificationReason.orEmpty(),
+  val site: String? = null,
+) {
+  val blocked get() = absences.any { it.blocked }
   val isBatch: Boolean get() = absences.size > 1
   val ids: Set<String> get() = absences.mapTo(LinkedHashSet()) { it.id }
-}
-
-/** Il certificato scelto dall'utente, gia' letto e sotto il limite. */
-class PickedAttachment(
-  val fileName: String,
-  val mimeType: String?,
-  val bytes: ByteArray,
-) {
-  val sizeBytes: Int get() = bytes.size
-
-  fun toPayload(): AttachmentPayload = AttachmentPayload(
-    fileName = fileName,
-    mimeType = mimeType,
-    base64Content = Base64.getEncoder().encodeToString(bytes),
-  )
-}
-
-/** Il limite di un allegato: un certificato e' una foto o un PDF di una pagina, 5 MB bastano e avanzano. */
-internal const val MaxAttachmentBytes: Int = 5 * 1024 * 1024
-
-internal class AttachmentTooLargeException : IOException("Il file supera i 5 MB: scegline uno più leggero.")
-
-/**
- * Legge al piu' [limit] byte: un file piu' grande si ferma al primo byte di troppo invece di finire tutto in memoria.
- */
-internal fun readBounded(input: InputStream, limit: Int = MaxAttachmentBytes): ByteArray {
-  val out = java.io.ByteArrayOutputStream()
-  val buffer = ByteArray(16 * 1024)
-  var total = 0
-  while (true) {
-    val read = input.read(buffer)
-    if (read < 0) break
-    total += read
-    if (total > limit) throw AttachmentTooLargeException()
-    out.write(buffer, 0, read)
-  }
-  return out.toByteArray()
 }
 
 internal fun attachmentSizeLabel(bytes: Int): String = when {
@@ -77,6 +42,10 @@ internal fun attachmentSizeLabel(bytes: Int): String = when {
 }
 
 // ─── Liste ─────────────────────────────────────────────────────────────────
+
+internal val AbsenceRecord.blocked get() = check != null && check != AbsenceCheck.NOT_FOUND
+internal fun AbsenceRecord.sameRow(other: AbsenceRecord) =
+  id == other.id && date == other.date && type == other.type && source == other.source
 
 /** Quelle che aspettano una giustificazione dall'app, dalla piu' recente. */
 internal fun pendingAbsences(absences: List<AbsenceRecord>): List<AbsenceRecord> =
@@ -208,8 +177,6 @@ data class BatchJustificationOutcome(
   val succeeded: List<AbsenceRecord>,
   val failed: List<Pair<AbsenceRecord, String>>,
 ) {
-  val allSucceeded: Boolean get() = failed.isEmpty()
-
   /** «3 giustificate», «1 giustificata · 2 non riuscite: …». */
   val summary: String
     get() {
@@ -225,7 +192,7 @@ data class BatchJustificationOutcome(
 
 /** Le assenze che «Giustifica tutte» invia: compare solo da due in su. */
 internal fun justifiableInBatch(pending: List<AbsenceRecord>): List<AbsenceRecord> =
-  pending.filter { !it.justified && it.canJustify }.takeIf { it.size >= 2 }.orEmpty()
+  pending.filter { !it.justified && it.canJustify && !it.blocked }.takeIf { it.size >= 2 }.orEmpty()
 
 internal fun justificationTitle(target: JustificationTarget): String =
   if (target.isBatch) {
@@ -279,6 +246,7 @@ internal fun hoursLabel(type: AbsenceType, hour: Int): String = when (type) {
 
 /** Lo stato di una registrazione, detto una volta (nel dettaglio), non su ogni riga. */
 internal fun absenceStatusLabel(absence: AbsenceRecord): String = when {
+  absence.blocked -> "Da verificare"
   absence.justified -> absence.justifiedLabel()
   absence.canJustify -> "Da giustificare"
   else -> "Solo portale"

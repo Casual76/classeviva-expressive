@@ -11,6 +11,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.PortalCookieDto
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
+import dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
+import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -36,17 +38,18 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import okhttp3.logging.HttpLoggingInterceptor
+import okio.BufferedSink
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import android.util.Base64
 
 private const val PortalLoginUrl = "https://web.spaggiari.eu/home/app/default/login.php"
-private const val PortalBaseUrl = "https://web.spaggiari.eu"
-private const val PortalNoticeboardUrl = "$PortalBaseUrl/sif/app/default/bacheca_personale.php"
+private const val PortalNoticeboardPath = "/sif/app/default/bacheca_personale.php"
 private const val PortalUserAgent = UserAgent
 private const val PortalAuthApiPath = "/auth-p7/app/default/AuthApi4.php"
 private const val PortalAuthApiLoginQuery = "a=aLoginPwd"
@@ -58,6 +61,15 @@ private const val RefusedPasswordPauseMillis = 6L * 60L * 60L * 1000L
 
 private class PortalPasswordRefusedException : ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
 
+class PortalSubmissionUnconfirmedException(cause: Throwable? = null) : ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
+
+/** Il portale non dà una chiave per distinguere una ripetizione da un secondo invio. */
+private class SingleSubmission(private val body: RequestBody) : RequestBody() {
+  override fun contentType() = body.contentType()
+  override fun contentLength() = body.contentLength()
+  override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+  override fun isOneShot() = true
+}
 
 class NetworkDocumentStream internal constructor(
   private val body: ResponseBody,
@@ -77,65 +89,94 @@ data class PortalNoticeboardDetail(
   val fileUploadUrl: String? = null,
 )
 
-internal data class PortalNoticeboardSubmission(
-  val action: String,
-  val relationId: String,
-  val textFieldName: String? = null,
-  val fileFieldName: String? = null,
+private fun unsupportedForm(): Nothing =
+  throw ClassevivaNetworkException("Non riesco a compilare questo modulo dall'app. Prova sul sito di ClasseViva.")
+
+class SchoolForm(
+  val student: String, val year: String, val absenceId: String? = null, val notice: Communication? = null,
+  val beforePost: suspend () -> Unit,
 )
 
-private data class PortalNoticeboardActionCandidate(
-  val selector: String,
-  val action: String,
-  val textFieldName: String? = null,
-  val fileFieldName: String? = null,
+private data class FormPost(
+  val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null,
+  /** Il testo sta in un campo che la 8.0.1 non conosceva, o che era gia' pieno. */
+  val fallback: Boolean = false,
 )
 
-internal fun findPortalNoticeboardSubmission(
-  doc: Document,
-  keywords: List<String>,
-  textValue: String? = null,
-  fileAttachment: AttachmentPayload? = null,
-): PortalNoticeboardSubmission? {
-  val normalizedKeywords = keywords.map { it.lowercase() }
-  val candidates = when {
-    fileAttachment != null || normalizedKeywords.any { it in listOf("carica", "upload", "allega", "file") } -> listOf(
-      PortalNoticeboardActionCandidate(
-        selector = ".rispondi_file",
-        action = "insert_risposta_file",
-        fileFieldName = "file_risposta",
-      ),
-    )
-    textValue != null || normalizedKeywords.any { it in listOf("rispondi", "risposta", "reply", "invia") } -> listOf(
-      PortalNoticeboardActionCandidate(
-        selector = ".rispondi_testo",
-        action = "insert_risposta_testo",
-        textFieldName = "testo_risposta",
-      ),
-    )
-    normalizedKeywords.any { it in listOf("adesione", "aderisci", "join", "partecipa") } -> listOf(
-      PortalNoticeboardActionCandidate(".rispondi_bottone", "insert_risposta_bottone"),
-      PortalNoticeboardActionCandidate(".rispondi_conferma", "insert_risposta_conferma"),
-    )
-    normalizedKeywords.any { it in listOf("conferma", "presa", "visione", "sign", "firma", "ack") } -> listOf(
-      PortalNoticeboardActionCandidate(".rispondi_conferma", "insert_risposta_conferma"),
-      PortalNoticeboardActionCandidate(".rispondi_bottone", "insert_risposta_bottone"),
-    )
-    else -> emptyList()
-  }
+private fun HttpUrl.studentInPath(): String? {
+  val index = pathSegments.indexOf("students")
+  return if (index < 0) null else pathSegments.getOrNull(index + 1).orEmpty()
+}
 
-  return candidates.firstNotNullOfOrNull { candidate ->
-    val relationId = doc.selectFirst("${candidate.selector}[relazione_id]")
-      ?.attr("relazione_id")
-      ?.takeIf(String::isNotBlank)
-      ?: return@firstNotNullOfOrNull null
-    PortalNoticeboardSubmission(
-      action = candidate.action,
-      relationId = relationId,
-      textFieldName = candidate.textFieldName,
-      fileFieldName = candidate.fileFieldName,
-    )
+private fun String.parameters(): List<Pair<String, String>> {
+  val url = toHttpUrlOrNull() ?: return emptyList()
+  val query = MutableList(url.querySize) { url.queryParameterName(it) to url.queryParameterValue(it).orEmpty() }
+  url.studentInPath()?.let { query += "studentId" to it }
+  val path = url.pathSegments
+  val board = path.indexOf("noticeboard")
+  if (board >= 0 && path.getOrNull(board + 1) in setOf("read", "reply", "upload") && board + 3 < path.size) {
+    query += "evtCode" to path[board + 2]
+    query += "pubId" to path[board + 3]
   }
+  return query
+}
+
+private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String, location: String, route: String?): FormPost {
+  val addresses = page.parameters() + location.parameters()
+  val relation = addresses.firstOrNull { it.first.equals("relazione_id", true) && it.second.isNotBlank() }?.second
+  // null indica una contraddizione. Un id generico può scegliere, ma non escludere.
+  fun identifies(entries: List<Pair<String, String>>): Boolean? {
+    var identified = false
+    for ((name, value) in entries) {
+      if (value.isBlank()) continue
+      val matches = when (name.lowercase().removePrefix("data-").replace("_", "").replace("-", "")) {
+        "id" -> if (value == absenceId || value == notice?.id || value == notice?.pubId) true else continue
+        "evtid" -> value == absenceId || value == notice?.id || value == notice?.pubId
+        "absenceid", "idassenza", "assenzaid", "giustificaid", "idgiustifica" -> value == absenceId
+        "pubid", "idpubblicazione" -> value == notice?.pubId
+        "cntid", "commid" -> value == notice?.id
+        "relazioneid" -> relation?.let { it == value }
+        "evtcode", "eventcode" -> {
+          if (notice != null && notice.evtCode != value) return null
+          continue
+        }
+        "studentid", "idstudente", "studenteid", "alunnoid", "idalunno" -> {
+          if (value != student && value != route && normalizeStudentId(value) != student) return null
+          continue
+        }
+        "year", "schoolyear", "schoolyearid", "annoscolastico", "anno" -> {
+          val date = value.replace('/', '-')
+          if (Regex("""\d{4}(-\d{2}(\d{2})?)?""").matches(date) &&
+            date !in setOf(year, year.take(4), year.takeLast(4), year.dropLast(4) + year.takeLast(2))) return null
+          continue
+        }
+        else -> continue
+      }
+      if (matches == false) return null
+      if (matches == true) identified = true
+    }
+    return identified
+  }
+  identifies(addresses) ?: unsupportedForm()
+  val valid = mutableMapOf<FormPost, Boolean>()
+  for ((source, post) in posts) {
+    val form = source.closest("form")
+    if (form?.selectFirst("input[type=checkbox][required]:not([checked])") != null) continue
+    // Un pulsante della Bacheca non porta gli id di quello accanto, anche se stanno nello stesso modulo.
+    val controls = form?.select("input, textarea, select")?.not(".rispondi_testo, .rispondi_file").orEmpty()
+    val elements = listOfNotNull(source, form) + controls
+    val ids = elements.distinct().flatMap { element ->
+      element.attributes().asList().map { it.key to it.value } + (element.attr("name") to element.`val`()) +
+        element.absUrl("action").parameters() + element.absUrl("href").parameters()
+    }
+    val identified = identifies(ids + post.url.parameters()) ?: continue
+    valid[post] = identified || valid[post] == true
+  }
+  // Prima i campi che riconosceva la 8.0.1. Se erano di un'altra voce, il ripiego deve portare l'id della nostra.
+  val candidates = valid.filterKeys { !it.fallback }.ifEmpty {
+    if (posts.any { !it.second.fallback }) valid.filterValues { it } else valid
+  }
+  return candidates.keys.singleOrNull() ?: candidates.filterValues { it }.keys.singleOrNull() ?: unsupportedForm()
 }
 
 @Singleton
@@ -196,7 +237,7 @@ class PortalClient private constructor(
   @Volatile private var publishedPortalSnapshot: PortalSessionSnapshot? = null
 
   /** A coroutine carries one epoch through discovery, parsing, retries and submission. */
-  private suspend fun <T> withPortalOperation(block: suspend () -> T): T {
+  private suspend fun <T> withPortalOperation(submittedOnReturn: Boolean = false, block: suspend () -> T): T {
     // Prima di tutto: il biglietto che riapre il portale passa dal servizio REST, non dal client di qui.
     ensureRequestsAllowed()
     val enclosing = operationLease.get()
@@ -208,7 +249,14 @@ class PortalClient private constructor(
     val cookies = operationCookies.get() ?: OperationCookies()
     requireCurrentOperation(lease)
     return withContext(Dispatchers.IO + operationLease.asContextElement(lease) + operationCookies.asContextElement(cookies)) {
-      block().also { requireCurrentOperation(lease) }
+      val result = block()
+      try {
+        requireCurrentOperation(lease)
+      } catch (error: ClassevivaNetworkException) {
+        if (submittedOnReturn) throw PortalSubmissionUnconfirmedException(error)
+        throw error
+      }
+      result
     }
   }
 
@@ -330,9 +378,9 @@ class PortalClient private constructor(
       val lease = account.lease
       if (!sessionStorage.accountGuard.isCurrent(lease, requireReady = false)) throw IOException("La sessione è cambiata.")
       if (candidateCookies.get() == null && account.cookieVersion != cookieVersion) throw IOException("L'accesso al portale è cambiato.")
-      val studentIndex = chain.request().url.pathSegments.indexOf("students")
+      val student = chain.request().url.studentInPath()
       val expectedId = portalStudentId ?: sessionStorage.readCurrentSession()?.studentId
-      if (studentIndex >= 0 && expectedId != null && chain.request().url.pathSegments.getOrNull(studentIndex + 1) != expectedId) {
+      if (student != null && expectedId != null && student != expectedId) {
         throw IOException("Richiesta del portale relativa a un'altra sessione.")
       }
       requestLease.set(lease)
@@ -1024,49 +1072,57 @@ class PortalClient private constructor(
     ) : PortalRestAttempt
   }
 
-  suspend fun submitPortalAction(
+  private suspend fun submitPortalAction(
     pageUrl: String,
     formKeywords: List<String>,
     textValue: String? = null,
     fileAttachment: AttachmentPayload? = null,
-  ): Unit = withPortalOperation {
-    ensurePortalSession()
+    target: SchoolForm?,
+  ): Unit = withPortalOperation(submittedOnReturn = target != null) {
+    val homework = target == null
+    if (homework) ensurePortalSession() else checkingPortalLimit { ensurePortalSession() }
 
-    for (candidate in listOf(pageUrl)) {
-      val response = portalHttpClient.newCall(
-        portalRequest().url(candidate).header("User-Agent", PortalUserAgent).build()
-      ).execute()
-      val html = response.body?.string() ?: continue
-      val responseUrl = response.request.url.toString()
-      val doc = Jsoup.parse(html, responseUrl)
-
-      val noticeboardSubmission = findPortalNoticeboardSubmission(
-        doc = doc,
-        keywords = formKeywords,
-        textValue = textValue,
-        fileAttachment = fileAttachment,
-      )
-      if (noticeboardSubmission != null) {
-        submitNoticeboardSubmission(noticeboardSubmission, textValue, fileAttachment)
-        return@withPortalOperation
+    val page = portalRequest().url(pageUrl).header("User-Agent", PortalUserAgent).build()
+    val doc = portalHttpClient.newCall(page).execute().use { response ->
+      if (!homework && response.code == TooManyRequestsCode) throw rateLimited({ response.header(it) })
+      if (!homework && (!response.isSuccessful || response.request.url.encodedPath.contains("login", true))) {
+        throw ClassevivaNetworkException("Non riesco ad aprire il modulo di ClasseViva.")
       }
+      Jsoup.parse(response.body?.string().orEmpty(), response.request.url.toString())
+    }
+    val kind = if (fileAttachment != null || target == null) "file" else "testo"
+    val buttons = doc.select(".rispondi_$kind[relazione_id]")
+    // Senza testo e senza file «Conferma» puo' essere di altro: prima il modulo che parla di giustificare.
+    val specific = if (target?.absenceId != null && textValue == null && fileAttachment == null) matchingForms(doc, listOf("giustifica", "justify")) else emptyList()
+    val forms = specific.ifEmpty { matchingForms(doc, formKeywords) }
+    val links = doc.select("a[href]").toList().filter { link ->
+      formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
+    }.mapNotNull { link -> link.absUrl("href").takeIf(String::isNotBlank)?.let { link to FormPost(it, emptyList()) } }
 
-      val form = findMatchingForm(doc, formKeywords)
-      if (form != null) {
-        submitForm(form, responseUrl, formKeywords, textValue, fileAttachment)
-        return@withPortalOperation
-      }
-
-      val link = findMatchingLink(doc, formKeywords, responseUrl)
-      if (link != null) {
-        executePortalRequest(
-          portalRequest().url(link).header("User-Agent", PortalUserAgent).build()
-        )
-        return@withPortalOperation
-      }
+    // I Compiti conservano la prima scelta del portale, compreso il ripiego sul collegamento.
+    if (target == null) {
+      val post = buttons.firstOrNull()?.let { noticeboardPost(it, kind, textValue, fileAttachment) }
+        ?: doc.formPosts(forms.take(1), formKeywords, textValue, fileAttachment != null, homework = true).firstOrNull()?.second
+      val url = post?.url ?: links.firstOrNull()?.second?.url
+        ?: throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
+      val request = portalRequest().url(url).header("User-Agent", PortalUserAgent)
+      if (post != null) request.post(post.body(fileAttachment, homework = true))
+      executePortalRequest(request.build())
+      return@withPortalOperation
     }
 
-    throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
+    // Come nella 8.0.1 il pulsante della Bacheca, anche se e' un link, vale piu' dei moduli della pagina.
+    val posts = (if (target.absenceId != null) emptyList() else buttons.mapNotNull { button ->
+      noticeboardPost(button, kind, textValue, fileAttachment)?.let { button to it }
+    }).ifEmpty { doc.formPosts(forms, formKeywords, textValue, fileAttachment != null) }
+    if (posts.isEmpty() && forms.isEmpty() && links.isNotEmpty()) {
+      val link = target.choose(links, pageUrl, doc.location(), portalStudentId).url
+      if (link.toHttpUrlOrNull()?.let(::isPortalOrigin) == true) throw CompleteOnSite(link)
+    }
+    val post = target.choose(posts, pageUrl, doc.location(), portalStudentId)
+    val body = post.body(fileAttachment, homework = false)
+    target.beforePost()
+    submitSchoolForm(post.url, body)
   }
 
   suspend fun justifyAbsence(
@@ -1074,30 +1130,19 @@ class PortalClient private constructor(
     detailUrl: String?,
     reasonText: String?,
     fileAttachment: AttachmentPayload? = null,
+    target: SchoolForm,
   ) {
     val targetUrl = justifyUrl ?: detailUrl
       ?: throw ClassevivaNetworkException("URL giustificazione assenza non disponibile.")
-    submitPortalAction(
-      pageUrl = targetUrl,
-      formKeywords = listOf("giustifica", "giustificazione", "justify", "conferma"),
-      textValue = reasonText,
-      fileAttachment = fileAttachment,
-    )
+    val keywords = listOf("giustifica", "giustificazione", "justify", "conferma")
+    submitPortalAction(targetUrl, keywords, reasonText, fileAttachment, target)
   }
 
-  suspend fun replyNoticeboard(replyUrl: String, text: String) =
-    submitPortalAction(
-      pageUrl = replyUrl,
-      formKeywords = listOf("rispondi", "risposta", "reply", "invia"),
-      textValue = text,
-    )
+  suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm) =
+    submitPortalAction(replyUrl, listOf("rispondi", "risposta", "reply", "invia"), text, target = target)
 
-  suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload) =
-    submitPortalAction(
-      pageUrl = uploadUrl,
-      formKeywords = listOf("carica", "upload", "allega", "file"),
-      fileAttachment = attachment,
-    )
+  suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm) =
+    submitPortalAction(uploadUrl, listOf("carica", "upload", "allega", "file"), fileAttachment = attachment, target = target)
 
   suspend fun submitHomework(submitUrl: String, text: String?, attachment: AttachmentPayload?) =
     submitPortalAction(
@@ -1105,14 +1150,18 @@ class PortalClient private constructor(
       formKeywords = listOf("consegna", "restituisci", "invia", "carica", "upload"),
       textValue = text,
       fileAttachment = attachment,
+      target = null,
     )
 
-  suspend fun getNoticeboardDetail(pageUrl: String): PortalNoticeboardDetail? = withPortalOperation {
-    ensurePortalSession()
+  suspend fun getNoticeboardDetail(pageUrl: String, downloads: Set<String> = emptySet()): PortalNoticeboardDetail? = withPortalOperation {
+    checkingPortalLimit { ensurePortalSession() }
     val response = portalHttpClient.newCall(
       portalRequest().url(pageUrl).header("User-Agent", PortalUserAgent).build()
     ).execute()
-    val html = response.body?.string() ?: return@withPortalOperation null
+    val html = response.use {
+      if (it.code == TooManyRequestsCode) throw rateLimited({ name -> it.header(name) })
+      it.body?.string()
+    } ?: return@withPortalOperation null
     val responseUrl = response.request.url.toString()
     val doc = Jsoup.parse(html, responseUrl)
     doc.select("script, style, nav, header, footer").remove()
@@ -1127,16 +1176,17 @@ class PortalClient private constructor(
     ).firstNotNullOfOrNull { selector ->
       doc.selectFirst(selector)?.text()?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.length > 20 }
     }
+    fun hasButton(kind: String) = doc.selectFirst(".rispondi_$kind[relazione_id]") != null
     PortalNoticeboardDetail(
       content = content,
       acknowledgeUrl = findNoticeboardActionUrl(doc, listOf("conferma", "presa", "visione", "sign", "firma", "ack"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardAcceptance(doc) },
-      replyUrl = findNoticeboardActionUrl(doc, listOf("rispondi", "risposta", "reply"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardClass(doc, ".rispondi_testo") },
+        ?: responseUrl.takeIf { hasButton("conferma") || hasButton("bottone") },
+      replyUrl = findNoticeboardActionUrl(doc, listOf("rispondi", "risposta", "reply"), downloads)
+        ?: responseUrl.takeIf { hasButton("testo") },
       joinUrl = findNoticeboardActionUrl(doc, listOf("adesione", "aderisci", "join", "partecipa"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardClass(doc, ".rispondi_bottone") },
-      fileUploadUrl = findNoticeboardActionUrl(doc, listOf("carica", "upload", "allega", "file"))
-        ?: responseUrl.takeIf { hasPortalNoticeboardClass(doc, ".rispondi_file") },
+        ?: responseUrl.takeIf { hasButton("bottone") },
+      fileUploadUrl = findNoticeboardActionUrl(doc, listOf("carica", "upload", "allega", "file"), downloads)
+        ?: responseUrl.takeIf { hasButton("file") },
     )
   }
 
@@ -1167,129 +1217,105 @@ class PortalClient private constructor(
     }
   }
 
-  private fun findMatchingForm(doc: Document, keywords: List<String>): Element? {
-    return doc.select("form").firstOrNull { form ->
+  private fun matchingForms(doc: Document, keywords: List<String>): List<Element> = doc.select("form").toList().filter { form ->
       val inputNames = form.select("input, textarea, select, button")
         .joinToString(" ") { "${it.attr("name")} ${it.attr("id")} ${it.attr("value")} ${it.attr("placeholder")}" }
       val text = (form.text() + " " + form.attr("action") + " " + inputNames).lowercase()
       keywords.any { text.contains(it) }
     }
+
+  private fun findNoticeboardActionUrl(doc: Document, keywords: List<String>, skip: Set<String> = emptySet()): String? =
+    doc.select("a[href], form[action], button[formaction], input[formaction]").firstNotNullOfOrNull { element ->
+      val text = element.text() + " " + listOf("value", "title", "aria-label", "href", "action", "formaction").joinToString(" ") { element.attr(it) }
+      if (keywords.none { text.contains(it, true) }) null
+      else listOf("href", "action", "formaction").firstNotNullOfOrNull { element.absUrl(it).takeIf { url -> url.isNotBlank() && url !in skip } }
+    }
+
+  private fun noticeboardPost(button: Element, kind: String, text: String?, file: AttachmentPayload?): FormPost? {
+    val relation = button.attr("relazione_id").takeIf(String::isNotBlank) ?: return null
+    val fields = mutableListOf("action" to "insert_risposta_$kind", "relazione_id" to relation)
+    if (text != null && file == null) fields += "testo_risposta" to text
+    val url = portalOrigin.newBuilder().encodedPath(PortalNoticeboardPath).query(null).build().toString()
+    return FormPost(url, fields, if (file == null) null else "file_risposta")
   }
 
-  private fun findMatchingLink(doc: Document, keywords: List<String>, baseUrl: String): String? {
-    return doc.select("a[href]").firstOrNull { link ->
-      val text = (link.text() + " " + link.attr("href")).lowercase()
-      keywords.any { text.contains(it) }
-    }?.absUrl("href")?.takeIf(String::isNotBlank)
-  }
-
-  private fun findNoticeboardActionUrl(doc: Document, keywords: List<String>): String? {
-    return doc.select("a[href], form[action], button[formaction], input[formaction]").firstNotNullOfOrNull { element ->
-      val text = listOf(
-        element.text(),
-        element.attr("value"),
-        element.attr("title"),
-        element.attr("aria-label"),
-        element.attr("href"),
-        element.attr("action"),
-        element.attr("formaction"),
-      ).joinToString(" ").lowercase()
-      if (keywords.any { text.contains(it) }) {
-        element.absUrl("href")
-          .ifBlank { element.absUrl("action") }
-          .ifBlank { element.absUrl("formaction") }
-          .takeIf(String::isNotBlank)
-      } else {
-        null
+  private fun Document.formPosts(
+    forms: List<Element>, keywords: List<String>, text: String?, file: Boolean, homework: Boolean = false,
+  ): List<Pair<Element, FormPost>> {
+    val selector = if (file) "input:not([type=file]), textarea, select" else "input, textarea, select"
+    val controls = forms.associateWith { form ->
+      form.select(selector).toList().filter { it.attr("name").isNotBlank() && (homework ||
+        !it.`is`("[type=checkbox]:not([checked]), [type=radio]:not([checked])")) }
+    }
+    fun historical(field: Element) = keywords.any {
+      field.attr("name").lowercase().contains(it) || file && field.attr("placeholder").lowercase().contains(it)
+    }
+    fun filledId(field: Element) = field.attr("name").endsWith("id", true) && field.`val`().isNotBlank()
+    fun writable(field: Element) = !filledId(field) &&
+      (field.`is`("textarea, select, input:not([type]), input[type=text], input[type=search]") ||
+        field.`is`("input[type=hidden]") && field.`val`().isEmpty())
+    return controls.mapNotNull { (form, fields) ->
+      val preferred = if (homework || text == null) emptyList() else fields.filter { historical(it) && writable(it) }
+      val fileName = if (!file) null else {
+        form.selectFirst("input[type=file][name]")?.attr("name")?.takeIf(String::isNotBlank)
+          ?: if (homework) "file" else return@mapNotNull null
       }
-    }
-  }
-
-  private fun hasPortalNoticeboardAcceptance(doc: Document): Boolean {
-    return hasPortalNoticeboardClass(doc, ".rispondi_conferma") ||
-      hasPortalNoticeboardClass(doc, ".rispondi_bottone")
-  }
-
-  private fun hasPortalNoticeboardClass(doc: Document, selector: String): Boolean {
-    return doc.selectFirst("$selector[relazione_id]") != null
-  }
-
-  private fun submitNoticeboardSubmission(
-    submission: PortalNoticeboardSubmission,
-    textValue: String?,
-    fileAttachment: AttachmentPayload?,
-  ) {
-    if (fileAttachment != null) {
-      val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
-        .addFormDataPart("action", submission.action)
-        .addFormDataPart("relazione_id", submission.relationId)
-      val bytes = Base64.decode(fileAttachment.base64Content, Base64.DEFAULT)
-      val mediaType = (fileAttachment.mimeType ?: "application/octet-stream").toMediaType()
-      multipart.addFormDataPart(
-        submission.fileFieldName ?: "file_risposta",
-        fileAttachment.fileName,
-        bytes.toRequestBody(mediaType),
-      )
-      executePortalRequest(
-        portalRequest().url(PortalNoticeboardUrl).header("User-Agent", PortalUserAgent).post(multipart.build()).build()
-      )
-      return
-    }
-
-    val form = FormBody.Builder()
-      .add("action", submission.action)
-      .add("relazione_id", submission.relationId)
-    if (textValue != null) {
-      form.add(submission.textFieldName ?: "testo_risposta", textValue)
-    }
-    executePortalRequest(
-      portalRequest().url(PortalNoticeboardUrl).header("User-Agent", PortalUserAgent).post(form.build()).build()
-    )
-  }
-
-  private fun submitForm(
-    form: Element,
-    baseUrl: String,
-    keywords: List<String>,
-    textValue: String?,
-    fileAttachment: AttachmentPayload?,
-  ) {
-    val action = form.absUrl("action").ifBlank { baseUrl }
-
-    if (fileAttachment != null) {
-      val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
-      form.select("input:not([type=file]), textarea, select").forEach { input ->
-        val name = input.attr("name").takeIf(String::isNotBlank) ?: return@forEach
-        val value = when {
-          textValue != null && keywords.any {
-            input.attr("name").lowercase().contains(it) ||
-              input.attr("placeholder").lowercase().contains(it)
-          } -> textValue
-          else -> input.`val`()
+      val recipients = when {
+        text == null -> emptyList()
+        homework -> fields.filter(::historical)
+        preferred.isNotEmpty() -> preferred
+        else -> {
+          val inputs = fields.filter { writable(it) && !it.`is`("select, [type=hidden]") }
+          val only = inputs.singleOrNull { it.tagName() == "textarea" } ?: inputs.singleOrNull {
+            it.attr("name").lowercase() in setOf("motivo", "motivazione", "reason", "testo", "message", "response")
+          }
+          if (only != null) listOf(only) else fields.filter { historical(it) && !filledId(it) }
         }
-        multipart.addFormDataPart(name, value)
       }
-      val bytes = Base64.decode(fileAttachment.base64Content, Base64.DEFAULT)
-      val mediaType = (fileAttachment.mimeType ?: "application/octet-stream").toMediaType()
-      val fileFieldName = form.selectFirst("input[type=file][name]")?.attr("name")?.takeIf(String::isNotBlank)
-        ?: "file"
-      multipart.addFormDataPart(fileFieldName, fileAttachment.fileName, bytes.toRequestBody(mediaType))
-      executePortalRequest(
-        portalRequest().url(action).header("User-Agent", PortalUserAgent).post(multipart.build()).build()
-      )
-    } else {
-      val formBody = FormBody.Builder()
-      form.select("input, textarea, select").forEach { input ->
-        val name = input.attr("name").takeIf(String::isNotBlank) ?: return@forEach
-        val value = when {
-          textValue != null && keywords.any { input.attr("name").lowercase().contains(it) } -> textValue
-          else -> input.`val`()
+      if (!homework && text != null && recipients.isEmpty()) return@mapNotNull null
+      val values = fields.map { it.attr("name") to if (text != null && it in recipients) text else it.`val`() }
+      form to FormPost(form.absUrl("action").ifBlank { location() }, values, fileName, fallback = !homework && text != null && preferred.isEmpty())
+    }
+  }
+
+  private fun FormPost.body(file: AttachmentPayload?, homework: Boolean): RequestBody {
+    if (file == null) return FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()
+    val bytes = if (homework) Base64.decode(file.base64Content, Base64.DEFAULT) else java.util.Base64.getDecoder().decode(file.base64Content)
+    val mediaType = (file.mimeType ?: "application/octet-stream").toMediaType()
+    return MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+      fields.forEach { (k, v) -> addFormDataPart(k, v) }
+      addFormDataPart(checkNotNull(fileName), file.fileName, bytes.toRequestBody(mediaType))
+    }.build()
+  }
+
+  private fun submitSchoolForm(url: String, body: RequestBody) {
+    val request = portalRequest().url(url).header("User-Agent", PortalUserAgent).post(SingleSubmission(body)).build()
+    try {
+      portalHttpClient.newCall(request).execute().use { response ->
+        if (response.code == TooManyRequestsCode) {
+          val limit = rateLimited({ response.header(it) })
+          if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException(limit)
+          throw limit
         }
-        formBody.add(name, value)
+        if (response.code in 400..499 && response.code != 408 && response.request.method == "POST") {
+          throw ClassevivaNetworkException("Il portale Classeviva ha rifiutato l'azione (${response.code}).")
+        }
+        val finalUrl = response.request.url
+        if (!response.isSuccessful || !isPortalOrigin(finalUrl) || finalUrl.encodedPath.contains("login", ignoreCase = true)) {
+          throw PortalSubmissionUnconfirmedException()
+        }
+        val text = response.body?.string().orEmpty().trim()
+        if ('<' in text && Jsoup.parse(text).selectFirst("input[type=password], input[name=password]") != null) throw PortalSubmissionUnconfirmedException()
+        val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull()
+        if (text.lowercase() in setOf("false", "ko", "error", "errore") || result?.reportsFailure() == true) {
+          if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException()
+          throw ClassevivaNetworkException("Il registro ha rifiutato l'invio.")
+        }
       }
-      executePortalRequest(
-        portalRequest().url(action).header("User-Agent", PortalUserAgent).post(formBody.build()).build()
-      )
+    } catch (error: ClassevivaNetworkException) {
+      throw error
+    } catch (error: IOException) {
+      throw PortalSubmissionUnconfirmedException(error)
     }
   }
 

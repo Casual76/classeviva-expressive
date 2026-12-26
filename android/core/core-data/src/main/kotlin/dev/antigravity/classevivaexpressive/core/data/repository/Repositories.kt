@@ -1105,18 +1105,22 @@ class SchoolDataRepository @Inject constructor(
 
   override suspend fun addCustomEvent(event: CustomEvent) = persistCustomEvent(event, null)
 
-  override suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long?) =
+  override suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long?) {
     persistCustomEvent(event, expectedAuthenticationEpoch, expectedDataEpoch)
+  }
 
-  private suspend fun persistCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long?, expectedDataEpoch: Long? = null) {
+  private suspend fun persistCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long?, expectedDataEpoch: Long? = null): CustomEvent? {
     val work = sessionStore.captureAccountWork(allowOffline = true, expectedAuthenticationEpoch = expectedAuthenticationEpoch)
-    sessionStore.commitAccountWork(work) {
+    return sessionStore.commitAccountWork(work) {
     require(expectedDataEpoch == null || work.lease.epoch == expectedDataEpoch) { "account_changed" }
     val existing = customEventDao.getById(event.id)
+    if (existing != null && event.id.startsWith("communication-agenda:")) {
+      return@commitAccountWork json.decodeFromString<CustomEvent>(existing.payload)
+    }
     if (existing != null && event.id.startsWith("cv-event:")) {
       val saved = json.decodeFromString<CustomEvent>(existing.payload)
       require(saved.copy(createdAt = null) == event.copy(createdAt = null)) { "operation_id_conflict" }
-      return@commitAccountWork
+      return@commitAccountWork null
     }
     val createdAt = event.createdAt ?: java.time.LocalDateTime.now().toString().take(16)
     val persisted = event.copy(createdAt = createdAt)
@@ -1130,6 +1134,7 @@ class SchoolDataRepository @Inject constructor(
       ),
     )
     userLocalSync.onCustomEventSaved(work.session.studentId, persisted)
+    null
     }
   }
 
@@ -1815,8 +1820,10 @@ class SchoolDataRepository @Inject constructor(
       session to schoolYear
     }.flatMapLatest { (session, schoolYear) ->
       val studentId = session?.studentId ?: return@flatMapLatest flowOf(emptyList<AbsenceRecord>())
-      absenceDao.observeByYear(studentId, schoolYear.id).map { entities ->
-        entities.map { it.toAbsenceRecord() }
+      combine(absenceDao.observeByYear(studentId, schoolYear.id), syncCoordinator.attempts) { entities, attempts ->
+        entities.map {
+          it.toAbsenceRecord().copy(source = studentId to schoolYear.id, check = attempts[Triple(studentId, schoolYear.id, it.id)]?.state)
+        }
       }.flowOn(Dispatchers.Default)
     }
   }
@@ -1824,22 +1831,8 @@ class SchoolDataRepository @Inject constructor(
     return syncCoordinator.refreshAbsences(force)
   }
 
-  override suspend fun justifyAbsence(
-    record: AbsenceRecord,
-    reason: String?,
-    request: AbsenceJustificationRequest,
-  ): Result<List<AbsenceRecord>> {
-    return syncCoordinator.justifyAbsence(
-      record = record,
-      reason = reason,
-      request = request.copy(
-        absenceId = record.id,
-        reasonText = request.reasonText ?: reason,
-        justifyUrl = request.justifyUrl ?: record.justifyUrl,
-        detailUrl = request.detailUrl ?: record.detailUrl,
-      ),
-    )
-  }
+  override suspend fun justifyAbsence(record: AbsenceRecord, reason: String?, request: AbsenceJustificationRequest) =
+    syncCoordinator.justifyAbsence(record, reason, request)
 
   override fun observeSelectedSchoolYear(): Flow<SchoolYearRef> = schoolYearStore.observeSelectedSchoolYear()
   override fun observeAvailableSchoolYears(): Flow<List<SchoolYearRef>> = schoolYearStore.observeAvailableSchoolYears()
@@ -2325,7 +2318,7 @@ internal fun CommunicationEntity.toCommunication(json: Json): Communication = Co
   signReply = signReply.toNoticeboardReply(),
 )
 
-private fun AbsenceEntity.toAbsenceRecord(): AbsenceRecord = AbsenceRecord(
+internal fun AbsenceEntity.toAbsenceRecord(): AbsenceRecord = AbsenceRecord(
   id = id,
   date = date,
   type = AbsenceType.valueOf(type),

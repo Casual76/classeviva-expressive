@@ -773,6 +773,8 @@ fun MainApp(
   }
 }
 
+private val SyncStatus.waitingForFirstRead get() = tooManyRequests && lastSuccessfulSyncEpochMillis == null
+
 internal enum class MainAppGate { Loading, StorageUnavailable, Login, Authenticated }
 
 internal fun resolveMainAppGate(uiState: MainUiState): MainAppGate = when {
@@ -1418,7 +1420,7 @@ private fun AuthenticatedApp(
   onLogout: () -> Unit = {},
   onDismissViewer: () -> Unit = {},
 ) {
-  // Raccolto qui e letto solo da «Altro»: alla prima apertura e' gia' quello vero.
+  // Prima del primo aggiornamento una pagina vuota può essere solo in attesa del registro.
   val currentSyncStatus = syncStatus.collectAsStateWithLifecycle()
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -1704,6 +1706,12 @@ private fun AuthenticatedApp(
     ariaUnavailable = ariaUnavailable,
     showAriaHome = showAriaHome,
   ) {
+    Column(Modifier.fillMaxSize()) {
+      val status = currentSyncStatus.value
+      if (currentRoute != "home" && currentRoute != "more" && status.waitingForFirstRead) {
+        FluidInlineMessage("I dati aggiornati non sono ancora arrivati.", tone = FluidTone.Warning,
+          modifier = Modifier.padding(top = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()))
+      }
       CompositionLocalProvider(LocalAriaPagePublisher provides ariaPagePublisher) {
       FluidNavHost(
         navController = navController,
@@ -2306,6 +2314,7 @@ private fun AuthenticatedApp(
       }
       }
     }
+  }
 
   // «Cambia anno e apri»: un collegamento di un altro anno dello stesso profilo non manda piu'
   // nelle impostazioni a cercare l'anno a mano. L'avviso resta finche' il cambio non e' riuscito
@@ -2436,6 +2445,9 @@ internal fun MoreHubScreen(
     isRefreshing = isRefreshing,
     onRefresh = onRefresh,
   ) {
+    if (syncStatus.waitingForFirstRead) {
+      item { FluidInlineMessage("I dati aggiornati non sono ancora arrivati.", tone = FluidTone.Warning) }
+    }
     if (twoPane) {
       item(key = "more:panes", contentType = "more:panes") {
         Row(

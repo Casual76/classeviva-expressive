@@ -7,6 +7,8 @@ import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationEntity
@@ -17,6 +19,10 @@ import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataD
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
+import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
+import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
@@ -24,6 +30,7 @@ import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimeta
 import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaApiService
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaAuthService
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import io.mockk.coEvery
@@ -36,6 +43,8 @@ import io.mockk.unmockkStatic
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -90,6 +99,50 @@ class RequestPauseTest {
     server.shutdown()
   }
 
+  @Test fun theFirstProfile429KeepsLoginAndSkipsTheAutomaticRound() = runBlocking {
+    val session = checkNotNull(store.session.value)
+    store.writeSession(session.copy(studentId = "123", profile = session.profile.copy(id = "123")))
+    val started = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse {
+        if (request.path == "/rest/v1/auth/login") return MockResponse().setBody("""{"token":"fresh","ident":"S123X"}""")
+        if (started.complete(Unit)) runBlocking { release.await() }
+        return tooMany("600")
+      }
+    }
+
+    val sync = coordinator()
+    val login = async { sync.login("student", "demo") }
+    started.await()
+    try {
+      sync.refreshSections(force = false, sections = sections, refreshProfile = true)
+      assertEquals(2, server.requestCount)
+    } finally {
+      release.complete(Unit)
+    }
+    val result = login.await()
+    assertTrue(sync.syncStatus.value.message.orEmpty().contains("non sono ancora arrivati"))
+    assertEquals(SyncState.ERROR, sync.syncStatus.value.state)
+    assertTrue(sync.syncStatus.value.tooManyRequests)
+    assertNull(sync.syncStatus.value.lastSuccessfulSyncEpochMillis)
+    val reopened = coordinator()
+    reopened.refreshSections(force = false, sections = sections)
+    assertEquals(SyncState.ERROR, reopened.syncStatus.value.state)
+    assertTrue(reopened.syncStatus.value.tooManyRequests)
+    assertEquals("fresh", result.token)
+    assertEquals(result, store.readCurrentSession())
+    assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
+    assertEquals(2, server.requestCount)
+    assertEquals("POST", server.takeRequest().method)
+    assertEquals("/rest/v1/students/123/card", server.takeRequest().path)
+    assertTrue(metadata.isEmpty())
+    assertTrue(cache.values.any { it.payload == (now + 600_000L).toString() })
+    now += 599_000L
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(2, server.requestCount)
+  }
+
   @Test fun theRoundEndsAtTheFirst429AndWhatWasNotAskedIsNotCalledUpdated() = runBlocking {
     limited = tooMany("1800")
     val status = background(coordinator())
@@ -104,6 +157,17 @@ class RequestPauseTest {
       assertNull(section, metadata.getValue(section).lastSuccessAtEpochMillis)
       assertNotNull(section, metadata.getValue(section).lastError)
     }
+  }
+
+  @Test fun aFailedResultWriteCannotLoseThePause() = runBlocking {
+    limited = tooMany("600")
+    val sync = coordinator(failResults = true)
+    runCatching { background(sync) }
+    assertEquals(2, server.requestCount)
+    assertTrue(cache.values.any { it.payload == (now + 600_000L).toString() })
+    limited = null
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(2, server.requestCount)
   }
 
   @Test fun theBackgroundWaitsAsLongAsAskedEvenAfterARestart() = runBlocking {
@@ -140,6 +204,19 @@ class RequestPauseTest {
     limited = null
     coordinator.refreshSections(force = true, sections = sections)
     assertFalse(background(coordinator).tooManyRequests)
+  }
+
+  @Test fun successfulManualRefreshDoesNotEndTheWaitForSchoolPosts() = runBlocking {
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
+    coEvery { portal.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
+    coordinator().justifyAbsence(a)
+    coordinator().refreshSections(force = true, sections = setOf(GradesSection))
+    now += 599_000L
+    coordinator().justifyAbsence(a)
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+    now += 2_000L
+    coordinator().justifyAbsence(a)
+    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
   @Test fun unknownFirstAnswerDoesNotLiftThePauseOrStampSuccess() = runBlocking {
@@ -199,6 +276,48 @@ class RequestPauseTest {
     assertFalse(background(coordinator()).tooManyRequests)
   }
 
+  @Test fun justificationWaitSurvivesReopeningAndDoesNotCountAsSent() = runBlocking {
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
+    coEvery { portal.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
+    assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
+    now += 599_000L
+    assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
+    assertTrue(cache.values.any { it.payload == (now + 1_000L).toString() })
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(0, server.requestCount)
+    assertFalse(cache.values.any { "Visita" in it.payload })
+    now += 2_000L
+    assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
+    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test fun a429WhileCheckingAnAcceptedFormPausesWithoutSavingTheReason() = runBlocking {
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse = tooMany("600")
+    }
+    val failure = coordinator().justifyAbsence(a, "Visita").exceptionOrNull()
+    assertTrue(failure is SubmissionUncertain)
+    assertFalse(cache.values.any { "Visita" in it.payload })
+    assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
+    assertTrue(background(coordinator()).tooManyRequests)
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+    assertEquals(1, server.requestCount)
+  }
+
+  @Test fun two404sCannotClearAnUncertainSubmission() = runBlocking {
+    val sync = coordinator()
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(404)
+    }
+    assertTrue(sync.justifyAbsence(a, "Visita").exceptionOrNull() is SubmissionUncertain)
+    sync.refreshAbsences(force = true)
+    assertTrue(sync.justifyAbsence(a, "Visita").exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
   @Test fun aTyped422DoesNotStartANewRoundAfter429() = runBlocking {
     val years = mockk<SchoolYearStore>(relaxed = true) {
       every { observeSelectedSchoolYear() } returns flowOf(year)
@@ -250,7 +369,7 @@ class RequestPauseTest {
   private suspend fun background(coordinator: SchoolSyncCoordinator) =
     coordinator.refreshCurrentSchoolYearForNotifications(force = true, sections = sections, mode = BackgroundSyncMode.FAST)
 
-  private fun coordinator(years: SchoolYearStore? = null): SchoolSyncCoordinator {
+  private fun coordinator(years: SchoolYearStore? = null, failResults: Boolean = false): SchoolSyncCoordinator {
     val retrofit = Retrofit.Builder().baseUrl(server.url("/rest/")).client(OkHttpClient())
       .addConverterFactory(GsonConverterFactory.create()).build()
     val auth = retrofit.create(ClassevivaAuthService::class.java)
@@ -261,7 +380,11 @@ class RequestPauseTest {
     }
     val syncMetadataDao = mockk<SyncMetadataDao>(relaxed = true) {
       coEvery { get(any(), any(), any()) } answers { metadata[thirdArg()] }
-      coEvery { upsert(any()) } answers { firstArg<SyncMetadataEntity>().let { metadata[it.section] = it } }
+      coEvery { upsert(any()) } answers {
+        val row = firstArg<SyncMetadataEntity>()
+        if (failResults && row.lastSuccessAtEpochMillis != null) error("Disco pieno")
+        metadata[row.section] = row
+      }
     }
     coEvery { gradeDao.getByYearOnce(any(), any()) } returns emptyList()
     coEvery { agendaDao.getByYearOnce(any(), any()) } returns emptyList()
@@ -272,8 +395,13 @@ class RequestPauseTest {
     val timetables = mockk<TimetableTemplateStore>(relaxed = true) {
       every { observeTemplate(any()) } returns flowOf(TimetableTemplate())
     }
+    val absences = mockk<AbsenceDao>(relaxed = true) {
+      every { observeByYear(any(), any()) } returns flowOf(listOf("a", "b").map {
+        AbsenceEntity(it, "student-1", year.id, "2026-11-17", "ABSENCE", null, false, true, null, null, null, null)
+      })
+    }
     val parts = listOf(
-      json, portal, store, schoolYearStore, snapshotCacheDao, syncMetadataDao, gradeDao, agendaDao, communicationDao,
+      json, absences, portal, store, schoolYearStore, snapshotCacheDao, syncMetadataDao, gradeDao, agendaDao, communicationDao,
       timetables,
       PredictiveTimetableUseCase(),
       ClassevivaRestClient(json, retrofit.create(ClassevivaApiService::class.java), auth, ApiSessionManager(store, auth)),

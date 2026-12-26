@@ -1,27 +1,27 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import android.content.Context
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PaintedChips
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -57,25 +57,28 @@ internal fun JustificationSheetContent(
   target: JustificationTarget,
   attachment: PickedAttachment?,
   attachmentError: String?,
+  isReadingAttachment: Boolean,
   error: String?,
   isSubmitting: Boolean,
   onClearError: () -> Unit,
+  onRefresh: () -> Unit,
   onPickAttachment: () -> Unit,
   onRemoveAttachment: () -> Unit,
   onDismiss: () -> Unit,
   submitModifier: Modifier,
-  onSubmit: (String) -> Unit,
+  onReasonChange: (String) -> Unit,
+  onSubmit: () -> Unit,
 ) {
-  val first = target.absences.first()
-  var reason by rememberSaveable(target.ids.joinToString()) {
-    mutableStateOf(if (target.isBatch) "" else first.justificationReason.orEmpty())
-  }
+  val reason = target.reason
   val updateReason: (String) -> Unit = {
-    reason = it
+    onReasonChange(it)
     if (error != null) onClearError()
   }
 
-  Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+  Column(
+    modifier = Modifier.verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
     Text(
       text = justificationSummary(target),
       style = MaterialTheme.typography.bodyMedium,
@@ -116,7 +119,7 @@ internal fun JustificationSheetContent(
         text = "Allega certificato",
         onClick = onPickAttachment,
         style = FluidButtonStyle.Tinted,
-        enabled = !isSubmitting,
+        enabled = !isSubmitting && !isReadingAttachment,
         leading = { FluidIcon(imageVector = FluidIcons.AttachFile, contentDescription = null) },
       )
     } else {
@@ -157,17 +160,28 @@ internal fun JustificationSheetContent(
         style = FluidButtonStyle.Plain,
         enabled = !isSubmitting,
       )
-      FluidDropletActionButton(
+      val site = target.site
+      if (site != null) {
+        val context = LocalContext.current
+        val allowLeaving = LocalAllowAppLeaving.current
+        FluidButton(text = "Completa sul sito", onClick = {
+          allowLeaving()
+          runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(site))) }
+        })
+      } else if (target.blocked && !isSubmitting) {
+        FluidButton(text = "Aggiorna le assenze", onClick = onRefresh)
+      } else FluidDropletActionButton(
         label = if (target.isBatch) "Invia (${target.absences.size})" else "Invia",
         pendingLabel = "Invio…",
-        errorLabel = "Riprova",
+        errorLabel = if (target.absences.all { it.check == AbsenceCheck.NOT_FOUND }) "Riprova" else "Invia",
         icon = FluidIcons.Send,
         state = when {
           isSubmitting -> FluidActionState.Working()
           error != null -> FluidActionState.Failed
           else -> FluidActionState.Idle
         },
-        onClick = { onSubmit(reason) },
+        enabled = !isReadingAttachment,
+        onClick = onSubmit,
         modifier = submitModifier,
         style = FluidGlassButtonStyle.Prominent,
       )
@@ -185,7 +199,10 @@ internal fun AbsenceDetailContent(
   onJustify: (() -> Unit)?,
   onClose: () -> Unit,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Column(
+    modifier = Modifier.verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
     Text(text = absenceDetailTitle(absence), style = MaterialTheme.typography.titleLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       FluidStatusBadge(label = absenceStatusLabel(absence), tone = absenceTone(absence))
@@ -276,34 +293,4 @@ private fun MissedGroup(title: String, content: @Composable () -> Unit) {
     )
     FluidListGroup { content() }
   }
-}
-
-// ─── Certificato ──────────────────────────────────────────────────────────
-
-/**
- * Legge il file scelto: nome e tipo dal sistema, i byte con un tetto. Un file dichiarato troppo grande si scarta
- * prima di aprirlo; uno che non dichiara la sua misura si ferma al primo byte oltre il limite.
- */
-internal fun readCertificate(context: Context, uri: Uri): Result<PickedAttachment> = runCatching {
-  val resolver = context.contentResolver
-  var name: String? = null
-  var declaredSize: Long? = null
-  resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-    if (cursor.moveToFirst()) {
-      val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-      if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
-      val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-      if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) declaredSize = cursor.getLong(sizeIndex)
-    }
-  }
-  val size = declaredSize
-  if (size != null && size > MaxAttachmentBytes) throw AttachmentTooLargeException()
-  val bytes = resolver.openInputStream(uri)?.use { readBounded(it) }
-    ?: throw java.io.IOException("Non riesco a leggere il file scelto.")
-  if (bytes.isEmpty()) throw java.io.IOException("Il file scelto è vuoto.")
-  PickedAttachment(
-    fileName = name?.takeIf(String::isNotBlank) ?: "certificato",
-    mimeType = resolver.getType(uri),
-    bytes = bytes,
-  )
 }

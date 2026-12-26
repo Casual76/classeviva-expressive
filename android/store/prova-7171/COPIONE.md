@@ -80,5 +80,13 @@ Senza rete. In ogni versione apri Orario, fotografa i due giorni, chiudi, riapri
 
 Se nella 7.17.1 mancano mercoledì o giovedì, il seme non ha preso: ci si ferma, perché il resto non proverebbe niente.
 
+## Giro 8: i fogli delle assenze
+
+Registro finto, 360 × 640 dp, caratteri al 200%, senza inviare nulla.
+
+1. In «Giustifica tutte (12)» scrivi tre righe, chiudi la tastiera e scorri fino a vedere per intero «Invia (12)» e «Annulla». Annulla.
+2. Apri una data con sei lezioni, scorri da «Cosa ho perso quel giorno» fino a «Giustifica» e «Chiudi». Verifica che «Giustifica» apra solo quella data, poi chiudi.
+3. Ripeti con TalkBack. Scorri con due dita e raggiungi ogni tasto con il fuoco, senza uscire dal foglio.
+
 ## Alla fine
 Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella di tutti i giri con le foto prima e dopo.

@@ -53,7 +53,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
-import dev.antigravity.fluidengine.ui.fluid.FluidDetailPlaceholder
 import dev.antigravity.fluidengine.ui.fluid.FluidFileStatus
 import dev.antigravity.fluidengine.ui.fluid.FluidFileTile
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
@@ -91,8 +90,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -141,14 +138,6 @@ class DocumentsViewModel @Inject constructor(
   private val documentsRepository: DocumentsRepository,
 ) : ViewModel() {
   private val extras = MutableStateFlow(DocumentsUiExtras())
-  private val closedPaneDocument = MutableStateFlow<String?>(null)
-
-  /**
-   * Il documento che il pannello accanto ha chiuso passando alla scheda Libri. La scelta del
-   * pannello la tiene l'app; qui si ricorda solo che quella scelta non va piu' mostrata, finche'
-   * non se ne tocca un'altra (o la stessa).
-   */
-  internal val closedPaneDocumentId: StateFlow<String?> = closedPaneDocument.asStateFlow()
 
   private var openDocumentJob: Job? = null
   private var downloadDocumentJob: Job? = null
@@ -260,17 +249,6 @@ class DocumentsViewModel @Inject constructor(
     extras.update { it.copy(lastError = null, downloadMessage = null) }
   }
 
-  /** Chiude [documentId] nel pannello accanto: cambiando scheda non deve restare aperto. */
-  fun closePaneDocument(documentId: String) {
-    closedPaneDocument.value = documentId
-    dismissDocument()
-  }
-
-  /** Un nuovo tocco su un documento riapre il pannello. */
-  fun reopenPaneDocument() {
-    closedPaneDocument.value = null
-  }
-
   fun dismissDocument() {
     ++openDocumentGeneration
     openDocumentJob?.cancel()
@@ -353,7 +331,7 @@ fun DocumentsRoute(
   viewModel: DocumentsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
-  val closedPaneDocumentId by viewModel.closedPaneDocumentId.collectAsStateWithLifecycle()
+  val pane = LocalDetailPaneClose.current
   var selectedTab by rememberSaveable { mutableStateOf("Documenti") }
   var query by rememberSaveable { mutableStateOf("") }
   val visibleDocuments = remember(state.documents, query) {
@@ -383,7 +361,6 @@ fun DocumentsRoute(
 
   // Telefono: un tocco apre il documento nel visore. Tablet: lo sceglie per il pannello accanto.
   val onTap: (DocumentItem) -> Unit = { doc ->
-    viewModel.reopenPaneDocument()
     if (inPane && onOpenDocument != null) {
       onOpenDocument(doc.id)
     } else {
@@ -391,7 +368,6 @@ fun DocumentsRoute(
     }
   }
   val onDetails: (DocumentItem) -> Unit = { doc ->
-    viewModel.reopenPaneDocument()
     if (onOpenDocument != null) onOpenDocument(doc.id) else detailDocument = doc
   }
   val onShare: (DocumentItem) -> Unit = { doc ->
@@ -463,8 +439,13 @@ fun DocumentsRoute(
         options = listOf("Documenti", "Libri"),
         selected = selectedTab,
         onSelect = { tab ->
-          // Su un tablet il documento aperto accanto non resta sotto la scheda Libri.
-          if (tab != selectedTab && inPane && selectedId != null) viewModel.closePaneDocument(selectedId)
+          if (tab != selectedTab) {
+            viewModel.cancelDirectOpen()
+            if (inPane && selectedId != null) {
+              viewModel.dismissDocument()
+              pane?.onClose?.invoke()
+            }
+          }
           selectedTab = tab
         },
       )
@@ -506,7 +487,7 @@ fun DocumentsRoute(
             ReportCard(
               report = report,
               opening = state.openingDocumentId == report.id,
-              selected = inPane && report.id == selectedId && report.id != closedPaneDocumentId,
+              selected = inPane && report.id == selectedId,
               onOpen = { onTap(report) },
               onConfirm = report.confirmLink()?.let { link ->
                 {
@@ -774,18 +755,6 @@ fun DocumentDetailRoute(
   viewModel: DocumentsViewModel = hiltViewModel(),
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
-  val closedPaneDocumentId by viewModel.closedPaneDocumentId.collectAsStateWithLifecycle()
-  // Nel pannello accanto (senza indietro) un documento chiuso cambiando scheda lascia il posto
-  // all'invito a sceglierne uno, come a pannello vuoto.
-  if (onBack == null && closedPaneDocumentId == documentId) {
-    FluidDetailPlaceholder(
-      title = "Nessun documento aperto",
-      message = "Scegli una pagella o un documento dall'elenco per vederlo qui.",
-      icon = FluidIcons.MenuBook,
-      modifier = modifier,
-    )
-    return
-  }
   val document = remember(state.documents, documentId) {
     state.documents.firstOrNull { it.id == documentId }
   }

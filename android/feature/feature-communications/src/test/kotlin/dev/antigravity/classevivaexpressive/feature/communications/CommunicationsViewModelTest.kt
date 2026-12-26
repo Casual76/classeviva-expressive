@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import kotlinx.coroutines.flow.emptyFlow
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
@@ -57,7 +58,7 @@ class CommunicationsViewModelTest {
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
-  private fun buildViewModel() = CommunicationsViewModel(communicationsRepository, dashboardRepository, agendaRepository)
+  private fun buildViewModel() = boardViewModel(communicationsRepository, dashboardRepository, agendaRepository)
 
   @Test
   fun aPageThatOpensStartsFromTheLastKnownSync() {
@@ -377,7 +378,8 @@ class CommunicationsViewModelTest {
     coEvery { communicationsRepository.uploadCommunicationFile(detail, "file.pdf", "application/pdf", any()) } returns Result.success(detail)
 
     val vm = buildViewModel()
-    vm.upload(detail, "file.pdf", "application/pdf", byteArrayOf(1, 2, 3))
+    vm.beginUpload(detail)
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
 
     coVerify { communicationsRepository.uploadCommunicationFile(detail, "file.pdf", "application/pdf", any()) }
   }
@@ -394,7 +396,8 @@ class CommunicationsViewModelTest {
 
     vm.state.test {
       awaitItem()
-      vm.upload(detail, "file.pdf", "application/pdf", byteArrayOf(1, 2, 3))
+      vm.beginUpload(detail)
+      vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
       var updated = awaitItem()
       while (updated.lastMessage == null) updated = awaitItem()
       assertEquals("Allegato troppo grande", updated.lastMessage?.text)

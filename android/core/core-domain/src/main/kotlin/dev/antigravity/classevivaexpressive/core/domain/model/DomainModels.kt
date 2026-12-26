@@ -319,6 +319,7 @@ data class UserSession(
   val authMethod: AuthMethod = AuthMethod.PASSWORD,
   /** The original server identity; a portal route ID is a different identifier. */
   val ident: String? = null,
+  val loginId: String = "",
 ) {
   override fun toString(): String = "UserSession(authMethod=$authMethod)"
 }
@@ -663,6 +664,9 @@ data class AbsenceRecord(
   val justificationReason: String? = null,
   val justifyUrl: String? = null,
   val detailUrl: String? = null,
+  @Transient val explicit: Boolean = true,
+  @Transient val source: Pair<String, String>? = null,
+  @Transient val check: AbsenceCheck? = null,
 )
 
 /** Quante sono da giustificare, dall'app o sul sito: un conto solo per Home, «Altro», widget, orologio e assistente. */
@@ -799,10 +803,19 @@ data class CommunicationDetail(
   val joinUrl: String? = null,
   val fileUploadUrl: String? = null,
   val actions: List<NoticeboardAction> = emptyList(),
+  @Transient val downloadUrls: Set<String> = emptySet(),
+  @Transient val replyForComparison: String? = null,
+  @Transient val replyChecked: Boolean = false,
+  @Transient val replyCheck: BoardAttempt? = null,
+  @Transient val fileCheck: BoardAttempt? = null,
+  @Transient val fileConfirmed: Boolean = false,
+  @Transient val siteActions: Map<NoticeboardActionType, String> = emptyMap(),
   @kotlinx.serialization.Transient val signatureChecked: Boolean = false,
   @kotlinx.serialization.Transient val sourceStudentId: String? = null,
   @kotlinx.serialization.Transient val sourceSchoolYearId: String? = null,
 ) {
+  val verifyReply get() = replyCheck != null && replyText == null
+  val verifyFile get() = fileCheck != null
   val canSignFromList: Boolean
     get() = signatureChecked && communication.needsAck && communication.signReply == NoticeboardReply.PENDING
 }
@@ -1206,7 +1219,8 @@ interface AgendaRepository {
   fun observeAgenda(): Flow<List<AgendaItem>>
   fun observeCustomEvents(): Flow<List<CustomEvent>>
   fun observeAgendaStuckSince(): Flow<Long?> = flowOf(null)
-  suspend fun addCustomEvent(event: CustomEvent)
+  /** Per una circolare già in agenda restituisce l'evento senza modificarlo. Altrimenti salva e restituisce null. */
+  suspend fun addCustomEvent(event: CustomEvent): CustomEvent?
   suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long? = null) { throw UnsupportedOperationException("Scoped event writes unavailable") }
   suspend fun removeCustomEvent(id: String)
   /**
@@ -1297,6 +1311,30 @@ interface DocumentsRepository {
   suspend fun openDocument(document: DocumentItem): Result<DocumentAsset>
   suspend fun queueDownload(document: DocumentItem): Result<DocumentAsset>
 }
+
+const val MissingSubmission = "L'ultimo invio non risulta ancora sul registro."
+const val UnknownJustification = "Non so se la scuola ha ricevuto la giustificazione. Aggiorna le assenze e controlla prima di mandarla di nuovo."
+const val UnknownReply = "Non so se la risposta è arrivata. Riapri la circolare e controlla prima di mandarla di nuovo."
+const val UnknownFile = "Non so se il file è arrivato. Controlla sul registro prima di mandarlo di nuovo."
+
+const val SentFile = "File mandato. Controlla sul sito che ci sia."
+const val WaitingReply = "Risposta mandata, ma sul registro non risulta ancora. Ricontrolla più tardi."
+
+/** L'identità dell'oggetto lega la conferma al singolo tentativo, anche fra due pagine. */
+class BoardAttempt(val message: String)
+
+enum class AbsenceCheck(val message: String) {
+  SENDING(UnknownJustification), UNKNOWN(UnknownJustification), NOT_FOUND(MissingSubmission),
+  WAITING("Giustificazione mandata, ma sul registro non risulta ancora. Ricontrolla più tardi."),
+  STALE("Aggiorna le assenze prima di giustificare questa voce.")
+}
+
+class SubmissionUncertain(
+  message: String, cause: Throwable? = null, val registered: CommunicationDetail? = null,
+  val absences: List<AbsenceRecord>? = null,
+) : Exception(message, cause)
+
+class CompleteOnSite(val url: String) : Exception("Completa sul sito")
 
 interface AbsencesRepository {
   fun observeAbsences(): Flow<List<AbsenceRecord>>

@@ -1,7 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFilePicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,10 +28,13 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.openClassevivaSite
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -88,9 +89,6 @@ import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.YearMonth
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** I tipi di file che un certificato puo' essere: un PDF o una foto. */
 private val CertificateMimeTypes = arrayOf("application/pdf", "image/*")
@@ -110,23 +108,12 @@ fun AbsencesRoute(
   val rootConfirmation = LocalFluidConfirmationState.current
   val submitButtonKey = remember { Any() }
   val modalHost = LocalFluidGlassModalHostState.current
-  val context = LocalContext.current
-  val scope = rememberCoroutineScope()
-  // Il selettore sta nella pagina, non nel foglio: se il sistema ricrea l'attivita' mentre si sceglie il file, il
-  // risultato torna a un launcher che esiste ancora.
-  val certificateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) {
-      scope.launch {
-        val picked = withContext(Dispatchers.IO) { readCertificate(context, uri) }
-        viewModel.onAttachmentPicked(picked)
-      }
-    }
-  }
+  SchoolFilePicker(viewModel.pickerId.value, CertificateMimeTypes, "certificato", viewModel::onAttachmentPicked)
 
   LaunchedEffect(state.justificationSent, rootConfirmation) {
     if (state.justificationSent && rootConfirmation != null) {
       rootConfirmation.show(
-        title = state.lastMessage ?: "Giustificazione inviata.",
+        title = state.lastMessage ?: "Risulta giustificata.",
         preset = FluidConfirmationPreset.Sent,
         sweepOrigin = submitOrigin,
       )
@@ -173,6 +160,17 @@ fun AbsencesRoute(
           )
         }
       }
+      state.absences.mapNotNull { it.check }.distinct().filterNot { it == AbsenceCheck.SENDING }.forEach { check ->
+        item { FluidInlineMessage(message = check.message, tone = FluidTone.Warning, action = "Aggiorna", onClick = viewModel::refresh) }
+      }
+      // Se il registro non dice mai com'e' andata, aggiornare non basta: si guarda sul sito.
+      if (state.absences.any { it.check == AbsenceCheck.UNKNOWN || it.check == AbsenceCheck.WAITING }) {
+        item(key = "absences:site") {
+          val context = LocalContext.current
+          val allowLeaving = LocalAllowAppLeaving.current
+          FluidButton(text = "Apri il sito", onClick = { context.openClassevivaSite(allowLeaving) }, style = FluidButtonStyle.Tinted)
+        }
+      }
       stuckSince?.let { since ->
         item(key = "absences:stuck") { FluidSectionFootnote(stuckSectionNote("Assenze aggiornate", since)) }
       }
@@ -214,9 +212,7 @@ fun AbsencesRoute(
                 HistoryHeader(state.viewMode, onViewMode = viewModel::setViewMode)
                 if (state.viewMode == AbsencesViewMode.Calendar) {
                   AbsencesCalendarSection(state, onSelect = viewModel::selectCalendarDate, onOpen = openDetail)
-                } else if (state.history.isEmpty()) {
-                  HistoryEmptyState(filtered = state.typeFilter.isNotEmpty())
-                } else {
+                } else if (state.history.isNotEmpty()) {
                   FluidGlassGroup(state.history) { absence ->
                     AbsenceRow(absence, onOpen = { openDetail(absence) }, onJustify = null)
                   }
@@ -244,7 +240,7 @@ fun AbsencesRoute(
             AbsencesCalendarSection(state, onSelect = viewModel::selectCalendarDate, onOpen = openDetail)
           }
           state.history.isEmpty() -> item(key = "absences:history-empty") {
-            HistoryEmptyState(filtered = state.typeFilter.isNotEmpty())
+            if (state.pending.isEmpty()) HistoryEmptyState(filtered = state.typeFilter.isNotEmpty())
           }
           else -> fluidGlassGroups(state.history, key = "absences:history") { absence ->
             AbsenceRow(absence, onOpen = { openDetail(absence) }, onJustify = null)
@@ -271,16 +267,19 @@ fun AbsencesRoute(
         target = target,
         attachment = state.attachment,
         attachmentError = state.attachmentError,
+        isReadingAttachment = state.isReadingAttachment,
         error = error,
         isSubmitting = state.isSubmitting,
         onClearError = viewModel::clearMessage,
-        onPickAttachment = { certificateLauncher.launch(CertificateMimeTypes) },
+        onRefresh = viewModel::refresh,
+        onPickAttachment = { viewModel.beginAttachmentPick() },
         onRemoveAttachment = viewModel::removeAttachment,
         onDismiss = viewModel::dismissJustification,
         submitModifier = Modifier.fluidSweepOrigin(key = submitButtonKey),
-        onSubmit = { reason ->
+        onReasonChange = viewModel::updateReason,
+        onSubmit = {
           submitOrigin = sweepController?.resolveButtonOrigin(submitButtonKey)
-          viewModel.justify(reason)
+          viewModel.justify()
         },
       )
     }
@@ -294,7 +293,7 @@ fun AbsencesRoute(
       AbsenceDetailContent(
         absence = absence,
         missed = state.missedDay?.takeIf { it.date == absence.date.take(10) },
-        onJustify = if (!absence.justified && absence.canJustify) {
+        onJustify = if (!absence.justified && absence.canJustify && !absence.blocked) {
           { viewModel.requestJustification(absence) }
         } else {
           null
@@ -306,7 +305,7 @@ fun AbsencesRoute(
     if (rootConfirmation == null) {
       FluidFullScreenConfirmation(
         visible = state.justificationSent && modalHost?.isOnScreen != true,
-        title = state.lastMessage ?: "Giustificazione inviata.",
+        title = state.lastMessage ?: "Risulta giustificata.",
         preset = FluidConfirmationPreset.Sent,
         sweepOrigin = submitOrigin,
         onDismiss = viewModel::clearMessage,
@@ -512,7 +511,7 @@ private fun AbsenceRow(
   /** Giustifica: c'e' solo nella sezione «Da giustificare». */
   onJustify: (() -> Unit)?,
 ) {
-  val actionable = onJustify != null && !absence.justified && absence.canJustify
+  val actionable = onJustify != null && !absence.justified && absence.canJustify && !absence.blocked
   val portalOnly = !absence.justified && !absence.canJustify
   val swipeState = rememberFluidSwipeState()
   val swipeColor = MaterialTheme.colorScheme.primary
@@ -538,6 +537,7 @@ private fun AbsenceRow(
       )
     },
     badge = when {
+      absence.blocked -> { { FluidStatusBadge(label = "Da verificare", tone = FluidTone.Warning) } }
       actionable && onJustify != null -> {
         {
           FluidButton(

@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import android.content.Context
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -70,7 +71,7 @@ class CommunicationsInteractionStateTest {
 
   /** Tiene vivo lo stato (WhileSubscribed) come farebbe la schermata. */
   private fun TestScope.subscribed(): CommunicationsViewModel {
-    val vm = CommunicationsViewModel(communications, dashboard, agenda)
+    val vm = boardViewModel(communications, dashboard, agenda)
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
     return vm
   }
@@ -195,6 +196,59 @@ class CommunicationsInteractionStateTest {
   // ─── Allegati senza dialogo bloccante ──────────────────────────────────────
 
   @Test
+  fun upload_consumesItsTargetBeforeReadingAndNeverUsesTheCurrentNotice() = runTest(dispatcher) {
+    val first = detail("c1")
+    val file = CompletableDeferred<PickedAttachment>()
+    coEvery { communications.getCommunicationDetail("c2", "CIR") } returns Result.success(detail("c2"))
+    coEvery { communications.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(first)
+    val vm = subscribed()
+
+    assertTrue(vm.beginUpload(first))
+    assertFalse(vm.beginUpload(detail("c2")))
+    vm.openCommunication("c2", "CIR")
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { file.await() }
+    assertTrue(vm.state.value.isSubmittingAction)
+    file.complete(PickedAttachment("modulo.pdf", null, byteArrayOf(1)))
+    vm.upload("vecchio") { error("Non deve rileggere il file") }
+
+    coVerify(exactly = 1) { communications.uploadCommunicationFile(first, "modulo.pdf", null, any()) }
+    coVerify(exactly = 1) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
+    assertEquals("c2", vm.state.value.selectedCommunication?.communication?.id)
+    assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
+  }
+
+  @Test
+  fun emptyAndOversizedFilesAreReportedBeforeUpload() = runTest(dispatcher) {
+    val vm = subscribed()
+    for ((size, message) in listOf(0 to "vuoto", (5 * 1024 * 1024 + 1) to "5 MB")) {
+      assertTrue(vm.beginUpload(detail("c1")))
+      vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("modulo.pdf", null, ByteArray(size)) }
+      assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains(message))
+      assertFalse(vm.state.value.isSubmittingAction)
+      vm.clearMessage()
+    }
+    coVerify(exactly = 0) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun upload_reportsMissingTargetAndUnreadableFilesButNotCancellation() = runTest(dispatcher) {
+    val vm = subscribed()
+    vm.beginUpload(detail("c1"))
+    vm.upload(checkNotNull(vm.uploadChoice.value).first, null)
+    assertNull(vm.state.value.lastMessage)
+    vm.upload("annullato") { error("Nessuna circolare") }
+    assertNull(vm.state.value.lastMessage)
+    for (providerThrows in listOf(true, false)) {
+      vm.clearMessage()
+      assertTrue(vm.beginUpload(detail("c1")))
+      vm.upload(checkNotNull(vm.uploadChoice.value).first) { if (providerThrows) throw SecurityException() else null }
+      assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+      assertFalse(vm.state.value.isSubmittingAction)
+    }
+    coVerify(exactly = 0) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
+  }
+
+  @Test
   fun attachmentFailure_isShownOnTheAttachment_withoutBlockingActions() = runTest(dispatcher) {
     val attachment = RemoteAttachment(id = "att1", name = "modulo.pdf", url = "https://x.test/att1")
     coEvery { communications.resolveAttachmentLocalPath(attachment) } returns Result.failure(Exception("Rete assente"))
@@ -226,7 +280,7 @@ class CommunicationsInteractionStateTest {
   @Test
   fun addToAgenda_savesACustomEventOnTheFirstFutureDate() = runTest(dispatcher) {
     val saved = slot<CustomEvent>()
-    coEvery { agenda.addCustomEvent(capture(saved)) } returns Unit
+    coEvery { agenda.addCustomEvent(capture(saved)) } returns null
     val vm = subscribed()
     val today = LocalDate.of(2026, 12, 8)
 
@@ -236,7 +290,7 @@ class CommunicationsInteractionStateTest {
     assertEquals("2026-12-16", saved.captured.date)
     assertEquals("15:30", saved.captured.time)
     assertEquals(
-      AgendaShortcutState.Added(LocalDate.of(2026, 12, 16), foundInText = true),
+      AgendaShortcutState.Added(LocalDate.of(2026, 12, 16)),
       vm.state.value.agendaShortcuts["c1"],
     )
     assertEquals(CommunicationsMessageKind.Success, vm.state.value.lastMessage?.kind)
@@ -244,16 +298,28 @@ class CommunicationsInteractionStateTest {
   }
 
   @Test
+  fun addToAgenda_reportsTheDateEditedInAgenda() = runTest(dispatcher) {
+    coEvery { agenda.addCustomEvent(any()) } coAnswers { firstArg<CustomEvent>().copy(date = "2027-01-08") }
+    val vm = subscribed()
+
+    vm.addToAgenda(detail("c1", "Colloqui il 16/12."), LocalDate.of(2026, 12, 8))
+
+    assertEquals(AgendaShortcutState.Added(LocalDate.of(2027, 1, 8)), vm.state.value.agendaShortcuts["c1"])
+    assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
+    assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains("8 gennaio 2027"))
+  }
+
+  @Test
   fun addToAgenda_withoutADateFallsBackToTomorrow() = runTest(dispatcher) {
     val saved = slot<CustomEvent>()
-    coEvery { agenda.addCustomEvent(capture(saved)) } returns Unit
+    coEvery { agenda.addCustomEvent(capture(saved)) } returns null
     val vm = subscribed()
 
     vm.addToAgenda(detail("c1", content = "Avviso senza date."), LocalDate.of(2026, 12, 8))
 
     assertEquals("2026-12-09", saved.captured.date)
     assertEquals(
-      AgendaShortcutState.Added(LocalDate.of(2026, 12, 9), foundInText = false),
+      AgendaShortcutState.Added(LocalDate.of(2026, 12, 9)),
       vm.state.value.agendaShortcuts["c1"],
     )
   }
