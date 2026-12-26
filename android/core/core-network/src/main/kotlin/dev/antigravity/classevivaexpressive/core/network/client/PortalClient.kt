@@ -1131,7 +1131,7 @@ class PortalClient private constructor(
       fileAttachment = attachment,
     )
 
-  suspend fun getNoticeboardDetail(pageUrl: String): PortalNoticeboardDetail? = withPortalOperation {
+  suspend fun getNoticeboardDetail(pageUrl: String, downloads: Set<String> = emptySet()): PortalNoticeboardDetail? = withPortalOperation {
     checkingPortalLimit { ensurePortalSession() }
     val response = portalHttpClient.newCall(
       portalRequest().url(pageUrl).header("User-Agent", PortalUserAgent).build()
@@ -1159,11 +1159,11 @@ class PortalClient private constructor(
       content = content,
       acknowledgeUrl = findNoticeboardActionUrl(doc, listOf("conferma", "presa", "visione", "sign", "firma", "ack"))
         ?: responseUrl.takeIf { hasButton("conferma") || hasButton("bottone") },
-      replyUrl = findNoticeboardActionUrl(doc, listOf("rispondi", "risposta", "reply"))
+      replyUrl = findNoticeboardActionUrl(doc, listOf("rispondi", "risposta", "reply"), downloads)
         ?: responseUrl.takeIf { hasButton("testo") },
       joinUrl = findNoticeboardActionUrl(doc, listOf("adesione", "aderisci", "join", "partecipa"))
         ?: responseUrl.takeIf { hasButton("bottone") },
-      fileUploadUrl = findNoticeboardActionUrl(doc, listOf("carica", "upload", "allega", "file"))
+      fileUploadUrl = findNoticeboardActionUrl(doc, listOf("carica", "upload", "allega", "file"), downloads)
         ?: responseUrl.takeIf { hasButton("file") },
     )
   }
@@ -1202,12 +1202,12 @@ class PortalClient private constructor(
       keywords.any { text.contains(it) }
     }
 
-  private fun findNoticeboardActionUrl(doc: Document, keywords: List<String>): String? =
-    doc.select("a[href], form[action], button[formaction], input[formaction]").mapNotNull { element ->
+  private fun findNoticeboardActionUrl(doc: Document, keywords: List<String>, skip: Set<String> = emptySet()): String? =
+    doc.select("a[href], form[action], button[formaction], input[formaction]").firstNotNullOfOrNull { element ->
       val text = element.text() + " " + listOf("value", "title", "aria-label", "href", "action", "formaction").joinToString(" ") { element.attr(it) }
       if (keywords.none { text.contains(it, true) }) null
-      else listOf("href", "action", "formaction").firstNotNullOfOrNull { element.absUrl(it).takeIf(String::isNotBlank) }
-    }.distinct().singleOrNull()
+      else listOf("href", "action", "formaction").firstNotNullOfOrNull { element.absUrl(it).takeIf { url -> url.isNotBlank() && url !in skip } }
+    }
 
   private fun schoolPosts(
     form: Element, base: String, keywords: List<String>, text: String?, file: Boolean,

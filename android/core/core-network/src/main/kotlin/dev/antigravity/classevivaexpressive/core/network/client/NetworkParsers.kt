@@ -39,7 +39,6 @@ import java.time.OffsetDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.security.MessageDigest
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -467,6 +466,20 @@ private fun absenceHours(obj: JsonObject, type: AbsenceType, evtCode: String): I
   return if (evtCode == "ABR1") lessonHour?.takeIf { it > 1 } ?: 0 else lessonHour
 }
 
+// Anche un link ripetuto fuori dall'elenco degli allegati resta un download.
+private fun JsonElement.downloadUrls(): Set<String> = buildSet {
+  fun visit(value: JsonElement, file: Boolean) {
+    when (value) {
+      is JsonArray -> value.forEach { visit(it, file) }
+      is JsonObject -> value.forEach { (key, child) ->
+        visit(child, file || key.lowercase() in setOf("attachments", "allegati", "files", "replfile", "repltext", "replytext"))
+      }
+      is JsonPrimitive -> if (file) normalizeUrlCandidate(value.contentOrNull)?.let { add(it) }
+    }
+  }
+  visit(this@downloadUrls, false)
+}
+
 internal fun normalizeCommunication(data: JsonElement): Communication {
   val obj = data.obj()
   val needsAck = obj.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") ?: false
@@ -478,15 +491,16 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
     noticeboardAttachments.map(::toRemoteAttachment) +
       normalizeAttachments(obj["attachments"] ?: obj["allegati"])
     ).distinctBy { "${it.id}:${it.url.orEmpty()}" }
+  val downloads = data.downloadUrls()
   val actions = buildNoticeboardActions(
     needsAck = needsAck,
     needsReply = needsReply,
     needsJoin = needsJoin,
     needsFile = needsFile,
     acknowledgeUrl = findActionUrl(data, "sign", "ack", "presa", "visione", "confirm"),
-    replyUrl = findActionUrl(data, "reply", "response", "risposta"),
+    replyUrl = findActionUrl(data, "reply", "response", "risposta", skip = downloads),
     joinUrl = findActionUrl(data, "join", "ades", "particip"),
-    fileUploadUrl = findActionUrl(data, "upload", "file", "attach", "alleg"),
+    fileUploadUrl = findActionUrl(data, "upload", "file", "attach", "alleg", skip = downloads),
   )
   return Communication(
     id = obj.string("cntId", "evento_id", "id", "commId", "pubId").orEmpty(),
@@ -528,33 +542,12 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
     it.reportsFailure() || it.string("pubId")?.let { id -> id != base.pubId } == true ||
       it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
   }
-  // Una risposta già scritta o un allegato da scaricare non è un indirizzo di invio.
-  val ignored = setOf("attachments", "allegati", "replText", "replyText", "replFile", "fileName", "text")
-  val addressFields = setOf("url", "href", "link", "action", "path")
-  fun channel(vararg keys: String): String? {
-    val urls = mutableSetOf<String>()
-    fun visit(value: JsonElement, candidate: Boolean) {
-      when (value) {
-        is JsonArray -> value.forEach { visit(it, candidate) }
-        is JsonObject -> value.forEach { (name, child) ->
-          if (name !in ignored) {
-            visit(child, keys.any { name.contains(it, true) } || candidate && name in addressFields)
-          }
-        }
-        is JsonPrimitive -> if (candidate) normalizeUrlCandidate(value.contentOrNull)?.let(urls::add)
-      }
-    }
-    visit(root, false)
-    return urls.singleOrNull() ?: urls.singleOrNull { address ->
-      val url = address.toHttpUrlOrNull() ?: return@singleOrNull false
-      url.queryParameter("pubId") == base.pubId || url.queryParameter("cntId") == base.id
-    }
-  }
-  val portalDetailUrl = channel("detail", "notice", "view") ?: normalizeUrlCandidate(root.string("href", "link") ?: item.string("href", "link"))
+  val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
+  val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
-  val replyUrl = channel("reply", "response", "risposta")
+  val replyUrl = findActionUrl(root, "reply", "response", "risposta", skip = downloads)
   val joinUrl = findActionUrl(root, "join", "ades", "particip")
-  val fileUploadUrl = channel("upload", "file", "attach", "alleg")
+  val fileUploadUrl = findActionUrl(root, "upload", "file", "attach", "alleg", skip = downloads)
   val detailText = noticeboardText(item) ?: noticeboardText(root)
   val needsAck = item.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") ?: base.needsAck
   val needsReply = base.needsReply || item.bool("needReply", "needsReply", "cntValidInReply", "cntValidReply") == true
@@ -600,6 +593,7 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
     content = detailText ?: base.contentPreview,
     replyText = replyText,
     replyChecked = replyChecked,
+    downloadUrls = downloads,
     portalDetailUrl = portalDetailUrl,
     acknowledgeUrl = acknowledgeUrl,
     replyUrl = replyUrl,
@@ -1280,7 +1274,7 @@ private fun requiresGatewayUrl(value: String?): Boolean {
   return !value.isNullOrBlank() && !isOfficialRestUrl(value)
 }
 
-private fun findActionUrl(root: JsonElement?, vararg keywords: String): String? {
+private fun findActionUrl(root: JsonElement?, vararg keywords: String, skip: Set<String> = emptySet()): String? {
   val loweredKeywords = keywords.map(String::lowercase)
 
   fun visit(element: JsonElement?): String? {
@@ -1289,7 +1283,7 @@ private fun findActionUrl(root: JsonElement?, vararg keywords: String): String? 
         element.entries.forEach { (key, value) ->
           val loweredKey = key.lowercase()
           if (loweredKeywords.any { loweredKey.contains(it) }) {
-            extractNestedUrl(value)?.let { return it }
+            extractNestedUrl(value, skip)?.let { return it }
           }
           visit(value)?.let { return it }
         }
@@ -1303,16 +1297,12 @@ private fun findActionUrl(root: JsonElement?, vararg keywords: String): String? 
   return visit(root)
 }
 
-private fun extractNestedUrl(element: JsonElement?): String? {
-  return when (element) {
-    is JsonPrimitive -> normalizeUrlCandidate(element.contentOrNull)
-    is JsonObject -> {
-      element.string("url", "href", "link", "action", "path")?.let(::normalizeUrlCandidate)
-        ?: element.entries.firstNotNullOfOrNull { (_, value) -> extractNestedUrl(value) }
-    }
-    is JsonArray -> element.firstNotNullOfOrNull(::extractNestedUrl)
-    else -> null
-  }
+private fun extractNestedUrl(element: JsonElement?, skip: Set<String>): String? = when (element) {
+  is JsonPrimitive -> normalizeUrlCandidate(element.contentOrNull)?.takeUnless { it in skip }
+  is JsonObject -> element.string("url", "href", "link", "action", "path")?.let(::normalizeUrlCandidate)?.takeUnless { it in skip }
+    ?: element.values.firstNotNullOfOrNull { extractNestedUrl(it, skip) }
+  is JsonArray -> element.firstNotNullOfOrNull { extractNestedUrl(it, skip) }
+  else -> null
 }
 
 private fun normalizeUrlCandidate(value: String?): String? {

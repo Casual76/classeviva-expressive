@@ -803,6 +803,7 @@ data class CommunicationDetail(
   val joinUrl: String? = null,
   val fileUploadUrl: String? = null,
   val actions: List<NoticeboardAction> = emptyList(),
+  @Transient val downloadUrls: Set<String> = emptySet(),
   @Transient val replyChecked: Boolean = false,
   @Transient val replyCheck: BoardAttempt? = null,
   @Transient val fileCheck: BoardAttempt? = null,

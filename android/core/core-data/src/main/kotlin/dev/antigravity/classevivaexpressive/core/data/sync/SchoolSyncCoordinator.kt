@@ -2310,7 +2310,7 @@ class SchoolSyncCoordinator @Inject constructor(
         (detail.communication.needsJoin && detail.joinUrl.isNullOrBlank()) ||
         (detail.communication.needsFile && detail.fileUploadUrl.isNullOrBlank())
     if (hasUsefulContent && !needsPortalActionDiscovery) return detail
-    val portal = runSyncCatching { watchLimit(operation) { portalClient.getNoticeboardDetail(portalUrl) } }.getOrNull() ?: return detail
+    val portal = runSyncCatching { watchLimit(operation) { portalClient.getNoticeboardDetail(portalUrl, detail.downloadUrls) } }.getOrNull() ?: return detail
     val content = portal.content?.takeIf(String::isNotBlank) ?: detail.content
     val actions = (
       detail.actions +
