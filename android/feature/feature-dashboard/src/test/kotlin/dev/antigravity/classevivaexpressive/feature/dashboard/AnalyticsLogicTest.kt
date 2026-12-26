@@ -49,7 +49,7 @@ class AnalyticsLogicTest {
 
     assertEquals(listOf("ARTE", "INGLESE", "ITALIANO"), ranking.best.map { it.subject })
     assertEquals(listOf("FISICA", "MATEMATICA"), ranking.toRecover.map { it.subject })
-    assertEquals("matematica", ranking.toRecover.last().hubKey())
+    assertEquals("x:matematica", ranking.toRecover.last().hubKey())
     assertEquals("x:corso x", summary("Corso X", 7.0).hubKey())
   }
 
