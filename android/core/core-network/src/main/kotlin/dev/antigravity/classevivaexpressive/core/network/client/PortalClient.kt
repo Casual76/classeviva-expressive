@@ -11,8 +11,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.PortalCookieDto
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
-import dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
-import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -60,8 +58,6 @@ private const val RefusedPasswordPauseMillis = 6L * 60L * 60L * 1000L
 
 private class PortalPasswordRefusedException : ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
 
-class PortalSubmissionUnconfirmedException(cause: Throwable? = null) : ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
-
 class NetworkDocumentStream internal constructor(
   private val body: ResponseBody,
   val fileName: String?,
@@ -78,12 +74,6 @@ data class PortalNoticeboardDetail(
   val replyUrl: String? = null,
   val joinUrl: String? = null,
   val fileUploadUrl: String? = null,
-)
-
-/** A chi e' destinato un invio: una sola assenza, o una sola circolare. */
-class SchoolForm(
-  val student: String, val year: String, val absenceId: String? = null, val notice: Communication? = null,
-  val beforePost: suspend () -> Unit,
 )
 
 private class FormPost(val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null)
@@ -984,20 +974,6 @@ class PortalClient private constructor(
       val sessionRejected: Boolean = false,
     ) : PortalRestAttempt
   }
-
-  // Giustificazioni, risposte e file non partono dall'app: nessuno ha mai visto il modulo vero, e con pagine finte finivano
-  // alla voce sbagliata. Si completano sul sito. Vedi STATO.md, 8.0.2.
-
-  suspend fun justifyAbsence(
-    justifyUrl: String?, detailUrl: String?, reasonText: String?, fileAttachment: AttachmentPayload? = null, target: SchoolForm,
-  ): Unit = throw CompleteOnSite(sitePage(justifyUrl ?: detailUrl))
-
-  suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm): Unit = throw CompleteOnSite(sitePage(replyUrl))
-
-  suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm): Unit =
-    throw CompleteOnSite(sitePage(uploadUrl))
-
-  private fun sitePage(url: String?) = url?.takeIf { it.toHttpUrlOrNull()?.let(::isPortalOrigin) == true } ?: portalLoginUrl
 
   /** I Compiti conservano la prima scelta del portale, compreso il ripiego sul collegamento. */
   suspend fun submitHomework(submitUrl: String, text: String?, attachment: AttachmentPayload?): Unit = withPortalOperation {

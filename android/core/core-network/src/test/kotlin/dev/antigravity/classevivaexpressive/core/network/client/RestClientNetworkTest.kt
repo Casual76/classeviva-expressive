@@ -476,33 +476,16 @@ class RestClientNetworkTest {
   )
 
   @Test
-  fun anEmptyOrRateLimitedDetailCannotVerifyAReplyOrStartAnotherRequest() = runBlocking {
+  fun anEmptyOrRateLimitedDetailDoesNotStartAnotherRequest() = runBlocking {
     setActiveSession(token = "token-notice", studentId = "312345")
     server.enqueue(jsonResponse("{}"))
     server.enqueue(MockResponse().setResponseCode(429))
     server.enqueue(jsonResponse("""{"items":[]}"""))
     val detail = restClient.getCommunicationDetail(answerableCommunication())
     assertEquals("Preview", detail.content)
-    assertTrue(!detail.replyChecked)
     assertEquals(1, server.requestCount)
     assertTrue(runCatching { restClient.getCommunicationDetail(answerableCommunication()) }.isFailure)
     assertEquals(2, server.requestCount)
-  }
-
-  @Test
-  fun aDifferentStudentInTheReadingCannotConfirmAnAction() = runBlocking {
-    setActiveSession(token = "token-notice", studentId = "312345")
-    server.enqueue(jsonResponse("""{"item":{"text":"Gita","studentId":"56"},"reply":{"replText":"Sì"}}"""))
-    val detail = restClient.getCommunicationDetail(answerableCommunication())
-    assertEquals("Gita", detail.content)
-    assertEquals("Sì", detail.replyText)
-    assertTrue(!detail.replyChecked)
-    val row = """"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":true"""
-    for (body in listOf("""{"studentId":56,"events":[{$row}]}""", """{"events":[{"studentId":56,$row}]}""")) {
-      server.enqueue(jsonResponse(body))
-      val absence = restClient.getAbsences().single()
-      assertTrue(absence.justified && !absence.explicit)
-    }
   }
 
   @Test
@@ -705,10 +688,12 @@ class RestClientNetworkTest {
   }
 
   @Test
-  fun ambiguousListsKeepTheOriginalRowsWithoutConfirmingThem() = runBlocking {
+  fun ambiguousListsKeepTheOriginalRows() = runBlocking {
     setActiveSession(token = "token-abs", studentId = "312345")
     val rows = """[{"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":true}]"""
     server.enqueue(jsonResponse("""{"events":[],"absences":$rows}"""))
+    assertTrue(restClient.getAbsences().isEmpty())
+    server.enqueue(jsonResponse("""{"success":false,"events":[]}"""))
     assertTrue(restClient.getAbsences().isEmpty())
     for (body in listOf(
       """{"events":$rows,"items":[]}""", """{"success":false,"events":$rows}""",
@@ -716,26 +701,9 @@ class RestClientNetworkTest {
       """{"status":"errore","events":$rows}""", """{"events":$rows,"result":"ko"}""",
     )) {
       server.enqueue(jsonResponse(body))
-      val row = restClient.getAbsences("2026-03-01", "2026-03-31", true).single()
+      val row = restClient.getAbsences("2026-03-01", "2026-03-31").single()
       assertEquals("a", row.id)
-      assertTrue(row.justified && !row.explicit)
-    }
-    server.enqueue(jsonResponse("""{"events":$rows,"absences":$rows}"""))
-    assertTrue(restClient.getAbsences().single().explicit)
-  }
-
-  @Test
-  fun aNegativeEmptyListCannotProveThatAPendingRowDisappeared() = runBlocking {
-    setActiveSession(token = "token-abs", studentId = "312345")
-    val body = """{"success":false,"events":[]}"""
-    server.enqueue(jsonResponse(body))
-    assertTrue(restClient.getAbsences().isEmpty())
-    server.enqueue(jsonResponse(body))
-    server.enqueue(MockResponse().setResponseCode(404))
-    server.enqueue(jsonResponse(body))
-    repeat(2) {
-      val failure = runCatching { restClient.getAbsences("2026-03-01", "2026-03-31", true) }.exceptionOrNull()
-      assertTrue(failure is ClassevivaUnrecognizedPayloadException)
+      assertTrue(row.justified)
     }
   }
 

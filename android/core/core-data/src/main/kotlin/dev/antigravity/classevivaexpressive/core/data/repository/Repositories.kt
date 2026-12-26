@@ -86,7 +86,6 @@ import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
@@ -1736,21 +1735,8 @@ class SchoolDataRepository @Inject constructor(
     return syncCoordinator.acknowledgeCommunication(detail, accept)
   }
 
-  override suspend fun replyToCommunication(detail: CommunicationDetail, text: String): Result<CommunicationDetail> {
-    return syncCoordinator.replyToCommunication(detail, text)
-  }
-
   override suspend fun joinCommunication(detail: CommunicationDetail, accept: Boolean): Result<CommunicationDetail> {
     return syncCoordinator.joinCommunication(detail, accept)
-  }
-
-  override suspend fun uploadCommunicationFile(
-    detail: CommunicationDetail,
-    fileName: String,
-    mimeType: String?,
-    bytes: ByteArray,
-  ): Result<CommunicationDetail> {
-    return syncCoordinator.uploadCommunicationFile(detail, fileName, mimeType, bytes)
   }
 
   override fun observeMaterials(): Flow<List<MaterialItem>> {
@@ -1848,19 +1834,14 @@ class SchoolDataRepository @Inject constructor(
       session to schoolYear
     }.flatMapLatest { (session, schoolYear) ->
       val studentId = session?.studentId ?: return@flatMapLatest flowOf(emptyList<AbsenceRecord>())
-      combine(absenceDao.observeByYear(studentId, schoolYear.id), syncCoordinator.attempts) { entities, attempts ->
-        entities.map {
-          it.toAbsenceRecord().copy(source = studentId to schoolYear.id, check = attempts[Triple(studentId, schoolYear.id, it.id)]?.state)
-        }
+      absenceDao.observeByYear(studentId, schoolYear.id).map { entities ->
+        entities.map { it.toAbsenceRecord() }
       }.flowOn(Dispatchers.Default)
     }
   }
   override suspend fun refreshAbsences(force: Boolean): Result<List<AbsenceRecord>> {
     return syncCoordinator.refreshAbsences(force)
   }
-
-  override suspend fun justifyAbsence(record: AbsenceRecord, reason: String?, request: AbsenceJustificationRequest) =
-    syncCoordinator.justifyAbsence(record, reason, request)
 
   override fun observeSelectedSchoolYear(): Flow<SchoolYearRef> = schoolYearStore.observeSelectedSchoolYear()
   override fun observeAvailableSchoolYears(): Flow<List<SchoolYearRef>> = schoolYearStore.observeAvailableSchoolYears()

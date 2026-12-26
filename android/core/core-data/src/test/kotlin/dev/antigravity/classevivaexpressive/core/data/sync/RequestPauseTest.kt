@@ -6,9 +6,8 @@ import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
+import dev.antigravity.classevivaexpressive.core.data.repository.studentScopedCacheKey
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
-import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
-import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
 import dev.antigravity.classevivaexpressive.core.database.database.BackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationDao
@@ -20,9 +19,6 @@ import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataD
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
-import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
@@ -31,7 +27,6 @@ import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimeta
 import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaApiService
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaAuthService
-import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import io.mockk.coEvery
@@ -207,17 +202,11 @@ class RequestPauseTest {
     assertFalse(background(coordinator).tooManyRequests)
   }
 
-  @Test fun successfulManualRefreshDoesNotEndTheWaitForSchoolPosts() = runBlocking {
-    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
-    coEvery { portal.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
-    coordinator().justifyAbsence(a)
-    coordinator().refreshSections(force = true, sections = setOf(GradesSection))
-    now += 599_000L
-    coordinator().justifyAbsence(a)
-    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
-    now += 2_000L
-    coordinator().justifyAbsence(a)
-    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+  @Test fun aLegacyInviiPauseAllowsBackgroundSyncToResume() = runBlocking {
+    val key = studentScopedCacheKey(checkNotNull(store.session.value).studentId, "requests_paused_until")
+    cache[key] = SnapshotCacheEntity(key, "invii:${now + 600_000L}", now)
+    assertFalse(background(coordinator()).tooManyRequests)
+    assertTrue(server.requestCount > 0)
   }
 
   @Test fun unknownFirstAnswerDoesNotLiftThePauseOrStampSuccess() = runBlocking {
@@ -277,46 +266,30 @@ class RequestPauseTest {
     assertFalse(background(coordinator()).tooManyRequests)
   }
 
-  @Test fun justificationWaitSurvivesReopeningAndDoesNotCountAsSent() = runBlocking {
-    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
-    coEvery { portal.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
-    assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
+  @Test fun a429OpeningACommunicationDetailPausesTheBackgroundAndSurvivesReopening() = runBlocking {
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse {
+        val path = request.path.orEmpty()
+        return when {
+          path.endsWith("/noticeboard") -> MockResponse().setBody(
+            """{"items":[{"cntId":"c1","pubId":"1","evtCode":"CF","cntTitle":"Circolare","evtDate":"2026-10-20"}]}""",
+          )
+          "/noticeboard/read/" in path -> tooMany("600")
+          else -> MockResponse().setBody("""{"grades":[],"lessons":[],"agenda":[],"items":[],"NTTE":[],"NTCL":[],"NTWN":[],"NTST":[]}""")
+        }
+      }
+    }
+    val failure = coordinator().getCommunicationDetail("1", "CF").exceptionOrNull()
+    assertEquals("ClasseViva riceve troppe richieste, riprova tra 10 minuti.", failure?.message)
+    assertTrue(cache.values.any { it.payload == (now + 600_000L).toString() })
+    val sent = server.requestCount
     now += 599_000L
-    assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
-    assertTrue(cache.values.any { it.payload == (now + 1_000L).toString() })
-    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
     assertTrue(background(coordinator()).tooManyRequests)
-    assertEquals(0, server.requestCount)
-    assertFalse(cache.values.any { "Visita" in it.payload })
+    assertEquals(sent, server.requestCount)
     now += 2_000L
-    assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
-    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
-  }
-
-  @Test fun a429WhileCheckingAnAcceptedFormPausesWithoutSavingTheReason() = runBlocking {
-    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
-    server.dispatcher = object : Dispatcher() {
-      override fun dispatch(request: RecordedRequest): MockResponse = tooMany("600")
-    }
-    val failure = coordinator().justifyAbsence(a, "Visita").exceptionOrNull()
-    assertTrue(failure is SubmissionUncertain)
-    assertFalse(cache.values.any { "Visita" in it.payload })
-    assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
-    assertTrue(background(coordinator()).tooManyRequests)
-    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
-    assertEquals(1, server.requestCount)
-  }
-
-  @Test fun two404sCannotClearAnUncertainSubmission() = runBlocking {
-    val sync = coordinator()
-    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
-    server.dispatcher = object : Dispatcher() {
-      override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(404)
-    }
-    assertTrue(sync.justifyAbsence(a, "Visita").exceptionOrNull() is SubmissionUncertain)
-    sync.refreshAbsences(force = true)
-    assertTrue(sync.justifyAbsence(a, "Visita").exceptionOrNull() is SubmissionUncertain)
-    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
+    assertFalse(background(coordinator()).tooManyRequests)
+    assertTrue(server.requestCount > sent)
   }
 
   @Test fun aTyped422DoesNotStartANewRoundAfter429() = runBlocking {
@@ -396,13 +369,8 @@ class RequestPauseTest {
     val timetables = mockk<TimetableTemplateStore>(relaxed = true) {
       every { observeTemplate(any()) } returns flowOf(TimetableTemplate())
     }
-    val absences = mockk<AbsenceDao>(relaxed = true) {
-      every { observeByYear(any(), any()) } returns flowOf(listOf("a", "b").map {
-        AbsenceEntity(it, "student-1", year.id, "2026-11-17", "ABSENCE", null, false, true, null, null, null, null)
-      })
-    }
     val parts = listOf(
-      json, absences, portal, store, schoolYearStore, snapshotCacheDao, syncMetadataDao, gradeDao, agendaDao, communicationDao,
+      json, portal, store, schoolYearStore, snapshotCacheDao, syncMetadataDao, gradeDao, agendaDao, communicationDao,
       timetables,
       PredictiveTimetableUseCase(),
       ClassevivaRestClient(json, retrofit.create(ClassevivaApiService::class.java), auth, ApiSessionManager(store, auth)),

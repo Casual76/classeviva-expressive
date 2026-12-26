@@ -49,7 +49,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import org.jsoup.Jsoup
-import org.jsoup.parser.Parser
 
 private val IsoDateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 private const val PortalBaseUrl = "https://web.spaggiari.eu"
@@ -386,48 +385,7 @@ private fun normalizeHomeworkLinks(data: JsonElement?): List<RemoteAttachment> {
   }
 }
 
-private fun JsonObject.scalar(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
-
-internal fun JsonObject.reportsFailure(): Boolean =
-  declaresError(this) || listOf("success", "ok", "result").any { bool(it) == false } ||
-    listOf("status", "result").any {
-      scalar(it)?.lowercase() in setOf("ko", "error", "errore", "failed", "failure", "false", "rejected")
-    }
-
-internal fun JsonObject.matchesStudent(student: String?): Boolean {
-  if (student == null) return true
-  return entries.none { (key, value) -> key.plainKey() in StudentKeys && value.numbers().any { it != student && normalizeStudentId(it) != student } }
-}
-
-private val StudentKeys = setOf("studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "student", "studente", "alunno")
-private val NoticeKeys = setOf("comunicazione", "circolare", "pubblicazione", "communication", "publication", "notice", "event", "item")
-private fun String.plainKey() = lowercase().replace("_", "").replace("-", "")
-
-/** I numeri e i codici studente dentro un valore, anche se e' un oggetto. */
-private fun JsonElement.numbers(): List<String> = when (this) {
-  is JsonObject -> values.flatMap { it.numbers() }
-  is JsonArray -> flatMap { it.numbers() }
-  is JsonPrimitive -> listOfNotNull(contentOrNull?.trim()?.takeIf { normalizeStudentId(it) != null })
-}
-
-/** Falso se qualcosa che ha il nome di un id non e' di questa circolare. L'«id» dentro la risposta ([reply]) puo' essere della risposta. */
-private fun JsonObject.isAbout(notice: Communication, student: String?, reply: Boolean): Boolean = entries.all { (key, value) ->
-  val name = key.plainKey()
-  when {
-    name in setOf("evtcode", "eventcode") -> scalar(key).let { it == null || it == notice.evtCode }
-    name == "code" -> scalar(key).let { it == null || it.none(Char::isLetter) || it == notice.evtCode }
-    name in StudentKeys || reply && name == "id" -> true
-    name == "pubid" -> value.numbers().all { it == notice.pubId }
-    name == "cntid" -> value.numbers().all { it == notice.id }
-    name in NoticeKeys && value !is JsonPrimitive -> (if (value is JsonArray) value.toList() else listOf(value)).filterIsInstance<JsonObject>()
-      .all { it.isAbout(notice, student, reply = false) && it.matchesStudent(student) }
-    name.startsWith("id") || name.endsWith("id") || value is JsonPrimitive && name in NoticeKeys ->
-      value.numbers().all { it == notice.id || it == notice.pubId || student != null && normalizeStudentId(it) == student }
-    else -> true
-  }
-}
-
-internal fun normalizeAbsence(data: JsonElement, student: String? = null): AbsenceRecord {
+internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
   val obj = data.obj()
   val evtCode = obj.string("evtCode", "code", "eventCode", "type").orEmpty().uppercase()
   val typeSource = listOfNotNull(
@@ -453,23 +411,6 @@ internal fun normalizeAbsence(data: JsonElement, student: String? = null): Absen
   val rawId = obj.string("id", "evtId", "absenceId")?.takeIf(String::isNotBlank)
     ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}"
   val justified = obj.bool("isJustified", "giustificata", "justified")
-  // Le altre chiavi servono soltanto a verificare la risposta, mai a scegliere la riga.
-  fun codeType(code: String): AbsenceType? = when {
-    code.startsWith("ABR") || code in setOf("RTD", "LATE", "RITARDO") -> AbsenceType.LATE
-    code.startsWith("ABU") || code in setOf("UXC", "USC", "EXIT", "USCITA") -> AbsenceType.EXIT
-    code.startsWith("ABA") || code in setOf("AB0", "ABSENCE", "ASSENZA") -> AbsenceType.ABSENCE
-    else -> null
-  }
-  val types = listOf("evtCode", "code", "eventCode", "type", "tipo", "eventType")
-    .mapNotNull { obj.scalar(it)?.uppercase()?.let(::codeType) }
-  val dates = listOf("evtDate", "data", "date").mapNotNull(obj::scalar).map { runCatching { normalizeDate(it) }.getOrNull() }
-  val ids = listOf("id", "evtId", "absenceId").mapNotNull(obj::scalar)
-  val states = listOf("isJustified", "giustificata", "justified").filter { it in obj }
-  val explicit = justified != null && states.all {
-    obj.bool(it) == justified && obj.scalar(it)?.lowercase() in setOf("true", "1", "s", "si", "yes", "y", "false", "0", "no", "n")
-  } && ids.distinct().singleOrNull() == rawId && dates.distinct().singleOrNull() == rawDate &&
-    types.distinct().singleOrNull() == type && runCatching { LocalDate.parse(rawDate) }.isSuccess &&
-    obj.matchesStudent(student) && !obj.reportsFailure()
   return AbsenceRecord(
     id = rawId,
     date = rawDate,
@@ -477,7 +418,6 @@ internal fun normalizeAbsence(data: JsonElement, student: String? = null): Absen
     hours = absenceHours(obj, type, evtCode),
     justified = justified ?: false,
     canJustify = justifyUrl != null,
-    explicit = explicit,
     justificationDate = runCatching { normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")) }.getOrNull(),
     justificationReason = sanitizeRegisterText(obj.string("justifReasonDesc", "motivoGiustificazione", "justificationReason")),
     justifyUrl = justifyUrl,
@@ -571,19 +511,10 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
   )
 }
 
-internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication, student: String? = null): CommunicationDetail {
+internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
   val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description") ?: (reply["replText"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
-  val texts = listOf("text", "replyText", "replText").mapNotNull { reply[it] }
-  val registered = (texts.firstOrNull() as? JsonPrimitive)?.contentOrNull
-  val replyChecked = texts.isNotEmpty() && (texts + listOfNotNull(reply["description"])).all {
-    val text = (it as? JsonPrimitive)?.contentOrNull
-    (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
-      (text.isNullOrBlank() || text.plainReply() == registered?.plainReply())
-  } && (listOf(root, reply) + NoticeObjects.map { root[it].obj() }).all {
-    !it.reportsFailure() && it.matchesStudent(student) && it.isAbout(base, student, reply = it === reply)
-  }
   val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
@@ -634,8 +565,6 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
     communication = communication,
     content = detailText ?: base.contentPreview,
     replyText = replyText,
-    replyForComparison = registered,
-    replyChecked = replyChecked,
     downloadUrls = downloads,
     portalDetailUrl = portalDetailUrl,
     acknowledgeUrl = acknowledgeUrl,
@@ -1433,18 +1362,6 @@ internal fun preview(value: String, fallback: String): String {
   val source = value.ifBlank { fallback }
   return if (source.length > 150) "${source.take(147)}..." else source
 }
-
-private fun String.replySpacing() = replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
-private fun String.plainReply(): String {
-  val doc = Jsoup.parse(this)
-  // «Anna <anna@example.org>» non e' HTML: un elemento sconosciuto e' testo, e toglierlo cambierebbe la risposta.
-  val html = doc.body().allElements.all { it.tag().isKnownTag }
-  return (if (html) doc.text() else Parser.unescapeEntities(this, false)).replySpacing()
-}
-
-/** A capo e spazi non contano. Date e «<…>» si': possono essere la risposta, anche se a schermo si tolgono. */
-fun isSameReply(detail: CommunicationDetail, written: String): Boolean =
-  (detail.replyForComparison ?: detail.replyText)?.let { written.replySpacing() in setOf(it.replySpacing(), it.plainReply()) } == true
 
 internal fun sanitizeRegisterText(value: String?): String? {
   val raw = value?.trim()?.takeIf { it.isNotBlank() } ?: return null

@@ -9,7 +9,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ClassevivaExpressiveTheme
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
@@ -32,7 +31,6 @@ class AbsenceNotificationTest {
     val repository = object : AbsencesRepository {
       override fun observeAbsences() = records
       override suspend fun refreshAbsences(force: Boolean) = Result.success(records.value)
-      override suspend fun justifyAbsence(record: AbsenceRecord, reason: String?, request: AbsenceJustificationRequest) = Result.success(records.value)
     }
     lateinit var viewModel: AbsencesViewModel
     composeRule.runOnUiThread { viewModel = AbsencesViewModel(repository) }
