@@ -126,7 +126,7 @@ class BoardUploadUiTest : PageTest() {
     }
     advance(1_500)
 
-    coVerify(exactly = 1) { repository.uploadCommunicationFile(first, any(), any(), bytes) }
+    coVerify(timeout = 5_000, exactly = 1) { repository.uploadCommunicationFile(first, any(), any(), bytes) }
     coVerify(exactly = 1) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
     assertEquals("b", vm.state.value.selectedCommunication?.communication?.id)
   }

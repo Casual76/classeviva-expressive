@@ -1,8 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import android.content.Context
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -293,34 +292,4 @@ private fun MissedGroup(title: String, content: @Composable () -> Unit) {
     )
     FluidListGroup { content() }
   }
-}
-
-// ─── Certificato ──────────────────────────────────────────────────────────
-
-/**
- * Legge il file scelto: nome e tipo dal sistema, i byte con un tetto. Un file dichiarato troppo grande si scarta
- * prima di aprirlo; uno che non dichiara la sua misura si ferma al primo byte oltre il limite.
- */
-internal fun readCertificate(context: Context, uri: Uri): Result<PickedAttachment> = runCatching {
-  val resolver = context.contentResolver
-  var name: String? = null
-  var declaredSize: Long? = null
-  resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-    if (cursor.moveToFirst()) {
-      val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-      if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
-      val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-      if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) declaredSize = cursor.getLong(sizeIndex)
-    }
-  }
-  val size = declaredSize
-  if (size != null && size > MaxAttachmentBytes) throw AttachmentTooLargeException()
-  val bytes = resolver.openInputStream(uri)?.use { readBounded(it) }
-    ?: throw java.io.IOException("Non riesco a leggere il file scelto.")
-  if (bytes.isEmpty()) throw java.io.IOException("Il file scelto è vuoto.")
-  PickedAttachment(
-    fileName = name?.takeIf(String::isNotBlank) ?: "certificato",
-    mimeType = resolver.getType(uri),
-    bytes = bytes,
-  )
 }

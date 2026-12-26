@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AttachmentTooLargeException
 import dev.antigravity.classevivaexpressive.core.data.sync.JustificationPausedException
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
@@ -411,7 +413,7 @@ class AbsencesViewModelTest {
 
   private fun TestScope.pickCertificate(vm: AbsencesViewModel, read: suspend () -> Result<PickedAttachment>) {
     assertTrue(vm.beginAttachmentPick())
-    vm.onAttachmentPicked(read)
+    vm.onAttachmentPicked(checkNotNull(vm.pickerId.value)) { read().getOrThrow() }
   }
 
   @Test
@@ -435,6 +437,22 @@ class AbsencesViewModelTest {
       assertNull(vm.state.value.attachmentError)
       vm.dismissJustification()
     }
+  }
+
+  @Test
+  fun aCancelledChoiceCannotSupplyTheNextCertificate() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23")
+    absencesFlow.value = listOf(a)
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    assertTrue(vm.beginAttachmentPick())
+    val old = checkNotNull(vm.pickerId.value)
+    vm.onAttachmentPicked(old, null)
+    assertTrue(vm.beginAttachmentPick())
+    vm.onAttachmentPicked(old) { error("Scelta annullata") }
+    assertTrue(vm.state.value.isReadingAttachment)
+    vm.onAttachmentPicked(checkNotNull(vm.pickerId.value)) { PickedAttachment("nuovo.pdf", null, byteArrayOf(2)) }
+    assertEquals("nuovo.pdf", vm.state.value.attachment?.fileName)
   }
 
   @Test

@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFilePicker
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -12,10 +13,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSear
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,6 +77,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetai
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.UnknownFile
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.signPending
@@ -168,9 +169,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 import java.net.URI
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.safety.Safelist
 
@@ -329,14 +328,7 @@ fun CommunicationsRoute(
     }
   }
 
-  val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri == null) {
-      viewModel.cancelUpload()
-    } else {
-      val app = context.applicationContext
-      viewModel.upload { withContext(Dispatchers.IO) { readPickedDocument(app, uri) } }
-    }
-  }
+  SchoolFilePicker(viewModel.uploadChoice.value?.first, arrayOf("*/*"), "allegato", viewModel::upload)
 
   PublishAriaPage(
     remember(state.selectedCommunication, state.selectedNote) {
@@ -447,15 +439,22 @@ fun CommunicationsRoute(
   // Salvato, non solo ricordato: tornando alla pagina il primo fotogramma sa gia' se c'e' il pannello,
   // e una cosa gia' scelta non passa per il pop-up del telefono prima di finire accanto.
   var twoPane by rememberSaveable { mutableStateOf(false) }
+  var confirmFile by remember(state.selectedCommunication) { mutableStateOf<CommunicationDetail?>(null) }
   val onUpload: (CommunicationDetail) -> Unit = { current ->
-    if (viewModel.beginUpload(current)) {
-      allowLeaving()
-      try {
-        uploadLauncher.launch(arrayOf("*/*"))
-      } catch (_: RuntimeException) {
-        viewModel.cancelUpload(launchFailed = true)
-      }
-    }
+    if (current.verifyFile) confirmFile = current else viewModel.beginUpload(current)
+  }
+  confirmFile?.let { current ->
+    FluidAlert(
+      onDismissRequest = { confirmFile = null }, title = "Scegliere di nuovo il file?",
+      message = "Il primo file potrebbe essere arrivato. Se lo invii di nuovo, la scuola potrebbe riceverlo due volte.",
+      actions = listOf(
+        FluidAlertAction("Annulla", { confirmFile = null }),
+        FluidAlertAction("Scegli file", {
+          confirmFile = null
+          viewModel.beginUpload(current.copy(fileConfirmed = true))
+        }),
+      ),
+    )
   }
   // Su due pannelli indietro chiude prima la circolare aperta accanto, come sul telefono chiude il
   // pop-up: solo dall'elenco si esce dalla bacheca.
@@ -1093,6 +1092,7 @@ private fun CommunicationDetailContent(
       )
     }
 
+    if (detail.verifyFile) FluidInlineMessage(message = UnknownFile, tone = FluidTone.Warning)
     if (portalUrl != null) {
       FluidButton(
         text = if (detail.completeOnSite != null) "Completa sul sito" else "Apri nel registro",
@@ -1749,24 +1749,6 @@ private fun detectsUploadIntent(detail: CommunicationDetail): Boolean {
       "file",
     ),
   )
-}
-
-internal data class PickedDocument(
-  val fileName: String,
-  val mimeType: String?,
-  val bytes: ByteArray,
-)
-
-private fun readPickedDocument(context: Context, uri: Uri): PickedDocument? {
-  val mimeType = context.contentResolver.getType(uri)
-  val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-    ?.use { cursor ->
-      val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-      if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
-    }
-    ?: "allegato"
-  val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-  return PickedDocument(fileName = fileName, mimeType = mimeType, bytes = bytes)
 }
 
 private fun tabFromRoute(value: String): String = if (value.equals("notes", ignoreCase = true)) TAB_NOTES else TAB_BOARD

@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import kotlinx.coroutines.flow.emptyFlow
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
@@ -378,7 +379,7 @@ class CommunicationsViewModelTest {
 
     val vm = buildViewModel()
     vm.beginUpload(detail)
-    vm.upload { PickedDocument("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
 
     coVerify { communicationsRepository.uploadCommunicationFile(detail, "file.pdf", "application/pdf", any()) }
   }
@@ -396,7 +397,7 @@ class CommunicationsViewModelTest {
     vm.state.test {
       awaitItem()
       vm.beginUpload(detail)
-      vm.upload { PickedDocument("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
+      vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
       var updated = awaitItem()
       while (updated.lastMessage == null) updated = awaitItem()
       assertEquals("Allegato troppo grande", updated.lastMessage?.text)

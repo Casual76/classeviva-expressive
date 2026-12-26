@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
 import androidx.lifecycle.SavedStateHandle
@@ -253,16 +254,33 @@ class CommunicationsRestoreTest {
 
   @Test
   fun logoutDuringFileReadingDiscardsTheOldTarget() = runTest(dispatcher) {
-    val file = CompletableDeferred<PickedDocument>()
+    val file = CompletableDeferred<PickedAttachment>()
     val vm = open()
     assertTrue(vm.beginUpload(detail))
-    vm.upload { file.await() }
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { file.await() }
     session.value = null
-    file.complete(PickedDocument("modulo.pdf", null, byteArrayOf(1)))
+    file.complete(PickedAttachment("modulo.pdf", null, byteArrayOf(1)))
     coVerify(exactly = 0) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
     assertNull(vm.state.value.pendingAnswer)
     assertNull(vm.state.value.selectedCommunication)
     assertTrue(saved.keys().isEmpty())
+  }
+
+  @Test
+  fun lateFileOrCancellationFromAPreviousYearCannotConsumeTheNewChoice() = runTest(dispatcher) {
+    val vm = open()
+    assertTrue(vm.beginUpload(detail))
+    val old = checkNotNull(vm.uploadChoice.value).first
+    year.value = SchoolYearRef(2025, 2026)
+    val next = detail.copy(sourceSchoolYearId = year.value.id)
+    assertTrue(vm.beginUpload(next))
+    val current = checkNotNull(vm.uploadChoice.value).first
+    vm.upload(old) { error("File dell'anno sbagliato") }
+    vm.upload(old, null)
+    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(next)
+    vm.upload(current) { PickedAttachment("nuovo.pdf", null, byteArrayOf(2)) }
+    coVerify(exactly = 1) { repository.uploadCommunicationFile(next, "nuovo.pdf", null, any()) }
+    coVerify(exactly = 1) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
   }
 
   @Test
@@ -271,12 +289,12 @@ class CommunicationsRestoreTest {
     coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns
       Result.failure(SubmissionUncertain("Esito ignoto")) andThen Result.failure(Exception("Offline"))
     assertTrue(vm.beginUpload(detail))
-    vm.upload { PickedDocument("a.pdf", null, byteArrayOf(1)) }
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("a.pdf", null, byteArrayOf(1)) }
     val uncertain = checkNotNull(vm.state.value.selectedCommunication)
     assertTrue(uncertain.verifyFile)
     assertFalse(vm.beginUpload(uncertain))
     assertTrue(vm.beginUpload(uncertain.copy(fileConfirmed = true)))
-    vm.upload { PickedDocument("b.pdf", null, byteArrayOf(2)) }
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("b.pdf", null, byteArrayOf(2)) }
     assertFalse(vm.beginUpload(checkNotNull(vm.state.value.selectedCommunication)))
     coVerify(exactly = 2) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
   }

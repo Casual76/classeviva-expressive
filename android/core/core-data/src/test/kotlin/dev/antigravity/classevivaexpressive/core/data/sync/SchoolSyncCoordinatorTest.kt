@@ -844,8 +844,12 @@ class SchoolSyncCoordinatorTest {
   fun aRejectedSecondFileDoesNotResolveTheLostFirstResponse() = runTest {
     val sync = buildCoordinator()
     val detail = answerableDetail().copy(fileUploadUrl = "/pagina")
-    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException() andThenThrows
-      ClassevivaNetworkException("403")
+    var first = true
+    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } coAnswers {
+      if (!first) throw ClassevivaNetworkException("403")
+      first = false
+      throw PortalSubmissionUnconfirmedException()
+    }
     suspend fun send(approved: Boolean) = sync.uploadCommunicationFile(
       detail.copy(fileConfirmed = approved), "a.pdf", null, byteArrayOf(1),
     ).exceptionOrNull()

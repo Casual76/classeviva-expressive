@@ -1,7 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFilePicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -90,8 +88,6 @@ import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.YearMonth
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** I tipi di file che un certificato puo' essere: un PDF o una foto. */
 private val CertificateMimeTypes = arrayOf("application/pdf", "image/*")
@@ -111,13 +107,7 @@ fun AbsencesRoute(
   val rootConfirmation = LocalFluidConfirmationState.current
   val submitButtonKey = remember { Any() }
   val modalHost = LocalFluidGlassModalHostState.current
-  val context = LocalContext.current.applicationContext
-  // Il selettore sta nella pagina, non nel foglio: se il sistema ricrea l'attivita' mentre si sceglie il file, il
-  // risultato torna a un launcher che esiste ancora.
-  val certificateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri == null) viewModel.onAttachmentPicked(null)
-    else viewModel.onAttachmentPicked { withContext(Dispatchers.IO) { readCertificate(context, uri) } }
-  }
+  SchoolFilePicker(viewModel.pickerId.value, CertificateMimeTypes, "certificato", viewModel::onAttachmentPicked)
 
   LaunchedEffect(state.justificationSent, rootConfirmation) {
     if (state.justificationSent && rootConfirmation != null) {
@@ -277,9 +267,7 @@ fun AbsencesRoute(
         isSubmitting = state.isSubmitting,
         onClearError = viewModel::clearMessage,
         onRefresh = viewModel::refresh,
-        onPickAttachment = {
-          if (viewModel.beginAttachmentPick()) certificateLauncher.launch(CertificateMimeTypes)
-        },
+        onPickAttachment = { viewModel.beginAttachmentPick() },
         onRemoveAttachment = viewModel::removeAttachment,
         onDismiss = viewModel::dismissJustification,
         submitModifier = Modifier.fluidSweepOrigin(key = submitButtonKey),

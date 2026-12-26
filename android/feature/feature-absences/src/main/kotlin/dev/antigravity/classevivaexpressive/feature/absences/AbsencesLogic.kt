@@ -5,18 +5,14 @@ import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceWarningRa
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
-import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.fluidengine.ui.theme.FluidTone
-import java.io.IOException
-import java.io.InputStream
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Base64
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -37,43 +33,6 @@ data class JustificationTarget(
   val blocked get() = absences.any { it.blocked }
   val isBatch: Boolean get() = absences.size > 1
   val ids: Set<String> get() = absences.mapTo(LinkedHashSet()) { it.id }
-}
-
-/** Il certificato scelto dall'utente, gia' letto e sotto il limite. */
-class PickedAttachment(
-  val fileName: String,
-  val mimeType: String?,
-  val bytes: ByteArray,
-) {
-  val sizeBytes: Int get() = bytes.size
-
-  fun toPayload(): AttachmentPayload = AttachmentPayload(
-    fileName = fileName,
-    mimeType = mimeType,
-    base64Content = Base64.getEncoder().encodeToString(bytes),
-  )
-}
-
-/** Il limite di un allegato: un certificato e' una foto o un PDF di una pagina, 5 MB bastano e avanzano. */
-internal const val MaxAttachmentBytes: Int = 5 * 1024 * 1024
-
-internal class AttachmentTooLargeException : IOException("Il file supera i 5 MB: scegline uno più leggero.")
-
-/**
- * Legge al piu' [limit] byte: un file piu' grande si ferma al primo byte di troppo invece di finire tutto in memoria.
- */
-internal fun readBounded(input: InputStream, limit: Int = MaxAttachmentBytes): ByteArray {
-  val out = java.io.ByteArrayOutputStream()
-  val buffer = ByteArray(16 * 1024)
-  var total = 0
-  while (true) {
-    val read = input.read(buffer)
-    if (read < 0) break
-    total += read
-    if (total > limit) throw AttachmentTooLargeException()
-    out.write(buffer, 0, read)
-  }
-  return out.toByteArray()
 }
 
 internal fun attachmentSizeLabel(bytes: Int): String = when {

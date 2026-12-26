@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import android.content.Context
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -197,7 +198,7 @@ class CommunicationsInteractionStateTest {
   @Test
   fun upload_consumesItsTargetBeforeReadingAndNeverUsesTheCurrentNotice() = runTest(dispatcher) {
     val first = detail("c1")
-    val file = CompletableDeferred<PickedDocument>()
+    val file = CompletableDeferred<PickedAttachment>()
     coEvery { communications.getCommunicationDetail("c2", "CIR") } returns Result.success(detail("c2"))
     coEvery { communications.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(first)
     val vm = subscribed()
@@ -205,15 +206,15 @@ class CommunicationsInteractionStateTest {
     assertTrue(vm.beginUpload(first))
     assertFalse(vm.beginUpload(detail("c2")))
     vm.openCommunication("c2", "CIR")
-    vm.upload { file.await() }
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { file.await() }
     assertTrue(vm.state.value.isSubmittingAction)
-    file.complete(PickedDocument("modulo.pdf", null, byteArrayOf(1)))
-    vm.upload { error("Non deve rileggere il file") }
+    file.complete(PickedAttachment("modulo.pdf", null, byteArrayOf(1)))
+    vm.upload("vecchio") { error("Non deve rileggere il file") }
 
     coVerify(exactly = 1) { communications.uploadCommunicationFile(first, "modulo.pdf", null, any()) }
     coVerify(exactly = 1) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
     assertEquals("c2", vm.state.value.selectedCommunication?.communication?.id)
-    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+    assertEquals(CommunicationsMessageKind.Success, vm.state.value.lastMessage?.kind)
   }
 
   @Test
@@ -221,7 +222,7 @@ class CommunicationsInteractionStateTest {
     val vm = subscribed()
     for ((size, message) in listOf(0 to "vuoto", (5 * 1024 * 1024 + 1) to "5 MB")) {
       assertTrue(vm.beginUpload(detail("c1")))
-      vm.upload { PickedDocument("modulo.pdf", null, ByteArray(size)) }
+      vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("modulo.pdf", null, ByteArray(size)) }
       assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains(message))
       assertFalse(vm.state.value.isSubmittingAction)
       vm.clearMessage()
@@ -233,14 +234,14 @@ class CommunicationsInteractionStateTest {
   fun upload_reportsMissingTargetAndUnreadableFilesButNotCancellation() = runTest(dispatcher) {
     val vm = subscribed()
     vm.beginUpload(detail("c1"))
-    vm.cancelUpload()
+    vm.upload(checkNotNull(vm.uploadChoice.value).first, null)
     assertNull(vm.state.value.lastMessage)
-    vm.upload { error("Nessuna circolare") }
-    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+    vm.upload("annullato") { error("Nessuna circolare") }
+    assertNull(vm.state.value.lastMessage)
     for (providerThrows in listOf(true, false)) {
       vm.clearMessage()
       assertTrue(vm.beginUpload(detail("c1")))
-      vm.upload { if (providerThrows) throw SecurityException() else null }
+      vm.upload(checkNotNull(vm.uploadChoice.value).first) { if (providerThrows) throw SecurityException() else null }
       assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
       assertFalse(vm.state.value.isSubmittingAction)
     }

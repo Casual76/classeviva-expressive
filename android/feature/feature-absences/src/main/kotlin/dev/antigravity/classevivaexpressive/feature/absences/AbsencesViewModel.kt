@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -97,7 +98,7 @@ private data class AbsencesControl(
   val isRefreshing: Boolean = false,
   val attachment: PickedAttachment? = null,
   val attachmentError: String? = null,
-  val attachmentRead: Any? = null,
+  val attachmentRead: String? = null,
   val typeFilter: Set<AbsenceType> = emptySet(),
   val viewMode: AbsencesViewMode = AbsencesViewMode.Rows,
   val selectedCalendarDate: String? = null,
@@ -198,6 +199,7 @@ class AbsencesViewModel @Inject constructor(
   }
 
   private fun openJustification(targets: List<AbsenceRecord>) {
+    pickerId.value = null
     control.update {
       it.copy(
         justification = JustificationTarget(targets),
@@ -214,6 +216,7 @@ class AbsencesViewModel @Inject constructor(
   }
 
   fun dismissJustification() {
+    pickerId.value = null
     control.update { current ->
       val ids = current.justification?.ids.orEmpty()
       val ownError = current.notice?.justificationErrorAbsenceId?.let { it in ids } == true
@@ -228,35 +231,35 @@ class AbsencesViewModel @Inject constructor(
   }
 
   // Il selettore può sopravvivere al foglio. Solo chi l'ha aperto può ricevere il file.
-  private var pickerOwner: Any? = null
+  internal val pickerId = androidx.compose.runtime.mutableStateOf<String?>(null)
 
   internal fun beginAttachmentPick(): Boolean {
     val current = control.value
-    if (pickerOwner != null || current.justification == null || current.isSubmitting || current.attachmentRead != null) return false
-    val owner = Any()
-    pickerOwner = owner
+    if (pickerId.value != null || current.justification == null || current.isSubmitting || current.attachmentRead != null) return false
+    val owner = java.util.UUID.randomUUID().toString()
+    pickerId.value = owner
     control.update { it.copy(attachmentRead = owner, attachmentError = null) }
     return true
   }
 
-  internal fun onAttachmentPicked(read: (suspend () -> Result<PickedAttachment>)?) {
-    val owner = pickerOwner ?: return
-    pickerOwner = null
-    if (control.value.attachmentRead !== owner) return
+  internal fun onAttachmentPicked(owner: String, read: (suspend () -> PickedAttachment)?) {
+    if (pickerId.value != owner) return
+    pickerId.value = null
+    if (control.value.attachmentRead != owner) return
     viewModelScope.launch {
       try {
-        val result = read?.invoke() ?: return@launch
+        val result = runCatching { read?.invoke() ?: return@launch }
         val error = result.exceptionOrNull()
         if (error is CancellationException) throw error
         control.update {
-          if (it.attachmentRead !== owner) it else it.copy(
+          if (it.attachmentRead != owner) it else it.copy(
             attachmentRead = null,
             attachment = result.getOrNull(),
             attachmentError = error?.let { failure -> failure.message?.takeIf(String::isNotBlank) ?: "Non riesco a leggere il file." },
           )
         }
       } finally {
-        control.update { if (it.attachmentRead === owner) it.copy(attachmentRead = null) else it }
+        control.update { if (it.attachmentRead == owner) it.copy(attachmentRead = null) else it }
       }
     }
   }

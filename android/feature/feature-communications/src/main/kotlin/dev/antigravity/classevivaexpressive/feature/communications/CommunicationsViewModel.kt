@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -190,7 +191,7 @@ class CommunicationsViewModel @Inject constructor(
   private val attachmentTransfers = MutableStateFlow<Map<String, AttachmentTransfer>>(emptyMap())
   private val replyDrafts = ReplyDrafts(savedStateHandle)
   private val agendaShortcuts = MutableStateFlow<Map<String, AgendaShortcutState>>(emptyMap())
-  private var pendingUploadDetail: CommunicationDetail? = null
+  internal val uploadChoice = androidx.compose.runtime.mutableStateOf<Pair<String, CommunicationDetail>?>(null)
   private var actionJob: Job? = null
   private var detailRequest: Job? = null
   private var detailRequestVersion = 0L
@@ -283,7 +284,6 @@ class CommunicationsViewModel @Inject constructor(
       }.distinctUntilChanged().collect { owner ->
         if (replyDrafts.owner != null && owner != replyDrafts.owner) {
           dismissDetail()
-          cancelUpload()
           val type = submission.value?.answer?.type
           if (type == NoticeboardActionType.REPLY || type == NoticeboardActionType.UPLOAD) {
             actionJob?.cancel()
@@ -599,27 +599,17 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   internal fun beginUpload(detail: CommunicationDetail): Boolean {
-    if (pendingUploadDetail != null || submission.value != null) return false
-    pendingUploadDetail = detail
+    if (uploadChoice.value != null || submission.value != null || !detail.matchesOwner()) return false
+    if (detail.verifyFile && !detail.fileConfirmed) return false
+    uploadChoice.value = java.util.UUID.randomUUID().toString() to detail
     return true
   }
 
-  internal fun cancelUpload(launchFailed: Boolean = false) {
-    pendingUploadDetail = null
-    if (launchFailed) {
-      lastMessage.value = CommunicationsMessage("Non riesco ad aprire i file.", CommunicationsMessageKind.Error)
-    }
-  }
-
-  internal fun upload(read: suspend () -> PickedDocument?) {
-    // Il risultato appartiene a chi ha aperto il selettore, anche se ora si legge un'altra circolare.
-    val detail = pendingUploadDetail
-    pendingUploadDetail = null
+  internal fun upload(id: String, read: (suspend () -> PickedAttachment?)?) {
+    val detail = uploadChoice.value?.takeIf { it.first == id }?.second ?: return
+    uploadChoice.value = null
+    if (read == null || !detail.matchesOwner() || submission.value != null) return
     val owner = replyDrafts.owner
-    if (detail == null || !detail.matchesOwner() || submission.value != null) {
-      lastMessage.value = CommunicationsMessage("Riapri la circolare e scegli di nuovo il file.", CommunicationsMessageKind.Error)
-      return
-    }
     runCommunicationAction(
       answer = PendingAnswer(detail.communication.id, NoticeboardActionType.UPLOAD),
       successMessage = "File inviato alla comunicazione.",
@@ -627,6 +617,8 @@ class CommunicationsViewModel @Inject constructor(
     ) {
       val file = try {
         read()
+      } catch (error: java.io.IOException) {
+        return@runCommunicationAction Result.failure(error)
       } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
         null
@@ -641,6 +633,7 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   fun dismissDetail() {
+    uploadChoice.value = null
     beginDetailRequest()
     selectedCommunication.value = null
     selectedNote.value = null
