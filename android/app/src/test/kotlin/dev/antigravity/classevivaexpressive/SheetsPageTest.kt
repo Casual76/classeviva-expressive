@@ -151,6 +151,8 @@ class SheetsPageTest : PageTest() {
     const val Q412 = "it-rIT-w412dp-h900dp-notnight-xhdpi"
     private const val MODAL_HOST_TAG = "sheets-test-modal-host"
     private const val STATUS_BAR_DP = 24f
+    /** I tre tasti: la barra piu' alta. */
+    private const val NAVIGATION_BAR_DP = 48f
     private const val MIN_MARGIN_DP = 16f
     private const val MARGIN_TOLERANCE_DP = 0.5f
     private const val MIN_NARROW_TEXT_DP = 72f
@@ -237,6 +239,8 @@ class SheetsPageTest : PageTest() {
 
   @Test @Config(qualifiers = Q360) fun libro_360_100() = checkSheet("libro", 360, 100, "Dettaglio libro", ::openLibro)
   @Test @Config(qualifiers = Q360) fun libro_360_200() = checkSheet("libro", 360, 200, "Dettaglio libro", ::openLibro)
+  @Test @Config(qualifiers = Q360) fun libro_360_130() = checkSheet("libro", 360, 130, "Dettaglio libro", ::openLibro)
+  @Test @Config(qualifiers = Q360) fun obiettivo_360_130() = checkSheet("obiettivo", 360, 130, "Obiettivo materia", ::openObiettivo)
   @Test fun libro_412_100() = checkSheet("libro", 412, 100, "Dettaglio libro", ::openLibro)
   @Test fun libro_412_200() = checkSheet("libro", 412, 200, "Dettaglio libro", ::openLibro)
 
@@ -354,6 +358,8 @@ class SheetsPageTest : PageTest() {
     val wordViolations = LinkedHashSet<String>()
     val buttonsSeen = LinkedHashMap<Int, ButtonSnapshot>()
     val buttonsReachable = HashSet<Int>()
+    val textsSeen = LinkedHashMap<Int, String>()
+    val textsReadToTheEnd = HashSet<Int>()
     var minMarginSeenDp = Float.POSITIVE_INFINITY
     var panelTopDp = Float.POSITIVE_INFINITY
 
@@ -427,6 +433,14 @@ class SheetsPageTest : PageTest() {
             )
           }
 
+          // Un foglio senza tasti che non scorre si tradisce solo dal testo: tagliato sotto, o schiacciato dalla colonna.
+          if (hasText && !inHorizontalScroll) {
+            textsSeen[node.id] = label
+            if (visible.height > 0f && visible.bottom >= unclipped.bottom - tolPx && unclipped.bottom <= visiblePanel.bottom + tolPx) {
+              textsReadToTheEnd += node.id
+            }
+          }
+
           if (hasText && sizeH > 0f) {
             val layouts = mutableListOf<TextLayoutResult>()
             node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
@@ -435,6 +449,9 @@ class SheetsPageTest : PageTest() {
               val lines = layout.lineCount
               if (widthDp < MIN_NARROW_TEXT_DP && lines > MAX_NARROW_TEXT_LINES) {
                 wordViolations += "testo schiacciato «$label»: largo ${fmt(widthDp)} dp su $lines righe"
+              }
+              if (!layout.multiParagraph.didExceedMaxLines && layout.size.height < layout.multiParagraph.height - tolPx) {
+                wordViolations += "testo tagliato in altezza «$label»"
               }
             }
           }
@@ -513,7 +530,10 @@ class SheetsPageTest : PageTest() {
           "pannello=[${fmt(p.left / density)}..${fmt(p.right / density)}, ${fmt(p.top / density)}..${fmt(p.bottom / density)}] dp"
       }
 
-    val violations = marginViolations.toList() + unreachableButtons + wordViolations.toList()
+    val unreadTexts = textsSeen.filterKeys { it !in textsReadToTheEnd }.values.distinct()
+      .map { "testo mai visibile fino in fondo «$it»" }
+
+    val violations = marginViolations.toList() + unreachableButtons + wordViolations.toList() + unreadTexts
     val minMarginText = if (minMarginSeenDp.isFinite()) "${fmt(minMarginSeenDp)}dp" else "n/a"
     println(
       "SHEET_CHECK|$sheet|$phone|$scale|${if (violations.isEmpty()) "OK" else "FAIL"}|" +
@@ -589,8 +609,10 @@ class SheetsPageTest : PageTest() {
 
   private fun dispatchStatusBarInsets() {
     val statusBarPx = (STATUS_BAR_DP * compose.activity.resources.displayMetrics.density).roundToInt()
+    val navigationBarPx = (NAVIGATION_BAR_DP * compose.activity.resources.displayMetrics.density).roundToInt()
     val insets = WindowInsetsCompat.Builder()
       .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBarPx, 0, 0))
+      .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigationBarPx))
       .build()
     compose.runOnUiThread {
       ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById(android.R.id.content), insets)
@@ -782,7 +804,6 @@ class SheetsPageTest : PageTest() {
       type = AbsenceType.ABSENCE,
       hours = 6,
       justified = false,
-      canJustify = true,
     )
     val homework = Homework(
       id = "hw-abs",
