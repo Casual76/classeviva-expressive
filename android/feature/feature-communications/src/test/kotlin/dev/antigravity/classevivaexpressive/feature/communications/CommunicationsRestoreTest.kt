@@ -337,6 +337,42 @@ class CommunicationsRestoreTest {
   }
 
   @Test
+  fun aFileLinkDoesNotDisableTheIndependentReply() = runTest(dispatcher) {
+    val both = detail.copy(fileUploadUrl = "https://web.spaggiari.eu/carica")
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(both)
+    val vm = open()
+    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.failure(
+      dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite("https://web.spaggiari.eu/modulo"),
+    )
+    assertTrue(vm.beginUpload(both))
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("a.pdf", null, byteArrayOf(1)) }
+    val page = checkNotNull(vm.state.value.selectedCommunication)
+    assertFalse(shouldShowUploadAction(page))
+    assertFalse(vm.beginUpload(page))
+    assertTrue(shouldShowReplyComposer(page))
+    coEvery { repository.replyToCommunication(any(), any()) } returns Result.success(both.copy(replyText = "Sì"))
+    vm.reply(page, "Sì")
+    coVerify(exactly = 1) { repository.replyToCommunication(any(), "Sì") }
+    assertFalse(shouldShowUploadAction(checkNotNull(vm.state.value.selectedCommunication)))
+  }
+
+  @Test
+  fun aReplyLinkDoesNotDisableTheIndependentUpload() = runTest(dispatcher) {
+    val both = detail.copy(fileUploadUrl = "https://web.spaggiari.eu/carica")
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(both)
+    val vm = open()
+    coEvery { repository.replyToCommunication(any(), any()) } returns Result.failure(
+      dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite("https://web.spaggiari.eu/rispondi"),
+    )
+    vm.reply(both, "Sì")
+    val page = checkNotNull(vm.state.value.selectedCommunication)
+    assertFalse(shouldShowReplyComposer(page))
+    assertTrue(shouldShowUploadAction(page))
+    assertTrue(vm.beginUpload(page))
+    assertEquals("Sì", vm.state.value.replyDrafts["c1"])
+  }
+
+  @Test
   fun ordinaryDraftsCannotEvictAnUnconfirmedReply() = runTest(dispatcher) {
     val vm = open()
     coEvery { repository.replyToCommunication(detail, "Sì") } returns Result.failure(SubmissionUncertain(UnknownReply))

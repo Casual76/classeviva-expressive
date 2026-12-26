@@ -199,6 +199,19 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun aSavedAnswerAndAnAttachmentAreNotSubmissionAddresses() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita"},"reply":{"replText":"/allegato.php","replFile":{"url":"/file.php"}},
+       "attachments":[{"name":"PDF","link":"/vecchio.pdf"}],"replyAction":{"url":"/rispondi"},
+       "uploadAction":{"path":"/carica"}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/rispondi", detail.replyUrl)
+    assertEquals("https://web.spaggiari.eu/carica", detail.fileUploadUrl)
+    assertNull(detail.portalDetailUrl)
+  }
+
+  @Test
   fun normalizeCommunicationDetail_keepsOfficialRestUrls() {
     val payload = Json.parseToJsonElement(
       """
