@@ -249,7 +249,10 @@ class CommunicationsViewModel @Inject constructor(
     CommunicationsUiState(
       communications = communications,
       notes = notes,
-      selectedCommunication = communication?.duringSubmission(submitting?.answer),
+      selectedCommunication = communication?.duringSubmission(submitting?.answer)?.let {
+        if (runtime.interaction.replyDrafts[it.communication.id]?.filePending == true &&
+          submitting?.answer?.type != NoticeboardActionType.UPLOAD) it.copy(verifyFile = true) else it
+      },
       selectedNote = note,
       lastMessage = message,
       isSubmittingAction = submitting != null,
@@ -257,7 +260,7 @@ class CommunicationsViewModel @Inject constructor(
       isRefreshing = runtime.isRefreshing,
       pendingOpenAttachment = runtime.pendingOpenAttachment,
       attachmentTransfers = runtime.interaction.attachmentTransfers,
-      replyDrafts = runtime.interaction.replyDrafts.mapValues { it.value.text },
+      replyDrafts = runtime.interaction.replyDrafts.filterValues { it.text.isNotEmpty() }.mapValues { it.value.text },
       repliesToVerify = runtime.interaction.replyDrafts.filter { (id, draft) -> draft.started && id != replyingTo }.keys,
       agendaShortcuts = runtime.interaction.agendaShortcuts,
       syncStatus = runtime.syncStatus,
@@ -600,7 +603,7 @@ class CommunicationsViewModel @Inject constructor(
 
   internal fun beginUpload(detail: CommunicationDetail): Boolean {
     if (uploadChoice.value != null || submission.value != null || !detail.matchesOwner()) return false
-    if (detail.verifyFile && !detail.fileConfirmed) return false
+    if (!detail.fileConfirmed && (detail.verifyFile || replyDrafts.current.value[detail.communication.id]?.filePending == true)) return false
     uploadChoice.value = java.util.UUID.randomUUID().toString() to detail
     return true
   }
@@ -627,7 +630,14 @@ class CommunicationsViewModel @Inject constructor(
       if (file == null) {
         Result.failure(IllegalStateException("Non riesco a leggere il file scelto."))
       } else {
-        communicationsRepository.uploadCommunicationFile(detail, file.fileName, file.mimeType, file.bytes)
+        val notice = detail.communication.id
+        replyDrafts.markFile(notice, true)
+        val result = communicationsRepository.uploadCommunicationFile(detail, file.fileName, file.mimeType, file.bytes)
+        currentCoroutineContext().ensureActive()
+        if (owner == replyDrafts.owner && (result.isSuccess || !detail.verifyFile && result.exceptionOrNull() !is SubmissionUncertain)) {
+          replyDrafts.markFile(notice, false)
+        }
+        result
       }
     }
   }

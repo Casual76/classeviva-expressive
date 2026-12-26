@@ -7,7 +7,9 @@ private const val MaxSavedDrafts = 8
 private const val DraftsKey = "board.replies"
 
 internal data class ReplyOwner(val student: String, val year: String, val login: String, val epoch: Long)
-internal data class ReplyDraft(val text: String, val started: Boolean = false)
+internal data class ReplyDraft(val text: String, val started: Boolean = false, val filePending: Boolean = false) {
+  val pending get() = started || filePending
+}
 
 /** L'invio in corso vive nel ViewModel. Se resta solo il segno di partenza, l'esito va verificato. */
 internal class ReplyDrafts(private val saved: SavedStateHandle) {
@@ -26,7 +28,7 @@ internal class ReplyDrafts(private val saved: SavedStateHandle) {
       val values = saved.get<ArrayList<String>>(DraftsKey)
       if (values != null && values.take(2) == listOf(next.student, next.login) && (values.size - 2) % 4 == 0) {
         for ((year, id, text, phase) in values.drop(2).chunked(4)) {
-          drafts[year to id] = ReplyDraft(text, started = phase == "started")
+          drafts[year to id] = ReplyDraft(text, started = "r" in phase, filePending = "f" in phase)
         }
       } else {
         saved.remove<ArrayList<String>>(DraftsKey)
@@ -35,26 +37,30 @@ internal class ReplyDrafts(private val saved: SavedStateHandle) {
     publish()
   }
 
-  fun put(id: String, draft: ReplyDraft?) {
+  fun markFile(id: String, pending: Boolean) = put(id, current.value[id], pending)
+
+  fun put(id: String, draft: ReplyDraft?, filePending: Boolean? = null) {
     val scope = owner ?: return
     val key = scope.year to id
     val previous = drafts.remove(key)
-    if (draft != null && (draft.text.isNotEmpty() || draft.started)) {
-      drafts[key] = draft
+    val next = (draft ?: ReplyDraft("")).copy(filePending = filePending ?: (previous?.filePending == true))
+    if (next.text.isNotEmpty() || next.pending) {
+      drafts[key] = next
     } else if (previous == null) return
     val values = arrayListOf(scope.student, scope.login)
     // Parcel usa UTF-16. Riserviamo spazio anche per id, lunghezze e allineamento.
     var budget = 31_500 - scope.student.length - scope.login.length
-    val (pending, ordinary) = drafts.entries.partition { it.value.started }
+    val (pending, ordinary) = drafts.entries.partition { it.value.pending }
     val selected = pending + ordinary.takeLast((MaxSavedDrafts - pending.size).coerceAtLeast(0))
     var reserved = pending.sumOf { it.key.first.length + it.key.second.length + 32 }
     for ((notice, value) in selected) {
       val overhead = notice.first.length + notice.second.length + 32
-      if (value.started) reserved -= overhead
+      if (value.pending) reserved -= overhead
       if (overhead > budget) continue
       val text = value.text.takeIf { it.length < 16_000 && it.length + overhead <= budget - reserved }.orEmpty()
-      if (text.isEmpty() && !value.started) continue
-      values.addAll(listOf(notice.first, notice.second, text, if (value.started) "started" else "draft"))
+      if (text.isEmpty() && !value.pending) continue
+      val phase = (if (value.started) "r" else "") + (if (value.filePending) "f" else "")
+      values.addAll(listOf(notice.first, notice.second, text, phase))
       budget -= overhead + text.length
     }
     if (values.size == 2) saved.remove<ArrayList<String>>(DraftsKey) else saved[DraftsKey] = values
