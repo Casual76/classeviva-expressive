@@ -109,7 +109,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
         grades.groupBy { it.subject }.toSortedMap().forEach { (name, list) ->
           val s = GradeMath.summary(list)
           val goal = goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(name) }
-          line("$name: ${GradeMath.format(GradeMath.subjectAverage(list))} · ${s.counted} · ultimo ${GradeMath.format(s.last)}" + (goal?.let { " · obiettivo ${GradeMath.format(it.targetAverage)}" } ?: ""))
+          line("$name: ${GradeMath.format(GradeMath.subjectAverage(list))} · ${s.count} · ultimo ${s.lastLabel}" + (goal?.let { " · obiettivo ${GradeMath.format(it.targetAverage)}" } ?: ""))
         }
       } else {
         val summary = GradeMath.summary(grades)
@@ -120,7 +120,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
         line("voti", "${summary.counted} che fanno media su ${summary.count}")
         line("minimo", GradeMath.format(summary.min))
         line("massimo", GradeMath.format(summary.max))
-        line("ultimo voto", GradeMath.format(summary.last))
+        line("ultimo voto", summary.lastLabel)
         line("insufficienze", summary.insufficient)
         goals.firstOrNull { Text.normalize(it.subject) == Text.normalize(subject) }?.let { line("obiettivo salvato", GradeMath.format(it.targetAverage)) }
         blank()

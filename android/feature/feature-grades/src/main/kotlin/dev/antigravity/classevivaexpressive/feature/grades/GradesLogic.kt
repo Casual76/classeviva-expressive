@@ -111,7 +111,7 @@ internal fun buildSubjectRows(
     subject = subject,
     average = calculateSubjectAverage(numeric),
     gradeCount = items.size,
-    lastLabel = numeric.maxByOrNull { it.date }?.valueLabel,
+    lastLabel = GradeMath.latestAssessment(items)?.valueLabel?.takeIf(String::isNotBlank),
     goal = goal?.let {
       if (it.periodCode == null && periodCode != null) {
         val hint = subjectGoalHint(yearGrades.filter { g -> g.subject == subject }, it.targetAverage)

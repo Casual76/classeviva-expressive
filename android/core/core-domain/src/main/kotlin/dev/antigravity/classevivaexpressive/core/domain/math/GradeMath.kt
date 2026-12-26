@@ -25,6 +25,7 @@ object GradeMath {
     val max: Double?,
     val last: Double?,
     val insufficient: Int,
+    val lastLabel: String,
   ) {
     /** Vero se la ponderata dice qualcosa di diverso dalla semplice (oltre il centesimo). */
     val weightedDiffers: Boolean get() = simple != null && weighted != null && kotlin.math.abs(simple - weighted) >= 0.005
@@ -59,9 +60,14 @@ object GradeMath {
     return if (weights > 0.0) sum / weights else null
   }
 
+  fun latestAssessment(grades: List<Grade>): Grade? {
+    val date = grades.maxOfOrNull { it.date } ?: return null
+    return grades.singleOrNull { it.date == date }
+  }
+
   fun summary(grades: List<Grade>): Summary {
-    val sorted = grades.sortedBy { it.date }
-    val values = sorted.mapNotNull { it.averageValue() }
+    val latest = latestAssessment(grades)
+    val values = grades.mapNotNull { it.averageValue() }
     return Summary(
       count = grades.size,
       counted = values.size,
@@ -69,7 +75,8 @@ object GradeMath {
       weighted = weightedAverage(grades),
       min = values.minOrNull(),
       max = values.maxOrNull(),
-      last = sorted.lastOrNull { it.numericValue != null }?.numericValue,
+      last = latest?.numericValue,
+      lastLabel = latest?.valueLabel?.takeIf(String::isNotBlank) ?: format(latest?.numericValue),
       insufficient = values.count { it < 6.0 },
     )
   }
