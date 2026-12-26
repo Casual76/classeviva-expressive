@@ -209,7 +209,7 @@ class PortalClient private constructor(
   @Volatile private var publishedPortalSnapshot: PortalSessionSnapshot? = null
 
   /** A coroutine carries one epoch through discovery, parsing, retries and submission. */
-  private suspend fun <T> withPortalOperation(block: suspend () -> T): T {
+  private suspend fun <T> withPortalOperation(submittedOnReturn: Boolean = false, block: suspend () -> T): T {
     // Prima di tutto: il biglietto che riapre il portale passa dal servizio REST, non dal client di qui.
     ensureRequestsAllowed()
     val enclosing = operationLease.get()
@@ -221,7 +221,14 @@ class PortalClient private constructor(
     val cookies = operationCookies.get() ?: OperationCookies()
     requireCurrentOperation(lease)
     return withContext(Dispatchers.IO + operationLease.asContextElement(lease) + operationCookies.asContextElement(cookies)) {
-      block().also { requireCurrentOperation(lease) }
+      val result = block()
+      try {
+        requireCurrentOperation(lease)
+      } catch (error: ClassevivaNetworkException) {
+        if (submittedOnReturn) throw PortalSubmissionUnconfirmedException(error)
+        throw error
+      }
+      result
     }
   }
 
@@ -1042,7 +1049,7 @@ class PortalClient private constructor(
     formKeywords: List<String>,
     textValue: String? = null,
     fileAttachment: AttachmentPayload? = null,
-  ): Unit = withPortalOperation {
+  ): Unit = withPortalOperation(submittedOnReturn = "consegna" !in formKeywords) {
     val homework = "consegna" in formKeywords
     if (homework) ensurePortalSession() else checkingPortalLimit { ensurePortalSession() }
 

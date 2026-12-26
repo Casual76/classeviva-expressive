@@ -166,8 +166,8 @@ data class PendingJustification(
   val date: String,
   val reason: String?,
 ) {
-  internal fun confirmedBy(rows: List<AbsenceRecord>): Boolean =
-    rows.singleOrNull { it.id == absenceId }?.let { it.justified && it.date.take(10) == date.take(10) } == true
+  internal fun findIn(rows: List<AbsenceRecord>): AbsenceRecord? =
+    rows.singleOrNull { it.id == absenceId }?.takeIf { it.date.take(10) == date.take(10) && it.type == type }
 }
 
 const val JustificationUnconfirmedMessage = "Giustificazione da verificare. Controlla il registro prima di riprovare."
@@ -749,7 +749,7 @@ class SchoolSyncCoordinator @Inject constructor(
       portalClient.replyNoticeboard(replyUrl = replyUrl, text = text)
       afterPortalReply(detail, operation, selectedYear)
     } catch (unknown: PortalSubmissionUnconfirmedException) {
-      // Solo dopo un 2xx: il dettaglio era già previsto. Non segnare letta una risposta incerta.
+      // Solo dopo un 2xx, con la sola lettura del dettaglio già prevista.
       if (!unknown.canReadBack) throw unknown
       val remote = runSyncCatching { restClient.getCommunicationDetail(detail.communication) }.getOrElse { throw unknown }
       if (remote.replyText?.trim() != text.trim()) throw unknown
@@ -1025,10 +1025,12 @@ class SchoolSyncCoordinator @Inject constructor(
     val updated = runSyncCatching {
       restClient.getAbsences(schoolYearStart(selectedYear).toString(), schoolYearEnd(selectedYear).toString())
     }.getOrElse { throw JustificationUnconfirmedException(it, justificationPause(operation, it)) }
+    // Se manca proprio la riga da verificare, questa lettura non può sostituire l'anno salvato.
+    val checked = draft.findIn(updated) ?: throw JustificationUnconfirmedException()
     val errors = SyncErrors()
     syncAbsences(selectedYear, errors, operation) { updated }
     ensureSessionUnchanged(operation)
-    if (!errors.isEmpty() || !draft.confirmedBy(updated)) throw JustificationUnconfirmedException()
+    if (!errors.isEmpty() || !checked.justified) throw JustificationUnconfirmedException()
     updated
   }
 
@@ -1945,7 +1947,7 @@ class SchoolSyncCoordinator @Inject constructor(
       commitOperation(operation) { absenceDao.replaceByYear(session.studentId, schoolYear.id, entities) }
       storeYearScopedValue(operation, AbsencesSection, schoolYear, absences)
       if (absences.any { it.justified }) {
-        updatePendingJustifications(operation, schoolYear) { drafts -> drafts.filterNot { it.confirmedBy(absences) } }
+        updatePendingJustifications(operation, schoolYear) { drafts -> drafts.filterNot { it.findIn(absences)?.justified == true } }
       }
     }.onFailure { cause ->
       errors.record(AbsencesSection, cause)
