@@ -672,7 +672,7 @@ class SchoolSyncCoordinator @Inject constructor(
     }
   }
 
-  private fun noticeForm(detail: CommunicationDetail, operation: SessionOperation) = SchoolForm(notice = detail.communication) {
+  private fun noticeForm(detail: CommunicationDetail, operation: SessionOperation) = SchoolForm(operation.session.studentId, checkNotNull(detail.sourceSchoolYearId), notice = detail.communication) {
     ensureSessionUnchanged(operation)
     ensureCommunicationScope(detail, operation.session.studentId, schoolYearStore.observeSelectedSchoolYear().first())
   }
@@ -966,7 +966,7 @@ class SchoolSyncCoordinator @Inject constructor(
           throw JustificationPausedException(checkNotNull(ClassevivaRateLimitedException(it.payload.toLong() - requestPauseClock()).message))
         }
         portalClient.justifyAbsence(record.justifyUrl, record.detailUrl, request.reasonText ?: reason, request.attachment,
-          SchoolForm(absenceId = record.id) {
+          SchoolForm(student, year.id, absenceId = record.id) {
             local = current()
             posted = true
           })
