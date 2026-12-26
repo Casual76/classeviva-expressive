@@ -393,8 +393,28 @@ internal fun JsonObject.reportsFailure(): Boolean =
     }
 
 internal fun JsonObject.matchesStudent(student: String?): Boolean {
-  val id = scalar("studentId") ?: return true
-  return student == null || id == student || normalizeStudentId(id) == student
+  if (student == null) return true
+  return entries.none { (key, _) ->
+    val id = scalar(key)?.takeIf { key.plainKey() in StudentKeys && normalizeStudentId(it) != null }
+    id != null && id != student && normalizeStudentId(id) != student
+  }
+}
+
+private val StudentKeys = setOf("studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "student", "studente", "alunno")
+private fun String.plainKey() = lowercase().replace("_", "").replace("-", "")
+
+/** Falso se un id o un codice dice che e' un'altra circolare. Un «id» dentro la risposta ([reply]) puo' essere della risposta. */
+private fun JsonObject.isAbout(notice: Communication, reply: Boolean) = entries.all { (key, _) ->
+  val value = scalar(key)
+  value == null || when (key.plainKey()) {
+    "pubid", "pubblicazioneid", "idpubblicazione" -> value == notice.pubId
+    "cntid" -> value == notice.id
+    "commid", "eventoid", "evtid", "comid", "comunicazioneid", "circolareid", "idcircolare" -> value == notice.id || value == notice.pubId
+    "id" -> reply || value == notice.id || value == notice.pubId
+    "evtcode", "eventcode" -> value == notice.evtCode
+    "code" -> value.none(Char::isLetter) || value == notice.evtCode
+    else -> true
+  }
 }
 
 internal fun normalizeAbsence(data: JsonElement, student: String? = null): AbsenceRecord {
@@ -446,7 +466,8 @@ internal fun normalizeAbsence(data: JsonElement, student: String? = null): Absen
     type = type,
     hours = absenceHours(obj, type, evtCode),
     justified = justified ?: false,
-    canJustify = justifyUrl != null,
+    // Dall'app non si manda: vedi PortalClient.justifyAbsence. Assenze offre il sito.
+    canJustify = false,
     explicit = explicit,
     justificationDate = runCatching { normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")) }.getOrNull(),
     justificationReason = sanitizeRegisterText(obj.string("justifReasonDesc", "motivoGiustificazione", "justificationReason")),
@@ -551,13 +572,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
     val text = (it as? JsonPrimitive)?.contentOrNull
     (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
       (text.isNullOrBlank() || text.plainReply() == registered?.plainReply())
-  } && (listOf(root, reply) + NoticeObjects.map { root[it].obj() }).none {
-    it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
-      it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true ||
-      // Gli altri nomi con cui l'elenco legge l'id. Quello dentro «reply» puo' essere della risposta.
-      listOfNotNull("commId", "evento_id", "evtId", "com_id", "id".takeIf { _ -> it !== reply }).any { key ->
-        it.scalar(key)?.let { id -> id != base.id && id != base.pubId } == true
-      } || it.scalar("code")?.let { code -> code.any(Char::isLetter) && code != base.evtCode } == true
+  } && (listOf(root, reply) + NoticeObjects.map { root[it].obj() }).all {
+    !it.reportsFailure() && it.matchesStudent(student) && it.isAbout(base, reply = it === reply)
   }
   val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)

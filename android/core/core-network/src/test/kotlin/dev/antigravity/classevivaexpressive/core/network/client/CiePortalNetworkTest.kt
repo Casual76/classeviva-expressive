@@ -27,6 +27,10 @@ import org.junit.Test
 import retrofit2.Response
 
 class CiePortalNetworkTest {
+  private val noticeForm = SchoolForm("1234567", "2025-2026", notice =
+    dev.antigravity.classevivaexpressive.core.domain.model.Communication("21", "22", "CIR", "Gita", "", "Scuola", "2026-03-20", false)
+  ) {}
+
   private lateinit var server: MockWebServer
   private lateinit var storage: SessionStore
   private lateinit var persistence: NetworkMemorySessionPersistence
@@ -323,7 +327,7 @@ class CiePortalNetworkTest {
       override fun dispatch(request: RecordedRequest): MockResponse {
         if (request.path == "/action-page") {
           entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
-          return MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='giustifica'></textarea></form>")
+          return MockResponse().setBody("<button class=rispondi_testo relazione_id=31 data-pub-id=22></button>")
         }
         return whoami("S7654321X")
       }
@@ -331,7 +335,7 @@ class CiePortalNetworkTest {
     val pool = Executors.newSingleThreadExecutor()
     try {
       val old = pool.submit<Boolean> { runBlocking {
-        runCatching { portal.replyNoticeboard(server.url("/action-page").toString(), "private-text-A", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {}) }.isFailure
+        runCatching { portal.replyNoticeboard(server.url("/action-page").toString(), "private-text-A", target = noticeForm) }.isFailure
       } }
       assertTrue(entered.await(5, TimeUnit.SECONDS))
       storage.clear()
@@ -367,7 +371,7 @@ class CiePortalNetworkTest {
         if (request.getHeader("Cookie") == "PHPSESSID=session-A") {
           entered.countDown()
           check(release.await(5, TimeUnit.SECONDS))
-          return if (action) MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='giustifica'></textarea></form>")
+          return if (action) MockResponse().setBody("<button class=rispondi_testo relazione_id=31 data-pub-id=22></button>")
             else MockResponse().setResponseCode(401)
         }
         return whoami()
@@ -377,7 +381,7 @@ class CiePortalNetworkTest {
     try {
       val old = pool.submit<Boolean> { runBlocking {
         runCatching {
-          if (action) portal.replyNoticeboard(server.url("/action-page").toString(), "old-private-text", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {})
+          if (action) portal.replyNoticeboard(server.url("/action-page").toString(), "old-private-text", target = noticeForm)
           else portal.getHomeworksIndex("1234567")
         }.isFailure
       } }

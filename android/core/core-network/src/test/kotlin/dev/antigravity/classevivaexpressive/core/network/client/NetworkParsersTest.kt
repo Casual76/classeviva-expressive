@@ -622,6 +622,23 @@ class NetworkParsersTest {
     }
   }
 
+  @Test
+  fun aReplyForAnotherStudentCannotConfirmMine() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"21","pubId":"22","evtCode":"CIR"}"""))
+    fun checked(student: String) = normalizeCommunicationDetail(
+      Json.parseToJsonElement("""{"item":{"pubId":"22"},"reply":{"student_id":"$student","replText":"Sì"}}""").obj(), base, "55",
+    ).replyChecked
+    assertFalse(checked("56"))
+    assertTrue(checked("S55A"))
+  }
+
+  @Test
+  fun anotherStudentsJustificationCannotConfirmMine() {
+    val event = """{"evtId":"18","evtDate":"2026-03-25","evtCode":"ABA0","student_id":"56","justified":true}"""
+    assertFalse(normalizeAbsence(Json.parseToJsonElement(event), "55").explicit)
+    assertTrue(normalizeAbsence(Json.parseToJsonElement(event), "56").explicit)
+  }
+
   @Test(expected = java.time.format.DateTimeParseException::class)
   fun anInvalidMainDateStillFailsLikeTheOriginalReading() {
     normalizeAbsence(Json.parseToJsonElement("""{"evtId":"a","evtDate":"20261340"}"""))
@@ -635,12 +652,12 @@ class NetworkParsersTest {
       ))
       assertFalse(row.explicit)
       assertEquals(value in listOf("-1", "\"read\"", "\"done\""), row.justified)
-      assertTrue(row.canJustify)
+      assertFalse(row.canJustify)
     }
   }
 
   @Test
-  fun missingIdentityDoesNotDisableTheOriginalActionOrConfirmIt() {
+  fun missingIdentityDoesNotConfirmAJustification() {
     for (fields in listOf(
       """"evtId":"a","evtCode":"ABA0" """,
       """"evtId":"a","evtDate":"20260325" """,
@@ -648,19 +665,19 @@ class NetworkParsersTest {
       """"evtId":"a","evtCode":"ABA0","evtDate":"2026-02-31" """,
     )) {
       val row = normalizeAbsence(Json.parseToJsonElement("""{$fields,"justified":false,"justifyUrl":"/giustifica"}"""))
-      assertTrue(row.canJustify)
+      assertFalse(row.canJustify)
       assertFalse(row.explicit)
     }
     val row = normalizeAbsence(Json.parseToJsonElement(
       """{"id":"a","evtDate":"20260325","type":"EXIT","justifyUrl":"/giustifica"}""",
     ))
     assertEquals(AbsenceType.ABSENCE, row.type)
-    assertTrue(row.canJustify)
+    assertFalse(row.canJustify)
     assertFalse(row.explicit)
   }
 
   @Test
-  fun normalizeAbsence_preservesPortalJustificationUrlsForGateway() {
+  fun aRegisterAddressIsKeptButTheAppDoesNotOfferToJustify() {
     val absence = normalizeAbsence(
       Json.parseToJsonElement(
         """
@@ -678,7 +695,7 @@ class NetworkParsersTest {
 
     assertFalse(absence.justified)
     assertEquals("2026-03-25", absence.date)
-    assertTrue(absence.canJustify)
+    assertFalse(absence.canJustify)
     assertEquals("https://web.spaggiari.eu/sgv/app/default/justify.php?id=44", absence.justifyUrl)
     assertEquals("https://web.spaggiari.eu/sgv/app/default/absence.php?id=44", absence.detailUrl)
   }

@@ -748,7 +748,7 @@ class RestClientNetworkTest {
     ]}"""))
     val rows = restClient.getAbsences()
     assertEquals(null, rows.single { it.id == "a" }.justificationDate)
-    assertTrue(rows.single { it.id == "b" }.canJustify)
+    assertEquals(false, rows.single { it.id == "b" }.justified)
   }
 
   @Test
