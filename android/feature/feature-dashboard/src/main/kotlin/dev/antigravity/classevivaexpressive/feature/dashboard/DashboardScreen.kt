@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.identity
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import androidx.compose.ui.layout.onSizeChanged
@@ -719,7 +721,7 @@ fun DashboardRoute(
     paneTitle = "Dettaglio voto",
     paneTint = openedGrade?.let { gradePaneTint(it) },
   ) { grade ->
-    GradeDetailContent(grade = grade)
+    GradeDetailContent(grade = grade, modifier = Modifier.verticalScroll(rememberScrollState()))
   }
 }
 

@@ -2788,7 +2788,7 @@ private fun MoreHubArchiveRow(
     subtitle = "",
     titleMaxLines = 2,
     leading = { FluidIcon(icon, contentDescription = null) },
-    badge = if (badge != null) {
+    labels = if (badge != null) {
       { FluidStatusBadge(label = badge, tone = badgeTone) }
     } else {
       null

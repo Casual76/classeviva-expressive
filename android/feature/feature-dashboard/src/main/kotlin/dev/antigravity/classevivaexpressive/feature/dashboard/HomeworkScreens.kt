@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
@@ -590,7 +592,7 @@ fun HomeworkRoute(
   ) { hw ->
     Box {
       Column(
-        modifier = Modifier.fillMaxWidth().padding(24.dp),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
         Text(text = hw.subject.asReadableSubject(), style = MaterialTheme.typography.headlineSmall)

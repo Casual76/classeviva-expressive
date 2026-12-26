@@ -106,6 +106,7 @@ import dev.antigravity.fluidengine.security.FluidSecurityLabels
 import dev.antigravity.fluidengine.security.LocalFluidAppLock
 import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
 import dev.antigravity.fluidengine.sync.SyncResolution
+import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.theme.FluidSyncAction
 import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.classevivaexpressive.core.domain.model.GradesRepository
@@ -1647,7 +1648,18 @@ private fun SubjectColorPicker(
   val current = palette.baseForKey(row.key)
   // All'anteprima basta un nome qualunque della famiglia: la palette risolve per chiave.
   val sample = SubjectKeys.familyLabel(row.key) ?: row.label
-  Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+  FluidSheetScaffold(
+    title = "Colore della materia",
+    actions = {
+      FluidButton(
+        text = "Ripristina predefinito",
+        onClick = onReset,
+        style = FluidButtonStyle.Tinted,
+        enabled = palette.isOverridden(row.key),
+        fillWidth = true,
+      )
+    },
+  ) {
     SubjectBlock(subject = sample, modifier = Modifier.fillMaxWidth()) {
       Text(text = "8:00 – 9:00", style = MaterialTheme.typography.labelMedium)
       Text(text = row.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1675,13 +1687,6 @@ private fun SubjectColorPicker(
         )
       }
     }
-    FluidButton(
-      text = "Ripristina predefinito",
-      onClick = onReset,
-      style = FluidButtonStyle.Tinted,
-      enabled = palette.isOverridden(row.key),
-      fillWidth = true,
-    )
   }
 }
 
@@ -1955,7 +1960,7 @@ private fun CapabilityRow(capability: FeatureCapability) {
     subtitle = capability.detail ?: "Nessun dettaglio disponibile.",
     eyebrow = capability.label.ifBlank { null },
     tone = tone,
-    badge = { FluidStatusBadge(capability.mode.displayName(), tone = tone) },
+    labels = { FluidStatusBadge(capability.mode.displayName(), tone = tone) },
   )
 }
 
