@@ -1,5 +1,5 @@
 <!-- BOZZA. Non pubblicata. Solo per noi: niente su più studenti sullo stesso telefono, niente sulle sospensioni delle lezioni,
-niente sull'account. Le frasi sugli invii valgono solo dopo il sì del critico e le prove. -->
+niente sull'account. I testi degli invii aspettano ancora la conferma di Alessio. -->
 # Classeviva Expressive 8.0.2
 
 Correzioni. Si aggiorna sopra la 8.0.1, la 8.0.0 e la 7.17.1: accesso, orari, eventi, obiettivi e punteggi restano. **Se arrivi dalla 7.17.1 esporta prima un backup**, da Impostazioni › Dati e backup.
