@@ -300,6 +300,32 @@ class CommunicationsRestoreTest {
   }
 
   @Test
+  fun restoringAnUncertainFileStillNeedsConsentAndKeepsTheWrittenDraft() = runTest(dispatcher) {
+    val vm = open()
+    vm.updateReplyDraft(detail, "Bozza")
+    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.failure(SubmissionUncertain("Esito ignoto"))
+    assertTrue(vm.beginUpload(detail))
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("privato.pdf", null, byteArrayOf(1)) }
+    val restored = restore(vm)
+    assertTrue(checkNotNull(restored.state.value.selectedCommunication).verifyFile)
+    assertFalse(restored.beginUpload(detail))
+    assertEquals("Bozza", restored.state.value.replyDrafts["c1"])
+    assertFalse(saved.get<ArrayList<String>>("board.replies").orEmpty().any { "privato.pdf" in it })
+    coVerify(exactly = 1) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun oversizedUncertainTextKeepsOnlyTheBlockAfterRestore() = runTest(dispatcher) {
+    val vm = open()
+    coEvery { repository.replyToCommunication(any(), any()) } returns Result.failure(SubmissionUncertain(UnknownReply))
+    vm.reply(detail, "x".repeat(16_000))
+    val restored = restore(vm)
+    assertTrue(restored.state.value.replyDrafts["c1"].isNullOrEmpty())
+    restored.reply(detail, "Altro testo")
+    coVerify(exactly = 1) { repository.replyToCommunication(any(), any()) }
+  }
+
+  @Test
   fun ordinaryDraftsCannotEvictAnUnconfirmedReply() = runTest(dispatcher) {
     val vm = open()
     coEvery { repository.replyToCommunication(detail, "Sì") } returns Result.failure(SubmissionUncertain(UnknownReply))
