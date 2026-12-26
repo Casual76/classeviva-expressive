@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.feature.dashboard
 
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.math.formatAverage
+import dev.antigravity.classevivaexpressive.core.domain.model.sameSubjectAs
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
@@ -23,9 +24,7 @@ import java.util.Locale
 // ─────────────────────────────────────────────────────────────────────────────
 // SCHEDA MATERIA — logica pura (Wave 4-B)
 //
-// La materia e' una chiave di [SubjectKeys] ("matematica", o "x:<nome>" per una materia fuori
-// famiglia); dalla Scheda arriva anche il nome grezzo quando la chiave non c'era. Tutto quello che
-// segue confronta chiavi, non nomi: "MATEMATICA" nei voti e "Matematica" in agenda sono la stessa.
+// Il colore e gli argomenti seguono la famiglia. I voti e gli obiettivi seguono il nome intero.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** La chiave canonica di quello che la rotta ha ricevuto (una chiave o un nome di materia). */
@@ -117,7 +116,7 @@ internal fun currentGoal(
     ?: goals.firstOrNull { it.periodCode == null }
     ?: return null
   // Una famiglia può comprendere materie distinte, con obiettivi distinti.
-  if (grades.any { !it.subject.equals(goal.subject, ignoreCase = true) }) return null
+  if (grades.any { !it.subject.sameSubjectAs(goal.subject) }) return null
   val period = periods.firstOrNull { it.code == goal.periodCode }
   val measured = filterGradesByPeriod(grades, periods, period?.code)
   return SubjectHubGoal(
@@ -173,6 +172,7 @@ internal fun averageGaugeText(average: Double?): (Float) -> String = { value ->
 /** Tutto quello che la Scheda Materia mostra, gia' filtrato e ordinato. */
 internal data class SubjectHubSnapshot(
   val subjectKey: String,
+  val choices: List<String>,
   val title: String,
   /** Un nome di materia vero, per colore e icona (la tavolozza vuole un nome, non una chiave). */
   val subjectName: String,
@@ -187,7 +187,7 @@ internal data class SubjectHubSnapshot(
   val teacherNames: List<String>,
 ) {
   val isEmpty: Boolean
-    get() = grades.isEmpty() && openHomework.isEmpty() && recentTopics.isEmpty() && nextAssessment == null
+    get() = choices.isEmpty() && grades.isEmpty() && openHomework.isEmpty() && recentTopics.isEmpty() && nextAssessment == null
 
   /** La soglia del quadrante «Media annua»: solo un obiettivo che vale per tutto l'anno. */
   val yearTarget: Double?
@@ -209,16 +209,19 @@ internal fun buildSubjectHub(
   periods: List<Period>,
   today: LocalDate,
 ): SubjectHubSnapshot {
-  val key = canonicalSubjectKey(subjectKey)
-  val subjectGrades = grades.filter { matchesSubject(it.subject, key) }
+  val requested = subjectKey.trim().removePrefix(SubjectKeys.FallbackPrefix)
+  val key = canonicalSubjectKey(requested)
   val subjectLessons = lessons.filter { matchesSubject(it.subject, key) }
   val registrySubjects = subjects.filter { matchesSubject(it.description, key) }
-  val rawName = registrySubjects.firstOrNull()?.description
-    ?: subjectGrades.firstOrNull()?.subject
-    ?: subjectLessons.firstOrNull()?.subject
-    ?: key.removePrefix(SubjectKeys.FallbackPrefix)
-  val title = SubjectKeys.familyLabel(key)
-    ?: rawName.trim().lowercase(Locale.ITALIAN).replaceFirstChar { it.uppercase() }
+  val family = SubjectKeys.familyLabel(subjectKey.trim())
+  val names = (registrySubjects.map { it.description } + grades.map { it.subject } +
+    goals.map { it.subject } + subjectLessons.map { it.subject })
+    .filter { matchesSubject(it, key) }.distinctBy(SubjectKeys::exactKey)
+  val choices = if (family != null && names.size > 1) names else emptyList()
+  val rawName = if (family != null) names.singleOrNull() ?: family
+    else names.firstOrNull { it.sameSubjectAs(requested) } ?: requested
+  val subjectGrades = grades.filter { choices.isEmpty() && it.subject.sameSubjectAs(rawName) }
+  val title = rawName.trim().lowercase(Locale.ITALIAN).replaceFirstChar { it.uppercase() }
 
   // I docenti: quelli del registro per prima, poi chi firma piu' lezioni, poi chi mette i voti.
   val teacherNames = (
@@ -256,12 +259,13 @@ internal fun buildSubjectHub(
     .take(SubjectHubMaterials)
 
   return SubjectHubSnapshot(
-    subjectKey = key,
+    subjectKey = subjectKey,
+    choices = choices,
     title = title,
     subjectName = rawName,
     grades = subjectGrades.sortedByDescending { it.date },
     average = subjectGradeAverage(subjectGrades),
-    goal = currentGoal(goals.filter { matchesSubject(it.subject, key) }, subjectGrades, periods, today),
+    goal = currentGoal(goals.filter { choices.isEmpty() && it.subject.sameSubjectAs(rawName) }, subjectGrades, periods, today),
     trend = runningAverage(subjectGrades),
     nextAssessment = nextAssessment,
     openHomework = openHomework,

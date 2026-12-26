@@ -46,6 +46,12 @@ fun subjectGradeAverage(grades: List<Grade>): Double? {
   return (numeric.sumOf { it.first * it.second } / totalWeight).takeIf(Double::isFinite)
 }
 
+fun String.sameSubjectAs(other: String): Boolean = SubjectKeys.exactKey(this) == SubjectKeys.exactKey(other)
+
+/** Un gruppo per nome intero, conservando la grafia del registro per la riga. */
+fun List<Grade>.bySubject(): Map<String, List<Grade>> =
+  groupBy { SubjectKeys.exactKey(it.subject) }.mapKeys { it.value.first().subject }
+
 /** Each subject contributes once, so subjects with more published marks do not dominate the total. */
 fun overallGradeAverage(grades: List<Grade>): Double? {
   val subjectAverages = grades.groupBy(Grade::subject).values.mapNotNull(::subjectGradeAverage)

@@ -197,6 +197,16 @@ class AgendaStreamTest {
   }
 
   @Test
+  fun reviewNeedsOneExactSubject() {
+    val math = Grade(id = "a", subject = "MATEMATICA", valueLabel = "4", numericValue = 4.0, date = "2026-10-01", type = "Orale")
+    val other = math.copy(id = "b", subject = "Complementi di matematica", valueLabel = "10", numericValue = 10.0)
+    val grades = listOf(other, math)
+    assertEquals(4.0, relatedSubjectAverage(" Matematìca ", null, grades)!!, 0.001)
+    assertNull(relatedSubjectAverage(null, "Verifica di matematica", grades))
+    assertNull(relatedSubjectAverage("Matematica", null, listOf(other)))
+  }
+
+  @Test
   fun review_onlyForAssessments_withTheSubjectAverage() {
     val sources = AgendaReviewSources(
       lessons = listOf(lesson("STORIA", "2026-11-20", "Napoleone")),
@@ -218,6 +228,18 @@ class AgendaStreamTest {
   @Test
   fun review_withoutAKnownSubject_isNothing() {
     assertNull(assessmentReview(AgendaCategory.ASSESSMENT, null, "Verifica", null, AgendaReviewSources()))
+  }
+
+  @Test
+  fun reviewDoesNotBorrowTheOnlyGradeFromAnotherSubject() {
+    val math = Grade(id = "m", subject = "Matematica", valueLabel = "4", numericValue = 4.0, date = "2026-10-01", type = "Orale")
+    val other = math.copy(id = "c", subject = "Complementi di matematica", valueLabel = "10", numericValue = 10.0)
+    fun review(subject: String?, vararg grades: Grade) = assessmentReview(
+      AgendaCategory.ASSESSMENT, subject, "Verifica di matematica", null, AgendaReviewSources(grades = grades.toList()),
+    )
+    assertEquals(4.0, review("Matematica", other, math)!!.average!!, 0.001)
+    assertNull(review(null, other)?.average)
+    assertNull(review(null, other, math)?.average)
   }
 
   // ─── Segni del calendario ────────────────────────────────────────────────

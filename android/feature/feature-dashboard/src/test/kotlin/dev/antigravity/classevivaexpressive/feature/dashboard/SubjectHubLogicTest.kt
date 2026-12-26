@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectSummary
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
@@ -105,12 +106,46 @@ class SubjectHubLogicTest {
   )
 
   @Test
+  fun similarSubjectsKeepTheirOwnGradesGoalsAndSimulation() {
+    val pairs = listOf(
+      "matematica" to "Complementi di matematica",
+      "Fisica" to "Fisica applicata",
+      "Lingua italiana" to "Lingua straniera (inglese)",
+      "Lingua straniera (inglese)" to "Seconda lingua straniera (inglese)",
+      "Storia" to "Storia dell'arte",
+      "Scienze naturali" to "Scienze motorie",
+      "Diritto" to "Economia",
+      "Diritto ed economia" to "Diritto",
+      "Informatica" to "Laboratorio di informatica",
+      "Chimica" to "Laboratorio di chimica",
+    )
+    for ((first, second) in pairs) {
+      val variant = "  ${first.uppercase().replace(" ", "   ").replace('A', 'À')}  "
+      val grades = listOf(grade("a", variant, 4.0, "2026-03-01"), grade("b", second, 10.0, "2026-03-02"))
+      fun open(name: String, marks: List<Grade> = grades) = buildSubjectHub(
+        SubjectSummary(name).hubKey(), marks, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(),
+        listOf(goal(9.0).copy(subject = second), goal(6.0).copy(subject = first)), periods, today,
+      )
+      val hub = open(first)
+      assertEquals(first, 4.0, hub.average!!, 0.001)
+      assertEquals(6.0, simulateNextGrade(hub.grades, 8.0).simulatedAverage!!, 0.001)
+      assertEquals(8.0, hub.goal!!.needed!!, 0.001)
+      assertEquals(10.0, open(second).average!!, 0.001)
+      assertEquals(9.0, open(second).yearTarget!!, 0.001)
+      assertEquals(5.0, open(first, grades + grade("c", first, 6.0, "2026-03-03")).average!!, 0.001)
+      assertNull(open(first, grades.drop(1)).average)
+    }
+  }
+
+  @Test
   fun aGoalNeverUsesGradesOfADifferentSubjectInTheSameFamily() {
     val hub = goalHub(goal(7.0, "Q2"), grades = listOf(
       grade("a", "MATEMATICA", 4.0, "2026-03-01"),
       grade("b", "COMPLEMENTI DI MATEMATICA", 10.0, "2026-03-02"),
     ))
     assertNull(hub.goal)
+    assertNull(hub.average)
+    assertTrue(hub.grades.isEmpty() && hub.trend.isEmpty())
     assertEquals("Non basta un voto solo", goalAriaLines(goalHub(goal(9.0, "Q2")).goal!!).last())
   }
 

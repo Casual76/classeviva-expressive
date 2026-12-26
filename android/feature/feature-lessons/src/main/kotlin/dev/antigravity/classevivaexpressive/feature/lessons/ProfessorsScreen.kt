@@ -561,7 +561,7 @@ fun ProfessorsRoute(
    */
   selectedId: String? = null,
   inPane: Boolean = false,
-  /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.keyOf]). */
+  /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.exactKey]). */
   onOpenSubject: (String) -> Unit = {},
   viewModel: ProfessorsViewModel = hiltViewModel(),
 ) {
@@ -657,7 +657,7 @@ fun ProfessorDetailRoute(
   teacherName: String,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
-  /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.keyOf]). */
+  /** Apre la scheda di una materia, con la sua chiave ([SubjectKeys.exactKey]). */
   onOpenSubject: (String) -> Unit = {},
   viewModel: ProfessorsViewModel = hiltViewModel(),
 ) {
@@ -865,7 +865,7 @@ private fun ProfessorDetailBody(
             FluidChip(
               label = subject.asReadableSubject(),
               selected = false,
-              onClick = { onOpenSubject(SubjectKeys.keyOf(subject) ?: subject) },
+              onClick = { onOpenSubject(SubjectKeys.exactKey(subject)) },
             )
           }
         }
