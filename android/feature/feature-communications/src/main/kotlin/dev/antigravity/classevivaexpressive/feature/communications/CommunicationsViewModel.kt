@@ -3,10 +3,12 @@ package dev.antigravity.classevivaexpressive.feature.communications
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
@@ -16,6 +18,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepositor
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
@@ -29,6 +32,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -113,6 +117,7 @@ data class CommunicationsUiState(
    * e con lui se ne andava quello che si stava scrivendo.
    */
   val replyDrafts: Map<String, String> = emptyMap(),
+  val repliesToVerify: Set<String> = emptySet(),
   /** Per id di circolare. */
   val agendaShortcuts: Map<String, AgendaShortcutState> = emptyMap(),
   val syncStatus: SyncStatus = SyncStatus(),
@@ -151,7 +156,7 @@ internal fun buildCommunicationsFacets(
 
 private data class CommunicationsInteractionState(
   val attachmentTransfers: Map<String, AttachmentTransfer>,
-  val replyDrafts: Map<String, String>,
+  val replyDrafts: Map<String, ReplyDraft>,
   val agendaShortcuts: Map<String, AgendaShortcutState>,
 )
 
@@ -168,6 +173,9 @@ class CommunicationsViewModel @Inject constructor(
   private val communicationsRepository: CommunicationsRepository,
   private val dashboardRepository: DashboardRepository,
   private val agendaRepository: AgendaRepository,
+  savedStateHandle: SavedStateHandle,
+  authRepository: AuthRepository,
+  schoolYearRepository: SchoolYearRepository,
 ) : ViewModel() {
   private val selectedCommunication = MutableStateFlow<CommunicationDetail?>(null)
   private val selectedNote = MutableStateFlow<NoteDetail?>(null)
@@ -177,8 +185,10 @@ class CommunicationsViewModel @Inject constructor(
   private val isRefreshing = MutableStateFlow(false)
   private val pendingOpenAttachment = MutableStateFlow<PendingOpenAttachment?>(null)
   private val attachmentTransfers = MutableStateFlow<Map<String, AttachmentTransfer>>(emptyMap())
-  private val replyDrafts = MutableStateFlow<Map<String, String>>(emptyMap())
+  private val replyDrafts = ReplyDrafts(savedStateHandle)
   private val agendaShortcuts = MutableStateFlow<Map<String, AgendaShortcutState>>(emptyMap())
+  private var pendingUploadDetail: CommunicationDetail? = null
+  private var actionJob: Job? = null
   private var detailRequest: Job? = null
   private var detailRequestVersion = 0L
   private var listDetailVersion: Long? = null
@@ -209,7 +219,7 @@ class CommunicationsViewModel @Inject constructor(
 
   private val interactionState = combine(
     attachmentTransfers,
-    replyDrafts,
+    replyDrafts.current,
     agendaShortcuts,
   ) { transfers, drafts, agenda ->
     CommunicationsInteractionState(transfers, drafts, agenda)
@@ -231,6 +241,7 @@ class CommunicationsViewModel @Inject constructor(
     },
   ) { content, note, message, submitting, runtime ->
     val (communications, notes, communication) = content
+    val replyingTo = submitting?.answer?.takeIf { it.type == NoticeboardActionType.REPLY }?.communicationId
     CommunicationsUiState(
       communications = communications,
       notes = notes,
@@ -242,14 +253,15 @@ class CommunicationsViewModel @Inject constructor(
       isRefreshing = runtime.isRefreshing,
       pendingOpenAttachment = runtime.pendingOpenAttachment,
       attachmentTransfers = runtime.interaction.attachmentTransfers,
-      replyDrafts = runtime.interaction.replyDrafts,
+      replyDrafts = runtime.interaction.replyDrafts.mapValues { it.value.text },
+      repliesToVerify = runtime.interaction.replyDrafts.filter { (id, draft) -> draft.started && id != replyingTo }.keys,
       agendaShortcuts = runtime.interaction.agendaShortcuts,
       syncStatus = runtime.syncStatus,
       isLoadingDetail = runtime.isLoadingDetail,
     )
   }.stateIn(
     viewModelScope,
-    SharingStarted.WhileSubscribed(5_000),
+    SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0),
     CommunicationsUiState(syncStatus = dashboardRepository.latestSyncStatus()),
   )
 
@@ -257,6 +269,29 @@ class CommunicationsViewModel @Inject constructor(
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
   init {
+    // Anche a Bacheca chiusa, l'uscita deve eliminare le bozze prima di un nuovo accesso.
+    viewModelScope.launch {
+      combine(
+        authRepository.session,
+        authRepository.observeDataEpoch(),
+        schoolYearRepository.observeSelectedSchoolYear(),
+      ) { session, _, year ->
+        session?.let { ReplyOwner(it.studentId, year.id, authRepository.authenticationEpoch()) }
+      }.distinctUntilChanged().collect { owner ->
+        if (replyDrafts.owner != null && owner != replyDrafts.owner) {
+          dismissDetail()
+          cancelUpload()
+          val type = submission.value?.answer?.type
+          if (type == NoticeboardActionType.REPLY || type == NoticeboardActionType.UPLOAD) {
+            actionJob?.cancel()
+            submission.value = null
+          }
+          lastMessage.value = null
+        }
+        replyDrafts.select(owner)
+        selectedCommunication.value?.let(::acceptRegisteredReply)
+      }
+    }
     requestRefresh(force = false, showIndicator = false)
   }
 
@@ -293,6 +328,7 @@ class CommunicationsViewModel @Inject constructor(
     if (requestVersion != detailRequestVersion) return
     result
       .onSuccess {
+        acceptRegisteredReply(it)
         selectedNote.value = null
         selectedCommunication.value = it
       }
@@ -426,11 +462,31 @@ class CommunicationsViewModel @Inject constructor(
 
   // ─── Bozze di risposta ────────────────────────────────────────────────────
 
-  /** La bozza di risposta di una circolare: sopravvive al passaggio fra pop-up e pannello. */
-  fun updateReplyDraft(communicationId: String, text: String) {
-    replyDrafts.update { drafts ->
-      if (text.isEmpty()) drafts - communicationId else drafts + (communicationId to text)
+  internal fun updateReplyDraft(detail: CommunicationDetail, text: String) {
+    if (detail.matchesOwner() && selectedCommunication.value?.communication?.id == detail.communication.id) {
+      updateReplyDraft(detail.communication.id, text)
     }
+  }
+
+  internal fun updateReplyDraft(communicationId: String, text: String) {
+    if (text.length > ReplyTextLimit || hasRegisteredReply(communicationId)) return
+    val current = replyDrafts.current.value[communicationId]
+    replyDrafts.put(communicationId, ReplyDraft(text, started = current?.started == true))
+  }
+
+  private fun hasRegisteredReply(id: String): Boolean {
+    val selected = selectedCommunication.value ?: return false
+    return selected.communication.id == id && selected.replyText != null
+  }
+
+  private fun CommunicationDetail.matchesOwner(): Boolean {
+    val owner = replyDrafts.owner ?: return false
+    return (sourceStudentId == null || sourceStudentId == owner.student) &&
+      (sourceSchoolYearId == null || sourceSchoolYearId == owner.year)
+  }
+
+  private fun acceptRegisteredReply(detail: CommunicationDetail) {
+    if (detail.replyText != null && detail.matchesOwner()) replyDrafts.put(detail.communication.id, null)
   }
 
   // ─── Aggiungi all'agenda ──────────────────────────────────────────────────
@@ -449,9 +505,15 @@ class CommunicationsViewModel @Inject constructor(
     agendaShortcuts.update { it + (id to AgendaShortcutState.Saving) }
     viewModelScope.launch {
       try {
-        agendaRepository.addCustomEvent(buildAgendaEvent(detail, suggestion))
-        agendaShortcuts.update { it + (id to AgendaShortcutState.Added(suggestion.date, suggestion.foundInText)) }
-        val day = suggestion.date.format(DateTimeFormatter.ofPattern("d MMMM", italianLocale))
+        val existing = agendaRepository.addCustomEvent(buildAgendaEvent(detail, suggestion))
+        val date = existing?.let { LocalDate.parse(it.date) } ?: suggestion.date
+        agendaShortcuts.update { it + (id to AgendaShortcutState.Added(date, existing == null && suggestion.foundInText)) }
+        if (existing != null) {
+          val day = date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", italianLocale))
+          lastMessage.value = CommunicationsMessage("Già in agenda per il $day.", CommunicationsMessageKind.Info)
+          return@launch
+        }
+        val day = date.format(DateTimeFormatter.ofPattern("d MMMM", italianLocale))
         lastMessage.value = CommunicationsMessage(
           text = if (suggestion.foundInText) {
             "Aggiunta all'agenda per il $day."
@@ -495,16 +557,18 @@ class CommunicationsViewModel @Inject constructor(
 
   internal fun reply(detail: CommunicationDetail, text: String, onSent: (String) -> Unit) {
     val id = detail.communication.id
+    if (detail.replyText != null || hasRegisteredReply(id) || !detail.matchesOwner() || text.length > ReplyTextLimit) return
     runCommunicationAction(
       answer = PendingAnswer(id, NoticeboardActionType.REPLY),
       onSent = { message ->
         // Inviata: la bozza ha finito il suo lavoro, da qui parla la risposta del registro.
-        replyDrafts.update { it - id }
+        replyDrafts.put(id, null)
         onSent(message)
       },
       successMessage = "Risposta inviata.",
       errorMessage = "Non sono riuscito a inviare la risposta.",
     ) {
+      replyDrafts.put(id, ReplyDraft(text, started = true))
       communicationsRepository.replyToCommunication(detail, text)
     }
   }
@@ -523,13 +587,45 @@ class CommunicationsViewModel @Inject constructor(
     }
   }
 
-  fun upload(detail: CommunicationDetail, fileName: String, mimeType: String?, bytes: ByteArray) {
+  internal fun beginUpload(detail: CommunicationDetail): Boolean {
+    if (pendingUploadDetail != null || submission.value != null) return false
+    pendingUploadDetail = detail
+    return true
+  }
+
+  internal fun cancelUpload(launchFailed: Boolean = false) {
+    pendingUploadDetail = null
+    if (launchFailed) {
+      lastMessage.value = CommunicationsMessage("Non riesco ad aprire i file.", CommunicationsMessageKind.Error)
+    }
+  }
+
+  internal fun upload(read: suspend () -> PickedDocument?) {
+    // Il risultato appartiene a chi ha aperto il selettore, anche se ora si legge un'altra circolare.
+    val detail = pendingUploadDetail
+    pendingUploadDetail = null
+    val owner = replyDrafts.owner
+    if (detail == null || !detail.matchesOwner() || submission.value != null) {
+      lastMessage.value = CommunicationsMessage("Riapri la circolare e scegli di nuovo il file.", CommunicationsMessageKind.Error)
+      return
+    }
     runCommunicationAction(
       answer = PendingAnswer(detail.communication.id, NoticeboardActionType.UPLOAD),
       successMessage = "File inviato alla comunicazione.",
       errorMessage = "Non sono riuscito a caricare il file richiesto.",
     ) {
-      communicationsRepository.uploadCommunicationFile(detail, fileName, mimeType, bytes)
+      val file = try {
+        read()
+      } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+      }
+      if (owner != replyDrafts.owner) throw CancellationException()
+      if (file == null) {
+        Result.failure(IllegalStateException("Non riesco a leggere il file scelto."))
+      } else {
+        communicationsRepository.uploadCommunicationFile(detail, file.fileName, file.mimeType, file.bytes)
+      }
     }
   }
 
@@ -558,11 +654,14 @@ class CommunicationsViewModel @Inject constructor(
   internal fun acknowledgeFromList(pubId: String, evtCode: String, onSent: (String) -> Unit) {
     if (!submission.compareAndSet(null, Submission())) return
     listDetailVersion = detailRequestVersion
+    val owner = replyDrafts.owner
     viewModelScope.launch {
       try {
         communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
           .onSuccess { detail ->
             currentCoroutineContext().ensureActive()
+            if (owner != null && owner != replyDrafts.owner) return@launch
+            acceptRegisteredReply(detail)
             val communication = detail.communication
             if (!detail.canSignFromList) {
               if (listDetailVersion == detailRequestVersion) {
@@ -687,16 +786,20 @@ class CommunicationsViewModel @Inject constructor(
     onSent: (String) -> Unit = {},
     block: suspend () -> Result<CommunicationDetail>,
   ) {
-    if (!submission.compareAndSet(null, Submission(answer))) return
+    val active = Submission(answer)
+    if (!submission.compareAndSet(null, active)) return
+    val owner = replyDrafts.owner
     val requestVersion = if (selectedCommunication.value?.communication?.id == answer.communicationId) {
       beginDetailRequest()
     } else null
-    viewModelScope.launch {
+    actionJob = viewModelScope.launch {
       try {
         val result = block().rethrowCancellation()
         currentCoroutineContext().ensureActive()
+        if (owner != null && owner != replyDrafts.owner) return@launch
         result
           .onSuccess {
+            acceptRegisteredReply(it)
             // The server action still completes when the user leaves. Its response must not reopen
             // the old notice or replace the notice selected while the action was in flight.
             if (requestVersion == detailRequestVersion &&
@@ -711,13 +814,18 @@ class CommunicationsViewModel @Inject constructor(
             )
           }
           .onFailure {
+            // Il portale segnala anche l'esito incerto in un Result fallito. In quel caso resta il segno.
+            if (answer.type == NoticeboardActionType.REPLY && it.message != ReplyVerificationMessage) {
+              val id = answer.communicationId
+              replyDrafts.current.value[id]?.let { draft -> replyDrafts.put(id, draft.copy(started = false)) }
+            }
             lastMessage.value = CommunicationsMessage(
               text = it.message ?: errorMessage,
               kind = CommunicationsMessageKind.Error,
             )
           }
       } finally {
-        submission.value = null
+        if (submission.value === active) submission.value = null
       }
     }
   }

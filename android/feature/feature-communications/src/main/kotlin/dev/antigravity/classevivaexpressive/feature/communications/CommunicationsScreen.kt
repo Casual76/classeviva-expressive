@@ -158,6 +158,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selectButton
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
 import dev.antigravity.fluidengine.ui.theme.FluidCard
+import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -166,7 +167,9 @@ import dev.antigravity.fluidengine.ui.theme.FluidSyncNotice
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 import java.net.URI
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.safety.Safelist
 
@@ -222,7 +225,6 @@ fun CommunicationsRoute(
     selecting = false
     selection.clear()
   }
-  var pendingUploadDetail by remember { mutableStateOf<CommunicationDetail?>(null) }
   // Il rettangolo della riga toccata, in coordinate radice: e' da li' che il pop-up si espande.
   // Un deep link non passa da nessuna riga e lo lascia null, e il modale apre dal centro.
   var detailOrigin by remember { mutableStateOf<Rect?>(null) }
@@ -327,16 +329,11 @@ fun CommunicationsRoute(
   }
 
   val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    val detail = pendingUploadDetail ?: return@rememberLauncherForActivityResult
-    pendingUploadDetail = null
-    val picked = uri?.let { readPickedDocument(context, it) }
-    if (picked != null) {
-      viewModel.upload(
-        detail = detail,
-        fileName = picked.fileName,
-        mimeType = picked.mimeType,
-        bytes = picked.bytes,
-      )
+    if (uri == null) {
+      viewModel.cancelUpload()
+    } else {
+      val app = context.applicationContext
+      viewModel.upload { withContext(Dispatchers.IO) { readPickedDocument(app, uri) } }
     }
   }
 
@@ -450,9 +447,14 @@ fun CommunicationsRoute(
   // e una cosa gia' scelta non passa per il pop-up del telefono prima di finire accanto.
   var twoPane by rememberSaveable { mutableStateOf(false) }
   val onUpload: (CommunicationDetail) -> Unit = { current ->
-    pendingUploadDetail = current
-    allowLeaving()
-    uploadLauncher.launch(arrayOf("*/*"))
+    if (viewModel.beginUpload(current)) {
+      allowLeaving()
+      try {
+        uploadLauncher.launch(arrayOf("*/*"))
+      } catch (_: RuntimeException) {
+        viewModel.cancelUpload(launchFailed = true)
+      }
+    }
   }
   // Su due pannelli indietro chiude prima la circolare aperta accanto, come sul telefono chiude il
   // pop-up: solo dall'elenco si esce dalla bacheca.
@@ -1037,12 +1039,13 @@ private fun CommunicationDetailContent(
   val isSubmittingAction = state.isSubmittingAction
   // La bozza vive nel ViewModel, per circolare: il passaggio fra pop-up e pannello non la perde piu'.
   val replyDraft = detail.replyText ?: state.replyDrafts[communication.id].orEmpty()
-  var replyError by remember(communication.id) { mutableStateOf<String?>(null) }
+  var replyError by remember(communication.id, detail.replyText) { mutableStateOf<String?>(null) }
   val pendingAnswer = state.pendingAnswerFor(communication.id)
   val replying = pendingAnswer?.type == NoticeboardActionType.REPLY
   val allowLeaving = LocalAllowAppLeaving.current
   val attachments = remember(communication) { communication.allAttachments() }
-  val canReply = replying || shouldShowReplyComposer(detail)
+  val canReply = shouldShowReplyComposer(detail)
+  val verifyReply = !replying && detail.replyText == null && communication.id in state.repliesToVerify
   val showSign = shouldShowAcknowledgeAction(detail)
   val showJoin = shouldShowJoinAction(detail)
   val showUpload = shouldShowUploadAction(detail)
@@ -1123,13 +1126,20 @@ private fun CommunicationDetailContent(
 
     CommunicationBody(detail, context)
 
-    if (canReply) {
+    if (canReply || replying || replyDraft.isNotEmpty()) {
       FluidSectionHeader("Risposta")
+      if (verifyReply) {
+        FluidInlineMessage(message = ReplyVerificationMessage, tone = FluidTone.Warning)
+      }
       FluidTextField(
         value = replyDraft,
         onValueChange = {
-          viewModel.updateReplyDraft(communication.id, it)
-          replyError = null
+          if (it.length > ReplyTextLimit) {
+            replyError = "Puoi scrivere fino a 4.000 caratteri."
+          } else {
+            viewModel.updateReplyDraft(detail, it)
+            replyError = null
+          }
         },
         modifier = Modifier.fillMaxWidth(),
         label = if (detail.replyText != null) "Risposta inviata" else "Scrivi una risposta",
@@ -1161,7 +1171,7 @@ private fun CommunicationDetailContent(
           }
         },
         icon = FluidIcons.Send,
-        enabled = replying || (detail.replyText == null && !isSubmittingAction),
+        enabled = replying || (canReply && detail.replyText == null && !state.isLoadingDetail && !isSubmittingAction),
         modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
         style = FluidGlassButtonStyle.Filled(
           MaterialTheme.colorScheme.secondaryContainer,
@@ -1743,7 +1753,7 @@ private fun detectsUploadIntent(detail: CommunicationDetail): Boolean {
   )
 }
 
-private data class PickedDocument(
+internal data class PickedDocument(
   val fileName: String,
   val mimeType: String?,
   val bytes: ByteArray,

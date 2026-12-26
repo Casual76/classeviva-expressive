@@ -37,7 +37,6 @@ import dev.antigravity.classevivaexpressive.feature.agenda.AgendaDetailRoute
 import dev.antigravity.classevivaexpressive.feature.agenda.AgendaRoute
 import dev.antigravity.classevivaexpressive.feature.agenda.AgendaViewModel
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsRoute
-import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsViewModel
 import dev.antigravity.classevivaexpressive.feature.dashboard.DocumentDetailRoute
 import dev.antigravity.classevivaexpressive.feature.dashboard.DocumentsViewModel
 import dev.antigravity.classevivaexpressive.feature.dashboard.HomeworkDetailRoute
@@ -387,7 +386,7 @@ class PageActionsTest : PageTest() {
       board.value = listOf(notice.copy(read = true))
       Result.success(Unit)
     }
-    val viewModel = CommunicationsViewModel(repository, dashboard(), mockk<AgendaRepository>(relaxed = true))
+    val viewModel = boardViewModel(repository, dashboard())
     show { CommunicationsRoute(viewModel = viewModel) }
     assertShown("Mai aggiornato")
     compose.onNode(hasText("Sciopero", substring = true) and hasClickAction()).performClick()
