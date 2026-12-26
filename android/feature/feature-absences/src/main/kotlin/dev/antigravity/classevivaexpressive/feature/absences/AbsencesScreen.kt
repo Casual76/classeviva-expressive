@@ -32,7 +32,6 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.openClassevi
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -54,7 +53,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
-import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
@@ -117,10 +115,7 @@ fun AbsencesRoute(
       onRefresh = viewModel::refresh,
       itemSpacing = 18.dp,
     ) {
-      val inlineRefreshError = state.lastMessage?.takeIf {
-        !state.justificationSent && state.justificationErrorAbsenceId == null
-      }
-      if (inlineRefreshError != null) {
+      state.lastMessage?.let { inlineRefreshError ->
         item(key = "absences:refresh-error") {
           FluidInlineMessage(
             title = "Assenze",
@@ -128,15 +123,6 @@ fun AbsencesRoute(
             tone = FluidTone.Warning,
             onDismiss = viewModel::clearMessage,
           )
-        }
-      }
-      state.absences.mapNotNull { it.check }.distinct().filterNot { it == AbsenceCheck.SENDING }.forEach { check ->
-        item { FluidInlineMessage(message = check.message, tone = FluidTone.Warning, action = "Aggiorna", onClick = viewModel::refresh) }
-      }
-      // Se il registro non dice mai com'e' andata, aggiornare non basta: si guarda sul sito.
-      if (state.absences.any { it.check == AbsenceCheck.UNKNOWN || it.check == AbsenceCheck.WAITING }) {
-        item(key = "absences:site") {
-          FluidButton(text = "Apri il sito", onClick = openSite, style = FluidButtonStyle.Tinted)
         }
       }
       stuckSince?.let { since ->
@@ -153,9 +139,6 @@ fun AbsencesRoute(
             onChange = viewModel::setTypeFilter,
           )
         }
-      }
-      if (state.isSubmitting) {
-        item(key = "absences:submitting") { FluidIndeterminateBar(modifier = Modifier.fillMaxWidth()) }
       }
 
       val openDetail: (AbsenceRecord) -> Unit = viewModel::openDetail
@@ -441,12 +424,10 @@ private fun AbsenceRow(
         contentDescription = null,
       )
     },
-    badge = when {
-      absence.blocked -> { { FluidStatusBadge(label = "Da verificare", tone = FluidTone.Warning) } }
-      !absence.justified && !absence.canJustify -> {
-        { FluidStatusBadge(label = "Solo portale", tone = FluidTone.Neutral) }
-      }
-      else -> null
+    badge = if (!absence.justified && !absence.canJustify) {
+      { FluidStatusBadge(label = "Solo portale", tone = FluidTone.Neutral) }
+    } else {
+      null
     },
     onClick = onOpen,
     animatePress = true,

@@ -281,8 +281,6 @@ class CommunicationsDetailRaceTest {
 
     vm.state.test {
       awaitItem()
-      vm.updateReplyDraft("a", "Bozza")
-      assertEquals("Bozza", vm.state.value.replyDrafts["a"])
       vm.acknowledgeFromList("a", "CIR")
       vm.acknowledgeFromList("a", "CIR")
       assertNull(vm.state.value.pendingAnswer)
@@ -295,10 +293,8 @@ class CommunicationsDetailRaceTest {
       val signed = verified.copy(
         communication = verified.communication.copy(signReply = NoticeboardReply.YES),
         replyText = "Risposta dal registro",
-        replyChecked = true,
       )
       sending.complete(Result.success(signed))
-      assertEquals("Bozza", vm.state.value.replyDrafts["a"])
       coVerify(exactly = 1) { communications.getCommunicationDetail("a", "CIR") }
       coVerify(exactly = 1) { communications.acknowledgeCommunication(any()) }
       assertNull(vm.state.value.selectedCommunication)

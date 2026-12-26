@@ -1,6 +1,5 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import kotlinx.coroutines.flow.emptyFlow
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
@@ -317,20 +316,6 @@ class CommunicationsViewModelTest {
     coVerify { communicationsRepository.acknowledgeCommunication(detail) }
   }
 
-  // ─── Risposta alla comunicazione ──────────────────────────────────────────
-
-  @Test
-  fun reply_callsRepositoryWithText() = runTest {
-    stubBase()
-    val detail = buildDetail()
-    coEvery { communicationsRepository.replyToCommunication(detail, "Testo risposta") } returns Result.success(detail)
-
-    val vm = buildViewModel()
-    vm.reply(detail, "Testo risposta")
-
-    coVerify { communicationsRepository.replyToCommunication(detail, "Testo risposta") }
-  }
-
   // ─── Download allegato ────────────────────────────────────────────────────
 
   @Test
@@ -364,43 +349,6 @@ class CommunicationsViewModelTest {
       vm.downloadAttachment(attachment)
       val updated = awaitItem()
       assertEquals("Rate limit raggiunto", updated.lastMessage?.text)
-      assertEquals(CommunicationsMessageKind.Error, updated.lastMessage?.kind)
-      cancelAndIgnoreRemainingEvents()
-    }
-  }
-
-  // ─── Caricamento file ─────────────────────────────────────────────────────
-
-  @Test
-  fun uploadFile_callsRepositoryAndSetsMessage() = runTest {
-    stubBase()
-    val detail = buildDetail()
-    coEvery { communicationsRepository.uploadCommunicationFile(detail, "file.pdf", "application/pdf", any()) } returns Result.success(detail)
-
-    val vm = buildViewModel()
-    vm.beginUpload(detail)
-    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
-
-    coVerify { communicationsRepository.uploadCommunicationFile(detail, "file.pdf", "application/pdf", any()) }
-  }
-
-  @Test
-  fun uploadFile_oversizeFailureWithoutErrorKeyword_isTypedAsError() = runTest {
-    stubBase()
-    val detail = buildDetail()
-    coEvery {
-      communicationsRepository.uploadCommunicationFile(detail, "file.pdf", "application/pdf", any())
-    } returns Result.failure(Exception("Allegato troppo grande"))
-
-    val vm = buildViewModel()
-
-    vm.state.test {
-      awaitItem()
-      vm.beginUpload(detail)
-      vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("file.pdf", "application/pdf", byteArrayOf(1, 2, 3)) }
-      var updated = awaitItem()
-      while (updated.lastMessage == null) updated = awaitItem()
-      assertEquals("Allegato troppo grande", updated.lastMessage?.text)
       assertEquals(CommunicationsMessageKind.Error, updated.lastMessage?.kind)
       cancelAndIgnoreRemainingEvents()
     }

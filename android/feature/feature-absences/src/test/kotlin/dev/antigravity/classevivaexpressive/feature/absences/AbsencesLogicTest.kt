@@ -1,8 +1,5 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.AttachmentTooLargeException
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.readBounded
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.math.calculateAttendanceBudget
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
@@ -14,15 +11,11 @@ import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.fluidengine.ui.theme.FluidTone
-import java.io.ByteArrayInputStream
 import java.time.LocalDate
-import java.util.Base64
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 class AbsencesLogicTest {
@@ -281,84 +274,6 @@ class AbsencesLogicTest {
     val missed = missedOnDay("2026-12-01", emptyList(), listOf(homework("h", "2026-11-03")), emptyList())
     assertTrue(missed.isEmpty)
     assertEquals("2026-12-01", missed.date)
-  }
-
-  // ─── Giustificazione multipla ────────────────────────────────────────────
-
-  @Test
-  fun justifiableInBatch_appearsFromTwoUp() {
-    val one = listOf(record("a", "2026-11-03", canJustify = true))
-    val two = one + record("b", "2026-11-04", canJustify = true)
-    assertTrue(justifiableInBatch(one).isEmpty())
-    assertEquals(listOf("a", "b"), justifiableInBatch(two).map { it.id })
-    assertTrue(justifiableInBatch(two + record("c", "2026-11-05", canJustify = false)).size == 2)
-  }
-
-  @Test
-  fun batchOutcome_summarizesSuccessAndFailures() {
-    val a = record("a", "2026-11-03")
-    val b = record("b", "2026-11-04")
-    val c = record("c", "2026-11-05")
-    assertEquals("3 giustificate", BatchJustificationOutcome(listOf(a, b, c), emptyList()).summary)
-    assertEquals("1 giustificata", BatchJustificationOutcome(listOf(a), emptyList()).summary)
-    assertEquals(
-      "2 giustificate · 1 non riuscita: Errore server",
-      BatchJustificationOutcome(listOf(a, b), listOf(c to "Errore server")).summary,
-    )
-    assertEquals(
-      "Nessuna giustificata: Offline",
-      BatchJustificationOutcome(emptyList(), listOf(a to "Offline", b to "Offline")).summary,
-    )
-  }
-
-  @Test
-  fun justificationTitleAndSummary_coverSingleAndBatch() {
-    val single = JustificationTarget(listOf(record("a", "2026-11-03", AbsenceType.LATE, hours = 2)))
-    assertEquals("Giustifica ritardo", justificationTitle(single))
-    assertEquals("Ritardo · 2ª ora · Mar 3 nov 2026", justificationSummary(single))
-
-    val batch = JustificationTarget(listOf(record("b", "2026-11-05"), record("a", "2026-11-03")))
-    assertTrue(batch.isBatch)
-    assertEquals("Giustifica 2 registrazioni", justificationTitle(batch))
-    assertTrue(justificationSummary(batch).startsWith("2 registrazioni: 3 nov 2026"))
-  }
-
-  @Test
-  fun presets_offerFiveQuickReasons() {
-    assertEquals(
-      listOf("Malattia", "Motivi di famiglia", "Visita medica", "Trasporti", "Motivi personali"),
-      JustificationReasonPresets,
-    )
-  }
-
-  // ─── Allegato ────────────────────────────────────────────────────────────
-
-  @Test
-  fun readBounded_readsUpToTheLimitAndRefusesBeyond() {
-    val bytes = ByteArray(40_000) { (it % 251).toByte() }
-    assertArrayEquals(bytes, readBounded(ByteArrayInputStream(bytes), limit = 40_000))
-    try {
-      readBounded(ByteArrayInputStream(bytes), limit = 39_999)
-      fail("Un file oltre il limite deve essere rifiutato")
-    } catch (expected: AttachmentTooLargeException) {
-      assertTrue(expected.message!!.contains("5 MB"))
-    }
-  }
-
-  @Test
-  fun pickedAttachment_becomesABase64Payload() {
-    val bytes = "certificato".toByteArray()
-    val payload = PickedAttachment("cert.pdf", "application/pdf", bytes).toPayload()
-    assertEquals("cert.pdf", payload.fileName)
-    assertEquals("application/pdf", payload.mimeType)
-    assertArrayEquals(bytes, Base64.getDecoder().decode(payload.base64Content))
-  }
-
-  @Test
-  fun attachmentSizeLabel_isHuman() {
-    assertEquals("512 B", attachmentSizeLabel(512))
-    assertEquals("2 KB", attachmentSizeLabel(2048))
-    assertEquals("1,5 MB", attachmentSizeLabel(1024 * 1024 * 3 / 2))
   }
 
   // ─── Monte ore ───────────────────────────────────────────────────────────

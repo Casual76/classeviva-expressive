@@ -4,7 +4,6 @@ import android.content.Intent
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.lifecycle.SavedStateHandle
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -19,7 +18,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsRoute
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsViewModel
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +34,7 @@ internal fun boardViewModel(repository: CommunicationsRepository, dashboard: Das
   every { auth.authenticationEpoch() } returns 1L
   val years = mockk<SchoolYearRepository>()
   every { years.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2026, 2027))
-  return CommunicationsViewModel(repository, dashboard, mockk<AgendaRepository>(relaxed = true), SavedStateHandle(), auth, years)
+  return CommunicationsViewModel(repository, dashboard, mockk<AgendaRepository>(relaxed = true), auth, years)
 }
 
 class BoardSiteUiTest : PageTest() {
@@ -67,7 +65,5 @@ class BoardSiteUiTest : PageTest() {
     val opened = shadowOf(compose.activity).nextStartedActivity
     assertEquals(Intent.ACTION_VIEW, opened.action)
     assertEquals(page, opened.dataString)
-    coVerify(exactly = 0) { repository.replyToCommunication(any(), any()) }
-    coVerify(exactly = 0) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
   }
 }
