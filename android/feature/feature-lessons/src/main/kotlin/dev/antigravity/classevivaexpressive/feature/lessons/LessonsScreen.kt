@@ -191,8 +191,9 @@ private data class DayOption(
 )
 
 private sealed interface SlotAction {
-  data class Inspecting(val slot: TemplateSlot) : SlotAction
-  data class Editing(val slot: TemplateSlot) : SlotAction
+  val template: TimetableTemplate
+  data class Inspecting(val slot: TemplateSlot, override val template: TimetableTemplate) : SlotAction
+  data class Editing(val slot: TemplateSlot, override val template: TimetableTemplate) : SlotAction
 }
 
 @HiltViewModel
@@ -245,29 +246,32 @@ class LessonsViewModel @Inject constructor(
   }
 
   /** Il tocco su uno slot: un foglio solo, con tutto quello che serve per confermarlo. */
-  fun openSlot(slot: TemplateSlot) {
+  fun openSlot(slot: TemplateSlot, template: TimetableTemplate = state.value.timetableTemplate) {
     if (slotSaveState.value is FluidActionState.Working) return
     slotSaveState.value = FluidActionState.Idle
-    slotAction.value = SlotAction.Inspecting(slot)
+    slotAction.value = SlotAction.Inspecting(slot, template)
   }
 
   fun dismissSlot() {
     slotAction.value = null
   }
 
-  fun startEditing(slot: TemplateSlot) {
+  fun startEditing(slot: TemplateSlot, template: TimetableTemplate = actionTemplate()) {
     if (slotSaveState.value is FluidActionState.Working) return
     slotSaveState.value = FluidActionState.Idle
-    slotAction.value = SlotAction.Editing(slot)
+    slotAction.value = SlotAction.Editing(slot, template)
   }
 
   fun dismissEditing() {
     slotAction.value = null
   }
 
+  private fun actionTemplate() = slotAction.value?.template ?: state.value.timetableTemplate
+
   fun saveSlotOverride(original: TemplateSlot, edited: TemplateSlot) {
+    val key = actionTemplate().overrideFingerprint(original)
     saveSlotChange(isReset = false) {
-      lessonsRepository.saveSlotOverride(state.value.timetableTemplate.overrideFingerprint(original), edited)
+      lessonsRepository.saveSlotOverride(key, edited)
     }
   }
 
@@ -280,8 +284,8 @@ class LessonsViewModel @Inject constructor(
    * passare dal foglio. Un blocco di due ore e' due slot, e confermarne uno solo lasciava l'altra
    * ora ancora «da confermare» subito sotto.
    */
-  fun confirmSlots(slots: List<TemplateSlot>) {
-    updateSlots(slots) { it.copy(confirmed = true) }
+  fun confirmSlots(slots: List<TemplateSlot>, template: TimetableTemplate = actionTemplate()) {
+    updateSlots(slots, template) { it.copy(confirmed = true) }
   }
 
   /** Solo un cambio esplicito di aula vale per tutto il blocco (vuota la toglie). */
@@ -297,15 +301,18 @@ class LessonsViewModel @Inject constructor(
 
   /** Toglie le modifiche a mano (conferma compresa) da tutti gli slot del blocco. */
   fun resetSlots(slots: List<TemplateSlot>) {
-    val template = state.value.timetableTemplate
+    val template = actionTemplate()
     val keys = slots.map { template.overrideFingerprint(it) }.distinct()
     saveSlotChange(isReset = true) {
       keys.forEach { lessonsRepository.deleteSlotOverride(it) }
     }
   }
 
-  private fun updateSlots(slots: List<TemplateSlot>, transform: (TemplateSlot) -> TemplateSlot) {
-    val template = state.value.timetableTemplate
+  private fun updateSlots(
+    slots: List<TemplateSlot>,
+    template: TimetableTemplate = actionTemplate(),
+    transform: (TemplateSlot) -> TemplateSlot,
+  ) {
     val changes = slots.distinct().mapNotNull { original ->
       val edited = transform(original)
       if (edited == original) null else template.overrideFingerprint(original) to edited
@@ -345,10 +352,11 @@ class LessonsViewModel @Inject constructor(
     }
   }
 
-  fun regenerateTemplate() {
+  fun regenerateTemplate(template: TimetableTemplate) {
+    val year = template.sourceSchoolYear ?: return
     viewModelScope.launch {
       isRefreshing.value = true
-      lessonsRepository.regenerateTimetableTemplate()
+      lessonsRepository.regenerateTimetableTemplate(year)
         .onSuccess { lastMessage.value = "Orario ricalcolato dal tuo storico." }
         .onFailure { lastMessage.value = it.message ?: "Ricalcolo orario fallito." }
       isRefreshing.value = false
@@ -406,7 +414,8 @@ fun LessonsRoute(
     alpha = 1f - (abs(dayMotion.value) / 140.dp.toPx()).coerceIn(0f, 0.16f)
   }
 
-  val templateByDay = remember(state.timetableTemplate) { state.timetableTemplate.slotsByDay() }
+  val displayedTemplate = state.timetableTemplate
+  val templateByDay = remember(displayedTemplate) { displayedTemplate.slotsByDay() }
   // Lo `State` si passa giu' come lambda e non si legge qui: leggerlo nel corpo della schermata
   // ricomporrebbe tutta la lista una volta al minuto per una card e una riga sole.
   val nowState = rememberMinuteTicker()
@@ -520,7 +529,7 @@ fun LessonsRoute(
       toolbar = {
         button("refresh", FluidIcons.Refresh, "Aggiorna", viewModel::refresh)
         overflow {
-          button("regenerate", FluidIcons.AutoAwesome, "Ricalcola orario", viewModel::regenerateTemplate)
+          button("regenerate", FluidIcons.AutoAwesome, "Ricalcola orario", { viewModel.regenerateTemplate(displayedTemplate) })
         }
       },
       search = if (selectedTab == TAB_HISTORY) {
@@ -577,11 +586,11 @@ fun LessonsRoute(
           item(key = "lessons:template:week", contentType = LessonsContentType.TimetableRow) {
             WeekTimetableGrid(
               sections = templateSections,
-              timetable = state.timetableTemplate,
+              timetable = displayedTemplate,
               today = today.dayOfWeek,
               now = now,
-              onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary) },
-              onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary) },
+              onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary, displayedTemplate) },
+              onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary, displayedTemplate) },
             )
           }
         }
@@ -619,12 +628,12 @@ fun LessonsRoute(
               ) {
                 DayTimeline(
                   blocks = section.blocks,
-                  timetable = state.timetableTemplate,
+                  timetable = displayedTemplate,
                   isToday = section.day == today.dayOfWeek && schoolDay != SchoolDay.Closed,
                   now = now,
-                  onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary) },
-                  onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary) },
-                  onConfirm = { block -> viewModel.confirmSlots(block.allSlots) },
+                  onOpen = { block, bounds -> slotOrigin = bounds; viewModel.openSlot(block.primary, displayedTemplate) },
+                  onEdit = { block, bounds -> slotOrigin = bounds; viewModel.startEditing(block.primary, displayedTemplate) },
+                  onConfirm = { block -> viewModel.confirmSlots(block.allSlots, displayedTemplate) },
                   modifier = dayMotionModifier,
                 )
               }
@@ -786,7 +795,7 @@ fun LessonsRoute(
   ) { block ->
     SlotSheetContent(
       block = block,
-      timetable = state.timetableTemplate,
+      timetable = displayedTemplate,
       saveState = state.slotSaveState,
       saveError = state.lastMessage.takeIf { state.slotSaveState == FluidActionState.Failed },
       onConfirm = { room -> viewModel.confirmSlotsWithRoom(block.allSlots, room) },
@@ -805,7 +814,7 @@ fun LessonsRoute(
       slot = slot,
       subjects = knownSubjects,
       times = knownTimes,
-      timetable = state.timetableTemplate,
+      timetable = displayedTemplate,
       saveState = state.slotSaveState,
       saveError = state.lastMessage.takeIf { state.slotSaveState == FluidActionState.Failed },
       onDismiss = viewModel::dismissEditing,
@@ -1813,7 +1822,7 @@ internal enum class SlotKind { Confirmed, Overridden, Block, Stable, Dynamic }
 internal const val SlotStableConfidence = 0.75f
 
 internal fun TimetableTemplate.isOverridden(block: SlotBlock): Boolean =
-  block.allSlots.any { manualOverrides.containsKey(overrideFingerprint(it)) }
+  block.allSlots.any { it in manualOverrides.values || it.slotFingerprint() in manualOverrides }
 
 internal fun slotKind(block: SlotBlock, timetable: TimetableTemplate): SlotKind = when {
   block.isConfirmed -> SlotKind.Confirmed

@@ -311,7 +311,7 @@ class SchoolDashboardRepositoryTest {
     assertEquals(current, file.observeTemplate(currentYear.id).first())
     coVerify { recorder.onTimetableOverrideSaved("student-1", past.id, key, edited) }
 
-    val computed = repo.regenerateTimetableTemplate().getOrThrow()
+    val computed = repo.regenerateTimetableTemplate(past).getOrThrow()
     assertEquals(listOf(edited), computed.slots)
     assertEquals(1, file.observeTemplate(past.id).first().sampledWeeks)
     assertEquals(current, file.observeTemplate(currentYear.id).first())
@@ -320,6 +320,23 @@ class SchoolDashboardRepositoryTest {
     assertTrue(file.observeTemplate(past.id).first().manualOverrides.isEmpty())
     assertEquals(current, file.observeTemplate(currentYear.id).first())
     coVerify { recorder.onTimetableOverrideDeleted("student-1", past.id, key) }
+  }
+
+  @Test
+  fun automaticRecalculationNeverUsesAnOpenArchive() = runBlocking<Unit> {
+    val past = SchoolYearRef.previousOf(currentYear)
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    every { schoolYears.observeSelectedSchoolYear() } returns flowOf(past)
+    val file = testTimetableStore(folder.newFolder())
+    val before = mapOf(
+      currentYear.id to TimetableTemplate(slots = listOf(slot("08:00", "Arte"))),
+      past.id to TimetableTemplate(slots = listOf(slot("08:00", "Storia"))),
+    )
+    file.writeAllTemplates(before)
+
+    repository(timetableStore = file).regenerateTimetableTemplate()
+
+    assertEquals(before, file.readAllTemplates())
   }
 
   @Test
@@ -357,7 +374,7 @@ class SchoolDashboardRepositoryTest {
       TimetableTemplate(slots = listOf(slot("08:00", "Storia")))
     }
 
-    assertTrue(repository(timetableStore = file).regenerateTimetableTemplate().isFailure)
+    assertTrue(repository(timetableStore = file).regenerateTimetableTemplate(selected.value).isFailure)
     assertTrue(file.readAllTemplates().isEmpty())
   }
 
