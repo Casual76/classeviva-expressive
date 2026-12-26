@@ -13,6 +13,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataPage
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataPaging
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDataQuery
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
@@ -177,6 +178,49 @@ class PeriodAverageToolsTest {
     remove(both, "periodo" to "tutto l'anno")
     remove(listOf(goal("Q1", 6.0)))
     assertEquals(listOf("Q2", null, "Q1"), removed.map { (it as AssistantAction.RemoveGoal).periodCode })
+  }
+
+  @Test fun ambiguousGoalSubjectsRequireAChoiceAndFullNamesWin() = runTest {
+    val actions = mutableListOf<AssistantAction>()
+    val sink = mockk<AssistantActionSink> { coEvery { perform(capture(actions)) } returns ActionResult(ActionOutcome.DONE) }
+    val names = listOf("Materie letterarie", "Matematica applicata", "Matematica")
+    val ctx = context(goals = names.map { SubjectGoal("me", it, null, 8.0) }, actions = sink)
+    val repo = ctx.grades
+    every { repo.observeSubjects() } returns flowOf(names.mapIndexed { i, name -> Subject(i.toString(), name, i) })
+    val registry = AllTools.registry()
+    for (name in listOf("obiettivo_rimuovi", "obiettivo_salva")) {
+      val tool = registry.find(name)!!
+      fun args(subject: String) = JsonObject(buildMap {
+        put("materia", JsonPrimitive(subject))
+        if (name == "obiettivo_salva") put("obiettivo", JsonPrimitive("7"))
+      })
+      assertEquals(null, tool.describe(args("mat"), ctx))
+      assertSays(tool.run(args("mat"), ctx).text, "Quale materia")
+      assertTrue(actions.isEmpty())
+      val partial = context(goals = listOf(SubjectGoal("me", "Materie letterarie", null, 8.0)), actions = sink)
+      assertSays(tool.run(args("mat"), partial).text, "Quale materia")
+      assertTrue(actions.isEmpty())
+      assertSays(tool.describe(args("Matematica"), ctx)!!.detail.orEmpty(), "Matematica,")
+      tool.run(args("Matematica"), ctx)
+      val expected = if (name == "obiettivo_salva") AssistantAction.SaveGoal("Matematica", null, null, 7.0)
+        else AssistantAction.RemoveGoal("Matematica", null, null)
+      assertEquals(expected, actions.single())
+      actions.clear()
+    }
+  }
+
+  /** Il registro puo' scrivere la stessa materia in due modi fra elenco e voti: non e' un dubbio, e nemmeno «mate» lo e'. */
+  @Test fun theSameSubjectWrittenTwiceIsNotAmbiguous() = runTest {
+    val actions = mutableListOf<AssistantAction>()
+    val sink = mockk<AssistantActionSink> { coEvery { perform(capture(actions)) } returns ActionResult(ActionOutcome.DONE) }
+    val ctx = context(goals = listOf(SubjectGoal("me", "Matematica", null, 8.0)), actions = sink)
+    val repo = ctx.grades
+    every { repo.observeSubjects() } returns flowOf(listOf("MATEMATICA", "MATERIE LETTERARIE").mapIndexed { i, name -> Subject(i.toString(), name, i) })
+    for (asked in listOf("matematica", "mate")) {
+      AllTools.registry().find("obiettivo_rimuovi")!!.run(JsonObject(mapOf("materia" to JsonPrimitive(asked))), ctx)
+      assertEquals(AssistantAction.RemoveGoal("Matematica", null, null), actions.single())
+      actions.clear()
+    }
   }
 
   @Test fun savingNamesTheResolvedPeriodAndOnlyTheGoalItReplaces() = runTest {
