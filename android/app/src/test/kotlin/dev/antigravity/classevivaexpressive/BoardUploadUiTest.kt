@@ -94,7 +94,8 @@ class BoardUploadUiTest : PageTest() {
     coEvery { repository.refreshCommunications(any()) } returns Result.success(emptyList())
     coEvery { repository.getCommunicationDetail("a", "CIR") } returns Result.success(first)
     coEvery { repository.getCommunicationDetail("b", "CIR") } returns Result.success(next)
-    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(first)
+    var sent = false
+    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } coAnswers { sent = true; Result.success(first) }
     val dashboard = mockk<DashboardRepository>(relaxed = true)
     every { dashboard.observeSyncStatus() } returns flowOf(SyncStatus())
     every { dashboard.latestDashboard() } returns null
@@ -124,9 +125,11 @@ class BoardUploadUiTest : PageTest() {
     compose.runOnUiThread {
       shadowOf(compose.activity).receiveResult(picker.intent, Activity.RESULT_OK, Intent().setData(uri))
     }
-    advance(1_500)
+    // Il file si legge su un altro filo e poi torna qui: si aspetta lui, non un tempo dell'orologio finto.
+    val limit = System.nanoTime() + 10_000_000_000L
+    while (!sent && System.nanoTime() < limit) { Thread.sleep(10); advance(16) }
 
-    coVerify(timeout = 5_000, exactly = 1) { repository.uploadCommunicationFile(first, any(), any(), bytes) }
+    coVerify(exactly = 1) { repository.uploadCommunicationFile(first, any(), any(), bytes) }
     coVerify(exactly = 1) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
     assertEquals("b", vm.state.value.selectedCommunication?.communication?.id)
   }
