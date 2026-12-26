@@ -2,6 +2,8 @@ package dev.antigravity.classevivaexpressive.feature.agenda
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.classevivaexpressive.core.domain.model.bySubject
+import dev.antigravity.classevivaexpressive.core.domain.model.sameSubjectAs
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
@@ -219,8 +221,10 @@ internal fun relatedLessonTopics(
 
 /** La media attuale della materia della verifica, o null se la materia non ha voti numerici. */
 internal fun relatedSubjectAverage(subject: String?, title: String?, grades: List<Grade>): Double? {
+  if (!subject.isNullOrBlank()) return subjectGradeAverage(grades.filter { it.subject.sameSubjectAs(subject) })
   val key = agendaSubjectKey(subject, title) ?: return null
-  return subjectGradeAverage(grades.filter { SubjectKeys.keyOf(it.subject) == key })
+  val only = grades.filter { SubjectKeys.keyOf(it.subject) == key }.bySubject().values.singleOrNull() ?: return null
+  return subjectGradeAverage(only)
 }
 
 /** Il ripasso di una verifica; null per tutto quello che non e' una verifica. */
@@ -232,12 +236,16 @@ internal fun assessmentReview(
   sources: AgendaReviewSources,
 ): AssessmentReview? {
   if (category != AgendaCategory.ASSESSMENT) return null
+  // Il titolo da solo può indicare una materia che non ha ancora voti.
+  if (subject.isNullOrBlank() && SubjectKeys.familyIn(title) != null) {
+    return AssessmentReview(null, relatedLessonTopics(subject, title, date, sources.lessons), null)
+  }
   val key = agendaSubjectKey(subject, title) ?: return null
-  val label = subject?.takeIf { it.isNotBlank() }
-    ?: sources.lessons.firstOrNull { SubjectKeys.keyOf(it.subject) == key }?.subject
+  val label = subject?.takeIf { it.isNotBlank() } ?: (sources.lessons.map { it.subject } + sources.grades.map { it.subject })
+    .filter { SubjectKeys.keyOf(it) == key }.distinctBy(SubjectKeys::exactKey).singleOrNull()
   return AssessmentReview(
     subjectLabel = label,
     topics = relatedLessonTopics(subject, title, date, sources.lessons),
-    average = relatedSubjectAverage(subject, title, sources.grades),
+    average = label?.let { relatedSubjectAverage(it, title, sources.grades) },
   )
 }

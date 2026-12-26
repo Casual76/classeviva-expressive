@@ -54,8 +54,8 @@ internal fun subjectRanking(summaries: List<SubjectSummary>, limit: Int = 3): Su
   return SubjectRanking(best = best, toRecover = toRecover)
 }
 
-/** La chiave da passare alla Scheda Materia: la famiglia se c'e', il nome altrimenti. */
-internal fun SubjectSummary.hubKey(): String = SubjectKeys.keyOf(subject) ?: subject
+/** La chiave da passare alla Scheda Materia: il nome intero anche fra materie della stessa famiglia. */
+internal fun SubjectSummary.hubKey(): String = SubjectKeys.exactKey(subject)
 
 /** Il carico per tipo, dal piu' pesante; le voci a zero non dicono niente. */
 internal fun workloadEntries(workload: Map<String, Int>): List<Pair<String, Int>> =

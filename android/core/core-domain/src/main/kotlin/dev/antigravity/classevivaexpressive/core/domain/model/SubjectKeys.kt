@@ -43,6 +43,14 @@ object SubjectKeys {
     return decomposed.replace(diacritics, "").replace(separators, " ").trim()
   }
 
+  /** Nella rotta della scheda «x:» indica sempre il nome intero, anche quando ha una famiglia. */
+  fun exactKey(subject: String): String {
+    val lower = Normalizer.normalize(subject.lowercase(Locale.ITALIAN), Normalizer.Form.NFD)
+    return FallbackPrefix + lower.replace(diacritics, "").trim().replace(spaces, " ")
+  }
+
+  private val spaces = Regex("\\s+")
+
   /**
    * La chiave della materia, o null se il nome e' vuoto. Di un orario che unisce due materie
    * ("FISICA / MATEMATICA") conta la prima, come conta la prima nel titolo del blocco.

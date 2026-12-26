@@ -39,6 +39,7 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectIcon
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.subjectPalette
 import dev.antigravity.classevivaexpressive.core.domain.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.math.formatAverage
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
@@ -253,16 +254,17 @@ fun SubjectHubRoute(
 ) {
   val viewModel: SubjectHubViewModel = hiltViewModel()
   val today = rememberCurrentDate()
-  LaunchedEffect(subjectKey, today) { viewModel.setSubject(subjectKey, today) }
+  var selected by rememberSaveable(subjectKey) { mutableStateOf(subjectKey) }
+  LaunchedEffect(selected, today) { viewModel.setSubject(selected, today) }
   val state by viewModel.state.collectAsStateWithLifecycle()
-  val hub = state.hub
+  val hub = state.hub?.takeIf { it.subjectKey == selected }
   val context = LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
   val schoolFileViewer = LocalSchoolFileViewer.current
 
   PublishAriaPage(
     remember(hub) {
-      hub?.let { h ->
+      hub?.takeIf { it.choices.isEmpty() }?.let { h ->
         AriaPublishedPage(
           title = h.title,
           kind = "subject_hub",
@@ -299,6 +301,7 @@ fun SubjectHubRoute(
     } else {
       subjectHubContent(
         hub = hub,
+        onChoose = { selected = SubjectKeys.exactKey(it) },
         state = state,
         today = today,
         viewModel = viewModel,
@@ -326,6 +329,7 @@ fun SubjectHubRoute(
 
 private fun LazyListScope.subjectHubContent(
   hub: SubjectHubSnapshot,
+  onChoose: (String) -> Unit,
   state: SubjectHubUiState,
   today: LocalDate,
   viewModel: SubjectHubViewModel,
@@ -341,7 +345,11 @@ private fun LazyListScope.subjectHubContent(
       FluidInlineMessage(message = message, tone = FluidTone.Warning, onDismiss = viewModel::clearMessage)
     }
   }
-  item(key = "subject:average") { SubjectAverageCard(hub) }
+  item(key = "subject:average") {
+    if (hub.choices.isEmpty()) SubjectAverageCard(hub) else FluidListGroup(glass = true) {
+      hub.choices.forEach { name -> FluidListRow(title = name, subtitle = "", onClick = { onChoose(name) }) }
+    }
+  }
 
   hub.nextAssessment?.let { assessment ->
     item(key = "subject:next-assessment") {
