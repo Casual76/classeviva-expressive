@@ -22,6 +22,31 @@ class GradesLogicTest {
   }
 
   @Test
+  fun detailUsesTheGradesOwnPeriodEvenFromAnotherPage() {
+    val periods = listOf(
+      Period("T1", 1, "Trimestre", "Primo", false, "2025-09-01", "2026-01-31"),
+      Period("P2", 2, "Pentamestre", "Secondo", true, "2026-02-01", "2026-06-10"),
+    )
+    val first = Grade(id = "a", subject = "Matematica", valueLabel = "4", numericValue = 4.0, date = "2025-10-10", type = "Orale")
+    val second = first.copy(id = "b", valueLabel = "10", numericValue = 10.0, date = "2026-03-10")
+    val late = first.copy(id = "c", valueLabel = "6", numericValue = 6.0, date = "2026-02-01", period = "Trimestre")
+    fun facts(grade: Grade, page: String) = gradeDetailFacts(grade, listOf(first, second, grade), periods, page)
+    val all = listOf(first, second, late)
+    assertNull(gradeDetailFacts(late, all, emptyList(), null).impact)
+    val overlapping = listOf(periods.first().copy(endDate = "2026-02-01"), periods.last())
+    val ambiguous = late.copy(period = null)
+    assertNull(gradeDetailFacts(ambiguous, listOf(first.copy(periodCode = "T1"), ambiguous), emptyList(), null).impact)
+    assertEquals("Ha alzato la media di +1,00", gradeDetailFacts(ambiguous, listOf(first, ambiguous), emptyList(), null).impact)
+    for (page in listOf("T1", "P2")) {
+      assertNull(gradeDetailFacts(ambiguous, listOf(first, second, ambiguous), overlapping, page).impact)
+      assertEquals("Ha alzato la media di +1,00", facts(late, page).impact)
+      assertEquals("Ha alzato la media di +1,00", facts(late.copy(period = null, date = "2025-12-10"), page).impact)
+      assertEquals("Ha abbassato la media di -2,00", facts(late.copy(periodCode = "P2"), page).impact)
+      assertNull(facts(late.copy(period = null, date = "2026-07-10"), page).impact)
+    }
+  }
+
+  @Test
   fun selectCurrentPeriodCode_prefersCurrentDateWhenNothingIsSelected() {
     val periods = listOf(
       Period("T1", 1, "Trimestre", "Trimestre", false, "2025-09-01", "2026-01-31"),

@@ -338,9 +338,9 @@ class GradesViewModel @Inject constructor(
 }
 
 /** I fatti di contorno di un voto per il suo dettaglio: peso, periodo, impatto sulla media. */
-private data class GradeDetailFacts(val weight: String?, val period: String?, val impact: String?)
+internal data class GradeDetailFacts(val weight: String?, val period: String?, val impact: String?)
 
-private fun gradeDetailFacts(
+internal fun gradeDetailFacts(
   grade: Grade,
   allGrades: List<Grade>,
   periods: List<Period>,
