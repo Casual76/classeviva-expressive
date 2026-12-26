@@ -323,7 +323,7 @@ class CiePortalNetworkTest {
       override fun dispatch(request: RecordedRequest): MockResponse {
         if (request.path == "/action-page") {
           entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
-          return MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='reply'></textarea></form>")
+          return MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='giustifica'></textarea></form>")
         }
         return whoami("S7654321X")
       }
@@ -367,7 +367,7 @@ class CiePortalNetworkTest {
         if (request.getHeader("Cookie") == "PHPSESSID=session-A") {
           entered.countDown()
           check(release.await(5, TimeUnit.SECONDS))
-          return if (action) MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='reply'></textarea></form>")
+          return if (action) MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='giustifica'></textarea></form>")
             else MockResponse().setResponseCode(401)
         }
         return whoami()

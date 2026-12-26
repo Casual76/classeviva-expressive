@@ -551,11 +551,11 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
     val text = (it as? JsonPrimitive)?.contentOrNull
     (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
       (text.isNullOrBlank() || text.plainReply() == registered?.plainReply())
-  } && listOf(root, item, reply).none {
+  } && (listOf(root, reply) + NoticeObjects.map { root[it].obj() }).none {
     it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
       it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true ||
       // Gli altri nomi con cui l'elenco legge l'id. Quello dentro «reply» puo' essere della risposta.
-      listOfNotNull("commId", "evento_id", "id".takeIf { _ -> it !== reply }).any { key ->
+      listOfNotNull("commId", "evento_id", "evtId", "com_id", "id".takeIf { _ -> it !== reply }).any { key ->
         it.scalar(key)?.let { id -> id != base.id && id != base.pubId } == true
       } || it.scalar("code")?.let { code -> code.any(Char::isLetter) && code != base.evtCode } == true
   }
@@ -658,8 +658,10 @@ internal fun noticeboardReplyRegistered(reply: JsonObject?, join: Boolean?, sign
   return false
 }
 
+private val NoticeObjects = listOf("item", "event", "communication", "notice", "content")
+
 private fun firstNoticeboardDetailObject(root: JsonObject): JsonObject {
-  return listOf("item", "event", "communication", "notice", "content")
+  return NoticeObjects
     .firstNotNullOfOrNull { key -> root[key].obj().takeIf { it.isNotEmpty() } }
     ?: root
 }

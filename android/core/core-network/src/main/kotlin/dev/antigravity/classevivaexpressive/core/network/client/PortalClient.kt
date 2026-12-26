@@ -89,14 +89,18 @@ data class PortalNoticeboardDetail(
   val fileUploadUrl: String? = null,
 )
 
-private val ReplyWords = listOf("rispondi", "risposta", "reply")
-private val GestureWords = ReplyWords + listOf("giustific", "justify")
+private val JustifyWords = setOf("giustifica", "giustificazione", "justify")
+private val ReplyWords = setOf("rispondi", "risposta", "reply")
+private val SendWords = setOf("invia", "conferma", "salva", "carica", "allega", "ok", "submit", "send", "upload")
+
+/** Le sole parole che etichette, pulsanti e campi possono avere. Con una in piu' («tutte», «rettifica», «PIN») il modulo fa altro. */
+private val PlainWords = JustifyWords + ReplyWords + SendWords + setOf(
+  "inserisci", "insert", "aggiungi", "add", "nuova", "motivo", "motivazione", "assenza", "ritardo", "uscita", "testo", "messaggio",
+  "nota", "note", "commento", "file", "allegato", "certificato", "scegli", "seleziona", "scrivi",
+  "il", "lo", "la", "l", "un", "una", "di", "del", "della", "dell", "per", "e", "o", "con",
+)
 private val OtherGestures = listOf("annulla", "elimina", "cancella", "revoca", "ritira", "rimuovi", "rifiut", "delete", "cerca", "search",
-  "stampa", "scarica", "segnala", "problem", "assistenza", "tutt")
-private val SendLabels = setOf("invia", "conferma", "salva", "carica", "allega", "ok", "submit", "send")
-private val SendButton = Regex("invia|conferma|salva|carica|allega|ok|submit|send|reply|rispondi|" +
-  "giustifica( (l'assenza|assenza|il ritardo|ritardo|l'uscita|uscita))?|" +
-  "((invia|conferma|salva) )?(la )?(giustificazione|giustifica|risposta)|(carica|allega) (il |la |l')?(file|allegato|risposta)", RegexOption.IGNORE_CASE)
+  "stampa", "scarica", "segnala", "problem", "assistenza", "tutt", "rettific", "ricors", "contest", "richied", "richiest")
 private val SessionFields = listOf("token", "csrf", "nonce", "viewstate")
 
 /** A chi e' destinato un invio: una sola assenza, o una sola circolare. */
@@ -135,22 +139,24 @@ private fun Element.formValue(): String =
 
 private fun String.isOtherGesture() = OtherGestures.any { contains(it, true) }
 private fun String.isNumber() = isNotEmpty() && all(Char::isDigit)
+private fun String.words() = lowercase().split(Regex("[^\\p{L}\\d]+")).filter { it.isNotEmpty() }
+private fun String.isPlain() = words().all { it in PlainWords }
+private fun String.states(gesture: Set<String>) = isPlain() && words().any { it in gesture }
 
 /**
- * Il modulo parla di questo gesto nei comandi: indirizzo, campi che si vedono, etichette e pulsanti. Testo sciolto e menu non contano.
- * Il pulsante deve dire proprio quello: «Giustifica tutte» o «Richiedi il PIN» sono altro.
- * Senza niente di scritto o allegato ([bare]) resta solo lui a dire che cosa fa il modulo.
+ * Il modulo dice proprio questo gesto, in un pulsante, un'etichetta o un campo che si vede. L'indirizzo e il testo sciolto non bastano.
+ * Senza niente di scritto o allegato ([bare]) deve dirlo il pulsante.
  */
-private fun Element.speaksOf(words: List<String>, bare: Boolean): Boolean {
-  if (attr("method").equals("get", true)) return false
-  val labels = select("label, legend").map { it.text() }
-  if ((labels + attr("action")).any { it.isOtherGesture() }) return false
+private fun Element.isFor(gesture: Set<String>, bare: Boolean): Boolean {
+  if (attr("method").equals("get", true) || attr("action").isOtherGesture()) return false
+  val texts = select("label, legend, h1, h2, h3, h4, h5, h6").map { it.text() } + select("[placeholder]").map { it.attr("placeholder") }
   val all = select("button, input[type=submit], input[type=button], input[type=image]").map { it.text().ifBlank { it.attr("value") }.trim() }
     .filter { it.isNotEmpty() }
+  // «Annulla» o «Cerca» accanto a «Invia» non contano. Da soli dicono che il modulo fa quello.
   val buttons = all.filterNot { it.isOtherGesture() }
-  if (all.isNotEmpty() && buttons.isEmpty() || buttons.any { !SendButton.matches(it) }) return false
-  val fields = select("input:not([type=hidden]), textarea, select").map { "${it.attr("name")} ${it.id()} ${it.attr("placeholder")}" }
-  return (if (bare) buttons else buttons + fields + labels + attr("action")).any { text -> words.any { text.contains(it, true) } }
+  if (all.isNotEmpty() && buttons.isEmpty() || (texts + buttons).any { !it.isPlain() }) return false
+  val fields = select("input:not([type=hidden]), textarea, select").flatMap { listOf(it.attr("name"), it.id()) }
+  return (if (bare) buttons else buttons + texts + fields).any { it.states(gesture) }
 }
 
 /**
@@ -186,7 +192,7 @@ private class Recipient(
         "cntid", "commid" -> value == notice?.id
         "relazioneid" -> if (relation == null) continue else relation == value
         "evtcode", "eventcode" -> if (notice == null || notice.evtCode == value) continue else false
-        "studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "alunno", "studente" ->
+        "studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "alunno", "studente", "student", "allievo" ->
           if (value == item.student || value == route || normalizeStudentId(value) == item.student) continue else false
         "year", "schoolyear", "schoolyearid", "annoscolastico", "anno" -> {
           val date = value.replace('/', '-')
@@ -201,9 +207,10 @@ private class Recipient(
   }
 
   /** Che cos'e' un valore che parte senza che l'abbia scritto la persona. Se non si sa, il modulo puo' essere di altro. */
-  private fun understood(name: String, value: String) = value.isBlank() || value == written || value in known || name to value in address ||
-    value.replace('/', '-') in years || normalizeStudentId(value) == item.student || SessionFields.any { name.contains(it, true) } ||
-    value.trim().lowercase() in SendLabels || GestureWords.any { value.contains(it, true) } && !value.isOtherGesture()
+  private fun understood(name: String, value: String) = value.isBlank() || value == written || value in known ||
+    value.replace('/', '-') in years || normalizeStudentId(value) == item.student ||
+    !value.isNumber() && SessionFields.any { name.contains(it, true) } ||
+    value.trim().lowercase() in SendWords || value.states(JustifyWords + ReplyWords)
 
   private fun Element.names() = attributes().asList().filter { it.key != "id" }.map { it.key to it.value } +
     absUrl("action").parameters() + absUrl("href").parameters()
@@ -232,14 +239,21 @@ private class Recipient(
       form.select("[type=checkbox]:not([checked])").none { it.hasAttr("required") || it.attr("value").isNumber() } &&
       form.select("[formaction]").none { !it.text().ifBlank { it.attr("value") }.isOtherGesture() }
 
+  /** Un numero che non e' della nostra voce, dello studente o dell'anno. La relazione la controlla [identifies]. */
+  private fun strange(entry: Pair<String, String>) =
+    entry.second.isNumber() && !entry.first.equals("relazione_id", true) && !understood(entry.first, entry.second)
+
   /** Il pulsante della Bacheca manda solo la relazione: o lui nomina la circolare, o la nomina la pagina e nessun'altra ci compare. */
   private fun button(button: Element): Boolean {
     // Un pulsante non porta gli id di quello accanto, anche se stanno nello stesso modulo.
     val controls = button.closest("form")?.select("input, textarea, select")
       ?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]").orEmpty().map { it.attr("name") to it.formValue() }
     val near = identifies((listOf(button) + button.parents()).flatMap { it.names() } + (button.attr("name") to button.`val`()) + controls) ?: return false
-    if (!surroundings(button) || controls.any { (name, value) -> value.isNumber() && !understood(name, value) }) return false
-    return near || identifies(address) == true && identifies(button.ownerDocument()?.allElements.orEmpty().flatMap { it.names() }) != null
+    if (!surroundings(button) || (address + controls).any { strange(it) }) return false
+    val body = button.ownerDocument()?.body() ?: return false
+    val page = body.allElements.flatMap { it.names() }
+    return near || identifies(address) == true && identifies(page) != null && page.none { it.first.equals("id", true) && strange(it) } &&
+      body.select("[relazione_id]").map { it.attr("relazione_id") }.distinct().size == 1
   }
 
   /** L'unica richiesta di questa voce, o null. Se un altro modulo la nomina ma non si capisce, non si sa quale dei due sia giusto. */
@@ -1185,11 +1199,8 @@ class PortalClient private constructor(
     }
 
     val bare = textValue == null && fileAttachment == null
-    val forms = doc.select("form").toList().filter { form ->
-      form.speaksOf(formKeywords, bare) &&
-        // «Carica» puo' essere la foto del profilo: il file della Bacheca parte solo da un modulo che parla della risposta.
-        (target.absenceId != null || fileAttachment == null || form.speaksOf(ReplyWords, bare))
-    }
+    // «Carica» puo' essere la foto del profilo: anche per un file della Bacheca il modulo deve dire che e' una risposta.
+    val forms = doc.select("form").toList().filter { it.isFor(if (target.absenceId != null) JustifyWords else ReplyWords, bare) }
     // Come nella 8.0.1 il pulsante della Bacheca, anche se e' un link, vale piu' dei moduli della pagina.
     val posts = (if (target.absenceId != null) emptyList() else buttons.mapNotNull { button ->
       noticeboardPost(button, kind, textValue, fileAttachment)?.let { button to it }
@@ -1213,13 +1224,11 @@ class PortalClient private constructor(
   ) {
     val targetUrl = justifyUrl ?: detailUrl
       ?: throw ClassevivaNetworkException("URL giustificazione assenza non disponibile.")
-    // «Conferma» e «invia» da soli possono essere di qualunque modulo.
-    val keywords = listOf("giustifica", "giustificazione", "justify")
-    submitPortalAction(targetUrl, keywords, reasonText, fileAttachment, target)
+    submitPortalAction(targetUrl, JustifyWords.toList(), reasonText, fileAttachment, target)
   }
 
   suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm) =
-    submitPortalAction(replyUrl, ReplyWords, text, target = target)
+    submitPortalAction(replyUrl, ReplyWords.toList(), text, target = target)
 
   suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm) =
     submitPortalAction(uploadUrl, listOf("carica", "upload", "allega", "file"), fileAttachment = attachment, target = target)
