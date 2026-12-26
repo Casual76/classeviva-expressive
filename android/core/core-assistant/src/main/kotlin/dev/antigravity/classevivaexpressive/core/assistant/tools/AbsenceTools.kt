@@ -41,7 +41,7 @@ private fun AbsenceRecord.toolLine(): String = buildString {
       },
     )
   }
-  append(" · ").append(if (justified) "giustificata" else if (canJustify) "DA GIUSTIFICARE" else "non giustificata")
+  append(" · ").append(if (justified) "giustificata" else "DA GIUSTIFICARE")
   justificationReason?.takeIf { it.isNotBlank() }?.let { append(" · ").append(Text.clip(it, 60)) }
   append(" · id ").append(id)
 }

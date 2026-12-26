@@ -10,6 +10,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyCount
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -65,10 +66,10 @@ class AbsencesLogicTest {
   }
 
   @Test
-  fun statusLabel_distinguishesAppAndPortalOnly() {
+  fun statusLabel_saysToJustifyWithOrWithoutTheRegisterLink() {
     assertEquals("Giustificata", absenceStatusLabel(record("1", "2026-03-20", justified = true)))
     assertEquals("Da giustificare", absenceStatusLabel(record("2", "2026-03-20", canJustify = true)))
-    assertEquals("Solo portale", absenceStatusLabel(record("3", "2026-03-20", canJustify = false)))
+    assertEquals("Da giustificare", absenceStatusLabel(record("3", "2026-03-20", canJustify = false)))
   }
 
   @Test
@@ -90,14 +91,16 @@ class AbsencesLogicTest {
   fun history_excludesWhatIsAlreadyPending_newestFirst() {
     val toJustify = record("a1", "2026-11-03", canJustify = true)
     val justified = record("a2", "2026-11-10", AbsenceType.LATE, justified = true)
-    val notFromApp = record("a3", "2026-10-01", AbsenceType.EXIT, canJustify = false)
-    val all = listOf(toJustify, justified, notFromApp)
+    val withoutLink = record("a3", "2026-10-01", AbsenceType.EXIT, canJustify = false)
+    val all = listOf(withoutLink, toJustify, justified)
 
     val pending = pendingAbsences(all)
     val history = absenceHistory(all, pending)
 
-    assertEquals(listOf("a1"), pending.map { it.id })
-    assertEquals(listOf("a2", "a3"), history.map { it.id })
+    assertEquals(listOf("a1", "a3"), pending.map { it.id })
+    assertEquals(listOf("a2"), history.map { it.id })
+    // Lo stesso numero di Home, «Altro» e widget.
+    assertEquals(all.toJustifyCount(), pending.size)
   }
 
   @Test
@@ -121,9 +124,9 @@ class AbsencesLogicTest {
   }
 
   @Test
-  fun detailLines_explainPortalOnceOnlyInTheDetail() {
+  fun detailLines_sayWhereToJustify() {
     val lines = absenceDetailLines(record("p", "2026-11-10", canJustify = false))
-    assertEquals("Solo portale", lines.first())
+    assertEquals("Da giustificare", lines.first())
     assertEquals("Si giustifica sul sito di ClasseViva.", lines.last())
   }
 

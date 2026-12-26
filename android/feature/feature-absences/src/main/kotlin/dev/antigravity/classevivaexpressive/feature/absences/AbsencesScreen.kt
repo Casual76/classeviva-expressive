@@ -142,7 +142,6 @@ fun AbsencesRoute(
       }
 
       val openDetail: (AbsenceRecord) -> Unit = viewModel::openDetail
-      val toJustify = state.pending.isNotEmpty() || state.hasPortalOnly
       val columns = metrics.columns(maxColumns = 2)
       if (columns > 1 && state.pending.isNotEmpty()) {
         // Largo: a sinistra cosa fare, a destra cosa e' gia' successo.
@@ -168,7 +167,7 @@ fun AbsencesRoute(
                     AbsenceRow(absence, onOpen = { openDetail(absence) })
                   }
                 }
-                if (toJustify) OnSiteNote(openSite)
+                OnSiteNote(openSite)
               }
             },
           ),
@@ -197,7 +196,7 @@ fun AbsencesRoute(
             AbsenceRow(absence, onOpen = { openDetail(absence) })
           }
         }
-        if (toJustify) {
+        if (state.pending.isNotEmpty()) {
           item(key = "absences:portal-note") { OnSiteNote(openSite) }
         }
       }
@@ -391,7 +390,7 @@ private fun AbsencesCalendarSection(
       pickedDay == null -> FluidSectionFootnote("Tocca un giorno segnato per vedere cosa è successo.")
       dayRows.isEmpty() -> FluidSectionFootnote("Nessuna registrazione il ${pickedDay.toReadableDate()}.")
       else -> FluidGlassGroup(dayRows) { absence ->
-        AbsenceRow(absence, onOpen = { onOpen(absence) })
+        AbsenceRow(absence, onOpen = { onOpen(absence) }, showToJustify = true)
       }
     }
   }
@@ -408,6 +407,8 @@ private fun AbsenceRow(
   absence: AbsenceRecord,
   /** Apre il dettaglio con «Cosa ho perso». */
   onOpen: () -> Unit,
+  /** Nel calendario, dove non c'e' il titolo «Da giustificare» a dirlo. */
+  showToJustify: Boolean = false,
 ) {
   FluidListRow(
     title = absence.date.toRowDate(),
@@ -424,8 +425,8 @@ private fun AbsenceRow(
         contentDescription = null,
       )
     },
-    badge = if (!absence.justified && !absence.canJustify) {
-      { FluidStatusBadge(label = "Solo portale", tone = FluidTone.Neutral) }
+    labels = if (showToJustify && !absence.justified) {
+      { FluidStatusBadge(label = absenceStatusLabel(absence), tone = absenceTone(absence)) }
     } else {
       null
     },

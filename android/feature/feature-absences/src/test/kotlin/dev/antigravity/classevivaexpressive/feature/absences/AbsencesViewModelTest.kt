@@ -96,15 +96,14 @@ class AbsencesViewModelTest {
     absencesFlow.value = listOf(
       absence("p1", "2026-11-03"),
       absence("h1", "2026-11-04", justified = true),
-      absence("h2", "2026-11-05", AbsenceType.LATE, canJustify = false),
+      absence("p2", "2026-11-05", AbsenceType.LATE, canJustify = false),
     )
     val vm = buildViewModel()
 
     val state = vm.state.value
     assertEquals(3, state.absences.size)
-    assertEquals(listOf("p1"), state.pending.map { it.id })
-    assertEquals(listOf("h2", "h1"), state.history.map { it.id })
-    assertTrue(state.hasPortalOnly)
+    assertEquals(listOf("p2", "p1"), state.pending.map { it.id })
+    assertEquals(listOf("h1"), state.history.map { it.id })
     assertEquals(2, state.typeCounts[AbsenceType.ABSENCE])
     assertEquals(1, state.typeCounts[AbsenceType.LATE])
   }

@@ -25,9 +25,9 @@ enum class AbsencesViewMode(val label: String) {
 
 // ─── Liste ─────────────────────────────────────────────────────────────────
 
-/** Quelle che aspettano una giustificazione dall'app, dalla piu' recente. */
+/** Le stesse che conta `toJustifyCount()` in Home, «Altro» e widget, dalla piu' recente: si giustificano tutte sul sito. */
 internal fun pendingAbsences(absences: List<AbsenceRecord>): List<AbsenceRecord> =
-  absences.filter { !it.justified && it.canJustify }.sortedByDescending { it.date }
+  absences.filter { !it.justified }.sortedByDescending { it.date }
 
 /** Tutto il resto, dalla piu' recente: lo storico non ripete quello che e' gia' in [pending]. */
 internal fun absenceHistory(absences: List<AbsenceRecord>, pending: List<AbsenceRecord>): List<AbsenceRecord> {
@@ -174,11 +174,8 @@ internal fun hoursLabel(type: AbsenceType, hour: Int): String = when (type) {
 }
 
 /** Lo stato di una registrazione, detto una volta (nel dettaglio), non su ogni riga. */
-internal fun absenceStatusLabel(absence: AbsenceRecord): String = when {
-  absence.justified -> absence.justifiedLabel()
-  absence.canJustify -> "Da giustificare"
-  else -> "Solo portale"
-}
+internal fun absenceStatusLabel(absence: AbsenceRecord): String =
+  if (absence.justified) absence.justifiedLabel() else "Da giustificare"
 
 /** Un ritardo e' «giustificato», un'assenza e un'uscita «giustificata». */
 private fun AbsenceRecord.justifiedLabel(): String = if (type == AbsenceType.LATE) "Giustificato" else "Giustificata"

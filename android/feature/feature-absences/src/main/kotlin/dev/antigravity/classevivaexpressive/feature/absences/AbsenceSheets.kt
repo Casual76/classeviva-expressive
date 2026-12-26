@@ -4,16 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
@@ -22,6 +16,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
 import dev.antigravity.fluidengine.ui.fluid.icons.Folder
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -42,19 +37,25 @@ internal fun AbsenceDetailContent(
   onOpenSite: (() -> Unit)?,
   onClose: () -> Unit,
 ) {
-  Column(
-    modifier = Modifier.verticalScroll(rememberScrollState()),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+  FluidSheetScaffold(
+    title = absenceDetailTitle(absence),
+    actions = {
+      if (onOpenSite != null) {
+        FluidButton(text = "Apri il sito", onClick = onOpenSite, style = FluidButtonStyle.Filled, fillWidth = true)
+      }
+      FluidButton(text = "Chiudi", onClick = onClose, style = FluidButtonStyle.Plain, fillWidth = true)
+    },
   ) {
-    Text(text = absenceDetailTitle(absence), style = MaterialTheme.typography.titleLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+      itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
       FluidStatusBadge(label = absenceStatusLabel(absence), tone = absenceTone(absence))
       Text(
         text = absence.date.toRowDate(),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
       )
     }
     // La prima riga e' lo stato, gia' nella pillola.
@@ -111,17 +112,6 @@ internal fun AbsenceDetailContent(
       }
     } else if (missed != null) {
       FluidSectionFootnote("Per quel giorno non ho lezioni, compiti o materiali salvati.")
-    }
-
-    FlowRow(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-    ) {
-      FluidButton(text = "Chiudi", onClick = onClose, style = FluidButtonStyle.Plain)
-      if (onOpenSite != null) {
-        FluidButton(text = "Apri il sito", onClick = onOpenSite, style = FluidButtonStyle.Filled)
-      }
     }
   }
 }

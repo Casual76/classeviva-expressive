@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 
 data class AbsencesUiState(
   val absences: List<AbsenceRecord> = emptyList(),
-  /** Da giustificare dall'app, gia' filtrate per tipo. */
+  /** Da giustificare, gia' filtrate per tipo. */
   val pending: List<AbsenceRecord> = emptyList(),
   /** Lo storico senza le [pending], filtrato per tipo. */
   val history: List<AbsenceRecord> = emptyList(),
@@ -57,10 +57,7 @@ data class AbsencesUiState(
   val missedDay: MissedDay? = null,
   val lastMessage: String? = null,
   val isRefreshing: Boolean = false,
-) {
-  /** Le non giustificabili dall'app, per la nota unica a fine sezione. */
-  val hasPortalOnly: Boolean get() = history.any { !it.justified && !it.canJustify }
-}
+)
 
 /** Tutto lo stato locale della pagina in un posto solo: un `update {}` per volta, niente stati a meta'. */
 private data class AbsencesControl(

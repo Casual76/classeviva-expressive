@@ -74,5 +74,7 @@ class AbsenceToolsTest {
     val lines = AssenzeRiepilogoTool().run(JsonObject(emptyMap()), ctx).text.lines()
     assertTrue(lines.toString(), "da giustificare in tutto: 3" in lines)
     assertTrue(lines.toString(), "ritardo: 1, 1 da giustificare" in lines)
+    val rows = AssenzeElencoTool().run(JsonObject(emptyMap()), ctx).text.lines().filter { " · id " in it }
+    assertEquals(rows.toString(), 3, rows.count { "DA GIUSTIFICARE" in it })
   }
 }
