@@ -679,6 +679,23 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun aGroupStopsAtAnAlreadyJustifiedRowBeforeContinuingWithC() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    val c = absence("c", "2026-11-02")
+    absencesFlow.value = listOf(a, b, c)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns
+      Result.success(listOf(a.copy(justified = true), b.copy(justified = true), c))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertEquals(setOf("c"), vm.state.value.justification?.ids)
+    assertFalse(vm.state.value.justificationSent)
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
   fun aPartialSuccessKeepsTheWrittenReasonOnlyForThisSheet() = runTest(testDispatcher) {
     val a = absence("a", "2026-11-04")
     val b = absence("b", "2026-11-03")

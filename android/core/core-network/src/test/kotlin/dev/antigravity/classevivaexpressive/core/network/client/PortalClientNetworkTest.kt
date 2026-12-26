@@ -647,6 +647,22 @@ class PortalClientNetworkTest {
     assertTrue("relazione_id=12" in server.takeRequest().body.readUtf8())
   }
 
+  @Test fun aDedicatedButtonCannotIgnoreTheStudentOfItsForm() = runBlocking {
+    val page = actionPage("""
+      <form><input type='hidden' name='studentId' value='99'>
+      <button class='rispondi_file' relazione_id='31'>Carica</button></form>
+    """)
+    assertTrue(runCatching { portalClient.uploadNoticeboard(page, file, boardForm) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test fun theRightSiteLinkIsChosenAmongDifferentAbsences() = runBlocking {
+    val page = actionPage("<a href='/giustifica?id=17'>Giustifica</a><a href='/giustifica?id=18'>Giustifica</a>")
+    val failure = runCatching { portalClient.justifyAbsence(page, null, null, target = absenceForm) }.exceptionOrNull()
+    assertEquals(server.url("/giustifica?id=18").toString(), (failure as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
+    assertEquals(2, server.requestCount)
+  }
+
   @Test fun anOptionalCheckboxDoesNotSendConsent() = runBlocking {
     val page = actionPage("<form><input name='giustifica'><input type='checkbox' name='consenso' value='si'></form>")
     portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)

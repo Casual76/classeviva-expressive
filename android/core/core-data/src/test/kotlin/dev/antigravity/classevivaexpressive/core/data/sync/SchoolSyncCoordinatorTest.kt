@@ -1060,6 +1060,29 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun anEarlierReadCannotClearTheReplyFoundByThePost() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    val comm = detail.communication
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } coAnswers {
+      entered.complete(Unit)
+      release.await()
+      detail.copy(replyChecked = true)
+    }
+    val old = async { sync.getCommunicationDetail(comm.pubId, comm.evtCode) }
+    entered.await()
+    coEvery { restClient.getCommunicationDetail(comm) } returns detail.copy(replyText = "Sì")
+    assertTrue(sync.replyToCommunication(detail, "Sì").isSuccess)
+    release.complete(Unit)
+    assertTrue(old.await().isFailure)
+    assertTrue(sync.replyToCommunication(detail, "Sì").isFailure)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
   fun oldScopeCannotSubmitAReplyOrFile() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
