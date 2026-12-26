@@ -214,11 +214,15 @@ private class Recipient(
       element.attributes().asList().none { it.key.startsWith("data-") && it.value.isNumber() && it.value !in known }
   }
 
-  private fun form(form: Element, post: FormPost): Boolean {
-    val sent = post.url.parameters() + post.fields
+  /** La richiesta porta scritto l'id della nostra voce, e niente nel modulo o intorno ne nomina un'altra. */
+  private fun names(form: Element, post: FormPost): Boolean {
     val around = (listOf(form) + form.parents() + form.select("input, textarea, select")
       .not("[type=checkbox]:not([checked]), [type=radio]:not([checked])")).flatMap { it.names() }
-    return identifies(sent) == true && identifies(around) != null && surroundings(form) && sent.all { (name, value) -> understood(name, value) } &&
+    return identifies(post.url.parameters() + post.fields) == true && identifies(around) != null
+  }
+
+  private fun understood(form: Element, post: FormPost) =
+    surroundings(form) && (post.url.parameters() + post.fields).all { (name, value) -> understood(name, value) } &&
       // Un elenco parte vuoto se l'app non sa leggerlo: allora non e' la scelta che si vede sul sito.
       form.select("select[name]").all { list ->
         val shown = (list.selectFirst("option[selected]") ?: list.selectFirst("option"))?.attr("value").orEmpty()
@@ -227,7 +231,6 @@ private class Recipient(
       form.select("[type=radio][name]").toList().groupBy { it.attr("name") }.values.all { group -> group.any { it.hasAttr("checked") } } &&
       form.select("[type=checkbox]:not([checked])").none { it.hasAttr("required") || it.attr("value").isNumber() } &&
       form.select("[formaction]").none { !it.text().ifBlank { it.attr("value") }.isOtherGesture() }
-  }
 
   /** Il pulsante della Bacheca manda solo la relazione: o lui nomina la circolare, o la nomina la pagina e nessun'altra ci compare. */
   private fun button(button: Element): Boolean {
@@ -239,10 +242,11 @@ private class Recipient(
     return near || identifies(address) == true && identifies(button.ownerDocument()?.allElements.orEmpty().flatMap { it.names() }) != null
   }
 
-  /** L'unica richiesta che si riconosce, o null. */
+  /** L'unica richiesta di questa voce, o null. Se un altro modulo la nomina ma non si capisce, non si sa quale dei due sia giusto. */
   fun choose(posts: List<Pair<Element, FormPost>>): FormPost? =
-    posts.filter { (source, post) -> if (source.tagName() == "form") form(source, post) else button(source) }
-      .map { it.second }.distinct().singleOrNull()
+    posts.filter { (source, post) -> if (source.tagName() == "form") names(source, post) else button(source) }
+      .distinctBy { it.second }.singleOrNull()
+      ?.takeIf { (source, post) -> source.tagName() != "form" || understood(source, post) }?.second
 
   /** Il collegamento da aprire sul sito: quello di questa voce, o l'unico che non e' di un'altra. */
   fun link(links: List<String>): String? {
