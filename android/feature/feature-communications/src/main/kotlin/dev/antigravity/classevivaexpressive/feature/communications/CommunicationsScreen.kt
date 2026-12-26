@@ -1351,7 +1351,6 @@ private fun GroupReveal(visible: Boolean, content: @Composable RowScope.() -> Un
 }
 
 /** Condividi, segna letta e «Aggiungi all'agenda», in una fila compatta. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CommunicationQuickActions(
   communication: Communication,
@@ -1362,10 +1361,9 @@ private fun CommunicationQuickActions(
   onMarkRead: () -> Unit,
   onAddToAgenda: () -> Unit,
 ) {
-  FlowRow(
+  Row(
     horizontalArrangement = Arrangement.spacedBy(10.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-    itemVerticalAlignment = Alignment.CenterVertically,
+    verticalAlignment = Alignment.CenterVertically,
   ) {
     FluidGlassButtonGroup(
       label = "Azioni comunicazione",
