@@ -355,12 +355,19 @@ internal fun gradeDetailFacts(
     periods.isEmpty() && own.all { it.period.isNullOrBlank() && it.periodCode.isNullOrBlank() } -> own
     else -> emptyList()
   }
+  // Anche un altro voto che fa media può cadere in due periodi.
+  val ambiguous = period != null && periods.any { other ->
+    other.code.isNotBlank() && other.code != period.code &&
+      filterGradesByPeriod(subjectGrades, periods, other.code).any { it.averageValue() != null }
+  }
   val periodLabel = period?.let { it.label.ifBlank { it.description } }
     ?: grade.period?.takeIf(String::isNotBlank)
   return GradeDetailFacts(
     weight = gradeWeightLabel(grade),
     period = periodLabel,
-    impact = if (subjectGrades.any { it.id == grade.id }) gradeImpactLabel(GradeMath.gradeImpact(subjectGrades, grade)) else null,
+    impact = if (!ambiguous && subjectGrades.any { it.id == grade.id }) {
+      gradeImpactLabel(GradeMath.gradeImpact(subjectGrades, grade))
+    } else null,
   )
 }
 

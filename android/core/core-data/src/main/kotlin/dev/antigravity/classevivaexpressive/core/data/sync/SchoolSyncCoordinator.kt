@@ -1467,8 +1467,9 @@ class SchoolSyncCoordinator @Inject constructor(
       if (received.isNotEmpty() && grades.isEmpty()) throw ClassevivaNetworkException(IncompleteGrades)
       val existingGrades = gradeDao.getByYearOnce(session.studentId, schoolYear.id)
       val existingById = existingGrades.associateBy { it.id }
-      // Non assegnare al voto nuovo l'id di uno già presente nella risposta senza data.
-      val candidates = if (undated.isEmpty()) existingGrades else existingGrades.filterNot { it.id in undated }
+      // Un id già presente nella risposta spetta a quel voto, anche se la data cambia o manca.
+      val reservedIds = grades.mapTo(undated.toMutableSet()) { it.id }
+      val candidates = existingGrades.filterNot { it.id in reservedIds }
       val existingByIdentity = uniqueByIdentityKeys(candidates) { it.gradeIdentityKeys() }
       val incomingIdentityCounts = identityKeyCounts(grades) { it.gradeIdentityKeys() }
       val existingByCoreFingerprint = uniqueByCoreFingerprint(candidates) { it.gradeCoreFingerprint() }
