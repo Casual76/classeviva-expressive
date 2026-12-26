@@ -291,24 +291,37 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
   override val needsConfirmation = true
   override val isAction = true
 
-  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): dev.antigravity.fluidengine.ai.tools.ConfirmationText? {
-    val target = args.double("obiettivo") ?: return null
-    return dev.antigravity.fluidengine.ai.tools.ConfirmationText("Salvare l'obiettivo?", "${args.str("materia")}: media ${GradeMath.format(target)}")
+  private suspend inline fun resolve(
+    args: JsonObject,
+    ctx: AssistantToolContext,
+    invalid: (String) -> Nothing,
+  ): AssistantAction.SaveGoal {
+    val target = args.double("obiettivo")?.takeIf { it in 1.0..10.0 } ?: invalid("obiettivo non valido (da 1 a 10)")
+    val subjectArg = args.str("materia") ?: invalid("materia mancante")
+    val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
+    val subject = Subjects.match(subjectArg, known) ?: invalid("materia \"$subjectArg\" non trovata")
+    val asked = args.str("periodo")
+    val period = ctx.matchPeriod(asked)
+    if (asked != null && period == null && !isWholeYear(asked)) {
+      invalid("Periodo assente o ambiguo. Indica il codice del periodo.")
+    }
+    return AssistantAction.SaveGoal(subject, period?.code, period?.let { it.name.ifBlank { it.code } }, target)
+  }
+
+  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText? {
+    val action = resolve(args, ctx) { return null }
+    val previous = ctx.grades.observeSubjectGoals().first().firstOrNull {
+      it.subject == action.subject && it.periodCode == action.periodCode
+    }
+    val replacement = previous?.let { " Sostituisce l'obiettivo di media ${GradeMath.format(it.targetAverage)}." }.orEmpty()
+    return ConfirmationText(action.title, action.detail + replacement)
   }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val target = args.double("obiettivo")?.takeIf { it in 1.0..10.0 } ?: return ToolOutput.error("obiettivo non valido (da 1 a 10)")
-    val subjectArg = args.str("materia") ?: return ToolOutput.error("materia mancante")
-    val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
-    val subject = Subjects.match(subjectArg, known) ?: return ToolOutput.error("materia \"$subjectArg\" non trovata")
-    val asked = args.str("periodo")
-    val period = ctx.matchPeriod(asked)
-    if (asked != null && period == null && !isWholeYear(asked)) {
-      return ToolOutput.error("Periodo assente o ambiguo. Indica il codice del periodo.")
-    }
-    val result = ctx.actions.perform(AssistantAction.SaveGoal(subject, period?.code, period?.label, target))
-    return ToolOutput(result.toolText("fatto: obiettivo ${GradeMath.format(target)} salvato per $subject${period?.let { " (${it.label})" } ?: ""}"))
+    val action = resolve(args, ctx) { return ToolOutput.error(it) }
+    val result = ctx.actions.perform(action)
+    return ToolOutput(result.toolText("Obiettivo salvato per ${action.detail}"))
   }
 }
 
