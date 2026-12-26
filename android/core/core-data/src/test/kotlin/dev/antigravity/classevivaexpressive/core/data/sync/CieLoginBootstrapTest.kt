@@ -19,6 +19,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.network.client.CieLoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaNetworkException
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import io.mockk.coEvery
@@ -59,6 +60,16 @@ class CieLoginBootstrapTest {
     assertEquals("123", result.studentId)
     assertEquals(result, SessionStore(persistence).readCurrentSession())
     coVerify(exactly = 1) { portal.importCieCookies("portal=cookie", "S123X") }
+  }
+
+  @Test fun firstPortal429SkipsProfileAndRefreshWithoutUndoingCieLogin() = runTest {
+    val sync = coordinator()
+    coEvery { portal.importCieCookies(any(), any()) } throws ClassevivaRateLimitedException(600_000L)
+    val result = sync.loginWithCie("original-pa", "portal=cookie", store.accountGuard.authenticationEpoch())
+    assertEquals(result, store.readCurrentSession())
+    assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
+    coVerify(exactly = 0) { rest.getProfile() }
+    coVerify(exactly = 0) { sync.refreshAll(force = true) }
   }
 
   @Test fun browserFromPreviousEpochIsRejectedBeforeExchangingPaEvenForSameStudent() = runTest {

@@ -19,6 +19,7 @@ import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
+import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
@@ -91,6 +92,29 @@ class RequestPauseTest {
   @After fun stop() {
     unmockkStatic(Log::class)
     server.shutdown()
+  }
+
+  @Test fun theFirstProfile429KeepsLoginAndSkipsTheAutomaticRound() = runBlocking {
+    val session = checkNotNull(store.session.value)
+    store.writeSession(session.copy(studentId = "123", profile = session.profile.copy(id = "123")))
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse =
+        if (request.path == "/rest/v1/auth/login") MockResponse().setBody("""{"token":"fresh","ident":"S123X"}""")
+        else tooMany("600")
+    }
+
+    val result = coordinator().login("student", "demo")
+    assertEquals("fresh", result.token)
+    assertEquals(result, store.readCurrentSession())
+    assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
+    assertEquals(2, server.requestCount)
+    assertEquals("POST", server.takeRequest().method)
+    assertEquals("/rest/v1/students/123/card", server.takeRequest().path)
+    assertTrue(metadata.isEmpty())
+    assertTrue(cache.values.any { it.payload == (now + 600_000L).toString() })
+    now += 599_000L
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(2, server.requestCount)
   }
 
   @Test fun theRoundEndsAtTheFirst429AndWhatWasNotAskedIsNotCalledUpdated() = runBlocking {
