@@ -1650,6 +1650,7 @@ private fun SubjectColorPicker(
   val sample = SubjectKeys.familyLabel(row.key) ?: row.label
   FluidSheetScaffold(
     title = "Colore della materia",
+    insetBottom = false,
     actions = {
       FluidButton(
         text = "Ripristina predefinito",

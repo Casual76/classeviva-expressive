@@ -2030,12 +2030,11 @@ internal fun buildAbsenceNotificationMessages(
       val label = schoolAbsenceLabel(record)
       val late = record.type == AbsenceType.LATE
       val statusLine = if (!record.justified) "Da giustificare" else if (late) "Giustificato" else "Giustificata"
-      val justifyNote = if (!record.justified && record.canJustify) "\nRicordati di presentare la giustifica." else ""
       FluidNotifyMessage(
         id = "absence:$studentTag:${record.id}:${record.date}:${record.type.name}",
         channel = AbsencesChannelId,
         title = if (late) "$label registrato" else "$label registrata",
-        text = "$label del ${readableDate(record.date)} · $statusLine$justifyNote",
+        text = "$label del ${readableDate(record.date)} · $statusLine",
         thread = AbsencesThread,
         open = NotificationDeepLinks.scoped(NotificationDeepLinks.absences(record.id), scope),
         urgent = true,
@@ -2158,7 +2157,7 @@ internal fun buildTestNotificationMessage(
     id = "test:$AbsencesChannelId",
     channel = AbsencesChannelId,
     title = "Assenza registrata",
-    text = "Assenza del ${readableDate(today.minusDays(1).toString())} · Da giustificare\nRicordati di presentare la giustifica.",
+    text = "Assenza del ${readableDate(today.minusDays(1).toString())} · Da giustificare",
     thread = AbsencesThread,
     open = NotificationDeepLinks.absences(),
     urgent = true,

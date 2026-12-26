@@ -32,6 +32,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -200,6 +201,11 @@ class BackupRestoreTest {
     val before = System.currentTimeMillis()
     val ahead = lastUpdate("avanti.db", null, dated(before + 86_400_000L))!!
     assertTrue("un orologio avanti non porta nel futuro", ahead <= System.currentTimeMillis())
+    assertEquals("dopo un file senza ora vale quella del successivo", exportedAt, lastUpdate("due-file.db", 0L, dated(exportedAt)))
+    val periods = GradeMetadataBackupEntry("student-1", year, PeriodsSection, "[]", before + 86_400_000L)
+    val withPeriods = JsonObject(root + ("gradeMetadata" to Json.encodeToJsonElement(listOf(periods))))
+    val fromPeriods = lastUpdate("periodi-avanti.db", 5_000L, withPeriods.toString())!!
+    assertTrue("nemmeno coi periodi", fromPeriods <= System.currentTimeMillis())
   }
 
   @Test

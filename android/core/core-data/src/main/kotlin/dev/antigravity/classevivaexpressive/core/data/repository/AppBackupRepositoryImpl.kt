@@ -609,7 +609,8 @@ class DefaultAppBackupRepository @Inject constructor(
       val payload = json.encodeToString(all)
       val gradesKey = yearScopedCacheKey(scope.studentId, GradesSection, year)
       // Un ripristino non è una lettura dal registro: resta l'ora dell'ultima o, se non c'è, quella del file.
-      val readAt = snapshotCacheDao.getByKey(gradesKey)?.updatedAtEpochMillis ?: minOf(exportedAtEpochMillis, now)
+      val readAt = snapshotCacheDao.getByKey(gradesKey)?.updatedAtEpochMillis?.takeIf { it > 0L }
+        ?: minOf(exportedAtEpochMillis, now)
       snapshotCacheDao.upsert(SnapshotCacheEntity(gradesKey, payload, readAt))
 
       val key = notificationCheckpointCacheKey(scope)
@@ -630,7 +631,7 @@ class DefaultAppBackupRepository @Inject constructor(
     return SnapshotCacheEntity(
       cacheKey = key,
       payload = payload,
-      updatedAtEpochMillis = updatedAtEpochMillis,
+      updatedAtEpochMillis = minOf(updatedAtEpochMillis, System.currentTimeMillis()),
     )
   }
 

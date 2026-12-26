@@ -16,8 +16,8 @@ Correzioni. Si aggiorna sopra la versione che hai, senza perdere niente.
 
 - Prima di scrivere, l'app controlla tutto il file e lo spazio libero. Un file che non è un backup viene rifiutato senza toccare i tuoi dati.
 - Se il ripristino si ferma a metà, ti dice che cosa è entrato e che cosa manca. Riprovando con lo stesso file si completa.
-- Dopo un ripristino non leggi più «Aggiornato adesso»: conta solo l'ultima lettura dal registro.
-- Un backup fatto con la 7.17.1 si importa senza altre domande: prima di confermare, controlla che sia il tuo.
+- Dopo un ripristino l'ora dell'ultimo aggiornamento resta quella vera: l'ultima lettura dal registro o, su un telefono nuovo, l'ora del backup.
+- Un backup fatto con la 7.17.1 si importa appena scegli il file: controlla prima che sia il tuo.
 
 ## Widget e promemoria
 

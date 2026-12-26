@@ -373,7 +373,7 @@ fun StudentScoreRoute(
       comparison.difference < 0 -> FluidTone.Danger
       else -> FluidTone.Neutral
     }
-    FluidSheetScaffold(title = "Confronto punteggio") {
+    FluidSheetScaffold(title = "Confronto punteggio", insetBottom = false) {
       Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           FluidGauge(

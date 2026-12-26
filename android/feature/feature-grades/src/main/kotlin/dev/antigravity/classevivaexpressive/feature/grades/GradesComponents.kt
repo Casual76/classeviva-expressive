@@ -387,7 +387,7 @@ internal fun SubjectDetailBody(
       FluidVividCard(colors = gradeVividColors(averageBand)) {
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(

@@ -561,6 +561,7 @@ fun DocumentsRoute(
   ) { doc ->
     FluidSheetScaffold(
       title = doc.title,
+      insetBottom = false,
       message = doc.detail.takeIf(String::isNotBlank),
       actions = {
         FluidButton(
@@ -731,9 +732,10 @@ private fun SchoolbookSheet(book: Schoolbook) {
   }
   // Un titolo lungo a testo grande e due tasti fermi non ci stanno insieme su un telefono basso: allora scorrono, e il
   // titolo prende anche il posto della copertina.
-  val pinned = LocalDensity.current.fontScale < 1.5f
+  val pinned = LocalDensity.current.fontScale < 1.3f
   FluidSheetScaffold(
     title = book.title,
+    insetBottom = false,
     message = listOfNotNull(
       book.subtitle?.takeIf(String::isNotBlank),
       book.byline().takeIf(String::isNotBlank),

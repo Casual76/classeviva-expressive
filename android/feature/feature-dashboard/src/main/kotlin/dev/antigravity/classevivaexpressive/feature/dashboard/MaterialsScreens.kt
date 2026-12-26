@@ -517,7 +517,7 @@ fun MaterialsRoute(
     onDismissRequest = { previewItem = null },
     paneTitle = "Anteprima materiale",
   ) { (item, text) ->
-    FluidSheetScaffold(title = item.title, message = item.teacherName.takeIf(String::isNotBlank)) {
+    FluidSheetScaffold(title = item.title, message = item.teacherName.takeIf(String::isNotBlank), insetBottom = false) {
       Text(text = text, style = MaterialTheme.typography.bodyMedium)
     }
   }
@@ -528,6 +528,7 @@ fun MaterialsRoute(
   ) { item ->
     FluidSheetScaffold(
       title = item.title,
+      insetBottom = false,
       message = item.materialFacts(),
       actions = {
         MaterialDirectActions(

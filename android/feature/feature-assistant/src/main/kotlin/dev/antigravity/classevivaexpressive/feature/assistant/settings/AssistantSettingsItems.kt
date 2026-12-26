@@ -73,14 +73,12 @@ fun LazyListScope.assistantSettingsItems(
             else -> entry.note ?: "Apri PampAI per completare la configurazione."
           },
           leading = { FluidIcon(FluidIcons.AutoAwesome, contentDescription = null) },
-          labels = {
-            if (state.status != null) {
-              FluidStatusBadge(
-                label = if (entry.enabled) "Pronta" else "Non pronta",
-                tone = if (entry.enabled) FluidTone.Success else FluidTone.Warning,
-              )
-            }
-          },
+          labels = if (state.status == null) null else ({
+            FluidStatusBadge(
+              label = if (entry.enabled) "Pronta" else "Non pronta",
+              tone = if (entry.enabled) FluidTone.Success else FluidTone.Warning,
+            )
+          }),
         )
       }
 
