@@ -1,4 +1,6 @@
-<!-- BOZZA. Non pubblicata. La 8.0.1 non esce: queste note la comprendono. Testi da confermare da Alessio insieme alla pubblicazione.
+<!-- BOZZA. Non pubblicata. La 8.0.1 non esce: queste note la comprendono.
+Difetti noti, da correggere nella 8.0.3: riga stretta di Assenze al 200%, foglio dell'assenza senza margini, «Da giustificare» in Assenze che ne
+mostra meno di Home, «Aggiornato adesso» dopo un backup importato senza rete, docenti di materie simili nella stessa scheda.
 Solo per noi: niente su più studenti sullo stesso telefono, niente sulle sospensioni delle lezioni, niente sull'account. La correzione
 dell'orario non ripara chi ha già la 8.0.0, e l'app non può accorgersene: la 7.17.1 lasciava cambiare a mano anche materia, docente e
 aula, quindi un'ora scambiata è uguale a una corretta apposta. Per questo l'avviso sta nelle note. -->
@@ -19,13 +21,14 @@ Se nella 7.17.1 avevi corretto l'orario a mano e hai già installato la 8.0.0, g
 
 ## Corretto
 
-- **Voti.** Quelli blu, annullati o che non fanno media restano fuori dalla media: la tua può cambiare. Materie con nomi simili, come Matematica e Matematica e Complementi, non si mescolano più. L'obiettivo di tutto l'anno si misura su tutto l'anno.
+- **Voti.** Quelli blu, annullati o che non fanno media restano fuori dalla media: la tua può cambiare. I voti e le medie di materie con nomi simili, come Matematica e Matematica e Complementi, non si mescolano più. L'obiettivo di tutto l'anno si misura su tutto l'anno.
 - **Orario, Home e widget** seguono le ore che hai corretto a mano. Le correzioni di un anno passato non toccano quest'anno.
 - **Notifica dell'orario.** Se la togli, non torna fino al giorno dopo.
 - **Bacheca.** Se ClasseViva non accetta una circolare segnata come letta, l'app lo dice e la lascia da leggere.
+- **Giustificazioni.** Home e widget le contano tutte, come già «Altro»: anche quelle che si fanno sul sito.
 - **Compiti.** Uno segnato fatto sul registro risulta fatto anche qui. Se lo cambi tu, vale la tua scelta.
 - **Accesso.** Un avviso, una volta sola, quando devi rientrare. Una password rifiutata non viene più rimandata a ripetizione.
-- **Aggiornamenti.** «Aggiornato adesso» si legge solo quando è vero, e una pagina ferma da più di un giorno lo dice.
+- **Aggiornamenti.** Se Voti, Agenda, Bacheca o Assenze restano ferme da più di un giorno mentre il resto si aggiorna, la pagina lo dice.
 - **Aria.** Se non è chiaro quale circolare, materia o obiettivo intendi, chiede.
 
 ---
