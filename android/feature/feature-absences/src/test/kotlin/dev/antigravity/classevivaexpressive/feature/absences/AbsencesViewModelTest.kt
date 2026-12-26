@@ -284,6 +284,7 @@ class AbsencesViewModelTest {
     advanceUntilIdle()
     assertFalse(vm.state.value.justificationSent)
     assertFalse(vm.state.value.lastMessage == "Giustificazione inviata.")
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, "Visita", any()) }
   }
 
   @Test

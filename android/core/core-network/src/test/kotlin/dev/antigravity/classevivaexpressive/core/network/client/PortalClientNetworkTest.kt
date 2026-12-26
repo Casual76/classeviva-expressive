@@ -426,6 +426,90 @@ class PortalClientNetworkTest {
     }
   }
 
+  // La 8.0.1 ha l'indirizzo della Bacheca fisso e controlla l'host anche dopo il POST.
+  // Il server locale riceve tutto, la prova confronta la richiesta effettiva.
+  private fun legacyPost(html: String, reply: Boolean = false, certificate: Boolean = false): okhttp3.mockwebserver.RecordedRequest = runBlocking {
+    val local = server.url("/pagina")
+    val interceptor = io.mockk.mockk<HttpLoggingInterceptor>()
+    io.mockk.every { interceptor.intercept(any()) } answers {
+      val chain = firstArg<okhttp3.Interceptor.Chain>()
+      val request = chain.request()
+      val url = request.url.newBuilder().scheme(local.scheme).host(local.host).port(local.port).build()
+      chain.proceed(request.newBuilder().url(url).build())
+    }
+    val client = PortalClient(sessionStorage, interceptor, local.toString())
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody(html))
+    server.enqueue(MockResponse().setBody("ok"))
+    if (certificate) {
+      io.mockk.mockkStatic(android.util.Base64::class)
+      io.mockk.every { android.util.Base64.decode("cHJvdmE=", 0) } returns "prova".toByteArray()
+    }
+    try {
+      val pdf = if (certificate) dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload(
+        "prova.pdf", "application/pdf", "cHJvdmE=",
+      ) else null
+      runCatching {
+        if (reply) client.replyNoticeboard(local.toString(), "Presente")
+        else client.justifyAbsence(local.toString(), null, "Visita", pdf)
+      }
+      assertEquals(3, server.requestCount)
+      repeat(2) { server.takeRequest() }
+      server.takeRequest().also { assertEquals("POST", it.method) }
+    } finally {
+      if (certificate) io.mockk.unmockkStatic(android.util.Base64::class)
+    }
+  }
+
+  @Test fun compat801HistoricForm() {
+    val request = legacyPost("<form action='/giustifica'><input name='token' value='18'><input name='giustifica'></form>")
+    assertEquals("/giustifica", request.path)
+    assertEquals("token=18&giustifica=Visita", request.body.readUtf8())
+  }
+
+  @Test fun compat801Giustificazione() {
+    val request = legacyPost("<form><textarea name='giustificazione'></textarea></form>")
+    assertEquals("giustificazione=Visita", request.body.readUtf8())
+  }
+
+  @Test fun compat801MotivoGiustifica() {
+    val request = legacyPost("<form><input name='motivo_giustifica'></form>")
+    assertEquals("motivo_giustifica=Visita", request.body.readUtf8())
+  }
+
+  @Test fun compat801RispostaTesto() {
+    val request = legacyPost("<form><input name='risposta_testo'></form>", reply = true)
+    assertEquals("risposta_testo=Presente", request.body.readUtf8())
+  }
+
+  @Test fun compat801CertificatePlaceholder() {
+    val request = legacyPost("""
+      <form><textarea name='nota' placeholder='Giustificazione'></textarea><input type='file' name='pdf'></form>
+    """, certificate = true)
+    val body = request.body.readUtf8()
+    assertTrue("name=\"nota\"" in body && "Visita" in body)
+    assertTrue("name=\"pdf\"" in body && "prova.pdf" in body && "\r\nprova\r\n" in body)
+  }
+
+  @Test fun compat801OptionalCheckbox() {
+    val request = legacyPost("<form action='/giustifica'><input name='justify'><input name='opzione' type='checkbox'></form>")
+    assertTrue("justify=Visita" in request.body.readUtf8())
+  }
+
+  @Test fun compat801AutonomousRelation() {
+    val request = legacyPost("<button class='rispondi_testo' relazione_id='31'></button>", reply = true)
+    assertEquals("action=insert_risposta_testo&relazione_id=31&testo_risposta=Presente", request.body.readUtf8())
+  }
+
+  @Test fun compat801OnlyOneUsableForm() {
+    val request = legacyPost("""
+      <form action='/reply'><textarea name='reply'></textarea></form>
+      <form action='/invia'><input name='cerca'></form>
+    """, reply = true)
+    assertEquals("/reply", request.path)
+    assertEquals("reply=Presente", request.body.readUtf8())
+  }
+
   private val file = AttachmentPayload("prova.pdf", "application/pdf", "cHJvdmE=")
 
   private fun actionPage(html: String, answer: String = "ok"): String {
@@ -497,9 +581,9 @@ class PortalClientNetworkTest {
       "<form action='/giustifica' data-absence-id='17'><input name='motivo'></form>",
       "<form action='/giustifica'><input name='motivo'><input type='checkbox' required></form>",
       "<form action='/giustifica'><input name='evtId' type='hidden' value='17'><input name='motivo'></form>",
-      "<form action='/giustifica'><input name='conferma'></form>",
+      "<form action='/giustifica'><input name='codice'></form>",
       "<form action='/giustifica'><input name='motivo'><input name='reason'></form>",
-      "<form action='/giustifica'><input name='motivo'><input type='checkbox' name='conferma'></form>",
+      "<form action='/giustifica'><input name='motivo'><input type='checkbox' name='conferma' required></form>",
     )
     forms.forEach { server.enqueue(MockResponse().setBody(it)) }
     server.enqueue(MockResponse().setBody("ok"))
@@ -508,6 +592,65 @@ class PortalClientNetworkTest {
       assertTrue(form, failure.isFailure)
       assertEquals(2 + index, server.requestCount)
     }
+  }
+
+  @Test
+  fun aSubmitButtonCannotChangeTheDestination() = runBlocking {
+    val page = actionPage("<form action='/giustifica'><input name='motivo'><button formaction='/giustifica?id=17'>Giustifica</button></form>")
+    val result = runCatching { portalClient.justifyAbsence(page, null, "Visita", target = SchoolForm(absenceId = "18")) }
+    assertTrue(result.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun conflictingEventCodeCannotReceiveAFile() = runBlocking {
+    val notice = dev.antigravity.classevivaexpressive.core.domain.model.Communication(
+      "12", "13", "CIR", "Gita", "", "Scuola", "2026-03-20", false,
+    )
+    val page = actionPage("<form action='/carica?pubId=13&amp;evtCode=CF'><input type='file' name='file'></form>")
+    assertTrue(runCatching { portalClient.uploadNoticeboard(page, file, SchoolForm(notice = notice)) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test fun theMatchingFormAndItsButtonOwnThePost() = runBlocking {
+    val page = actionPage("""
+      <form action='/giustifica?id=17'><input name='giustifica'></form>
+      <form action='/giustifica?id=18'><input name='giustifica'>
+        <input type='submit' name='annulla' value='Annulla'>
+        <button name='azione' value='ok' formaction='/conferma?id=18'>Giustifica</button>
+      </form>
+    """)
+    portalClient.justifyAbsence(page, null, "Visita", target = SchoolForm(absenceId = "18"))
+    repeat(2) { server.takeRequest() }
+    val post = server.takeRequest()
+    assertEquals("/conferma?id=18", post.path)
+    assertEquals("giustifica=Visita&azione=ok", post.body.readUtf8())
+  }
+
+  @Test fun selectOneOfSeveralRelationsInsideAForm() = runBlocking {
+    val page = actionPage("""
+      <form action='/rispondi'>
+        <button class='rispondi_testo' relazione_id='11'></button>
+        <button class='rispondi_testo' relazione_id='12'></button>
+      </form>
+    """) + "?relazione_id=12"
+    portalClient.replyNoticeboard(page, "Presente")
+    repeat(2) { server.takeRequest() }
+    assertTrue("relazione_id=12" in server.takeRequest().body.readUtf8())
+  }
+
+  @Test fun anOptionalCheckboxDoesNotSendConsent() = runBlocking {
+    val page = actionPage("<form><input name='giustifica'><input type='checkbox' name='consenso' value='si'></form>")
+    portalClient.justifyAbsence(page, null, "Visita")
+    repeat(2) { server.takeRequest() }
+    assertEquals("giustifica=Visita", server.takeRequest().body.readUtf8())
+  }
+
+  @Test fun theSiteActionOpensTheActualLink() = runBlocking {
+    val page = actionPage("<a href='/modulo?id=18'>Giustifica</a>")
+    val failure = runCatching { portalClient.justifyAbsence(page, null, null) }.exceptionOrNull()
+    assertEquals(server.url("/modulo?id=18").toString(), (failure as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
+    assertEquals(2, server.requestCount)
   }
 
   @Test
@@ -534,13 +677,13 @@ class PortalClientNetworkTest {
   }
 
   @Test
-  fun aRelationMustBelongToTheRequestedNotice() = runBlocking {
+  fun aSingleRelationCanBeIndependentOfBothRestIds() = runBlocking {
     val notice = dev.antigravity.classevivaexpressive.core.domain.model.Communication(
       "12", "13", "CIR", "Gita", "", "Scuola", "2026-03-20", false,
     )
     val page = actionPage("<button class='rispondi_testo' relazione_id='14'></button>")
-    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Sì", SchoolForm(notice = notice)) }.isFailure)
-    assertEquals(2, server.requestCount)
+    portalClient.replyNoticeboard(page, "Sì", SchoolForm(notice = notice))
+    assertEquals(3, server.requestCount)
   }
 
   @Test
