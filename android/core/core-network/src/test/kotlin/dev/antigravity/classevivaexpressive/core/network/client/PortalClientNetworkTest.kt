@@ -467,6 +467,60 @@ class PortalClientNetworkTest {
   }
 
   @Test
+  fun aCertificateCannotPickTheFirstOfTwoAbsences() = runBlocking {
+    val page = actionPage("""
+      <form action='/giustifica?id=17'><input type='file' name='cert'></form>
+      <form action='/giustifica?id=18'><input type='file' name='cert'></form>
+    """)
+    assertTrue(runCatching { portalClient.justifyAbsence(page, null, null, file) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aReplyCannotPickTheFirstOfTwoNotices() = runBlocking {
+    val page = actionPage("""
+      <button class='rispondi_testo' relazione_id='12'></button>
+      <button class='rispondi_testo' relazione_id='13'></button>
+    """)
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente") }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aDifferentIdOrAnUncheckedConfirmationStopsThePost() = runBlocking {
+    enqueuePortalLogin()
+    val forms = listOf(
+      "<form action='/giustifica?id=17'><input name='motivo'></form>",
+      "<form action='/giustifica'><input name='evtId' type='hidden' value='17'><input name='motivo'></form>",
+      "<form action='/giustifica'><input name='conferma'></form>",
+      "<form action='/giustifica'><input name='motivo'><input name='reason'></form>",
+      "<form action='/giustifica'><input name='motivo'><input type='checkbox' name='conferma'></form>",
+    )
+    forms.forEach { server.enqueue(MockResponse().setBody(it)) }
+    server.enqueue(MockResponse().setBody("ok"))
+    for ((index, form) in forms.withIndex()) {
+      val failure = runCatching { portalClient.justifyAbsence(server.url("/pagina?id=18").toString(), null, "Visita") }
+      assertTrue(form, failure.isFailure)
+      assertEquals(2 + index, server.requestCount)
+    }
+  }
+
+  @Test
+  fun aDifferentNoticeRelationStopsTheFile() = runBlocking {
+    val page = actionPage("<button class='rispondi_file' relazione_id='12'></button>") + "?relazione_id=13"
+    assertTrue(runCatching { portalClient.uploadNoticeboard(page, file) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aLinkOnlyOffersCompletionOnTheSite() = runBlocking {
+    val page = actionPage("<a href='/modulo'>Giustifica</a>")
+    val failure = runCatching { portalClient.justifyAbsence(page, null, null) }.exceptionOrNull()
+    assertEquals("Completa sul sito", failure?.message)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
   fun aCertificateNeedsANamedFileInput() = runBlocking {
     val page = actionPage("<form action='/giustifica'><input name='motivo'><input type='file'></form>")
     val failure = runCatching { portalClient.justifyAbsence(page, null, "Visita", file) }.exceptionOrNull()
