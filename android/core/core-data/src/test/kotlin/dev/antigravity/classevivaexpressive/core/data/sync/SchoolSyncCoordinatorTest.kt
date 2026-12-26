@@ -841,6 +841,22 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun aRejectedSecondFileDoesNotResolveTheLostFirstResponse() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(fileUploadUrl = "/pagina")
+    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException() andThenThrows
+      ClassevivaNetworkException("403")
+    suspend fun send(approved: Boolean) = sync.uploadCommunicationFile(
+      detail.copy(fileConfirmed = approved), "a.pdf", null, byteArrayOf(1),
+    ).exceptionOrNull()
+    assertTrue(send(false) is SubmissionUncertain)
+    assertEquals("403", send(true)?.message)
+    assertTrue(send(false) is SubmissionUncertain)
+    coVerify(exactly = 2) { portalClient.uploadNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 0) { restClient.getCommunicationDetail(any<Communication>()) }
+  }
+
+  @Test
   fun onlyAnExplicitNewReadingCanReleaseTheUncertainReply() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(replyUrl = "/pagina")

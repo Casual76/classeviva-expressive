@@ -266,6 +266,22 @@ class CommunicationsRestoreTest {
   }
 
   @Test
+  fun anUncertainFileNeedsConsentAndAFailedRetryDoesNotClearTheWarning() = runTest(dispatcher) {
+    val vm = open()
+    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns
+      Result.failure(SubmissionUncertain("Esito ignoto")) andThen Result.failure(Exception("Offline"))
+    assertTrue(vm.beginUpload(detail))
+    vm.upload { PickedDocument("a.pdf", null, byteArrayOf(1)) }
+    val uncertain = checkNotNull(vm.state.value.selectedCommunication)
+    assertTrue(uncertain.verifyFile)
+    assertFalse(vm.beginUpload(uncertain))
+    assertTrue(vm.beginUpload(uncertain.copy(fileConfirmed = true)))
+    vm.upload { PickedDocument("b.pdf", null, byteArrayOf(2)) }
+    assertFalse(vm.beginUpload(checkNotNull(vm.state.value.selectedCommunication)))
+    coVerify(exactly = 2) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
+  }
+
+  @Test
   fun ordinaryDraftsCannotEvictAnUnconfirmedReply() = runTest(dispatcher) {
     val vm = open()
     coEvery { repository.replyToCommunication(detail, "Sì") } returns Result.failure(SubmissionUncertain(UnknownReply))

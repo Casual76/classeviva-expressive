@@ -217,6 +217,19 @@ class CommunicationsInteractionStateTest {
   }
 
   @Test
+  fun emptyAndOversizedFilesAreReportedBeforeUpload() = runTest(dispatcher) {
+    val vm = subscribed()
+    for ((size, message) in listOf(0 to "vuoto", (5 * 1024 * 1024 + 1) to "5 MB")) {
+      assertTrue(vm.beginUpload(detail("c1")))
+      vm.upload { PickedDocument("modulo.pdf", null, ByteArray(size)) }
+      assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains(message))
+      assertFalse(vm.state.value.isSubmittingAction)
+      vm.clearMessage()
+    }
+    coVerify(exactly = 0) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
+  }
+
+  @Test
   fun upload_reportsMissingTargetAndUnreadableFilesButNotCancellation() = runTest(dispatcher) {
     val vm = subscribed()
     vm.beginUpload(detail("c1"))

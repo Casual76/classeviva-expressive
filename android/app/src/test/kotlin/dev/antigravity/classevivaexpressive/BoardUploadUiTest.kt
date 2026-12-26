@@ -26,6 +26,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -48,6 +49,39 @@ class BoardUploadUiTest : PageTest() {
     sourceStudentId = "studente",
     sourceSchoolYearId = "2026-2027",
   )
+
+  @Test
+  @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
+  fun cancelledPickerCannotConsumeTheNextChoice() {
+    val first = detail("a")
+    val repository = mockk<CommunicationsRepository>(relaxed = true)
+    every { repository.observeCommunications() } returns flowOf(listOf(first.communication))
+    every { repository.observeNotes() } returns flowOf(emptyList())
+    coEvery { repository.getCommunicationDetail("a", "CIR") } returns Result.success(first)
+    coEvery { repository.refreshCommunications(any()) } returns Result.success(emptyList())
+    val dashboard = mockk<DashboardRepository>(relaxed = true)
+    every { dashboard.observeSyncStatus() } returns flowOf(SyncStatus())
+    every { dashboard.latestDashboard() } returns null
+    val vm = boardViewModel(repository, dashboard)
+    show { CommunicationsRoute(viewModel = vm) }
+    vm.openCommunication("a", "CIR")
+    advance(1_500)
+    tap("Carica file")
+    val old = shadowOf(compose.activity).nextStartedActivityForResult
+    compose.runOnUiThread { shadowOf(compose.activity).receiveResult(old.intent, Activity.RESULT_CANCELED, null) }
+    advance(500)
+    tap("Carica file")
+    val next = shadowOf(compose.activity).nextStartedActivityForResult
+    assertNotEquals(old.requestCode, next.requestCode)
+    val uri = Uri.parse("content://scuola.test/vecchio.pdf")
+    shadowOf(compose.activity.applicationContext.contentResolver).registerInputStreamSupplier(uri) { byteArrayOf(1).inputStream() }
+    compose.runOnUiThread {
+      compose.activity.activityResultRegistry.dispatchResult(old.requestCode, Activity.RESULT_OK, Intent().setData(uri))
+      compose.activity.activityResultRegistry.dispatchResult(next.requestCode, Activity.RESULT_CANCELED, null)
+    }
+    advance(500)
+    coVerify(exactly = 0) { repository.uploadCommunicationFile(any(), any(), any(), any()) }
+  }
 
   @Test
   @Config(qualifiers = "en-rUS-w1280dp-h800dp-xhdpi")
