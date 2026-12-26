@@ -1292,11 +1292,11 @@ class SchoolSyncCoordinator @Inject constructor(
       it !in errors && it !in errors.unknown && it !in unavailableForYear &&
         (it != SchoolbooksSection || isCurrentYear) && (it != ProfileSection || refreshProfile)
     }
-    recordSyncResults(operation, selectedYear, selectedSections, readSections, errors, completedAt)
     val stoppedBy = requestsStoppedBy()
-    // Una lettura manuale riuscita riapre il sottofondo. Gli invii aspettano tutta la pausa.
     if (stoppedBy != null) recordRequestPause(operation, stoppedBy)
-    else if (initialPause != null && readSections.isNotEmpty()) {
+    recordSyncResults(operation, selectedYear, selectedSections, readSections, errors, completedAt)
+    // Una lettura manuale riuscita riapre il sottofondo. Gli invii aspettano tutta la pausa.
+    if (stoppedBy == null && initialPause != null && readSections.isNotEmpty()) {
       // Un 429 della Bacheca arrivato durante questo giro resta valido.
       commitOperation(operation) {
         if (snapshotCacheDao.getByKey(initialPause.cacheKey) == initialPause) {
