@@ -248,22 +248,22 @@ class ClassevivaRestClient @Inject constructor(
     }
   }
 
-  private fun JsonObject.absences(): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
+  private fun JsonObject.absences(student: String): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
     val keys = arrayOf("events", "absences", "items")
     val rows = extractExpectedArray(validatedSchoolPayload(this, *keys), *keys)
     // La scelta dell'elenco non cambia. Per confermare devono concordare anche gli altri.
     fun agrees(value: JsonElement): Boolean = when (value) {
       is JsonArray -> value == rows
-      is JsonObject -> !value.reportsFailure() && (keys + "data").mapNotNull { value[it] }.all(::agrees)
+      is JsonObject -> value.matchesStudent(student) && !value.reportsFailure() && (keys + "data").mapNotNull { value[it] }.all(::agrees)
       else -> false
     }
     val clear = agrees(this)
-    return rows.map { normalizeAbsence(it).let { row -> if (clear) row else row.copy(explicit = false) } }
+    return rows.map { normalizeAbsence(it, student).let { row -> if (clear) row else row.copy(explicit = false) } }
   }
 
   suspend fun getAbsences() = withContext(Dispatchers.IO) {
     val session = requireSession()
-    apiCall { apiService.getAbsences(session.studentId).toPayload().absences() }
+    apiCall { apiService.getAbsences(session.studentId).toPayload().absences(session.studentId) }
   }
 
   suspend fun getAbsences(startDate: String, endDate: String, requireResponse: Boolean = false): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
@@ -271,7 +271,7 @@ class ClassevivaRestClient @Inject constructor(
     try {
       apiCall {
         apiService.getAbsencesInRange(session.studentId, toApiDateParam(startDate), toApiDateParam(endDate))
-          .toPayload().absences()
+          .toPayload().absences(session.studentId)
       }
     } catch (exception: ClassevivaNetworkException) {
       // Il registro risponde 404 all'intervallo quando nell'anno non c'e' ancora nessun evento — a
@@ -426,7 +426,7 @@ class ClassevivaRestClient @Inject constructor(
       joinReply = join?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.joinReply,
       signReply = sign?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.signReply,
     )
-    normalizeCommunicationDetail(root, answered).withOfficialAttachmentUrls(session.studentId)
+    normalizeCommunicationDetail(root, answered, session.studentId).withOfficialAttachmentUrls(session.studentId)
   }
 
   suspend fun downloadAttachmentBytes(
@@ -759,10 +759,7 @@ class ClassevivaRestClient @Inject constructor(
         pubId = communication.pubId,
         body = noticeboardDetailPayload(communication),
       ).toPayload()
-      normalizeCommunicationDetail(
-        root,
-        communication,
-      ).withOfficialAttachmentUrls(session.studentId)
+      normalizeCommunicationDetail(root, communication, session.studentId).withOfficialAttachmentUrls(session.studentId)
     }
   }
 

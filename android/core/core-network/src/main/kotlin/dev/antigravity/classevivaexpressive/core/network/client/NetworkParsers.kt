@@ -389,7 +389,12 @@ internal fun JsonObject.reportsFailure(): Boolean =
       (this[it] as? JsonPrimitive)?.content?.trim()?.lowercase() in setOf("ko", "error", "errore", "failed", "failure", "false", "rejected")
     }
 
-internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
+internal fun JsonObject.matchesStudent(student: String?): Boolean {
+  val id = (this["studentId"] as? JsonPrimitive)?.contentOrNull?.trim() ?: return true
+  return student == null || id == student || normalizeStudentId(id) == student
+}
+
+internal fun normalizeAbsence(data: JsonElement, student: String? = null): AbsenceRecord {
   val obj = data.obj()
   val evtCode = obj.string("evtCode", "code", "eventCode", "type").orEmpty().uppercase()
   val typeSource = listOfNotNull(
@@ -431,7 +436,7 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
   val rawDate = dates.firstOrNull() ?: normalizeDate(null)
   val justified = obj.bool("isJustified", "giustificata", "justified")
   val explicit = ids.distinct().size == 1 && dates.distinct().size == 1 && types.distinct().singleOrNull() == type &&
-    answer != null && answer == justified && runCatching { LocalDate.parse(rawDate) }.isSuccess && !obj.reportsFailure()
+    answer != null && answer == justified && runCatching { LocalDate.parse(rawDate) }.isSuccess && obj.matchesStudent(student) && !obj.reportsFailure()
   return AbsenceRecord(
     id = ids.firstOrNull() ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}",
     date = rawDate,
@@ -530,7 +535,7 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
   )
 }
 
-internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication): CommunicationDetail {
+internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication, student: String? = null): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
   val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description", "replText"))
@@ -539,7 +544,7 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
     if (it is JsonNull) replyText == null
     else it is JsonPrimitive && it.isString && it.content.trim().ifEmpty { null } == replyText
   } && listOf(root, item, reply).none {
-    it.reportsFailure() || it.string("pubId")?.let { id -> id != base.pubId } == true ||
+    it.reportsFailure() || !it.matchesStudent(student) || it.string("pubId")?.let { id -> id != base.pubId } == true ||
       it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
   }
   val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
