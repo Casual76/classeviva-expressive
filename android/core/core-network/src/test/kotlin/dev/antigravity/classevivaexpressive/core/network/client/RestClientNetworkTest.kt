@@ -725,6 +725,21 @@ class RestClientNetworkTest {
   }
 
   @Test
+  fun aNegativeEmptyListCannotProveThatAPendingRowDisappeared() = runBlocking {
+    setActiveSession(token = "token-abs", studentId = "312345")
+    val body = """{"success":false,"events":[]}"""
+    server.enqueue(jsonResponse(body))
+    assertTrue(restClient.getAbsences().isEmpty())
+    server.enqueue(jsonResponse(body))
+    server.enqueue(MockResponse().setResponseCode(404))
+    server.enqueue(jsonResponse(body))
+    repeat(2) {
+      val failure = runCatching { restClient.getAbsences("2026-03-01", "2026-03-31", true) }.exceptionOrNull()
+      assertTrue(failure is ClassevivaUnrecognizedPayloadException)
+    }
+  }
+
+  @Test
   fun aBrokenOptionalJustificationDateCannotHideAnotherAbsence() = runBlocking {
     setActiveSession(token = "token-abs", studentId = "312345")
     server.enqueue(jsonResponse("""{"events":[
