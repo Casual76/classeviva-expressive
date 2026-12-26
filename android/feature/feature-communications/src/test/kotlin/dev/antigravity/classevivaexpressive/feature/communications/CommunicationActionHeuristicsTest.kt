@@ -38,22 +38,22 @@ class CommunicationActionHeuristicsTest {
   }
 
   @Test
-  fun shouldShowReplyComposer_requiresAnActionableEndpoint() {
+  fun aReplyIsAskedOnlyWithAReasonToAsk() {
     val detail = buildDetail(
       content = "Autorizzazione uscita. Conferma adesione entro domani.",
     )
 
-    assertFalse(shouldShowReplyComposer(detail))
+    assertFalse(asksReply(detail))
   }
 
   @Test
-  fun shouldShowReplyComposer_usesPortalDetailFallbackWhenReplyIntentIsDetected() {
+  fun aReplyIsAskedWhenTheTextSaysSoAndThereIsAPage() {
     val detail = buildDetail(
       content = "Rispondere al questionario entro domani.",
       portalDetailUrl = "https://web.spaggiari.eu/sgv/app/default/notice.php?id=7",
     )
 
-    assertTrue(shouldShowReplyComposer(detail))
+    assertTrue(asksReply(detail))
   }
 
   @Test
@@ -79,8 +79,8 @@ class CommunicationActionHeuristicsTest {
     val mixedHints = detail.copy(content = "Rispondere con il PDF di adesione.")
     assertEquals(page, portalAnswerUrl(mixedHints))
     assertNull(detailActionLabel(mixedHints))
-    assertFalse(shouldShowReplyComposer(mixedHints))
-    assertFalse(shouldShowUploadAction(mixedHints))
+    assertFalse(asksReply(mixedHints))
+    assertFalse(asksFile(mixedHints))
     assertEquals(page, portalAnswerUrl(detail.copy(joinUrl = "https://web.spaggiari.eu/join")))
     assertEquals(page, portalAnswerUrl(detail.copy(acknowledgeUrl = "https://web.spaggiari.eu/sign")))
     val hinted = detail.copy(
@@ -119,13 +119,31 @@ class CommunicationActionHeuristicsTest {
   }
 
   @Test
-  fun shouldShowUploadAction_usesPortalDetailFallbackWhenUploadIntentIsDetected() {
+  fun aFileIsAskedWhenTheTextSaysSoAndThereIsAPage() {
     val detail = buildDetail(
       content = "Caricare il modulo firmato in pdf nella comunicazione.",
       portalDetailUrl = "https://web.spaggiari.eu/sgv/app/default/notice.php?id=7",
     )
 
-    assertTrue(shouldShowUploadAction(detail))
+    assertTrue(asksFile(detail))
+  }
+
+  @Test
+  fun answersAreGivenOnTheSite() {
+    val board = "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php"
+    val page = "https://web.spaggiari.eu/sgv/app/default/notice.php?id=7"
+    val plain = buildDetail(content = "Avviso.")
+    assertNull(siteRequestText(plain))
+    // Il registro dice che serve, ma non da' la pagina: si apre la Bacheca.
+    val asked = plain.copy(communication = plain.communication.copy(needsReply = true, needsFile = true))
+    assertEquals("La risposta e il file si mandano dal sito di ClasseViva.", siteRequestText(asked))
+    assertEquals(board, siteAnswerUrl(asked))
+    assertEquals("Rispondi", detailActionLabel(asked))
+    val answered = asked.copy(replyText = "Sì", replyUrl = "$page&a=reply", portalDetailUrl = page)
+    assertEquals("Il file si carica dal sito di ClasseViva.", siteRequestText(answered))
+    assertEquals(page, siteAnswerUrl(answered))
+    assertEquals("$page&a=reply", siteAnswerUrl(answered.copy(replyText = null)))
+    assertEquals(board, siteAnswerUrl(asked.copy(replyUrl = "https://example.org/reply")))
   }
 
   @Test

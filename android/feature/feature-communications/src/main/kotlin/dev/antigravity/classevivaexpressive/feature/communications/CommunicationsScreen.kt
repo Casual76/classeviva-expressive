@@ -1,6 +1,5 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFilePicker
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,9 +76,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetai
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
-import dev.antigravity.fluidengine.ui.fluid.FluidAlert
-import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
-import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
@@ -109,7 +104,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassGroupMaxRows
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassTabs
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
-import dev.antigravity.fluidengine.ui.fluid.FluidInputErrorPill
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
@@ -148,7 +142,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Forum
 import dev.antigravity.fluidengine.ui.fluid.icons.Gavel
 import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailRead
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
-import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidConfirmationState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidSelectionState
@@ -160,7 +153,6 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selectButton
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
 import dev.antigravity.fluidengine.ui.theme.FluidCard
-import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -328,8 +320,6 @@ fun CommunicationsRoute(
     }
   }
 
-  SchoolFilePicker(viewModel.uploadChoice.value?.first, arrayOf("*/*"), "allegato", viewModel::upload)
-
   PublishAriaPage(
     remember(state.selectedCommunication, state.selectedNote) {
       val comm = state.selectedCommunication
@@ -439,23 +429,6 @@ fun CommunicationsRoute(
   // Salvato, non solo ricordato: tornando alla pagina il primo fotogramma sa gia' se c'e' il pannello,
   // e una cosa gia' scelta non passa per il pop-up del telefono prima di finire accanto.
   var twoPane by rememberSaveable { mutableStateOf(false) }
-  var confirmFile by remember(state.selectedCommunication) { mutableStateOf<CommunicationDetail?>(null) }
-  val onUpload: (CommunicationDetail) -> Unit = { current ->
-    if (current.verifyFile) confirmFile = current else viewModel.beginUpload(current)
-  }
-  confirmFile?.let { current ->
-    FluidAlert(
-      onDismissRequest = { confirmFile = null }, title = "Scegliere di nuovo il file?",
-      message = "Il primo file potrebbe essere arrivato. Se lo invii di nuovo, la scuola potrebbe riceverlo due volte.",
-      actions = listOf(
-        FluidAlertAction("Annulla", { confirmFile = null }),
-        FluidAlertAction("Scegli file", {
-          confirmFile = null
-          viewModel.beginUpload(current.copy(fileConfirmed = true))
-        }),
-      ),
-    )
-  }
   // Su due pannelli indietro chiude prima la circolare aperta accanto, come sul telefono chiude il
   // pop-up: solo dall'elenco si esce dalla bacheca.
   BackHandler(
@@ -725,7 +698,6 @@ fun CommunicationsRoute(
           },
           viewModel = viewModel,
           context = context,
-          onUpload = onUpload,
           onSent = onSent,
         )
       },
@@ -744,7 +716,6 @@ fun CommunicationsRoute(
         state = state,
         viewModel = viewModel,
         context = context,
-        onUpload = onUpload,
         onSent = onSent,
       )
     }
@@ -1029,7 +1000,6 @@ private fun CommunicationDetailContent(
   state: CommunicationsUiState,
   viewModel: CommunicationsViewModel,
   context: Context,
-  onUpload: (CommunicationDetail) -> Unit,
   onSent: (String) -> Unit,
   // Dentro il pannello di dettaglio scorre la pagina che lo contiene, con i suoi margini: il corpo
   // non deve scorrere per conto suo ne' aggiungerne altri.
@@ -1037,18 +1007,12 @@ private fun CommunicationDetailContent(
 ) {
   val communication = detail.communication
   val isSubmittingAction = state.isSubmittingAction
-  // La bozza vive nel ViewModel, per circolare: il passaggio fra pop-up e pannello non la perde piu'.
-  val replyDraft = detail.replyText ?: state.replyDrafts[communication.id].orEmpty()
-  var replyError by remember(communication.id, detail.replyText) { mutableStateOf<String?>(null) }
   val pendingAnswer = state.pendingAnswerFor(communication.id)
-  val replying = pendingAnswer?.type == NoticeboardActionType.REPLY
   val allowLeaving = LocalAllowAppLeaving.current
   val attachments = remember(communication) { communication.allAttachments() }
-  val canReply = shouldShowReplyComposer(detail)
-  val verifyReply = !replying && detail.replyText == null && (detail.verifyReply || communication.id in state.repliesToVerify)
   val showSign = shouldShowAcknowledgeAction(detail)
   val showJoin = shouldShowJoinAction(detail)
-  val showUpload = shouldShowUploadAction(detail)
+  val siteRequest = siteRequestText(detail)
   @Composable fun SiteButton(url: String, label: String) {
     FluidButton(text = label, style = FluidButtonStyle.Tinted, fillWidth = true, onClick = {
       allowLeaving()
@@ -1056,7 +1020,6 @@ private fun CommunicationDetailContent(
         .onFailure { viewModel.reportPortalOpenFailure() }
     })
   }
-  val awaitingReply = canReply && detail.replyText == null
   val bannerLabel = detailActionLabel(detail)
 
   Column(
@@ -1078,8 +1041,7 @@ private fun CommunicationDetailContent(
         detail = detail,
         showSign = showSign,
         showJoin = showJoin,
-        showUpload = showUpload,
-        awaitingReply = awaitingReply,
+        siteRequest = siteRequest,
         // Finche' la lettura vera non arriva la risposta salvata su ClasseViva non si sa: si aspetta.
         isSubmitting = isSubmittingAction || state.isLoadingDetail,
         pendingAnswer = pendingAnswer,
@@ -1094,13 +1056,11 @@ private fun CommunicationDetailContent(
             viewModel.join(detail, accept, onSent)
           }
         },
-        onUpload = { onUpload(detail) },
+        siteButton = { SiteButton(siteAnswerUrl(detail), "Apri il sito") },
       )
     }
 
-    detail.fileCheck?.let { FluidInlineMessage(message = it.message, tone = FluidTone.Warning) }
-    detail.siteActions[NoticeboardActionType.UPLOAD]?.let { SiteButton(it, "Apri il sito") }
-    portalAnswerUrl(detail)?.let { SiteButton(it, "Apri nel registro") }
+    if (siteRequest == null) portalAnswerUrl(detail)?.let { SiteButton(it, "Apri nel registro") }
 
     if (attachments.isNotEmpty()) {
       CommunicationAttachmentStrip(
@@ -1123,64 +1083,17 @@ private fun CommunicationDetailContent(
 
     CommunicationBody(detail, context)
 
-    if (verifyReply || canReply || replying || replyDraft.isNotEmpty()) {
+    detail.replyText?.let { reply ->
       FluidSectionHeader("Risposta")
-      if (verifyReply) {
-        FluidInlineMessage(message = detail.replyCheck?.message ?: UnknownReply, tone = FluidTone.Warning, action = "Rileggi",
-          onClick = { viewModel.openCommunication(communication.pubId, communication.evtCode) })
-        SiteButton(registerPage(detail.portalDetailUrl) ?: "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php", "Apri il sito")
-      }
-      detail.siteActions[NoticeboardActionType.REPLY]?.let { SiteButton(it, "Apri il sito") }
       FluidTextField(
-        value = replyDraft,
-        onValueChange = {
-          viewModel.updateReplyDraft(detail, it)
-          replyError = null
-        },
+        value = reply,
+        onValueChange = {},
         modifier = Modifier.fillMaxWidth(),
-        label = if (detail.replyText != null) "Risposta sul registro" else "Scrivi una risposta",
-        readOnly = detail.replyText != null || verifyReply,
-        enabled = !isSubmittingAction,
+        label = "Risposta sul registro",
+        readOnly = true,
         singleLine = false,
         minLines = 3,
-        clearDroplet = true,
         glass = inPane,
-        isError = replyError != null,
-        supportingText = if (inPane) null else replyError,
-      )
-      if (inPane) {
-        FluidInputErrorPill(message = replyError)
-      }
-      state.replyDrafts[communication.id]?.takeIf { detail.replyText != null && it.isNotBlank() }?.let { written ->
-        SelectionContainer {
-          FluidInlineMessage(
-            message = written, title = "Quello che avevi scritto", tone = FluidTone.Neutral,
-            onDismiss = { viewModel.discardDraft(communication.id) },
-          )
-        }
-      }
-      FluidDropletActionButton(
-        label = if (detail.replyText != null) "Risposta sul registro" else "Invia risposta",
-        pendingLabel = "Invio…",
-        state = if (replying) {
-          FluidActionState.Working()
-        } else {
-          FluidActionState.Idle
-        },
-        onClick = {
-          if (replyDraft.isBlank()) {
-            replyError = "Scrivi una risposta prima di inviarla."
-          } else {
-            viewModel.reply(detail, replyDraft, onSent)
-          }
-        },
-        icon = FluidIcons.Send,
-        enabled = replying || (canReply && !verifyReply && detail.replyText == null && !state.isLoadingDetail && !isSubmittingAction),
-        modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
-        style = FluidGlassButtonStyle.Filled(
-          MaterialTheme.colorScheme.secondaryContainer,
-          MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
       )
     }
     // Niente pulsante "Chiudi": un pop-up che tiene la pagina visibile dietro di se' si chiude
@@ -1228,14 +1141,14 @@ private fun CommunicationActionBanner(
   detail: CommunicationDetail,
   showSign: Boolean,
   showJoin: Boolean,
-  showUpload: Boolean,
-  awaitingReply: Boolean,
+  /** Quello che si fa solo sul sito, detto a parole. */
+  siteRequest: String?,
   isSubmitting: Boolean,
   pendingAnswer: PendingAnswer?,
   inPane: Boolean,
   onSign: (Boolean) -> Unit,
   onJoin: (Boolean) -> Unit,
-  onUpload: () -> Unit,
+  siteButton: @Composable () -> Unit,
 ) {
   val communication = detail.communication
   FluidCard(highlighted = true, glass = inPane, animatePress = false) {
@@ -1283,25 +1196,14 @@ private fun CommunicationActionBanner(
           onAnswer = onJoin,
         )
       }
-      if (showUpload) {
-        val uploading = pendingAnswer?.type == NoticeboardActionType.UPLOAD
-        FluidButton(
-          text = detail.actions.firstOrNull { it.type == NoticeboardActionType.UPLOAD }?.label ?: "Carica file",
-          onClick = onUpload,
-          enabled = !isSubmitting || uploading,
-          loading = uploading,
-          modifier = Modifier.sendingSemantics(uploading),
-          style = FluidButtonStyle.Tinted,
-          fillWidth = true,
-          leading = { FluidIcon(FluidIcons.AttachFile, contentDescription = null) },
-        )
-      }
-      if (awaitingReply) {
+      if (siteRequest != null) {
+        if (showSign || showJoin) FluidListDivider()
         Text(
-          text = "La risposta si scrive in fondo alla circolare.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          text = siteRequest,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurface,
         )
+        siteButton()
       }
     }
   }
@@ -1536,7 +1438,6 @@ private fun CommunicationsDetailPane(
   order: (CommunicationsPaneItem?) -> Int?,
   viewModel: CommunicationsViewModel,
   context: Context,
-  onUpload: (CommunicationDetail) -> Unit,
   onSent: (String) -> Unit,
 ) {
   val item: CommunicationsPaneItem? = state.selectedCommunication?.let(CommunicationsPaneItem::Board)
@@ -1565,7 +1466,6 @@ private fun CommunicationsDetailPane(
             state = state,
             viewModel = viewModel,
             context = context,
-            onUpload = onUpload,
             onSent = onSent,
             inPane = true,
           )
@@ -1648,9 +1548,9 @@ private fun NoticeboardReply?.isAnswered() = this == NoticeboardReply.YES || thi
 
 internal fun detailActionLabel(detail: CommunicationDetail): String? = when {
   shouldShowAcknowledgeAction(detail) && !detail.communication.signReply.isAnswered() -> "Da firmare"
-  shouldShowReplyComposer(detail) && detail.replyText == null -> "Rispondi"
+  asksReply(detail) -> "Rispondi"
   shouldShowJoinAction(detail) && !detail.communication.joinReply.isAnswered() -> "Adesione"
-  shouldShowUploadAction(detail) -> "Carica file"
+  asksFile(detail) -> "Carica file"
   shouldShowAcknowledgeAction(detail) || shouldShowJoinAction(detail) -> AnsweredLabel
   else -> null
 }
@@ -1663,18 +1563,29 @@ internal fun detailActionLabel(detail: CommunicationDetail): String? = when {
 internal fun shouldShowAcknowledgeAction(detail: CommunicationDetail): Boolean =
   detail.communication.needsAck
 
-internal fun shouldShowReplyComposer(detail: CommunicationDetail): Boolean {
-  if (NoticeboardActionType.REPLY in detail.siteActions) return false
-  if (detail.replyText != null) return true
-  if (!detail.replyUrl.isNullOrBlank()) return true
+/** La circolare aspetta una risposta. Si da' sul sito: l'app non la manda. */
+internal fun asksReply(detail: CommunicationDetail): Boolean {
+  if (detail.replyText != null) return false
+  if (detail.communication.needsReply || !detail.replyUrl.isNullOrBlank()) return true
   return !detail.portalDetailUrl.isNullOrBlank() && (
     detail.actions.any { it.type == NoticeboardActionType.REPLY } ||
-      detail.communication.needsReply ||
       (detectsReplyIntent(detail) && !hasPortalAnswerHint(detail))
     )
 }
 
 internal fun shouldShowJoinAction(detail: CommunicationDetail): Boolean = detail.communication.needsJoin
+
+internal fun siteRequestText(detail: CommunicationDetail): String? = when {
+  asksReply(detail) && asksFile(detail) -> "La risposta e il file si mandano dal sito di ClasseViva."
+  asksReply(detail) -> "La risposta si manda dal sito di ClasseViva."
+  asksFile(detail) -> "Il file si carica dal sito di ClasseViva."
+  else -> null
+}
+
+/** La pagina di questa circolare, se il registro l'ha data. Se no la Bacheca. */
+internal fun siteAnswerUrl(detail: CommunicationDetail): String =
+  listOf(detail.replyUrl.takeIf { asksReply(detail) }, detail.fileUploadUrl, detail.portalDetailUrl).firstNotNullOfOrNull(::registerPage)
+    ?: "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php"
 
 private val registerHosts = setOf("web.spaggiari.eu", "classeviva.it", "www.classeviva.it")
 private val signatureHint = Regex("""\b(?:firma(?:re)?|presa (?:di )?visione)\b""")
@@ -1702,12 +1613,11 @@ private fun hasPortalAnswerHint(detail: CommunicationDetail): Boolean {
   return joinHint || signHint
 }
 
-internal fun shouldShowUploadAction(detail: CommunicationDetail): Boolean {
-  if (NoticeboardActionType.UPLOAD in detail.siteActions) return false
-  if (!detail.fileUploadUrl.isNullOrBlank()) return true
+/** La circolare chiede un file. Si carica sul sito. */
+internal fun asksFile(detail: CommunicationDetail): Boolean {
+  if (detail.communication.needsFile || !detail.fileUploadUrl.isNullOrBlank()) return true
   return !detail.portalDetailUrl.isNullOrBlank() && (
     detail.actions.any { it.type == NoticeboardActionType.UPLOAD } ||
-      detail.communication.needsFile ||
       (detectsUploadIntent(detail) && !hasPortalAnswerHint(detail))
     )
 }

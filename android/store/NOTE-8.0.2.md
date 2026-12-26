@@ -1,17 +1,13 @@
 <!-- BOZZA. Non pubblicata. Solo per noi: niente su più studenti sullo stesso telefono, niente sulle sospensioni delle lezioni,
-niente sull'account. I testi degli invii aspettano ancora la conferma di Alessio. -->
+niente sull'account. Testi da confermare da Alessio. -->
 # Classeviva Expressive 8.0.2
 
 Correzioni. Si aggiorna sopra la 8.0.1, la 8.0.0 e la 7.17.1: accesso, orari, eventi, obiettivi e punteggi restano. **Se arrivi dalla 7.17.1 esporta prima un backup**, da Impostazioni › Dati e backup.
 
-## Risposte e file in Bacheca
+## Risposte, file e giustificazioni
 
-- Dopo l'invio l'app rilegge il registro. Dice che la risposta è arrivata solo se ClasseViva la mostra.
-- Se la connessione cade a metà, ti dice che non sa se è arrivata e controlla prima di fartela rimandare. Non la manda mai due volte da sola.
-- L'app manda solo quando è certa della circolare. Se non lo è non manda niente, e trovi «Apri il sito».
-- Se l'invio non riesce, la risposta che hai scritto resta lì.
-- Il file che scegli resta legato alla sua circolare.
-- Le assenze si giustificano sul sito di ClasseViva: l'app te lo apre.
+- Si mandano dal sito di ClasseViva: nella circolare e in Assenze trovi «Apri il sito». Prima l'app provava a farlo da sola, senza la certezza di mandare la cosa giusta.
+- Firma e adesione alle circolari restano nell'app.
 
 ## Orario
 
@@ -36,7 +32,7 @@ Correzioni. Si aggiorna sopra la 8.0.1, la 8.0.0 e la 7.17.1: accesso, orari, ev
 
 Correzioni.
 
-- **Bacheca:** l'app dice «arrivata» solo se vede la risposta sul registro. Nel dubbio te lo dice, e non manda mai due volte da sola.
+- **Risposte, file e giustificazioni:** si mandano dal sito, con «Apri il sito». Firma e adesione restano nell'app.
 - **Orario:** le correzioni di un anno passato non toccano quest'anno, e l'aula resta.
 - **Voti:** le materie con nomi simili non si mescolano.
 - **Aria:** se non è chiaro che cosa intendi, chiede.

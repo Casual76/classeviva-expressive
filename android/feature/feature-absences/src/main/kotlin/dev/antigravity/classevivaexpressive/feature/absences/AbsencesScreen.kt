@@ -1,6 +1,5 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.SchoolFilePicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.openClassevivaSite
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
@@ -44,13 +42,11 @@ import dev.antigravity.fluidengine.ui.fluid.FluidCalendarMarkStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidCalendarMarks
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnSection
 import dev.antigravity.fluidengine.ui.fluid.FluidColumnsDefaults
-import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationPreset
 import dev.antigravity.fluidengine.ui.fluid.FluidDateSelection
 import dev.antigravity.fluidengine.ui.fluid.FluidFilter
 import dev.antigravity.fluidengine.ui.fluid.FluidFilterChips
 import dev.antigravity.fluidengine.ui.fluid.FluidFilterMode
 import dev.antigravity.fluidengine.ui.fluid.FluidFilterSelection
-import dev.antigravity.fluidengine.ui.fluid.FluidFullScreenConfirmation
 import dev.antigravity.fluidengine.ui.fluid.FluidGauge
 import dev.antigravity.fluidengine.ui.fluid.FluidGaugeStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGaugeThreshold
@@ -63,12 +59,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
-import dev.antigravity.fluidengine.ui.fluid.FluidSweepOrigin
-import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
-import dev.antigravity.fluidengine.ui.fluid.LocalFluidSweepController
 import dev.antigravity.fluidengine.ui.fluid.fluidColumns
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
-import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowBack
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowForward
 import dev.antigravity.fluidengine.ui.fluid.icons.EventBusy
@@ -85,9 +77,6 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
-/** I tipi di file che un certificato puo' essere: un PDF o una foto. */
-private val CertificateMimeTypes = arrayOf("application/pdf", "image/*")
-
 @Composable
 fun AbsencesRoute(
   initialAbsenceId: String? = null,
@@ -98,23 +87,6 @@ fun AbsencesRoute(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val stuckSince by viewModel.stuckSince.collectAsStateWithLifecycle()
   var consumedInitialAbsenceId by rememberSaveable { mutableStateOf<String?>(null) }
-  var submitOrigin by remember { mutableStateOf<FluidSweepOrigin?>(null) }
-  val sweepController = LocalFluidSweepController.current
-  val rootConfirmation = LocalFluidConfirmationState.current
-  val submitButtonKey = remember { Any() }
-  val modalHost = LocalFluidGlassModalHostState.current
-  SchoolFilePicker(viewModel.pickerId.value, CertificateMimeTypes, "certificato", viewModel::onAttachmentPicked)
-
-  LaunchedEffect(state.justificationSent, rootConfirmation) {
-    if (state.justificationSent && rootConfirmation != null) {
-      rootConfirmation.show(
-        title = state.lastMessage ?: "Risulta giustificata.",
-        preset = FluidConfirmationPreset.Sent,
-        sweepOrigin = submitOrigin,
-      )
-      viewModel.clearMessage()
-    }
-  }
 
   LaunchedEffect(initialAbsenceId, state.absences) {
     val target = state.absences.firstOrNull {
@@ -251,36 +223,6 @@ fun AbsencesRoute(
     // Portali dichiarati sempre, visibili quando c'e' un dato: dentro un `?.let` si smonterebbero alla chiusura e
     // porterebbero via l'animazione d'uscita.
     FluidGlassModalPortal(
-      item = state.justification,
-      onDismissRequest = { if (!state.isSubmitting) viewModel.dismissJustification() },
-      presentation = FluidGlassModalPresentation.Sheet,
-      paneTitle = state.justification?.let(::justificationTitle),
-    ) { target ->
-      val error = state.lastMessage.takeIf {
-        state.justificationErrorAbsenceId?.let { id -> id in target.ids } == true
-      }
-      JustificationSheetContent(
-        target = target,
-        attachment = state.attachment,
-        attachmentError = state.attachmentError,
-        isReadingAttachment = state.isReadingAttachment,
-        error = error,
-        isSubmitting = state.isSubmitting,
-        onClearError = viewModel::clearMessage,
-        onRefresh = viewModel::refresh,
-        onPickAttachment = { viewModel.beginAttachmentPick() },
-        onRemoveAttachment = viewModel::removeAttachment,
-        onDismiss = viewModel::dismissJustification,
-        submitModifier = Modifier.fluidSweepOrigin(key = submitButtonKey),
-        onReasonChange = viewModel::updateReason,
-        onSubmit = {
-          submitOrigin = sweepController?.resolveButtonOrigin(submitButtonKey)
-          viewModel.justify()
-        },
-      )
-    }
-
-    FluidGlassModalPortal(
       item = state.detailAbsence,
       onDismissRequest = viewModel::dismissDetail,
       presentation = FluidGlassModalPresentation.Sheet,
@@ -294,15 +236,6 @@ fun AbsencesRoute(
       )
     }
 
-    if (rootConfirmation == null) {
-      FluidFullScreenConfirmation(
-        visible = state.justificationSent && modalHost?.isOnScreen != true,
-        title = state.lastMessage ?: "Risulta giustificata.",
-        preset = FluidConfirmationPreset.Sent,
-        sweepOrigin = submitOrigin,
-        onDismiss = viewModel::clearMessage,
-      )
-    }
   }
 }
 

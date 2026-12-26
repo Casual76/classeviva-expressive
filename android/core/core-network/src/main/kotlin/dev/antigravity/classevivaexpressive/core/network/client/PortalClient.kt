@@ -42,7 +42,6 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import okhttp3.logging.HttpLoggingInterceptor
-import okio.BufferedSink
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -62,14 +61,6 @@ private const val RefusedPasswordPauseMillis = 6L * 60L * 60L * 1000L
 private class PortalPasswordRefusedException : ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
 
 class PortalSubmissionUnconfirmedException(cause: Throwable? = null) : ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
-
-/** Il portale non dà una chiave per distinguere una ripetizione da un secondo invio. */
-private class SingleSubmission(private val body: RequestBody) : RequestBody() {
-  override fun contentType() = body.contentType()
-  override fun contentLength() = body.contentLength()
-  override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
-  override fun isOneShot() = true
-}
 
 class NetworkDocumentStream internal constructor(
   private val body: ResponseBody,
@@ -96,108 +87,6 @@ class SchoolForm(
 )
 
 private class FormPost(val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null)
-
-private fun HttpUrl.studentInPath(): String? {
-  val index = pathSegments.indexOf("students")
-  return if (index < 0) null else pathSegments.getOrNull(index + 1).orEmpty()
-}
-
-private fun String.parameters(): List<Pair<String, String>> {
-  val url = toHttpUrlOrNull() ?: return emptyList()
-  val query = MutableList(url.querySize) { url.queryParameterName(it) to url.queryParameterValue(it).orEmpty() }
-  url.studentInPath()?.let { query += "studentId" to it }
-  val path = url.pathSegments
-  val board = path.indexOf("noticeboard")
-  if (board >= 0 && path.getOrNull(board + 1) in setOf("read", "reply", "upload") && board + 3 < path.size) {
-    query += "evtCode" to path[board + 2]
-    query += "pubId" to path[board + 3]
-    return query
-  }
-  // Un numero nel percorso, come /circolari/22, vale quanto id=22, e S1234567X e' uno studente.
-  path.filter { normalizeStudentId(it) != null }.forEach { query += (if (it.isNumber()) "id" else "studentId") to it }
-  return query
-}
-
-private fun String.isNumber() = isNotEmpty() && all(Char::isDigit)
-
-/**
- * Riconosce il pulsante di una circolare: lo dicono lui, il suo modulo o la relazione dell'indirizzo dato dal registro ([page]).
- * Che la pagina o il riquadro parlino della nostra non basta: possono avere il pulsante di un'altra. Meglio uno buono rifiutato.
- */
-private class NoticeRecipient(private val item: SchoolForm, page: String, private val location: String, private val route: String?) {
-  private val address = page.parameters()
-  private val ids = setOfNotNull(item.notice?.id, item.notice?.pubId)
-  private val years = item.year.let { setOf(it, it.take(4), it.takeLast(4), it.dropLast(4) + it.takeLast(2)) }
-  private val known = ids + years + setOfNotNull(item.student, route)
-  private val relation = address.firstOrNull { it.first.equals("relazione_id", true) && it.second.isNotBlank() }?.second
-
-  /** L'indirizzo e' di un altro studente, anno o circolare. Un rinvio che porta un numero nuovo puo' essere finito altrove. */
-  val elsewhere = location.parameters().let { arrived ->
-    identifies(address + arrived) == null || address.any { strange(it) } || arrived.any { it !in address && it.second.isNumber() && it.second !in known }
-  }
-
-  /** Vero se nominano la nostra circolare, null se nominano altro. */
-  private fun identifies(entries: List<Pair<String, String>>): Boolean? {
-    val notice = item.notice
-    var identified = false
-    for ((name, value) in entries) {
-      if (value.isBlank()) continue
-      val matches = when (name.lowercase().removePrefix("data-").removeSuffix("[]").replace("_", "").replace("-", "")) {
-        "id", "circolare", "comunicazione" -> if (!value.isNumber() || value == item.student || value == route) continue else value in ids
-        "evtid", "eventoid", "idevento", "comid", "comunicazioneid", "idcomunicazione", "circolareid", "idcircolare" -> value in ids
-        "pubid", "idpubblicazione", "pubblicazioneid" -> value == notice?.pubId
-        "cntid", "commid" -> value == notice?.id
-        "relazioneid" -> if (relation == null) continue else relation == value
-        "evtcode", "eventcode" -> if (notice?.evtCode == value) continue else false
-        "studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "alunno", "studente", "student", "allievo" ->
-          if (value == item.student || value == route || normalizeStudentId(value) == item.student) continue else false
-        "year", "schoolyear", "schoolyearid", "annoscolastico", "anno" -> {
-          val date = value.replace('/', '-')
-          if (date in years || !Regex("""\d{4}(-\d{2}(\d{2})?)?""").matches(date)) continue else false
-        }
-        else -> continue
-      }
-      if (!matches) return null
-      identified = true
-    }
-    return identified
-  }
-
-  /** Un numero che non e' della circolare, dello studente o dell'anno. La relazione la controlla [identifies]. */
-  private fun strange(entry: Pair<String, String>): Boolean =
-    !entry.first.equals("relazione_id", true) && (entry.second.isNumber() && entry.second !in known || entry.first.hasStrangeNumber())
-
-  private fun String.hasStrangeNumber() = Regex("\\d+").findAll(this).any { it.value !in known }
-
-  /** Il nome e il valore, che per un elenco e' la voce che si vede. */
-  private fun Element.field() = attr("name") to
-    if (tagName() != "select") `val`() else (selectFirst("option[selected]") ?: selectFirst("option"))?.attr("value").orEmpty()
-
-  /** Attributi, indirizzi e valore. Un link alla pagina stessa («#») non nomina niente. */
-  private fun List<Element>.entries() = flatMap { element ->
-    element.attributes().asList().filter { it.key != "id" }.map { it.key to it.value } + element.field() +
-      listOf("action", "href", "formaction").map { element.absUrl(it) }.filter { it.substringBefore('#') != location.substringBefore('#') }
-        .flatMap { it.parameters() }
-  }
-
-  fun owns(button: Element): Boolean {
-    val document = button.ownerDocument() ?: return false
-    val form = button.attr("form").takeIf(String::isNotBlank)?.let { document.getElementById(it) } ?: button.closest("form")
-    // Un campo puo' stare fuori dal suo modulo. Un pulsante non porta gli id di quello accanto, anche se stanno nello stesso.
-    val outside = if (form?.id().isNullOrBlank()) emptyList() else document.select("[form]").filter { it.attr("form") == form?.id() }
-    val controls = (form?.select("input, textarea, select").orEmpty() + outside)
-      .filterNot { it !== button && it.`is`(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]") }
-    val own = (listOf(button) + listOfNotNull(form) + controls).distinct()
-    // Un elenco vale tutte le sue voci: quale si vede lo decide il browser.
-    val around = (own + button.parents() + form?.parents().orEmpty() + controls.flatMap { it.select("option") }).distinct()
-    return identifies(own.entries()) == true && identifies(around.entries()) != null && around.none { element ->
-      strange(element.field()) || element.attributes().asList().any { it.key !in SilentAttributes && it.value.hasStrangeNumber() }
-    }
-  }
-}
-
-/** Attributi in cui un numero non dice di chi e' il pulsante. La relazione la controlla `identifies`. */
-private val SilentAttributes = setOf("class", "style", "relazione_id")
 
 @Singleton
 class PortalClient private constructor(
@@ -257,7 +146,7 @@ class PortalClient private constructor(
   @Volatile private var publishedPortalSnapshot: PortalSessionSnapshot? = null
 
   /** A coroutine carries one epoch through discovery, parsing, retries and submission. */
-  private suspend fun <T> withPortalOperation(submittedOnReturn: Boolean = false, block: suspend () -> T): T {
+  private suspend fun <T> withPortalOperation(block: suspend () -> T): T {
     // Prima di tutto: il biglietto che riapre il portale passa dal servizio REST, non dal client di qui.
     ensureRequestsAllowed()
     val enclosing = operationLease.get()
@@ -273,7 +162,6 @@ class PortalClient private constructor(
       try {
         requireCurrentOperation(lease)
       } catch (error: ClassevivaNetworkException) {
-        if (submittedOnReturn) throw PortalSubmissionUnconfirmedException(error)
         throw error
       }
       result
@@ -1092,48 +980,19 @@ class PortalClient private constructor(
     ) : PortalRestAttempt
   }
 
-  /**
-   * Risposta o file di una circolare. Parte solo la richiesta del pulsante della Bacheca, l'unica di cui si conosce la forma: un modulo
-   * qualunque si completa sul sito, finche' non se ne vede uno vero.
-   */
-  private suspend fun answerNoticeboard(
-    pageUrl: String, text: String?, file: AttachmentPayload?, target: SchoolForm,
-  ): Unit = withPortalOperation(submittedOnReturn = true) {
-    checkingPortalLimit { ensurePortalSession() }
-    val doc = portalHttpClient.newCall(portalRequest().url(pageUrl).header("User-Agent", PortalUserAgent).build()).execute().use { response ->
-      if (response.code == TooManyRequestsCode) throw rateLimited({ response.header(it) })
-      if (!response.isSuccessful || response.request.url.encodedPath.contains("login", true)) {
-        throw ClassevivaNetworkException("Non riesco ad aprire il modulo di ClasseViva.")
-      }
-      Jsoup.parse(response.body?.string().orEmpty(), response.request.url.toString())
-    }
-    val kind = if (file != null) "file" else "testo"
-    val recipient = NoticeRecipient(target, pageUrl, doc.location(), portalStudentId)
-    if (recipient.elsewhere) throw CompleteOnSite(portalLoginUrl)
-    val button = doc.select(".rispondi_$kind[relazione_id]").toList().filter { it.attr("relazione_id").isNotBlank() && recipient.owns(it) }
-      .distinctBy { it.attr("relazione_id") }.singleOrNull() ?: throw CompleteOnSite(sitePage(pageUrl))
-    val post = checkNotNull(noticeboardPost(button, kind, text, file))
-    val body = post.body(file) { java.util.Base64.getDecoder().decode(it) }
-    target.beforePost()
-    submitSchoolForm(post.url, body)
-  }
+  // Giustificazioni, risposte e file non partono dall'app: nessuno ha mai visto il modulo vero, e con pagine finte finivano
+  // alla voce sbagliata. Si completano sul sito. Vedi STATO.md, 8.0.2.
 
-  private fun sitePage(url: String?) = url?.takeIf { it.toHttpUrlOrNull()?.let(::isPortalOrigin) == true } ?: portalLoginUrl
-
-  /** Non si e' mai visto un modulo vero: si giustifica sul sito, e Assenze porta li'. */
-  @Suppress("UNUSED_PARAMETER")
   suspend fun justifyAbsence(
-    justifyUrl: String?,
-    detailUrl: String?,
-    reasonText: String?,
-    fileAttachment: AttachmentPayload? = null,
-    target: SchoolForm,
+    justifyUrl: String?, detailUrl: String?, reasonText: String?, fileAttachment: AttachmentPayload? = null, target: SchoolForm,
   ): Unit = throw CompleteOnSite(sitePage(justifyUrl ?: detailUrl))
 
-  suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm) = answerNoticeboard(replyUrl, text, null, target)
+  suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm): Unit = throw CompleteOnSite(sitePage(replyUrl))
 
-  suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm) =
-    answerNoticeboard(uploadUrl, null, attachment, target)
+  suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm): Unit =
+    throw CompleteOnSite(sitePage(uploadUrl))
+
+  private fun sitePage(url: String?) = url?.takeIf { it.toHttpUrlOrNull()?.let(::isPortalOrigin) == true } ?: portalLoginUrl
 
   /** I Compiti conservano la prima scelta del portale, compreso il ripiego sul collegamento. */
   suspend fun submitHomework(submitUrl: String, text: String?, attachment: AttachmentPayload?): Unit = withPortalOperation {
@@ -1142,7 +1001,7 @@ class PortalClient private constructor(
       Jsoup.parse(response.body?.string().orEmpty(), response.request.url.toString())
     }
     val keywords = listOf("consegna", "restituisci", "invia", "carica", "upload")
-    val post = doc.selectFirst(".rispondi_file[relazione_id]")?.let { noticeboardPost(it, "file", text, attachment) }
+    val post = doc.selectFirst(".rispondi_file[relazione_id]")?.let { homeworkButton(it, text, attachment) }
       ?: matchingForms(doc, keywords).firstOrNull()?.let { homeworkPost(it, doc.location(), keywords, text, attachment != null) }
     val url = post?.url ?: doc.select("a[href]").firstOrNull { link ->
       val said = (link.text() + " " + link.attr("href")).lowercase()
@@ -1150,7 +1009,7 @@ class PortalClient private constructor(
     }?.absUrl("href")?.takeIf(String::isNotBlank)
       ?: throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
     val request = portalRequest().url(url).header("User-Agent", PortalUserAgent)
-    if (post != null) request.post(post.body(attachment) { Base64.decode(it, Base64.DEFAULT) })
+    if (post != null) request.post(post.body(attachment))
     executePortalRequest(request.build())
   }
 
@@ -1232,9 +1091,9 @@ class PortalClient private constructor(
       else listOf("href", "action", "formaction").firstNotNullOfOrNull { element.absUrl(it).takeIf { url -> url.isNotBlank() && url !in skip } }
     }
 
-  private fun noticeboardPost(button: Element, kind: String, text: String?, file: AttachmentPayload?): FormPost? {
+  private fun homeworkButton(button: Element, text: String?, file: AttachmentPayload?): FormPost? {
     val relation = button.attr("relazione_id").takeIf(String::isNotBlank) ?: return null
-    val fields = mutableListOf("action" to "insert_risposta_$kind", "relazione_id" to relation)
+    val fields = mutableListOf("action" to "insert_risposta_file", "relazione_id" to relation)
     if (text != null && file == null) fields += "testo_risposta" to text
     val url = portalOrigin.newBuilder().encodedPath(PortalNoticeboardPath).query(null).build().toString()
     return FormPost(url, fields, if (file == null) null else "file_risposta")
@@ -1252,44 +1111,13 @@ class PortalClient private constructor(
     return FormPost(form.absUrl("action").ifBlank { page }, fields, fileName)
   }
 
-  private fun FormPost.body(file: AttachmentPayload?, decode: (String) -> ByteArray): RequestBody {
+  private fun FormPost.body(file: AttachmentPayload?): RequestBody {
     if (file == null) return FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()
     val mediaType = (file.mimeType ?: "application/octet-stream").toMediaType()
     return MultipartBody.Builder().setType(MultipartBody.FORM).apply {
       fields.forEach { (k, v) -> addFormDataPart(k, v) }
-      addFormDataPart(checkNotNull(fileName), file.fileName, decode(file.base64Content).toRequestBody(mediaType))
+      addFormDataPart(checkNotNull(fileName), file.fileName, Base64.decode(file.base64Content, Base64.DEFAULT).toRequestBody(mediaType))
     }.build()
-  }
-
-  private fun submitSchoolForm(url: String, body: RequestBody) {
-    val request = portalRequest().url(url).header("User-Agent", PortalUserAgent).post(SingleSubmission(body)).build()
-    try {
-      portalHttpClient.newCall(request).execute().use { response ->
-        if (response.code == TooManyRequestsCode) {
-          val limit = rateLimited({ response.header(it) })
-          if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException(limit)
-          throw limit
-        }
-        if (response.code in 400..499 && response.code != 408 && response.request.method == "POST") {
-          throw ClassevivaNetworkException("Il portale Classeviva ha rifiutato l'azione (${response.code}).")
-        }
-        val finalUrl = response.request.url
-        if (!response.isSuccessful || !isPortalOrigin(finalUrl) || finalUrl.encodedPath.contains("login", ignoreCase = true)) {
-          throw PortalSubmissionUnconfirmedException()
-        }
-        val text = response.body?.string().orEmpty().trim()
-        if ('<' in text && Jsoup.parse(text).selectFirst("input[type=password], input[name=password]") != null) throw PortalSubmissionUnconfirmedException()
-        val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull()
-        if (text.lowercase() in setOf("false", "ko", "error", "errore") || result?.reportsFailure() == true) {
-          if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException()
-          throw ClassevivaNetworkException("Il registro ha rifiutato l'invio.")
-        }
-      }
-    } catch (error: ClassevivaNetworkException) {
-      throw error
-    } catch (error: IOException) {
-      throw PortalSubmissionUnconfirmedException(error)
-    }
   }
 
   private fun executePortalRequest(request: Request) {

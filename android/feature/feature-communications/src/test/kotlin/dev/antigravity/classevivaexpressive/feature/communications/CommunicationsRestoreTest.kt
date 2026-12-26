@@ -1,6 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
+import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
 import androidx.lifecycle.SavedStateHandle
@@ -376,13 +377,13 @@ class CommunicationsRestoreTest {
     assertTrue(vm.beginUpload(both))
     vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("a.pdf", null, byteArrayOf(1)) }
     val page = checkNotNull(vm.state.value.selectedCommunication)
-    assertFalse(shouldShowUploadAction(page))
+    assertTrue(NoticeboardActionType.UPLOAD in page.siteActions)
     assertFalse(vm.beginUpload(page))
-    assertTrue(shouldShowReplyComposer(page))
+    assertFalse(NoticeboardActionType.REPLY in page.siteActions)
     coEvery { repository.replyToCommunication(any(), any()) } returns Result.success(both.copy(replyText = "Sì"))
     vm.reply(page, "Sì")
     coVerify(exactly = 1) { repository.replyToCommunication(any(), "Sì") }
-    assertFalse(shouldShowUploadAction(checkNotNull(vm.state.value.selectedCommunication)))
+    assertTrue(NoticeboardActionType.UPLOAD in checkNotNull(vm.state.value.selectedCommunication).siteActions)
   }
 
   @Test
@@ -395,8 +396,8 @@ class CommunicationsRestoreTest {
     )
     vm.reply(both, "Sì")
     val page = checkNotNull(vm.state.value.selectedCommunication)
-    assertFalse(shouldShowReplyComposer(page))
-    assertTrue(shouldShowUploadAction(page))
+    assertTrue(NoticeboardActionType.REPLY in page.siteActions)
+    assertFalse(NoticeboardActionType.UPLOAD in page.siteActions)
     assertTrue(vm.beginUpload(page))
     assertEquals("Sì", vm.state.value.replyDrafts["c1"])
   }
