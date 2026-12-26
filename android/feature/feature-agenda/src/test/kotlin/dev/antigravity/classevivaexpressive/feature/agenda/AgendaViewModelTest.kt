@@ -162,7 +162,10 @@ class AgendaViewModelTest {
   @Test
   fun customEventSaveReportsSuccessAfterPersistenceAndKeepsTheChosenCategory() = runTest(testDispatcher) {
     val persisted = CompletableDeferred<Unit>()
-    coEvery { agendaRepository.addCustomEvent(any()) } coAnswers { persisted.await() }
+    coEvery { agendaRepository.addCustomEvent(any()) } coAnswers {
+      persisted.await()
+      null
+    }
     val vm = buildViewModel()
 
     vm.eventSaveState.test {
@@ -203,7 +206,7 @@ class AgendaViewModelTest {
     testDispatcher.scheduler.runCurrent()
     assertEquals(FluidActionState.Failed, vm.eventSaveState.value)
 
-    coEvery { agendaRepository.addCustomEvent(any()) } returns Unit
+    coEvery { agendaRepository.addCustomEvent(any()) } returns null
     vm.saveCustomEvent("Ripasso", "", "", "2026-04-05", null, AgendaCategory.CUSTOM)
     testDispatcher.scheduler.runCurrent()
     assertEquals(FluidActionState.Succeeded, vm.eventSaveState.value)

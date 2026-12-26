@@ -449,9 +449,15 @@ class CommunicationsViewModel @Inject constructor(
     agendaShortcuts.update { it + (id to AgendaShortcutState.Saving) }
     viewModelScope.launch {
       try {
-        agendaRepository.addCustomEvent(buildAgendaEvent(detail, suggestion))
-        agendaShortcuts.update { it + (id to AgendaShortcutState.Added(suggestion.date, suggestion.foundInText)) }
-        val day = suggestion.date.format(DateTimeFormatter.ofPattern("d MMMM", italianLocale))
+        val existing = agendaRepository.addCustomEvent(buildAgendaEvent(detail, suggestion))
+        val date = existing?.let { LocalDate.parse(it.date) } ?: suggestion.date
+        agendaShortcuts.update { it + (id to AgendaShortcutState.Added(date, existing == null && suggestion.foundInText)) }
+        if (existing != null) {
+          val day = date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", italianLocale))
+          lastMessage.value = CommunicationsMessage("Già in agenda per il $day.", CommunicationsMessageKind.Info)
+          return@launch
+        }
+        val day = date.format(DateTimeFormatter.ofPattern("d MMMM", italianLocale))
         lastMessage.value = CommunicationsMessage(
           text = if (suggestion.foundInText) {
             "Aggiunta all'agenda per il $day."

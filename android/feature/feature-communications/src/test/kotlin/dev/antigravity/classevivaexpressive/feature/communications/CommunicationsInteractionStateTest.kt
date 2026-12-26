@@ -226,7 +226,7 @@ class CommunicationsInteractionStateTest {
   @Test
   fun addToAgenda_savesACustomEventOnTheFirstFutureDate() = runTest(dispatcher) {
     val saved = slot<CustomEvent>()
-    coEvery { agenda.addCustomEvent(capture(saved)) } returns Unit
+    coEvery { agenda.addCustomEvent(capture(saved)) } returns null
     val vm = subscribed()
     val today = LocalDate.of(2026, 12, 8)
 
@@ -244,9 +244,21 @@ class CommunicationsInteractionStateTest {
   }
 
   @Test
+  fun addToAgenda_reportsTheDateEditedInAgenda() = runTest(dispatcher) {
+    coEvery { agenda.addCustomEvent(any()) } coAnswers { firstArg<CustomEvent>().copy(date = "2027-01-08") }
+    val vm = subscribed()
+
+    vm.addToAgenda(detail("c1", "Colloqui il 16/12."), LocalDate.of(2026, 12, 8))
+
+    assertEquals(AgendaShortcutState.Added(LocalDate.of(2027, 1, 8), false), vm.state.value.agendaShortcuts["c1"])
+    assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
+    assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains("8 gennaio 2027"))
+  }
+
+  @Test
   fun addToAgenda_withoutADateFallsBackToTomorrow() = runTest(dispatcher) {
     val saved = slot<CustomEvent>()
-    coEvery { agenda.addCustomEvent(capture(saved)) } returns Unit
+    coEvery { agenda.addCustomEvent(capture(saved)) } returns null
     val vm = subscribed()
 
     vm.addToAgenda(detail("c1", content = "Avviso senza date."), LocalDate.of(2026, 12, 8))

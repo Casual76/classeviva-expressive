@@ -1199,7 +1199,8 @@ interface AgendaRepository {
   fun observeAgenda(): Flow<List<AgendaItem>>
   fun observeCustomEvents(): Flow<List<CustomEvent>>
   fun observeAgendaStuckSince(): Flow<Long?> = flowOf(null)
-  suspend fun addCustomEvent(event: CustomEvent)
+  /** Per una circolare già in agenda restituisce l'evento senza modificarlo. Altrimenti salva e restituisce null. */
+  suspend fun addCustomEvent(event: CustomEvent): CustomEvent?
   suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long? = null) { throw UnsupportedOperationException("Scoped event writes unavailable") }
   suspend fun removeCustomEvent(id: String)
   /**

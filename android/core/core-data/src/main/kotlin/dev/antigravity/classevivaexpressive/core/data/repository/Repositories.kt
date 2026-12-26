@@ -1107,18 +1107,22 @@ class SchoolDataRepository @Inject constructor(
 
   override suspend fun addCustomEvent(event: CustomEvent) = persistCustomEvent(event, null)
 
-  override suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long?) =
+  override suspend fun addScopedCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long, expectedDataEpoch: Long?) {
     persistCustomEvent(event, expectedAuthenticationEpoch, expectedDataEpoch)
+  }
 
-  private suspend fun persistCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long?, expectedDataEpoch: Long? = null) {
+  private suspend fun persistCustomEvent(event: CustomEvent, expectedAuthenticationEpoch: Long?, expectedDataEpoch: Long? = null): CustomEvent? {
     val work = sessionStore.captureAccountWork(allowOffline = true, expectedAuthenticationEpoch = expectedAuthenticationEpoch)
-    sessionStore.commitAccountWork(work) {
+    return sessionStore.commitAccountWork(work) {
     require(expectedDataEpoch == null || work.lease.epoch == expectedDataEpoch) { "account_changed" }
     val existing = customEventDao.getById(event.id)
+    if (existing != null && event.id.startsWith("communication-agenda:")) {
+      return@commitAccountWork json.decodeFromString<CustomEvent>(existing.payload)
+    }
     if (existing != null && event.id.startsWith("cv-event:")) {
       val saved = json.decodeFromString<CustomEvent>(existing.payload)
       require(saved.copy(createdAt = null) == event.copy(createdAt = null)) { "operation_id_conflict" }
-      return@commitAccountWork
+      return@commitAccountWork null
     }
     val createdAt = event.createdAt ?: java.time.LocalDateTime.now().toString().take(16)
     val persisted = event.copy(createdAt = createdAt)
@@ -1132,6 +1136,7 @@ class SchoolDataRepository @Inject constructor(
       ),
     )
     userLocalSync.onCustomEventSaved(work.session.studentId, persisted)
+    null
     }
   }
 
