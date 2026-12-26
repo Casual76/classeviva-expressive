@@ -283,10 +283,10 @@ class AbsencesViewModel @Inject constructor(
         for (absence in target.absences) {
           val row = state.value.absences.singleOrNull { it.sameRow(absence) }
           val seen = (latest ?: listOfNotNull(row)).singleOrNull { it.id == absence.id }
-          if (row == null || row.blocked || seen == null || !seen.explicit || seen.type != absence.type || seen.date != absence.date ||
+          if (row == null || row.blocked || seen == null || (latest != null && !seen.explicit) || seen.type != absence.type || seen.date != absence.date ||
             listOf(row, seen).any { it.justified || !it.canJustify || it.justifyUrl != absence.justifyUrl || it.detailUrl != absence.detailUrl }
           ) {
-            if (row?.justified == true || seen?.let { it.explicit && it.justified && it.type == absence.type && it.date == absence.date } == true) done += absence
+            if (seen?.let { it.explicit && it.justified && it.type == absence.type && it.date == absence.date } == true) done += absence
             stopped = row?.check?.message ?: "Le assenze sono cambiate. Riapri il foglio."
             break
           }

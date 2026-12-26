@@ -396,15 +396,11 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     obj.string("title", "description", "evtText", "notes"),
     obj["tipo"].obj().string("desc"),
   ).joinToString(" ").lowercase()
-  fun codeType(code: String): AbsenceType? = when {
-    code.startsWith("ABR") || code in setOf("RTD", "LATE", "RITARDO") -> AbsenceType.LATE
-    code.startsWith("ABU") || code in setOf("UXC", "USC", "EXIT", "USCITA") -> AbsenceType.EXIT
-    code.startsWith("ABA") || code in setOf("AB0", "ABSENCE", "ASSENZA") -> AbsenceType.ABSENCE
-    else -> null
-  }
-  val types = listOf("evtCode", "code", "eventCode", "type", "tipo", "eventType")
-    .mapNotNull { obj.string(it)?.uppercase()?.let(::codeType) }
-  val type = types.firstOrNull() ?: when {
+  val type = when {
+    // ABA0 assenza, ABR0 ritardo, ABR1 ritardo breve, ABU0 uscita; gli altri codici sono un ripiego.
+    evtCode.startsWith("ABR") || evtCode == "RTD" -> AbsenceType.LATE
+    evtCode.startsWith("ABU") || evtCode in setOf("UXC", "USC") -> AbsenceType.EXIT
+    evtCode.startsWith("ABA") || evtCode == "AB0" -> AbsenceType.ABSENCE
     typeSource.contains("ritard") || typeSource.contains("late") || typeSource.contains("ingresso post") -> AbsenceType.LATE
     typeSource.contains("uscita") || typeSource.contains("exit") || typeSource.contains("permesso") -> AbsenceType.EXIT
     else -> AbsenceType.ABSENCE
@@ -414,6 +410,14 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     normalizeUrlCandidate(obj.string("detailUrl", "detailLink", "detailHref"))
       ?: findActionUrl(data, "detail", "event", "scheda", "notice")
     )
+  fun codeType(code: String): AbsenceType? = when {
+    code.startsWith("ABR") || code in setOf("RTD", "LATE", "RITARDO") -> AbsenceType.LATE
+    code.startsWith("ABU") || code in setOf("UXC", "USC", "EXIT", "USCITA") -> AbsenceType.EXIT
+    code.startsWith("ABA") || code in setOf("AB0", "ABSENCE", "ASSENZA") -> AbsenceType.ABSENCE
+    else -> null
+  }
+  val types = listOf("evtCode", "code", "eventCode", "type", "tipo", "eventType")
+    .mapNotNull { obj.string(it)?.uppercase()?.let(::codeType) }
   val dates = listOf("evtDate", "data", "date").mapNotNull { obj.string(it)?.let { date -> runCatching { normalizeDate(date) }.getOrDefault(date) } }
   val ids = listOf("id", "evtId", "absenceId").mapNotNull { obj.string(it) }
   val answer = listOf("isJustified", "giustificata", "justified").mapNotNull { obj[it] }.map {
@@ -424,15 +428,16 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     }
   }.distinct().singleOrNull()
   val rawDate = dates.firstOrNull() ?: normalizeDate(null)
-  val explicit = ids.distinct().size == 1 && dates.distinct().size == 1 && types.distinct().size == 1 &&
-    answer != null && runCatching { LocalDate.parse(rawDate) }.isSuccess && !obj.reportsFailure()
+  val justified = obj.bool("isJustified", "giustificata", "justified")
+  val explicit = ids.distinct().size == 1 && dates.distinct().size == 1 && types.distinct().singleOrNull() == type &&
+    answer != null && answer == justified && runCatching { LocalDate.parse(rawDate) }.isSuccess && !obj.reportsFailure()
   return AbsenceRecord(
     id = ids.firstOrNull() ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}",
     date = rawDate,
     type = type,
     hours = absenceHours(obj, type, evtCode),
-    justified = answer == true && !obj.reportsFailure(),
-    canJustify = explicit && justifyUrl != null,
+    justified = justified ?: false,
+    canJustify = justifyUrl != null,
     explicit = explicit,
     justificationDate = runCatching { normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")) }.getOrNull(),
     justificationReason = sanitizeRegisterText(obj.string("justifReasonDesc", "motivoGiustificazione", "justificationReason")),

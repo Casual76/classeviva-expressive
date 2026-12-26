@@ -946,7 +946,7 @@ class SchoolSyncCoordinator @Inject constructor(
       val row = rows.singleOrNull { it.id == record.id }
       ensureSessionUnchanged(operation)
       if (record.source != (student to year.id) || schoolYearStore.observeSelectedSchoolYear().first() != year ||
-        row == null || !sending.matches(row) || request.absenceId != record.id || !row.justified &&
+        row == null || row.date != record.date || row.type != record.type || request.absenceId != record.id || !row.justified &&
           (record.justified || !record.canJustify || !row.canJustify || row.justifyUrl != record.justifyUrl || row.detailUrl != record.detailUrl)
       ) throw JustificationPausedException("Le assenze sono cambiate. Riapri il foglio.")
       if (row.justified) throw AlreadyJustified(rows)
