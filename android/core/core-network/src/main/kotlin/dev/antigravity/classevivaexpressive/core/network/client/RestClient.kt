@@ -248,7 +248,7 @@ class ClassevivaRestClient @Inject constructor(
     }
   }
 
-  private fun JsonObject.absences(student: String): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
+  private fun JsonObject.absences(student: String, requireResponse: Boolean): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
     val keys = arrayOf("events", "absences", "items")
     val rows = extractExpectedArray(validatedSchoolPayload(this, *keys), *keys)
     // La scelta dell'elenco non cambia. Per confermare devono concordare anche gli altri.
@@ -258,12 +258,13 @@ class ClassevivaRestClient @Inject constructor(
       else -> false
     }
     val clear = agrees(this)
+    if (requireResponse && !clear && rows.isEmpty()) throw ClassevivaUnrecognizedPayloadException()
     return rows.map { normalizeAbsence(it, student).let { row -> if (clear) row else row.copy(explicit = false) } }
   }
 
-  suspend fun getAbsences() = withContext(Dispatchers.IO) {
+  suspend fun getAbsences(requireResponse: Boolean = false) = withContext(Dispatchers.IO) {
     val session = requireSession()
-    apiCall { apiService.getAbsences(session.studentId).toPayload().absences(session.studentId) }
+    apiCall { apiService.getAbsences(session.studentId).toPayload().absences(session.studentId, requireResponse) }
   }
 
   suspend fun getAbsences(startDate: String, endDate: String, requireResponse: Boolean = false): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
@@ -271,7 +272,7 @@ class ClassevivaRestClient @Inject constructor(
     try {
       apiCall {
         apiService.getAbsencesInRange(session.studentId, toApiDateParam(startDate), toApiDateParam(endDate))
-          .toPayload().absences(session.studentId)
+          .toPayload().absences(session.studentId, requireResponse)
       }
     } catch (exception: ClassevivaNetworkException) {
       // Il registro risponde 404 all'intervallo quando nell'anno non c'e' ancora nessun evento — a
@@ -280,7 +281,7 @@ class ClassevivaRestClient @Inject constructor(
       // 404, non ci sono assenze; se risponde, si tiene la parte dentro l'intervallo.
       if (!exception.isHttpNotFound() || isStrictSchoolRead()) throw exception
       try {
-        getAbsences().filter { absence -> absence.date.take(10) in startDate.take(10)..endDate.take(10) }
+        getAbsences(requireResponse).filter { absence -> absence.date.take(10) in startDate.take(10)..endDate.take(10) }
       } catch (fallback: ClassevivaNetworkException) {
         if (fallback.isHttpNotFound() && !requireResponse && !isStrictSchoolRead()) emptyList() else throw fallback
       }
