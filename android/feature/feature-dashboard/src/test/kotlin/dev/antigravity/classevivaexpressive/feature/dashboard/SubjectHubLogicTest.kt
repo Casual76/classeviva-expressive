@@ -213,6 +213,37 @@ class SubjectHubLogicTest {
   }
 
   @Test
+  fun aSimilarSubjectNeverHidesTheRightTeacher() {
+    fun teachers(name: String, marks: List<String>, registry: List<Pair<String, String>>, signed: List<Pair<String, String>>) =
+      buildSubjectHub(
+        SubjectKeys.exactKey(name), marks.mapIndexed { i, subject -> grade("g$i", subject, 7.0, "2026-03-01") },
+        signed.mapIndexed { i, (subject, teacher) -> lesson("l$i", "2026-03-03", null, teacher, subject) },
+        emptyList(), emptyList(), emptyList(),
+        registry.mapIndexed { i, (subject, teacher) -> Subject("s$i", subject, i, listOf(teacher)) }, emptyList(), periods, today,
+      ).teacherNames
+
+    // Due materie della stessa famiglia, una scritta in due modi.
+    val sciences = listOf("SCIENZE INTEGRATE (CHIMICA)" to "ROSSI", "BIOLOGIA" to "VERDI")
+    assertEquals(listOf("ROSSI"), teachers("CHIMICA", listOf("CHIMICA", "BIOLOGIA"), sciences, sciences))
+    assertEquals(listOf("VERDI"), teachers("BIOLOGIA", listOf("CHIMICA", "BIOLOGIA"), sciences, sciences))
+    // Una sola materia, con le ore in compresenza scritte in un altro modo.
+    assertEquals(
+      listOf("ROSSI", "BIANCHI"),
+      teachers("FISICA", listOf("FISICA"), emptyList(), listOf("FISICA" to "ROSSI", "FISICA / MATEMATICA" to "BIANCHI")),
+    )
+    // Da Docenti, col nome delle lezioni: il secondo docente sta sotto il nome dei voti.
+    assertEquals(
+      listOf("SMITH", "ROSSI"),
+      teachers("LINGUA E CULTURA STRANIERA INGLESE", listOf("INGLESE"), listOf("INGLESE" to "SMITH"),
+        listOf("LINGUA E CULTURA STRANIERA INGLESE" to "ROSSI")),
+    )
+    // Senza voti nella seconda, l'elenco delle materie basta a distinguerle, in tutti e due i versi.
+    val maths = listOf("MATEMATICA" to "ROSSI", "COMPLEMENTI DI MATEMATICA" to "VERDI")
+    assertEquals(listOf("ROSSI"), teachers("MATEMATICA", listOf("MATEMATICA"), maths, maths))
+    assertEquals(listOf("VERDI"), teachers("COMPLEMENTI DI MATEMATICA", listOf("MATEMATICA"), maths, maths))
+  }
+
+  @Test
   fun aGoalNeverUsesGradesOfADifferentSubjectInTheSameFamily() {
     val hub = goalHub(goal(7.0, "Q2"), grades = listOf(
       grade("a", "MATEMATICA", 4.0, "2026-03-01"),

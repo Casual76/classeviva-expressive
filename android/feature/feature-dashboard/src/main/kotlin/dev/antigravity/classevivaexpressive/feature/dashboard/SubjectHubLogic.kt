@@ -195,14 +195,17 @@ internal data class SubjectHubSnapshot(
 }
 
 /**
- * Se nella famiglia c'e' un'altra materia, e non solo [name] scritta in un altro modo. Il registro puo' chiamarla
- * «INGLESE» nei voti e «LINGUA INGLESE» nelle lezioni. Un nome diverso e' un'altra materia se ha voti suoi, o se
- * [name] sta nello stesso elenco: lo stesso elenco non scrive una materia in due modi.
+ * Le materie della famiglia che sono di sicuro altre, non [name] scritta in un altro modo: il registro puo' chiamarla
+ * «CHIMICA» nei voti e «SCIENZE INTEGRATE (CHIMICA)» nelle lezioni. E' un'altra se ha voti suoi, o se sta con [name]
+ * nell'elenco delle materie. Se [name] non ha voti e in quell'elenco non c'e', e' lei il nome diverso. Nel dubbio il
+ * docente resta: uno di troppo si riconosce, uno che manca no.
  */
-private fun hasSimilarSubject(name: String, grades: List<String>, registry: List<String>, lessons: List<String>): Boolean =
-  grades.any { !it.sameSubjectAs(name) } || listOf(registry, lessons).any { names ->
-    names.any { it.sameSubjectAs(name) } && names.any { !it.sameSubjectAs(name) }
-  }
+private fun otherSubjects(name: String, grades: List<String>, registry: List<String>): Set<String> {
+  val listed = registry.any { it.sameSubjectAs(name) }
+  if (!listed && registry.isNotEmpty() && grades.none { it.sameSubjectAs(name) }) return emptySet()
+  return (grades + if (listed) registry else emptyList())
+    .filterNot { it.sameSubjectAs(name) }.mapTo(mutableSetOf(), SubjectKeys::exactKey)
+}
 
 internal const val SubjectHubTopics = 5
 internal const val SubjectHubMaterials = 6
@@ -238,17 +241,16 @@ internal fun buildSubjectHub(
   val subjectGrades = grades.filter { choices.isEmpty() && it.subject.sameSubjectAs(rawName) }
   val title = rawName.trim().lowercase(Locale.ITALIAN).replaceFirstChar { it.uppercase() }
 
-  // I docenti: quelli del registro per prima, poi chi firma piu' lezioni, poi chi mette i voti. Solo della materia
-  // aperta, quando nella famiglia ce n'e' un'altra vera; finche' c'e' da scegliere, di tutte.
-  val ofFamily = (family != null && choices.isNotEmpty()) || !hasSimilarSubject(
+  // I docenti: quelli del registro per prima, poi chi firma piu' lezioni, poi chi mette i voti. Non quelli di un'altra
+  // materia della famiglia; finche' dalla famiglia c'e' da scegliere, di tutte.
+  val others = if (family != null && choices.isNotEmpty()) emptySet() else otherSubjects(
     rawName,
     grades = grades.map { it.subject }.filter { matchesSubject(it, key) },
     registry = registrySubjects.map { it.description },
-    lessons = subjectLessons.map { it.subject },
   )
   val teacherNames = (
-    registrySubjects.filter { ofFamily || it.description.sameSubjectAs(rawName) }.flatMap { it.teachers } +
-      subjectLessons.filter { ofFamily || it.subject.sameSubjectAs(rawName) }
+    registrySubjects.filter { SubjectKeys.exactKey(it.description) !in others }.flatMap { it.teachers } +
+      subjectLessons.filter { SubjectKeys.exactKey(it.subject) !in others }
         .mapNotNull { it.teacher?.takeIf(String::isNotBlank) }
         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } +
       subjectGrades.mapNotNull { it.teacher?.takeIf(String::isNotBlank) }
