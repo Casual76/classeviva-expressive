@@ -1271,7 +1271,7 @@ class PortalClient private constructor(
           throw PortalSubmissionUnconfirmedException()
         }
         val text = response.body?.string().orEmpty().trim()
-        if ('<' in text && Jsoup.parse(text).selectFirst("input[type=password]") != null) throw PortalSubmissionUnconfirmedException()
+        if ('<' in text && Jsoup.parse(text).selectFirst("input[type=password], input[name=password]") != null) throw PortalSubmissionUnconfirmedException()
         val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull()
         if (text.lowercase() in setOf("false", "ko", "error", "errore") || result?.reportsFailure() == true) {
           if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException()
