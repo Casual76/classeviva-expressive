@@ -12,6 +12,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownJustification
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
@@ -274,11 +275,13 @@ class AbsencesViewModel @Inject constructor(
     val text = reason.ifBlank { null }
     control.value = snapshot.copy(isSubmitting = true, justification = target, notice = null)
     viewModelScope.launch {
-      val done = mutableListOf<AbsenceRecord>()
       val failed = mutableListOf<Pair<AbsenceRecord, String>>()
       var stopped: String? = null
       var site: String? = null
       var latest: List<AbsenceRecord>? = null
+      fun confirmed(row: AbsenceRecord) = latest?.singleOrNull { it.id == row.id }?.let {
+        it.explicit && it.justified && it.type == row.type && it.date == row.date
+      } == true
       try {
         for (absence in target.absences) {
           val row = state.value.absences.singleOrNull { it.sameRow(absence) }
@@ -286,22 +289,18 @@ class AbsencesViewModel @Inject constructor(
           if (row == null || row.blocked || seen == null || (latest != null && !seen.explicit) || seen.type != absence.type || seen.date != absence.date ||
             listOf(row, seen).any { it.justified || !it.canJustify || it.justifyUrl != absence.justifyUrl || it.detailUrl != absence.detailUrl }
           ) {
-            if (seen?.let { it.explicit && it.justified && it.type == absence.type && it.date == absence.date } == true) done += absence
             stopped = row?.check?.message ?: "Le assenze sono cambiate. Riapri il foglio."
             break
           }
           val result = absencesRepository.justifyAbsence(absence, text, AbsenceJustificationRequest(absence.id, text, attachment))
-          result.getOrNull()?.let { latest = it }
           val error = result.exceptionOrNull()
+          latest = result.getOrNull() ?: (error as? SubmissionUncertain)?.absences ?: latest
           when {
             error is CancellationException -> throw error
             error is CompleteOnSite -> site = error.url
             error is SubmissionUncertain || error is JustificationPausedException -> stopped = error.message
             error != null -> failed += absence to (error.message ?: "Non sono riuscito a giustificare l'assenza.")
-            result.getOrThrow().singleOrNull { it.id == row.id }?.let {
-              it.justified && it.date == row.date && it.type == row.type && it.explicit
-            } == true -> done += absence
-            else -> stopped = UnknownJustification
+            !confirmed(absence) -> stopped = UnknownJustification
           }
           if (site != null || stopped != null) break
         }
@@ -311,9 +310,13 @@ class AbsencesViewModel @Inject constructor(
       } catch (error: Exception) {
         stopped = error.message ?: UnknownJustification
       }
-      val left = (target.absences - done.toSet()).takeIf { it.isNotEmpty() }
-      val message = stopped?.takeIf { left != null } ?: if (target.isBatch) BatchJustificationOutcome(done, failed).summary
-        else failed.firstOrNull()?.second ?: "Risulta giustificata."
+      val (done, pending) = target.absences.partition(::confirmed)
+      val left = pending.takeIf { it.isNotEmpty() }
+      failed.removeAll { it.first in done }
+      val review = pending.size - failed.size
+      val message = stopped?.takeIf { left != null } ?: if (target.isBatch) {
+        BatchJustificationOutcome(done, failed).summary + if (review > 0) " · $review da ricontrollare" else ""
+      } else failed.firstOrNull()?.second ?: "Risulta giustificata."
       control.update {
         if (it.justification !== target) it.copy(isSubmitting = false)
         else it.copy(
@@ -374,7 +377,8 @@ private fun buildState(
     isReadingAttachment = control.attachmentRead != null,
     detailAbsence = detail,
     missedDay = detail?.let { missedOnDay(it.date, context.lessons, context.homeworks, context.materials) },
-    lastMessage = verification?.check?.message ?: control.notice?.message,
+    lastMessage = if (verification?.check == AbsenceCheck.UNKNOWN && control.notice != null) control.notice.message
+      else verification?.check?.message ?: control.notice?.message,
     isSubmitting = control.isSubmitting,
     isRefreshing = control.isRefreshing,
     justificationSent = control.notice?.justificationSent == true,

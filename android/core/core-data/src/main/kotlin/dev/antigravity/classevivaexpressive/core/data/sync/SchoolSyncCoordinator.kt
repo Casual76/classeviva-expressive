@@ -63,7 +63,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.data.repository.toAbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
-import dev.antigravity.classevivaexpressive.core.domain.model.UnknownJustification
 import dev.antigravity.classevivaexpressive.core.domain.model.BoardAttempt
 import dev.antigravity.classevivaexpressive.core.domain.model.WaitingReply
 import dev.antigravity.classevivaexpressive.core.domain.model.SentFile
@@ -979,7 +978,10 @@ class SchoolSyncCoordinator @Inject constructor(
         val updated = local.map { old ->
           val fresh = byId[old.id]?.singleOrNull()?.takeIf { it.explicit && it.type == old.type && it.date == old.date }
           if (fresh == null) stale(old)
-          if (fresh == null || old.justified && !fresh.justified) old else fresh
+          if (old.justified && fresh?.justified == false) {
+            attempts.value += Triple(student, year.id, old.id) to AbsenceAttempt(old.date, old.type.name, AbsenceCheck.UNKNOWN)
+          }
+          fresh ?: old
         }
         if (updated != local) try {
           saveAbsences(operation, year, updated)
@@ -988,10 +990,10 @@ class SchoolSyncCoordinator @Inject constructor(
           throw error
         }
         reconcileAttempts(student, year, rows, null)
-        val checked = byId[record.id]?.singleOrNull()?.takeIf(sending::matches) ?: throw SubmissionUncertain(UnknownJustification)
-        if (!checked.justified) {
-          next = AbsenceCheck.WAITING
-          throw SubmissionUncertain(AbsenceCheck.WAITING.message)
+        val checked = byId[record.id]?.singleOrNull()?.takeIf(sending::matches)
+        if (checked?.justified != true) {
+          next = if (checked == null) AbsenceCheck.UNKNOWN else AbsenceCheck.WAITING
+          throw SubmissionUncertain(next.message, absences = rows)
         }
         rows
       } catch (done: AlreadyJustified) {
@@ -1001,7 +1003,7 @@ class SchoolSyncCoordinator @Inject constructor(
           next = AbsenceCheck.UNKNOWN
         }
         if (error is CancellationException) throw error
-        if (next != null) throw SubmissionUncertain(next.message, error)
+        if (next != null && error !is SubmissionUncertain) throw SubmissionUncertain(next.message, error)
         throw error
       } finally {
         attempts.value = if (next == null) attempts.value - key else attempts.value + (key to sending.copy(state = next))

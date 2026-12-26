@@ -1330,6 +1330,7 @@ enum class AbsenceCheck(val message: String) {
 
 class SubmissionUncertain(
   message: String, cause: Throwable? = null, val registered: CommunicationDetail? = null,
+  val absences: List<AbsenceRecord>? = null,
 ) : Exception(message, cause)
 
 class CompleteOnSite(val url: String) : Exception("Completa sul sito")
