@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,7 +72,10 @@ internal fun JustificationSheetContent(
     if (error != null) onClearError()
   }
 
-  Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+  Column(
+    modifier = Modifier.verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
     Text(
       text = justificationSummary(target),
       style = MaterialTheme.typography.bodyMedium,
@@ -181,7 +186,10 @@ internal fun AbsenceDetailContent(
   onJustify: (() -> Unit)?,
   onClose: () -> Unit,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Column(
+    modifier = Modifier.verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
     Text(text = absenceDetailTitle(absence), style = MaterialTheme.typography.titleLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       FluidStatusBadge(label = absenceStatusLabel(absence), tone = absenceTone(absence))
