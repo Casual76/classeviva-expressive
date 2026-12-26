@@ -439,11 +439,12 @@ fun DocumentsRoute(
         options = listOf("Documenti", "Libri"),
         selected = selectedTab,
         onSelect = { tab ->
-          // Su un tablet il documento aperto accanto non resta sotto la scheda Libri.
-          if (tab != selectedTab && inPane && selectedId != null) {
+          if (tab != selectedTab) {
             viewModel.cancelDirectOpen()
-            viewModel.dismissDocument()
-            pane?.onClose?.invoke()
+            if (inPane && selectedId != null) {
+              viewModel.dismissDocument()
+              pane?.onClose?.invoke()
+            }
           }
           selectedTab = tab
         },
