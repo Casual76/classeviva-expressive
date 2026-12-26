@@ -767,7 +767,7 @@ class SchoolSyncCoordinator @Inject constructor(
         boardPosts[key] = BoardAttempt(UnknownReply)
         val remote = read.getOrElse { throw SubmissionUncertain(unknown, it) }
         if (remote.communication.pubId != notice.pubId || remote.communication.evtCode != notice.evtCode) throw SubmissionUncertain(unknown)
-        if (remote.replyText == null) {
+        if (!remote.replyChecked || remote.replyText == null) {
           val message = if (remote.replyChecked) WaitingReply else unknown
           boardPosts[key] = BoardAttempt(message)
           throw SubmissionUncertain(message, registered = current())

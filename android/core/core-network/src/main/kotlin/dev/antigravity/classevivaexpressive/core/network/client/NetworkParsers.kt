@@ -519,18 +519,15 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
 internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
-  if (root.isEmpty() || listOf(root, item, reply).any {
-      it.reportsFailure() || it.string("pubId")?.let { id -> id != base.pubId } == true ||
-        it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
-    }) throw ClassevivaUnrecognizedPayloadException()
-  val texts = listOf("replText", "replyText", "text").mapNotNull { reply[it] }.map {
-    when {
-      it is JsonNull -> null
-      it is JsonPrimitive && it.isString -> it.content.trim().ifEmpty { null }
-      else -> throw ClassevivaUnrecognizedPayloadException()
-    }
-  }.distinct()
-  if (texts.size > 1) throw ClassevivaUnrecognizedPayloadException()
+  val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description", "replText"))
+  val texts = listOf("text", "replyText", "replText").mapNotNull { reply[it] }
+  val replyChecked = texts.isNotEmpty() && (texts + listOfNotNull(reply["description"])).all {
+    if (it is JsonNull) replyText == null
+    else it is JsonPrimitive && it.isString && it.content.trim().ifEmpty { null } == replyText
+  } && listOf(root, item, reply).none {
+    it.reportsFailure() || it.string("pubId")?.let { id -> id != base.pubId } == true ||
+      it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
+  }
   // Una risposta già scritta o un allegato da scaricare non è un indirizzo di invio.
   val ignored = setOf("attachments", "allegati", "replText", "replyText", "replFile", "fileName", "text")
   val addressFields = setOf("url", "href", "link", "action", "path")
@@ -601,8 +598,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   return CommunicationDetail(
     communication = communication,
     content = detailText ?: base.contentPreview,
-    replyText = texts.singleOrNull(),
-    replyChecked = texts.isNotEmpty(),
+    replyText = replyText,
+    replyChecked = replyChecked,
     portalDetailUrl = portalDetailUrl,
     acknowledgeUrl = acknowledgeUrl,
     replyUrl = replyUrl,

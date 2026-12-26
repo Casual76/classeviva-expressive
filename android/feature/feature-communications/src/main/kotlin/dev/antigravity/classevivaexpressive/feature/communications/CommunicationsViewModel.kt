@@ -486,11 +486,11 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   private fun acceptRegisteredReply(detail: CommunicationDetail) {
-    if (!detail.matchesOwner()) return
+    if (!detail.matchesOwner() || !detail.replyChecked) return
     val id = detail.communication.id
     val draft = replyDrafts.current.value[id]
     if (detail.replyText != null) replyDrafts.put(id, null)
-    else if (draft?.started == true && detail.replyChecked && !detail.verifyReply && submission.value?.answer?.communicationId != id) {
+    else if (draft?.started == true && !detail.verifyReply && submission.value?.answer?.communicationId != id) {
       replyDrafts.put(id, draft.copy(started = false))
       lastMessage.value = CommunicationsMessage(MissingSubmission, CommunicationsMessageKind.Info)
     }
