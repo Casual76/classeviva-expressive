@@ -6,8 +6,10 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import kotlinx.coroutines.runBlocking
 import okhttp3.logging.HttpLoggingInterceptor
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -530,6 +532,23 @@ class PortalClientNetworkTest {
     server.takeRequest()
     val body = server.takeRequest().body.readUtf8()
     assertTrue(body.contains("insert_risposta_file") && body.contains("file_risposta") && body.contains("prova.pdf"))
+  }
+
+  @Test
+  fun aSessionChangeWhileThePostReturnsCannotOfferARetry() = runBlocking {
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse {
+        if (request.path == PortalLoginApiPath) return MockResponse()
+          .addHeader("Set-Cookie", "PHPSESSID=session-demo; Path=/; HttpOnly")
+          .setBody("""{"data":{"auth":{"loggedIn":true}}}""")
+        if (request.method == "GET") return MockResponse().setBody("<form action='/giustifica'><input name='motivo'></form>")
+        portalClient.clearSession()
+        return MockResponse().setBody("ok")
+      }
+    }
+    val result = runCatching { portalClient.justifyAbsence(server.url("/pagina").toString(), null, "Visita") }
+    assertTrue(result.exceptionOrNull() is PortalSubmissionUnconfirmedException)
+    assertEquals(3, server.requestCount)
   }
 
   @Test

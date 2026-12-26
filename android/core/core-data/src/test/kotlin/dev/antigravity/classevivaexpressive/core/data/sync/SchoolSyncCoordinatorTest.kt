@@ -377,6 +377,18 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun missingTargetInTheReceiptCannotClearTheSavedYear() = runTest {
+    val coordinator = buildCoordinator()
+    val cache = keepSnapshots()
+    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationUnconfirmedException)
+    assertTrue(cache.values.any { "Visita" in it.payload })
+    coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
   fun aRejectedFormLeavesTheAbsenceAvailableAndDoesNotReread() = runTest {
     val coordinator = buildCoordinator()
     val cache = keepSnapshots()
