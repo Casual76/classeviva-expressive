@@ -499,6 +499,32 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun aPartialSuccessKeepsTheWrittenReasonOnlyForThisSheet() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    val c = absence("c", "2026-11-05")
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns Result.success(listOf(a.copy(justified = true), b))
+    coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.failure(Exception("Errore"))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita di controllo")
+    advanceUntilIdle()
+
+    val remaining = checkNotNull(vm.state.value.justification)
+    assertEquals(setOf("b"), remaining.ids)
+    vm.justify(remaining.reason)
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, any(), any()) }
+    coVerify(exactly = 2) { absencesRepository.justifyAbsence(b, "Visita di controllo", any()) }
+    vm.dismissJustification()
+    absencesFlow.value = listOf(b, c)
+    vm.requestJustification(c)
+    advanceUntilIdle()
+    assertEquals("", vm.state.value.justification?.reason)
+  }
+
+  @Test
   fun justifyAll_isNotOfferedForASingleAbsence() = runTest(testDispatcher) {
     absencesFlow.value = listOf(absence("a", "2026-11-03"), absence("b", "2026-11-04", justified = true))
     val vm = buildViewModel()

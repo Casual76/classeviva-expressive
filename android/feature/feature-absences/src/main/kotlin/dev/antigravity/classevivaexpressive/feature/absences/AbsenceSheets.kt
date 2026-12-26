@@ -67,9 +67,8 @@ internal fun JustificationSheetContent(
   submitModifier: Modifier,
   onSubmit: (String) -> Unit,
 ) {
-  val first = target.absences.first()
   var reason by rememberSaveable(target.ids.joinToString()) {
-    mutableStateOf(if (target.isBatch) "" else first.justificationReason.orEmpty())
+    mutableStateOf(target.reason)
   }
   val updateReason: (String) -> Unit = {
     reason = it
