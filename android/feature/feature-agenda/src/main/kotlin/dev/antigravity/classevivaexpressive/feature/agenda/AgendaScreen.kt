@@ -1663,29 +1663,35 @@ private fun CategoryPickerContent(
  * «Ripassa»: nel dettaglio di una verifica, gli ultimi argomenti fatti in classe nella sua materia e
  * la media di adesso. E' la domanda che segue «quando»: cosa devo studiare.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssessmentReviewCard(review: AssessmentReview, modifier: Modifier = Modifier) {
   FluidCard(modifier = modifier, highlighted = true, glass = true) {
-    Row(
+    FlowRow(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+      itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-      FluidIcon(FluidIcons.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-      Text(
-        text = "Ripassa",
-        modifier = Modifier.weight(1f).semantics { heading() },
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-      )
-      review.average?.let { average ->
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FluidIcon(FluidIcons.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Text(
-          text = "Media",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          text = "Ripassa",
+          modifier = Modifier.semantics { heading() },
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
         )
-        GradePill(value = String.format(italianLocale, "%.2f", average), numericValue = average)
+      }
+      review.average?.let { average ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = "Media",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          GradePill(value = String.format(italianLocale, "%.2f", average), numericValue = average)
+        }
       }
     }
     if (review.topics.isEmpty()) {
