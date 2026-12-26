@@ -1286,12 +1286,10 @@ class SchoolDataRepository @Inject constructor(
   override suspend fun regenerateTimetableTemplate(): Result<TimetableTemplate> = runCatching {
     val work = sessionStore.captureAccountWork(allowOffline = true)
     val schoolYearId = schoolYearStore.currentSchoolYearRef().id
-    val stored = timetableTemplateStore.observeTemplate(schoolYearId).firstValue()
     val lessons = observeLessons().firstValue()
     val computed = predictiveTimetableUseCase.generateTimetableTemplate(lessons)
-    val merged = computed.copy(manualOverrides = stored.manualOverrides)
-    sessionStore.commitAccountWork(work) { timetableTemplateStore.writeTemplate(schoolYearId, merged) }
-    merged.withOverridesApplied()
+    val saved = sessionStore.commitAccountWork(work) { timetableTemplateStore.writeTemplate(schoolYearId, computed) }
+    saved.withOverridesApplied()
   }
 
   override suspend fun refreshLessons(force: Boolean): Result<List<Lesson>> = runCatching {

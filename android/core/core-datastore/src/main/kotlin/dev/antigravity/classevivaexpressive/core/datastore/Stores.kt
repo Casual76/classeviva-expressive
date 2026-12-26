@@ -386,8 +386,15 @@ class TimetableTemplateStore internal constructor(
   fun observeTemplate(schoolYearId: String): Flow<TimetableTemplate> =
     dataStore.data.map { prefs -> prefs.templates()[schoolYearId] ?: TimetableTemplate() }
 
-  suspend fun writeTemplate(schoolYearId: String, template: TimetableTemplate) =
-    change { templates -> templates + (schoolYearId to template) }
+  /** Il ricalcolo aggiorna solo le ore apprese. Le correzioni possono essere cambiate nel frattempo. */
+  suspend fun writeTemplate(schoolYearId: String, template: TimetableTemplate): TimetableTemplate {
+    lateinit var saved: TimetableTemplate
+    change { templates ->
+      saved = template.copy(manualOverrides = templates[schoolYearId]?.manualOverrides.orEmpty())
+      templates + (schoolYearId to saved)
+    }
+    return saved
+  }
 
   suspend fun writeOverride(schoolYearId: String, fingerprint: String, slot: TemplateSlot) = change { templates ->
     val existing = templates[schoolYearId] ?: TimetableTemplate()
