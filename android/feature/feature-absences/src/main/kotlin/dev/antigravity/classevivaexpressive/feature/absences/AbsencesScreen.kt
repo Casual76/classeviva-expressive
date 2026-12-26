@@ -32,8 +32,6 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
-import dev.antigravity.classevivaexpressive.core.domain.model.UnknownJustification
-import dev.antigravity.classevivaexpressive.core.domain.model.MissingSubmission
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -159,10 +157,8 @@ fun AbsencesRoute(
           )
         }
       }
-      if (state.absences.any { it.check == AbsenceCheck.UNKNOWN }) {
-        item { FluidInlineMessage(message = UnknownJustification, tone = FluidTone.Warning, action = "Aggiorna", onClick = viewModel::refresh) }
-      } else if (state.absences.any { it.check == AbsenceCheck.NOT_FOUND }) {
-        item { FluidInlineMessage(message = MissingSubmission, tone = FluidTone.Warning) }
+      state.absences.mapNotNull { it.check }.distinct().filterNot { it == AbsenceCheck.SENDING }.forEach { check ->
+        item { FluidInlineMessage(message = check.message, tone = FluidTone.Warning, action = "Aggiorna", onClick = viewModel::refresh) }
       }
       stuckSince?.let { since ->
         item(key = "absences:stuck") { FluidSectionFootnote(stuckSectionNote("Assenze aggiornate", since)) }
@@ -205,9 +201,7 @@ fun AbsencesRoute(
                 HistoryHeader(state.viewMode, onViewMode = viewModel::setViewMode)
                 if (state.viewMode == AbsencesViewMode.Calendar) {
                   AbsencesCalendarSection(state, onSelect = viewModel::selectCalendarDate, onOpen = openDetail)
-                } else if (state.history.isEmpty()) {
-                  if (state.pending.isEmpty()) HistoryEmptyState(filtered = state.typeFilter.isNotEmpty())
-                } else {
+                } else if (state.history.isNotEmpty()) {
                   FluidGlassGroup(state.history) { absence ->
                     AbsenceRow(absence, onOpen = { openDetail(absence) }, onJustify = null)
                   }

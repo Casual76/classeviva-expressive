@@ -43,7 +43,7 @@ internal fun attachmentSizeLabel(bytes: Int): String = when {
 
 // ─── Liste ─────────────────────────────────────────────────────────────────
 
-internal val AbsenceRecord.blocked get() = check == AbsenceCheck.UNKNOWN || check == AbsenceCheck.SENDING
+internal val AbsenceRecord.blocked get() = check != null && check != AbsenceCheck.NOT_FOUND
 internal fun AbsenceRecord.sameRow(other: AbsenceRecord) =
   id == other.id && date == other.date && type == other.type && source == other.source
 
@@ -177,8 +177,6 @@ data class BatchJustificationOutcome(
   val succeeded: List<AbsenceRecord>,
   val failed: List<Pair<AbsenceRecord, String>>,
 ) {
-  val allSucceeded: Boolean get() = failed.isEmpty()
-
   /** «3 giustificate», «1 giustificata · 2 non riuscite: …». */
   val summary: String
     get() {

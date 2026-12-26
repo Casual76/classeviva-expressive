@@ -408,7 +408,7 @@ class SchoolSyncCoordinatorTest {
     val b = absence.copy(id = "b")
     coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true), b.copy(justified = true))
     assertTrue(sync.justifyAbsence(b).isSuccess)
-    assertTrue(sync.attempts.value.isEmpty())
+    assertTrue(sync.attempts.value.keys.none { it.third in listOf("a", "b") })
     assertTrue(sync.justifyAbsence(absence).getOrThrow().single { it.id == "a" }.justified)
     coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
   }
@@ -432,12 +432,13 @@ class SchoolSyncCoordinatorTest {
     val coordinator = buildCoordinator()
     keepSnapshots()
     val another = absence.copy(id = "altra", justified = true)
-    val replies = listOf(listOf(absence, another), listOf(another), emptyList(), listOf(absence.copy(id = "ok", justified = true)))
+    val ok = absence.copy(id = "ok")
+    val c = absence.copy(id = "c")
+    val replies = listOf(listOf(absence, another, absence.copy(id = "b"), c, ok), listOf(another, c, ok), listOf(ok), listOf(ok.copy(justified = true)))
     coEvery { restClient.getAbsences(any(), any(), any()) } returnsMany replies
     for (id in listOf("a", "b", "c")) {
       val result = coordinator.justifyAbsence(absence.copy(id = id), "Visita")
-      if (id == "a") assertEquals("L'ultimo invio non risulta ancora sul registro.", result.exceptionOrNull()?.message)
-      else assertTrue(result.exceptionOrNull() is SubmissionUncertain)
+      assertTrue(result.exceptionOrNull() is SubmissionUncertain)
     }
     assertTrue(coordinator.justifyAbsence(absence.copy(id = "ok"), "Visita").isSuccess)
     coVerify(exactly = 4) { restClient.getAbsences(any(), any(), any()) }

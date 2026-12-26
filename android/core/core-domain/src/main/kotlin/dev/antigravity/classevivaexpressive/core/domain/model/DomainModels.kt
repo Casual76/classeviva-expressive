@@ -1308,15 +1308,19 @@ interface DocumentsRepository {
   suspend fun queueDownload(document: DocumentItem): Result<DocumentAsset>
 }
 
-enum class AbsenceCheck { SENDING, UNKNOWN, NOT_FOUND }
-
 const val MissingSubmission = "L'ultimo invio non risulta ancora sul registro."
 const val UnknownJustification = "Non so se la scuola ha ricevuto la giustificazione. Aggiorna le assenze e controlla prima di mandarla di nuovo."
 const val UnknownReply = "Non so se la risposta è arrivata. Riapri la circolare e controlla prima di mandarla di nuovo."
 const val UnknownFile = "Non so se il file è arrivato. Controlla sul registro prima di mandarlo di nuovo."
 
+enum class AbsenceCheck(val message: String) {
+  SENDING(UnknownJustification), UNKNOWN(UnknownJustification), NOT_FOUND(MissingSubmission),
+  WAITING("Giustificazione mandata, ma sul registro non risulta ancora. Ricontrolla più tardi."),
+  STALE("Aggiorna le assenze prima di giustificare questa voce.")
+}
+
 class SubmissionUncertain(
-  message: String, cause: Throwable? = null, val registered: CommunicationDetail? = null, val paused: Boolean = false,
+  message: String, cause: Throwable? = null, val registered: CommunicationDetail? = null,
 ) : Exception(message, cause)
 
 class CompleteOnSite(val url: String) : Exception("Completa sul sito")

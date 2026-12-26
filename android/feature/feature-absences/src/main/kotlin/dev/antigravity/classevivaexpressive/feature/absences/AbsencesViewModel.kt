@@ -12,8 +12,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownJustification
-import dev.antigravity.classevivaexpressive.core.domain.model.MissingSubmission
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
@@ -285,11 +283,12 @@ class AbsencesViewModel @Inject constructor(
         for (absence in target.absences) {
           val row = state.value.absences.singleOrNull { it.sameRow(absence) }
           if (row == null || row.blocked || !row.canJustify && !row.justified) {
-            stopped = if (row?.blocked == true) UnknownJustification else "Le assenze sono cambiate. Riapri il foglio."
+            stopped = row?.check?.message ?: "Le assenze sono cambiate. Riapri il foglio."
             break
           }
           val seen = latest?.singleOrNull { it.id == row.id }
-          if (latest != null && (seen == null || !seen.explicit || seen.type != row.type || seen.date != row.date)) {
+          if (latest != null && (seen == null || !seen.explicit || seen.type != row.type || seen.date != row.date ||
+              !seen.justified && (!seen.canJustify || seen.justifyUrl != absence.justifyUrl || seen.detailUrl != absence.detailUrl))) {
             stopped = "Le assenze sono cambiate. Riapri il foglio."
             break
           }
@@ -362,7 +361,7 @@ private fun buildState(
     val rows = target.absences.map { old -> absences.singleOrNull { it.sameRow(old) } ?: return@let null }
     if (rows.all { it.justified }) null else target.copy(absences = rows)
   }
-  val verification = justification?.absences?.firstOrNull { it.blocked || it.check == AbsenceCheck.NOT_FOUND }
+  val verification = (justification?.absences?.firstOrNull { it.blocked } ?: justification?.absences?.firstOrNull { it.check != null })
     ?.takeUnless { control.isSubmitting }
   return AbsencesUiState(
     absences = absences,
@@ -381,11 +380,7 @@ private fun buildState(
     isReadingAttachment = control.attachmentRead != null,
     detailAbsence = detail,
     missedDay = detail?.let { missedOnDay(it.date, context.lessons, context.homeworks, context.materials) },
-    lastMessage = when {
-      verification?.blocked == true -> UnknownJustification
-      verification != null -> MissingSubmission
-      else -> control.notice?.message
-    },
+    lastMessage = verification?.check?.message ?: control.notice?.message,
     isSubmitting = control.isSubmitting,
     isRefreshing = control.isRefreshing,
     justificationSent = control.notice?.justificationSent == true,

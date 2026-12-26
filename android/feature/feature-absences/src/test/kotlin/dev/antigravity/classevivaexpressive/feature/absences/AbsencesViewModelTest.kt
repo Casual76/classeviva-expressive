@@ -609,7 +609,7 @@ class AbsencesViewModelTest {
     val vm = buildViewModel()
     coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } returns
       Result.failure(JustificationPausedException("Attendi")) andThen
-      Result.failure(SubmissionUncertain(UnknownJustification, paused = true))
+      Result.failure(SubmissionUncertain(UnknownJustification))
     vm.requestBatchJustification()
     vm.justify("Visita")
     advanceUntilIdle()
