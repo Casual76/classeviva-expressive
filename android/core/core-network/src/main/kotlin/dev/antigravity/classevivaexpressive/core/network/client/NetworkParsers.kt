@@ -543,8 +543,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
   val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description") ?: reply.scalar("replText"))
   val texts = listOf("text", "replyText", "replText").mapNotNull { reply[it] }
   val replyChecked = texts.isNotEmpty() && (texts + listOfNotNull(reply["description"])).all {
-    if (it is JsonNull) replyText == null
-    else it is JsonPrimitive && it.isString && it.content.trim().ifEmpty { null } == replyText
+    val text = (it as? JsonPrimitive)?.contentOrNull
+    (it is JsonNull || it is JsonPrimitive && it.isString) && sanitizeRegisterText(text) == replyText && text.isNullOrBlank() == (replyText == null)
   } && listOf(root, item, reply).none {
     it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
       it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true
@@ -1395,6 +1395,9 @@ internal fun preview(value: String, fallback: String): String {
   val source = value.ifBlank { fallback }
   return if (source.length > 150) "${source.take(147)}..." else source
 }
+
+/** Il testo del registro arriva ripulito: a capo, spazi doppi e date iniziali non fanno una risposta diversa. */
+fun isSameReply(registered: String?, written: String): Boolean = registered != null && registered == sanitizeRegisterText(written)
 
 internal fun sanitizeRegisterText(value: String?): String? {
   val raw = value?.trim()?.takeIf { it.isNotBlank() } ?: return null

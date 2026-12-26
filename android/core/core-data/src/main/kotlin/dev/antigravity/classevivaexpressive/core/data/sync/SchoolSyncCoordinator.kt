@@ -110,6 +110,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.LoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import dev.antigravity.classevivaexpressive.core.network.client.SchoolForm
 import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmissionUnconfirmedException
+import dev.antigravity.classevivaexpressive.core.network.client.isSameReply
 import dev.antigravity.classevivaexpressive.core.network.client.isServerRefusal
 import dev.antigravity.classevivaexpressive.core.network.client.requestsStoppedBy
 import dev.antigravity.classevivaexpressive.core.network.client.withExpectedAccount
@@ -773,7 +774,7 @@ class SchoolSyncCoordinator @Inject constructor(
         }
         val updated = remote.copy(sourceStudentId = student, sourceSchoolYearId = year.id, fileCheck = boardPosts[publication + "file"])
           .keepingPortalDetailsOf(detail)
-        if (remote.replyText?.trim() != written.trim()) throw SubmissionUncertain("Sul registro risulta una risposta diversa.", registered = updated)
+        if (!isSameReply(remote.replyText, written)) throw SubmissionUncertain("Sul registro risulta una risposta diversa.", registered = updated)
         runSyncCatching { commitOperation(operation) { communicationDao.markRead(student, year.id, notice.id) } }
         updated
       } catch (error: PortalSubmissionUnconfirmedException) {

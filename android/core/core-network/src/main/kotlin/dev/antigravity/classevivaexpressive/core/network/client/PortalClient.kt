@@ -1085,7 +1085,7 @@ class PortalClient private constructor(
     val specific = target?.absenceId != null && textValue == null && fileAttachment == null && doc.select("form").size > 1
     val forms = matchingForms(doc, if (specific) listOf("giustifica", "justify") else formKeywords)
     val links = doc.select("a[href]").toList().filter { link ->
-      (target?.notice != null && link in buttons) || formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
+      formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
     }.mapNotNull { link -> link.absUrl("href").takeIf(String::isNotBlank)?.let { link to FormPost(it, emptyList()) } }
 
     // I Compiti conservano la prima scelta del portale, compreso il ripiego sul collegamento.
@@ -1100,10 +1100,10 @@ class PortalClient private constructor(
       return@withPortalOperation
     }
 
-    val dedicated = if (target.absenceId != null) emptyList() else buttons.not("a[href]").mapNotNull { button ->
+    // Come nella 8.0.1 il pulsante della Bacheca, anche se e' un link, vale piu' dei moduli della pagina.
+    val posts = (if (target.absenceId != null) emptyList() else buttons.mapNotNull { button ->
       noticeboardPost(button, kind, textValue, fileAttachment)?.let { button to it }
-    }
-    val posts = dedicated + doc.formPosts(forms, formKeywords, textValue, fileAttachment != null)
+    }).ifEmpty { doc.formPosts(forms, formKeywords, textValue, fileAttachment != null) }
     if (posts.isEmpty() && forms.isEmpty() && links.isNotEmpty()) {
       val link = target.choose(links, pageUrl, doc.location(), portalStudentId).url
       if (link.toHttpUrlOrNull()?.let(::isPortalOrigin) == true) throw CompleteOnSite(link)
