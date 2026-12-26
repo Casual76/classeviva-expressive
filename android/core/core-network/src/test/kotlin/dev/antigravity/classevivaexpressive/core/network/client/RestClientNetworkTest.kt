@@ -704,6 +704,18 @@ class RestClientNetworkTest {
   }
 
   @Test
+  fun aBrokenOptionalJustificationDateCannotHideAnotherAbsence() = runBlocking {
+    setActiveSession(token = "token-abs", studentId = "312345")
+    server.enqueue(jsonResponse("""{"events":[
+      {"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":true,"justificationDate":"20261340"},
+      {"evtId":"b","evtDate":"20260324","evtCode":"ABA0","justified":false,"justifyUrl":"/giustifica"}
+    ]}"""))
+    val rows = restClient.getAbsences()
+    assertEquals(null, rows.single { it.id == "a" }.justificationDate)
+    assertTrue(rows.single { it.id == "b" }.canJustify)
+  }
+
+  @Test
   fun getAbsencesInRange_404FallsBackToFullListInsideRange() = runBlocking {
     setActiveSession(token = "token-abs", studentId = "312345")
     server.enqueue(MockResponse().setResponseCode(404).setBody("""{ "error": "not found" }"""))
