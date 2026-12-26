@@ -8,7 +8,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
-import dev.antigravity.classevivaexpressive.core.domain.repository.AbsencesRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
 import dev.antigravity.classevivaexpressive.feature.absences.AbsencesRoute
 import dev.antigravity.classevivaexpressive.feature.absences.AbsencesViewMode
 import dev.antigravity.classevivaexpressive.feature.absences.AbsencesViewModel
