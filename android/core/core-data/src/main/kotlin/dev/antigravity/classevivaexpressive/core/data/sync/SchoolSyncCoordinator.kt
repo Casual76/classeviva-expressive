@@ -340,6 +340,7 @@ class SchoolSyncCoordinator @Inject constructor(
         it.studentId == provisional.studentId && (provisional.ident == null || it.ident == provisional.ident)
       }
       val readyCandidate = candidate.copy(
+        session = provisional.copy(loginId = latest.snapshot?.session?.loginId ?: java.util.UUID.randomUUID().toString()),
         portal = verifiedPortal,
         authenticationState = candidate.authenticationState.copy(
           portal = if (verifiedPortal == null) dev.antigravity.classevivaexpressive.core.domain.model.PortalAuthenticationState.UNAVAILABLE

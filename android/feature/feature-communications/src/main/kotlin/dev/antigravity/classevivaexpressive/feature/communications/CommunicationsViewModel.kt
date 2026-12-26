@@ -279,7 +279,7 @@ class CommunicationsViewModel @Inject constructor(
         authRepository.observeDataEpoch(),
         schoolYearRepository.observeSelectedSchoolYear(),
       ) { session, _, year ->
-        session?.let { ReplyOwner(it.studentId, year.id, authRepository.authenticationEpoch()) }
+        session?.let { ReplyOwner(it.studentId, year.id, it.loginId, authRepository.authenticationEpoch()) }
       }.distinctUntilChanged().collect { owner ->
         if (replyDrafts.owner != null && owner != replyDrafts.owner) {
           dismissDetail()
@@ -472,7 +472,7 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   internal fun updateReplyDraft(communicationId: String, text: String) {
-    if (text.length > ReplyTextLimit || hasRegisteredReply(communicationId)) return
+    if (hasRegisteredReply(communicationId)) return
     val current = replyDrafts.current.value[communicationId]
     if (current?.started != true) replyDrafts.put(communicationId, ReplyDraft(text))
   }
@@ -568,7 +568,7 @@ class CommunicationsViewModel @Inject constructor(
   internal fun reply(detail: CommunicationDetail, text: String, onSent: (String) -> Unit) {
     val id = detail.communication.id
     if (detail.verifyReply || replyDrafts.current.value[id]?.started == true) return
-    if (detail.replyText != null || hasRegisteredReply(id) || !detail.matchesOwner() || text.length > ReplyTextLimit) return
+    if (detail.replyText != null || hasRegisteredReply(id) || !detail.matchesOwner() || text.isBlank()) return
     runCommunicationAction(
       answer = PendingAnswer(id, NoticeboardActionType.REPLY),
       onSent = { message ->

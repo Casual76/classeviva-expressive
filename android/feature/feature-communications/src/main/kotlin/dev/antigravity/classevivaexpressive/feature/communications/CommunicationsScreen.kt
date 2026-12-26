@@ -1136,12 +1136,8 @@ private fun CommunicationDetailContent(
       FluidTextField(
         value = replyDraft,
         onValueChange = {
-          if (it.length > ReplyTextLimit) {
-            replyError = "Puoi scrivere fino a 4.000 caratteri."
-          } else {
-            viewModel.updateReplyDraft(detail, it)
-            replyError = null
-          }
+          viewModel.updateReplyDraft(detail, it)
+          replyError = null
         },
         modifier = Modifier.fillMaxWidth(),
         label = if (detail.replyText != null) "Risposta sul registro" else "Scrivi una risposta",

@@ -319,6 +319,7 @@ data class UserSession(
   val authMethod: AuthMethod = AuthMethod.PASSWORD,
   /** The original server identity; a portal route ID is a different identifier. */
   val ident: String? = null,
+  val loginId: String = "",
 ) {
   override fun toString(): String = "UserSession(authMethod=$authMethod)"
 }

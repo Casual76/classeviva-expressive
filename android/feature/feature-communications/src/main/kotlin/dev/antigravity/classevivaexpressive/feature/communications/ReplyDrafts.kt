@@ -3,11 +3,10 @@ package dev.antigravity.classevivaexpressive.feature.communications
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal const val ReplyTextLimit = 4_000
 private const val MaxSavedDrafts = 8
 private const val DraftsKey = "board.replies"
 
-internal data class ReplyOwner(val student: String, val year: String, val login: Long)
+internal data class ReplyOwner(val student: String, val year: String, val login: String, val epoch: Long)
 internal data class ReplyDraft(val text: String, val started: Boolean = false)
 
 /** L'invio in corso vive nel ViewModel. Se resta solo il segno di partenza, l'esito va verificato. */
@@ -20,14 +19,14 @@ internal class ReplyDrafts(private val saved: SavedStateHandle) {
   fun select(next: ReplyOwner?) {
     val previous = owner
     owner = next
-    if (next == null || (previous != null && (previous.student != next.student || previous.login != next.login))) {
+    if (next == null || (previous != null && previous.copy(year = next.year) != next)) {
       drafts.clear()
       saved.remove<ArrayList<String>>(DraftsKey)
     } else if (previous == null) {
       val values = saved.get<ArrayList<String>>(DraftsKey)
-      if (values != null && values.firstOrNull() == next.student && (values.size - 1) % 4 == 0) {
-        for ((year, id, text, phase) in values.drop(1).chunked(4).takeLast(MaxSavedDrafts)) {
-          drafts[year to id] = ReplyDraft(text.take(ReplyTextLimit), started = phase == "started")
+      if (values != null && values.take(2) == listOf(next.student, next.login) && (values.size - 2) % 4 == 0) {
+        for ((year, id, text, phase) in values.drop(2).chunked(4)) {
+          drafts[year to id] = ReplyDraft(text, started = phase == "started")
         }
       } else {
         saved.remove<ArrayList<String>>(DraftsKey)
@@ -40,22 +39,25 @@ internal class ReplyDrafts(private val saved: SavedStateHandle) {
     val scope = owner ?: return
     val key = scope.year to id
     val previous = drafts.remove(key)
-    if (draft != null && draft.text.isNotEmpty()) {
+    if (draft != null && (draft.text.isNotEmpty() || draft.started)) {
       drafts[key] = draft
     } else if (previous == null) return
-    if (drafts.isEmpty()) {
-      saved.remove<ArrayList<String>>(DraftsKey)
-    } else {
-      // Nello stato dell'attività solo le ultime bozze e la fase, mai URL, allegati o dettagli.
-      val values = arrayListOf(scope.student)
-      for ((notice, value) in drafts.entries.toList().takeLast(MaxSavedDrafts)) {
-        values.add(notice.first)
-        values.add(notice.second)
-        values.add(value.text.take(ReplyTextLimit))
-        values.add(if (value.started) "started" else "draft")
-      }
-      saved[DraftsKey] = values
+    val values = arrayListOf(scope.student, scope.login)
+    // Parcel usa UTF-16. Riserviamo spazio anche per id, lunghezze e allineamento.
+    var budget = 31_500 - scope.student.length - scope.login.length
+    val (pending, ordinary) = drafts.entries.partition { it.value.started }
+    val selected = pending + ordinary.takeLast((MaxSavedDrafts - pending.size).coerceAtLeast(0))
+    var reserved = pending.sumOf { it.key.first.length + it.key.second.length + 32 }
+    for ((notice, value) in selected) {
+      val overhead = notice.first.length + notice.second.length + 32
+      if (value.started) reserved -= overhead
+      if (overhead > budget) continue
+      val text = value.text.takeIf { it.length < 16_000 && it.length + overhead <= budget - reserved }.orEmpty()
+      if (text.isEmpty() && !value.started) continue
+      values.addAll(listOf(notice.first, notice.second, text, if (value.started) "started" else "draft"))
+      budget -= overhead + text.length
     }
+    if (values.size == 2) saved.remove<ArrayList<String>>(DraftsKey) else saved[DraftsKey] = values
     publish()
   }
 

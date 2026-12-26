@@ -308,7 +308,7 @@ class CommunicationsRestoreTest {
     val vm = open()
     vm.updateReplyDraft("c1", "Prima dell'uscita")
     vm.viewModelScope.cancel()
-    epoch.value++
+    session.value = session.value!!.copy(loginId = "secondo")
     assertTrue(restore(vm).state.value.replyDrafts.isEmpty())
   }
 }
