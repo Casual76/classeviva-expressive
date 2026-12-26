@@ -29,7 +29,7 @@ Correzioni. Si aggiorna sopra la versione che hai, senza perdere niente.
 - Il voto minimo per arrivare all'obiettivo si arrotonda sempre per eccesso, e gli obiettivi a quarti di voto si conservano.
 - Quanto un voto sposta la media si vede solo quando il periodo è certo.
 - Per alcuni anni passati i periodi salvati erano quelli di un altro anno, e il registro non li dà più: lì trovi «Tutto l'anno».
-- Nella scheda di una materia trovi solo i suoi docenti, non quelli di una materia dal nome simile.
+- Nella scheda di una materia non compaiono più i docenti di una materia dal nome simile, quando il registro le tiene distinte.
 - Nella scheda di un libro il prezzo si legge anche quando ci sono più etichette.
 
 ## Testo grande
