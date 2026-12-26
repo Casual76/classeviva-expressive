@@ -12,6 +12,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.BoardAttempt
+import dev.antigravity.classevivaexpressive.core.domain.model.SentFile
+import dev.antigravity.classevivaexpressive.core.domain.model.UnknownFile
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
 import dev.antigravity.classevivaexpressive.core.domain.model.MissingSubmission
@@ -251,7 +254,7 @@ class CommunicationsViewModel @Inject constructor(
       notes = notes,
       selectedCommunication = communication?.duringSubmission(submitting?.answer)?.let {
         if (runtime.interaction.replyDrafts[it.communication.id]?.filePending == true &&
-          submitting?.answer?.type != NoticeboardActionType.UPLOAD) it.copy(verifyFile = true) else it
+          submitting?.answer?.type != NoticeboardActionType.UPLOAD) it.copy(fileCheck = it.fileCheck ?: BoardAttempt(UnknownFile)) else it
       },
       selectedNote = note,
       lastMessage = message,
@@ -615,7 +618,7 @@ class CommunicationsViewModel @Inject constructor(
     val owner = replyDrafts.owner
     runCommunicationAction(
       answer = PendingAnswer(detail.communication.id, NoticeboardActionType.UPLOAD),
-      successMessage = "File inviato alla comunicazione.",
+      successMessage = SentFile,
       errorMessage = "Non sono riuscito a caricare il file richiesto.",
     ) {
       val file = try {
@@ -634,7 +637,7 @@ class CommunicationsViewModel @Inject constructor(
         replyDrafts.markFile(notice, true)
         val result = communicationsRepository.uploadCommunicationFile(detail, file.fileName, file.mimeType, file.bytes)
         currentCoroutineContext().ensureActive()
-        if (owner == replyDrafts.owner && (result.isSuccess || !detail.verifyFile && result.exceptionOrNull() !is SubmissionUncertain)) {
+        if (owner == replyDrafts.owner && result.isFailure && !detail.verifyFile && result.exceptionOrNull() !is SubmissionUncertain) {
           replyDrafts.markFile(notice, false)
         }
         result
@@ -821,7 +824,7 @@ class CommunicationsViewModel @Inject constructor(
           selectedCommunication.value = updated ?: selectedCommunication.value?.let {
             when {
               error is CompleteOnSite -> it.copy(completeOnSite = error.url)
-              error is SubmissionUncertain && answer.type == NoticeboardActionType.UPLOAD -> it.copy(verifyFile = true)
+              error is SubmissionUncertain && answer.type == NoticeboardActionType.UPLOAD -> it.copy(fileCheck = it.fileCheck ?: BoardAttempt(UnknownFile))
               else -> it
             }
           }
@@ -831,7 +834,7 @@ class CommunicationsViewModel @Inject constructor(
           replyDrafts.current.value[id]?.let { replyDrafts.put(id, it.copy(started = false)) }
         }
         val kind = when (error) {
-          null -> CommunicationsMessageKind.Success
+          null -> if (answer.type == NoticeboardActionType.UPLOAD) CommunicationsMessageKind.Info else CommunicationsMessageKind.Success
           is CompleteOnSite, is SubmissionUncertain -> CommunicationsMessageKind.Info
           else -> CommunicationsMessageKind.Error
         }

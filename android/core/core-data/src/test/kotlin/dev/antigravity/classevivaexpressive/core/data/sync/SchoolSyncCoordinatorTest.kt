@@ -861,7 +861,7 @@ class SchoolSyncCoordinatorTest {
   fun portalRefreshKeepsTheOriginOfTheDetail() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
-    val remote = detail.copy(sourceStudentId = null, sourceSchoolYearId = null)
+    val remote = detail.copy(sourceStudentId = null, sourceSchoolYearId = null, replyText = "Risposta")
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns remote
     val replied = coordinator.replyToCommunication(detail, "Risposta").getOrThrow()
     val uploaded = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1)).getOrThrow()
@@ -876,7 +876,7 @@ class SchoolSyncCoordinatorTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
     coEvery { communicationDao.markRead(any(), any(), any()) } throws IllegalStateException("disk full")
-    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Risposta")
     val reply = coordinator.replyToCommunication(detail, "Risposta")
     val upload = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1))
     assertEquals("Risposta", reply.getOrThrow().replyText)
@@ -900,7 +900,6 @@ class SchoolSyncCoordinatorTest {
   fun ambiguousPortalReplyNeedsTheSameTextInTheExistingDetailRead() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(replyUrl = "/rispondi")
-    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException(canReadBack = true)
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
     assertEquals("Sì", coordinator.replyToCommunication(detail, "Sì").getOrThrow().replyText)
     assertTrue(coordinator.replyToCommunication(detail, "Sì").isFailure)
@@ -930,17 +929,15 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
-  fun failedDetailAfterPostBlocksAnotherReplyAndFileEvenFromAnotherPage() = runTest {
+  fun failedDetailAfterPostBlocksAnotherReplyEvenFromAnotherPage() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "/pagina")
     coEvery { restClient.getCommunicationDetail(any<Communication>()) } throws ClassevivaNetworkException("500")
     repeat(2) {
       assertTrue(coordinator.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain)
-      assertTrue(coordinator.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).exceptionOrNull() is SubmissionUncertain)
     }
     coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
-    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any(), any()) }
-    coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
+    coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
   }
 
   @Test
@@ -953,12 +950,10 @@ class SchoolSyncCoordinatorTest {
       first = false
       throw PortalSubmissionUnconfirmedException()
     }
-    suspend fun send(approved: Boolean) = sync.uploadCommunicationFile(
-      detail.copy(fileConfirmed = approved), "a.pdf", null, byteArrayOf(1),
-    ).exceptionOrNull()
-    assertTrue(send(false) is SubmissionUncertain)
-    assertEquals("403", send(true)?.message)
-    assertTrue(send(false) is SubmissionUncertain)
+    suspend fun send(page: CommunicationDetail) = sync.uploadCommunicationFile(page, "a.pdf", null, byteArrayOf(1)).exceptionOrNull()
+    val pending = checkNotNull((send(detail) as SubmissionUncertain).registered)
+    assertEquals("403", send(pending.copy(fileConfirmed = true))?.message)
+    assertTrue(send(detail) is SubmissionUncertain)
     coVerify(exactly = 2) { portalClient.uploadNoticeboard(any(), any(), any()) }
     coVerify(exactly = 0) { restClient.getCommunicationDetail(any<Communication>()) }
   }

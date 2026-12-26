@@ -64,7 +64,9 @@ import dev.antigravity.classevivaexpressive.core.data.repository.toAbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownJustification
-import dev.antigravity.classevivaexpressive.core.domain.model.MissingSubmission
+import dev.antigravity.classevivaexpressive.core.domain.model.BoardAttempt
+import dev.antigravity.classevivaexpressive.core.domain.model.WaitingReply
+import dev.antigravity.classevivaexpressive.core.domain.model.SentFile
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
@@ -553,7 +555,7 @@ class SchoolSyncCoordinator @Inject constructor(
     val studentId = operation.session.studentId
     val year = schoolYearStore.observeSelectedSchoolYear().first()
     val key = listOf(studentId, year.id, pubId, evtCode)
-    val pending = boardPosts[key]?.takeIf { it.uncertain }
+    val pending = boardPosts[key]
     val entity = communicationDao.getByPubIdAndEvtCode(studentId, year.id, pubId, evtCode)
     val base = entity?.toCommunication(json)
     val restDetail = if (base != null) {
@@ -575,11 +577,13 @@ class SchoolSyncCoordinator @Inject constructor(
     if (!filterByDate(detail.communication.date, schoolYearStart(year), schoolYearEnd(year))) {
       throw ClassevivaNetworkException("La circolare non appartiene all'anno selezionato.")
     }
-    val saved = commitOperation(operation) {
-      communicationDao.saveRead(detail.communication.toEntity(studentId, year.id), entity)
+    syncMutex.withLock {
+      if (pending !== boardPosts[key]) throw SubmissionUncertain(UnknownReply)
+      val saved = commitOperation(operation) { communicationDao.saveRead(detail.communication.toEntity(studentId, year.id), entity) }
+      if (detail.replyText != null) boardPosts[key] = BoardAttempt(UnknownReply)
+      else if (detail.replyChecked) boardPosts.remove(key)
+      detail.withSavedReplies(saved).copy(replyCheck = boardPosts[key], fileCheck = boardPosts[key + "file"])
     }
-    if (pending != null && restDetail.replyChecked) boardPosts.remove(key, pending)
-    detail.withSavedReplies(saved).copy(verifyReply = boardPosts.containsKey(key), verifyFile = boardPosts.containsKey(key + "file"))
   }
 
   suspend fun downloadAttachmentBytes(url: String): ByteArray = restClient.downloadAttachmentBytes(url)
@@ -733,8 +737,7 @@ class SchoolSyncCoordinator @Inject constructor(
     answered.withSavedReplies(saved).keepingPortalDetailsOf(detail)
   }
 
-  private class BoardPost(@Volatile var uncertain: Boolean = false)
-  private val boardPosts = java.util.concurrent.ConcurrentHashMap<List<String>, BoardPost>()
+  private val boardPosts = java.util.concurrent.ConcurrentHashMap<List<String>, BoardAttempt>()
 
   suspend fun replyToCommunication(detail: CommunicationDetail, text: String) = sendToBoard(detail, text, null)
 
@@ -744,47 +747,52 @@ class SchoolSyncCoordinator @Inject constructor(
   private suspend fun sendToBoard(
     detail: CommunicationDetail, text: String?, file: AttachmentPayload?,
   ): Result<CommunicationDetail> = sessionResult { operation ->
-    val year = schoolYearStore.observeSelectedSchoolYear().first()
-    val student = operation.session.studentId
-    ensureCommunicationScope(detail, student, year)
-    val notice = detail.communication
-    val url = (if (file == null) detail.replyUrl else detail.fileUploadUrl) ?: detail.portalDetailUrl
-    if (url.isNullOrBlank()) throw ClassevivaNetworkException("Non riesco a compilare questo modulo dall'app. Prova sul sito di ClasseViva.")
-    val message = if (file == null) UnknownReply else UnknownFile
-    val publication = listOf(student, year.id, notice.pubId, notice.evtCode)
-    val key = if (file == null) publication else publication + "file"
-    val attempt = BoardPost()
-    val previous = boardPosts.putIfAbsent(key, attempt)
-    if (previous != null && !(file != null && detail.fileConfirmed && previous.uncertain && boardPosts.replace(key, previous, attempt))) {
-      throw SubmissionUncertain(message)
-    }
-    try {
-      val form = noticeForm(detail, operation)
-      val receipt = try {
-        if (file == null) portalClient.replyNoticeboard(url, checkNotNull(text), form)
-        else portalClient.uploadNoticeboard(url, file, form)
-        true
-      } catch (unknown: PortalSubmissionUnconfirmedException) {
-        if (!unknown.canReadBack || file != null) throw SubmissionUncertain(message, unknown)
-        false
+    syncMutex.withLock {
+      val year = schoolYearStore.observeSelectedSchoolYear().first()
+      val student = operation.session.studentId
+      ensureCommunicationScope(detail, student, year)
+      val notice = detail.communication
+      val url = (if (file == null) detail.replyUrl else detail.fileUploadUrl) ?: detail.portalDetailUrl
+      if (url.isNullOrBlank()) throw ClassevivaNetworkException("Non riesco a compilare questo modulo dall'app. Prova sul sito di ClasseViva.")
+      val publication = listOf(student, year.id, notice.pubId, notice.evtCode)
+      val key = if (file == null) publication else publication + "file"
+      val previous = boardPosts[key]
+      fun current() = detail.copy(replyCheck = boardPosts[publication], fileCheck = boardPosts[publication + "file"], fileConfirmed = false)
+      if (previous != null && (file == null || !detail.fileConfirmed || detail.fileCheck !== previous)) {
+        throw SubmissionUncertain(previous.message, registered = current())
       }
-      // La lettura del dettaglio segna già letta la circolare. Non serve un secondo POST di lettura.
-      val remote = runSyncCatching { restClient.getCommunicationDetail(notice) }.getOrElse { throw SubmissionUncertain(message, it) }
-      if (remote.communication.pubId != notice.pubId || remote.communication.evtCode != notice.evtCode) throw SubmissionUncertain(message)
-      val updated = remote.copy(sourceStudentId = student, sourceSchoolYearId = year.id)
-      if (text != null && updated.replyText?.trim() != text.trim()) {
-        if (updated.replyText != null) throw SubmissionUncertain("Sul registro risulta una risposta diversa.", registered = updated)
-        if (updated.replyChecked) throw ClassevivaNetworkException(MissingSubmission)
-        if (!receipt) throw SubmissionUncertain(message)
+      val unknown = if (file == null) UnknownReply else UnknownFile
+      try {
+        val form = noticeForm(detail, operation)
+        if (file != null) {
+          portalClient.uploadNoticeboard(url, file, form)
+          boardPosts[key] = BoardAttempt(SentFile)
+          return@withLock current()
+        }
+        if (detail.replyText != null) throw ClassevivaNetworkException("Sul registro risulta già una risposta.")
+        val written = checkNotNull(text)
+        portalClient.replyNoticeboard(url, written, form)
+        val read = runSyncCatching { restClient.getCommunicationDetail(notice) }
+        boardPosts[key] = BoardAttempt(UnknownReply)
+        val remote = read.getOrElse { throw SubmissionUncertain(unknown, it) }
+        if (remote.communication.pubId != notice.pubId || remote.communication.evtCode != notice.evtCode) throw SubmissionUncertain(unknown)
+        if (remote.replyText == null) {
+          val message = if (remote.replyChecked) WaitingReply else unknown
+          boardPosts[key] = BoardAttempt(message)
+          throw SubmissionUncertain(message, registered = current())
+        }
+        val updated = remote.copy(sourceStudentId = student, sourceSchoolYearId = year.id, fileCheck = boardPosts[publication + "file"])
+          .keepingPortalDetailsOf(detail)
+        if (remote.replyText?.trim() != written.trim()) throw SubmissionUncertain("Sul registro risulta una risposta diversa.", registered = updated)
+        runSyncCatching { commitOperation(operation) { communicationDao.markRead(student, year.id, notice.id) } }
+        updated
+      } catch (error: PortalSubmissionUnconfirmedException) {
+        boardPosts[key] = BoardAttempt(unknown)
+        throw SubmissionUncertain(unknown, error, current())
+      } catch (cancelled: CancellationException) {
+        boardPosts[key] = BoardAttempt(unknown)
+        throw cancelled
       }
-      runSyncCatching { commitOperation(operation) { communicationDao.markRead(student, year.id, notice.id) } }
-      if (receipt) runSyncCatching { refreshCommunicationsSnapshot(year, operation) }
-      updated.copy(replyText = updated.replyText ?: text)
-    } catch (error: Exception) {
-      attempt.uncertain = previous != null || error is CancellationException || error is SubmissionUncertain && error.registered == null
-      throw error
-    } finally {
-      if (!attempt.uncertain) boardPosts.remove(key, attempt)
     }
   }
 
@@ -2778,6 +2786,7 @@ internal fun String?.toNoticeboardReply(): NoticeboardReply? =
 internal fun CommunicationDetail.keepingPortalDetailsOf(original: CommunicationDetail): CommunicationDetail = copy(
   content = content.takeIf { it.isNotBlank() && it != communication.contentPreview } ?: original.content,
   replyText = replyText ?: original.replyText,
+  fileCheck = fileCheck ?: original.fileCheck,
   portalDetailUrl = portalDetailUrl ?: original.portalDetailUrl,
   acknowledgeUrl = acknowledgeUrl ?: original.acknowledgeUrl,
   replyUrl = replyUrl ?: original.replyUrl,

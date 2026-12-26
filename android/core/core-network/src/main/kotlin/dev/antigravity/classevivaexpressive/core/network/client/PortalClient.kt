@@ -61,10 +61,7 @@ private const val RefusedPasswordPauseMillis = 6L * 60L * 60L * 1000L
 
 private class PortalPasswordRefusedException : ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
 
-class PortalSubmissionUnconfirmedException(
-  cause: Throwable? = null,
-  val canReadBack: Boolean = false,
-) : ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
+class PortalSubmissionUnconfirmedException(cause: Throwable? = null) : ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
 
 /** Il portale non dà una chiave per distinguere una ripetizione da un secondo invio. */
 private class SingleSubmission(private val body: RequestBody) : RequestBody() {
@@ -1088,7 +1085,7 @@ class PortalClient private constructor(
     if (homework) executePortalRequest(portalRequest().url(post.url).header("User-Agent", PortalUserAgent).post(body).build())
     else {
       checkNotNull(target).beforePost()
-      submitSchoolForm(post.url, body, "giustifica" in formKeywords)
+      submitSchoolForm(post.url, body)
     }
   }
 
@@ -1278,7 +1275,7 @@ class PortalClient private constructor(
     }.build()
   }
 
-  private fun submitSchoolForm(url: String, body: RequestBody, justification: Boolean) {
+  private fun submitSchoolForm(url: String, body: RequestBody) {
     val request = portalRequest().url(url).header("User-Agent", PortalUserAgent).post(SingleSubmission(body)).build()
     try {
       portalHttpClient.newCall(request).execute().use { response ->
@@ -1301,12 +1298,6 @@ class PortalClient private constructor(
           if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException()
           throw ClassevivaNetworkException("Il registro ha rifiutato l'invio.")
         }
-        // Per le assenze la ricevuta è la rilettura del registro, già prevista dopo il POST.
-        if (justification) return
-        val confirmed = response.request.method == "POST" && (response.code == 204 || response.code in 200..201 &&
-          (text.equals("ok", true) || result?.size == 1 &&
-            (result.string("success", "ok") == "true" || result.string("status").equals("ok", true))))
-        if (!confirmed) throw PortalSubmissionUnconfirmedException(canReadBack = true)
       }
     } catch (error: ClassevivaNetworkException) {
       throw error

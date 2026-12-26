@@ -214,7 +214,7 @@ class CommunicationsInteractionStateTest {
     coVerify(exactly = 1) { communications.uploadCommunicationFile(first, "modulo.pdf", null, any()) }
     coVerify(exactly = 1) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
     assertEquals("c2", vm.state.value.selectedCommunication?.communication?.id)
-    assertEquals(CommunicationsMessageKind.Success, vm.state.value.lastMessage?.kind)
+    assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
   }
 
   @Test

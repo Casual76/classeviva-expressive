@@ -77,7 +77,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetai
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
-import dev.antigravity.classevivaexpressive.core.domain.model.UnknownFile
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
@@ -1092,7 +1091,7 @@ private fun CommunicationDetailContent(
       )
     }
 
-    if (detail.verifyFile) FluidInlineMessage(message = UnknownFile, tone = FluidTone.Warning)
+    detail.fileCheck?.let { FluidInlineMessage(message = it.message, tone = FluidTone.Warning) }
     if (portalUrl != null) {
       FluidButton(
         text = if (detail.completeOnSite != null) "Completa sul sito" else "Apri nel registro",
@@ -1130,7 +1129,7 @@ private fun CommunicationDetailContent(
     if (verifyReply || canReply || replying || replyDraft.isNotEmpty()) {
       FluidSectionHeader("Risposta")
       if (verifyReply) {
-        FluidInlineMessage(message = UnknownReply, tone = FluidTone.Warning, action = "Rileggi",
+        FluidInlineMessage(message = detail.replyCheck?.message ?: UnknownReply, tone = FluidTone.Warning, action = "Rileggi",
           onClick = { viewModel.openCommunication(communication.pubId, communication.evtCode) })
       }
       FluidTextField(

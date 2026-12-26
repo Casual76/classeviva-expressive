@@ -804,14 +804,16 @@ data class CommunicationDetail(
   val fileUploadUrl: String? = null,
   val actions: List<NoticeboardAction> = emptyList(),
   @Transient val replyChecked: Boolean = false,
-  @Transient val verifyReply: Boolean = false,
-  @Transient val verifyFile: Boolean = false,
+  @Transient val replyCheck: BoardAttempt? = null,
+  @Transient val fileCheck: BoardAttempt? = null,
   @Transient val fileConfirmed: Boolean = false,
   @Transient val completeOnSite: String? = null,
   @kotlinx.serialization.Transient val signatureChecked: Boolean = false,
   @kotlinx.serialization.Transient val sourceStudentId: String? = null,
   @kotlinx.serialization.Transient val sourceSchoolYearId: String? = null,
 ) {
+  val verifyReply get() = replyCheck != null && replyText == null
+  val verifyFile get() = fileCheck != null
   val canSignFromList: Boolean
     get() = signatureChecked && communication.needsAck && communication.signReply == NoticeboardReply.PENDING
 }
@@ -1312,6 +1314,12 @@ const val MissingSubmission = "L'ultimo invio non risulta ancora sul registro."
 const val UnknownJustification = "Non so se la scuola ha ricevuto la giustificazione. Aggiorna le assenze e controlla prima di mandarla di nuovo."
 const val UnknownReply = "Non so se la risposta è arrivata. Riapri la circolare e controlla prima di mandarla di nuovo."
 const val UnknownFile = "Non so se il file è arrivato. Controlla sul registro prima di mandarlo di nuovo."
+
+const val SentFile = "File mandato. ClasseViva non dà conferma: controlla sul sito che ci sia."
+const val WaitingReply = "Risposta mandata, ma sul registro non risulta ancora. Ricontrolla più tardi."
+
+/** L'identità dell'oggetto lega la conferma al singolo tentativo, anche fra due pagine. */
+class BoardAttempt(val message: String)
 
 enum class AbsenceCheck(val message: String) {
   SENDING(UnknownJustification), UNKNOWN(UnknownJustification), NOT_FOUND(MissingSubmission),

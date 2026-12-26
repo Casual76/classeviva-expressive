@@ -746,12 +746,10 @@ class PortalClientNetworkTest {
   }
 
   @Test
-  fun replyRequiresAReceiptAndKeepsTheOriginalFields() = runBlocking {
+  fun replyKeepsTheOriginalFieldsAndLeavesVerificationToTheRegistry() = runBlocking {
     val form = "<form action='/invia'><input type='hidden' name='reply_id' value='17'><textarea name='reply'></textarea></form>"
     val page = actionPage(form, form)
-    val error = runCatching { portalClient.replyNoticeboard(page, "Presente", target = boardForm) }.exceptionOrNull()
-    assertTrue(error?.message.orEmpty().contains("da verificare"))
-    assertTrue((error as? PortalSubmissionUnconfirmedException)?.canReadBack == true)
+    portalClient.replyNoticeboard(page, "Presente", target = boardForm)
     assertEquals(3, server.requestCount)
     repeat(2) { server.takeRequest() }
     assertEquals("reply_id=17&reply=Presente", server.takeRequest().body.readUtf8())
