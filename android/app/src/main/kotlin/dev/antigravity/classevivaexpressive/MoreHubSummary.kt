@@ -17,6 +17,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.MaterialsRepositor
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
@@ -262,7 +263,9 @@ internal fun nextLessonLabel(
 ): String? {
   val today = now.toLocalDate()
   val clock = now.toLocalTime()
-  val template = timetable.withOverridesApplied()
+  val template = if (timetable.sourceSchoolYear?.let { it != SchoolYearSelectionPolicy.current(today) } == true) {
+    TimetableTemplate()
+  } else timetable.withOverridesApplied()
   fun expected(day: LocalDate): List<LessonWindow> = when (calendar.on(day, today)) {
     SchoolDay.Closed -> emptyList()
     SchoolDay.Regular -> template.windowsOn(day.dayOfWeek)

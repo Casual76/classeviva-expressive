@@ -2,6 +2,8 @@ package dev.antigravity.classevivaexpressive.core.assistant.tools
 
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
@@ -33,7 +35,10 @@ internal class DaySchedule(val slots: List<PredictiveTimetableUseCase.TimetableS
 
 internal suspend fun AssistantToolContext.scheduleOn(date: LocalDate): DaySchedule {
   val schoolDay = SchoolCalendar.of(grades.observePeriods().first(), agenda.observeAgenda().first()).on(date, today)
-  val template = lessons.observeTimetableTemplate().first().withOverridesApplied()
+  val stored = lessons.observeTimetableTemplate().first()
+  val template = if (stored.sourceSchoolYear?.let { it != SchoolYearSelectionPolicy.current(date) } == true) {
+    TimetableTemplate()
+  } else stored.withOverridesApplied()
   val slots = timetable.getScheduleForDate(date, lessons.observeLessons().first(), template)
   return DaySchedule(slots.filter { !it.isPredicted || schoolDay != SchoolDay.Closed }, schoolDay)
 }
