@@ -875,7 +875,7 @@ class SchoolSyncCoordinatorTest {
   fun portalRefreshKeepsTheOriginOfTheDetail() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
-    val remote = detail.copy(sourceStudentId = null, sourceSchoolYearId = null, replyText = "Risposta")
+    val remote = detail.copy(sourceStudentId = null, sourceSchoolYearId = null, replyChecked = true, replyText = "Risposta")
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns remote
     val replied = coordinator.replyToCommunication(detail, "Risposta").getOrThrow()
     val uploaded = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1)).getOrThrow()
@@ -890,7 +890,7 @@ class SchoolSyncCoordinatorTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
     coEvery { communicationDao.markRead(any(), any(), any()) } throws IllegalStateException("disk full")
-    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Risposta")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "Risposta")
     val reply = coordinator.replyToCommunication(detail, "Risposta")
     val upload = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1))
     assertEquals("Risposta", reply.getOrThrow().replyText)
@@ -903,7 +903,7 @@ class SchoolSyncCoordinatorTest {
   fun aDifferentRegisteredReplyIsNeverOverwrittenByTheDraft() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(replyUrl = "/rispondi")
-    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "No")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "No")
     val result = coordinator.replyToCommunication(detail, "Sì")
     assertEquals("No", (result.exceptionOrNull() as? SubmissionUncertain)?.registered?.replyText)
     coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
@@ -914,7 +914,7 @@ class SchoolSyncCoordinatorTest {
   fun ambiguousPortalReplyNeedsTheSameTextInTheExistingDetailRead() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(replyUrl = "/rispondi")
-    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "Sì")
     assertEquals("Sì", coordinator.replyToCommunication(detail, "Sì").getOrThrow().replyText)
     assertTrue(coordinator.replyToCommunication(detail, "Sì").isFailure)
     val other = detail.copy(communication = detail.communication.copy(id = "2", pubId = "3"))
@@ -987,6 +987,15 @@ class SchoolSyncCoordinatorTest {
       assertTrue(coordinator.replyToCommunication(reread, "Sì").isFailure)
     }
     coVerify(exactly = 2) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun anAmbiguousReadingCannotConfirmEvenAnIdenticalReply() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
+    repeat(2) { assertTrue(sync.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain) }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
   }
 
   @Test
@@ -1088,7 +1097,7 @@ class SchoolSyncCoordinatorTest {
     }
     val old = async { sync.getCommunicationDetail(comm.pubId, comm.evtCode) }
     entered.await()
-    coEvery { restClient.getCommunicationDetail(comm) } returns detail.copy(replyText = "Sì")
+    coEvery { restClient.getCommunicationDetail(comm) } returns detail.copy(replyChecked = true, replyText = "Sì")
     assertTrue(sync.replyToCommunication(detail, "Sì").isSuccess)
     release.complete(Unit)
     assertTrue(old.await().isFailure)

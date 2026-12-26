@@ -136,7 +136,7 @@ class CommunicationsRestoreTest {
   fun registeredReplyRemovesTheLocalDraftEvenIfTheNextReadingIsIncomplete() = runTest(dispatcher) {
     val vm = open()
     vm.updateReplyDraft("c1", "Sì")
-    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyText = "No"))
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "No"))
     vm.openCommunication("c1", "CIR")
     assertEquals("No", vm.state.value.selectedCommunication?.replyText)
     vm.updateReplyDraft(detail, "Bozza tardiva")
@@ -156,7 +156,11 @@ class CommunicationsRestoreTest {
     val restored = restore(vm)
     assertEquals("Sì", restored.state.value.replyDrafts["c1"])
     assertEquals(setOf("c1"), restored.state.value.repliesToVerify)
-    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyText = "No"))
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyText = "Sì"))
+    restored.openCommunication("c1", "CIR")
+    assertEquals(setOf("c1"), restored.state.value.repliesToVerify)
+    assertEquals("Sì", restored.state.value.replyDrafts["c1"])
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "No"))
     restored.openCommunication("c1", "CIR")
     assertTrue(restored.state.value.repliesToVerify.isEmpty())
     assertTrue(restored.state.value.replyDrafts.isEmpty())
@@ -187,7 +191,7 @@ class CommunicationsRestoreTest {
   fun aDifferentRegisteredTextIsShownWithoutAnnouncingSuccess() = runTest(dispatcher) {
     val vm = open()
     coEvery { repository.replyToCommunication(detail, "Sì") } returns Result.failure(
-      SubmissionUncertain("Registro", registered = detail.copy(replyText = "No")),
+      SubmissionUncertain("Registro", registered = detail.copy(replyChecked = true, replyText = "No")),
     )
     vm.reply(detail, "Sì") { error("Non è stata confermata") }
     assertEquals("No", vm.state.value.selectedCommunication?.replyText)

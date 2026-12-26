@@ -438,21 +438,27 @@ class NetworkParsersTest {
 
     for (payload in listOf(
       """{"status":"error","reply":{"replText":"Sì"}}""",
+      """{"ok":false,"reply":{"replText":"Sì"}}""",
+      """{"status":"errore","reply":{"replText":"Sì"}}""",
+      """{"result":"ko","reply":{"replText":null}}""",
       """{"reply":{"replText":null,"text":"No"}}""",
       """{"reply":{"replText":"Sì","replyText":"No"}}""",
+      """{"reply":{"replText":1}}""",
+      """{"item":{"pubId":"99"},"reply":{"replText":"Sì"}}""",
+      """{}""",
     )) {
-      val error = runCatching { normalizeCommunicationDetail(Json.parseToJsonElement(payload).obj(), base) }.exceptionOrNull()
-      assertTrue(error is ClassevivaUnrecognizedPayloadException)
+      assertFalse(normalizeCommunicationDetail(Json.parseToJsonElement(payload).obj(), base).replyChecked)
     }
     val written = Json.parseToJsonElement("""{"reply":{"replText":"No"}}""").obj()
-    assertEquals("No", normalizeCommunicationDetail(written, base.copy(needsReply = true)).replyText)
-
-    val description = Json.parseToJsonElement("""{"reply":{"description":"Sì"}}""").obj()
-    assertNull(normalizeCommunicationDetail(description, base).replyText)
-    val wrong = Json.parseToJsonElement("""{"item":{"pubId":"99"},"reply":{"replText":"Sì"}}""").obj()
-    assertTrue(runCatching { normalizeCommunicationDetail(wrong, base) }.isFailure)
-    val rejected = Json.parseToJsonElement("""{"ok":false,"reply":{"replText":"Sì"}}""").obj()
-    assertTrue(runCatching { normalizeCommunicationDetail(rejected, base) }.isFailure)
+    assertEquals("No", normalizeCommunicationDetail(written, base).replyText)
+    assertTrue(normalizeCommunicationDetail(written, base).replyChecked)
+    val old = Json.parseToJsonElement("""{"reply":{"description":"<b>Sì</b>"}}""").obj()
+    assertEquals("Sì", normalizeCommunicationDetail(old, base).replyText)
+    val conflict = Json.parseToJsonElement("""{"item":{"text":"Gita"},"reply":{"text":"No","replText":"Sì"}}""").obj()
+    val shown = normalizeCommunicationDetail(conflict, base)
+    assertEquals("Gita", shown.content)
+    assertEquals("No", shown.replyText)
+    assertFalse(shown.replyChecked)
 
     // Nessuna risposta: `replJoin` e' il suo `false` di serie, `replSign` e' null.
     val open = detail("""{ "replJoin": false, "replSign": null }""")
