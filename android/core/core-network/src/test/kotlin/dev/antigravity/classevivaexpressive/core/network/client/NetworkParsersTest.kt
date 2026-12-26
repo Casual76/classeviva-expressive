@@ -222,6 +222,27 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun nestedActionsRetainTheHistoricalReplyAndDetailLinks() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita","link":"/avviso"},"actions":{"reply":{"url":"/rispondi"}}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/avviso", detail.portalDetailUrl)
+    assertEquals("https://web.spaggiari.eu/rispondi", detail.replyUrl)
+  }
+
+  @Test
+  fun twoRelationsInTheDetailNeedThePublicationToChoose() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita"},"replyAction":[{"url":"/a?relazione_id=7"},{"url":"/b?relazione_id=8"}],
+       "uploadAction":[{"url":"/c?pubId=3"},{"url":"/d?pubId=2"}]}
+    """).obj(), base)
+    assertNull(detail.replyUrl)
+    assertEquals("https://web.spaggiari.eu/d?pubId=2", detail.fileUploadUrl)
+  }
+
+  @Test
   fun normalizeCommunicationDetail_keepsOfficialRestUrls() {
     val payload = Json.parseToJsonElement(
       """
