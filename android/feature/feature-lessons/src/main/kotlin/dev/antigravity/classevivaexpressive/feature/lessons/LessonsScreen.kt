@@ -258,13 +258,23 @@ class LessonsViewModel @Inject constructor(
   }
 
   fun startEditing(slot: TemplateSlot, template: TimetableTemplate = actionTemplate()) {
-    if (slotSaveState.value is FluidActionState.Working) return
+    if (slotSaveState.value is FluidActionState.Working || inspectionChanged()) return
     slotSaveState.value = FluidActionState.Idle
     slotAction.value = SlotAction.Editing(slot, template)
   }
 
   fun dismissEditing() {
     slotAction.value = null
+  }
+
+  // Il foglio rilegge il blocco a ogni aggiornamento. Le chiavi del tocco devono essere ancora le sue.
+  private fun inspectionChanged(): Boolean {
+    val opened = (slotAction.value as? SlotAction.Inspecting)?.template ?: return false
+    val shown = state.value.timetableTemplate
+    if (opened.sourceSchoolYear == shown.sourceSchoolYear && opened.manualOverrides == shown.manualOverrides) return false
+    lastMessage.value = "L’orario è cambiato. Riapri la lezione e riprova."
+    slotSaveState.value = FluidActionState.Failed
+    return true
   }
 
   private fun actionTemplate() = slotAction.value?.template ?: state.value.timetableTemplate
@@ -328,7 +338,7 @@ class LessonsViewModel @Inject constructor(
   }
 
   private fun saveSlotChange(isReset: Boolean, change: suspend () -> Unit) {
-    if (slotSaveState.value is FluidActionState.Working || isResettingSlot.value) return
+    if (slotSaveState.value is FluidActionState.Working || isResettingSlot.value || inspectionChanged()) return
     val currentAction = slotAction.value
     if (isReset) {
       isResettingSlot.value = true
