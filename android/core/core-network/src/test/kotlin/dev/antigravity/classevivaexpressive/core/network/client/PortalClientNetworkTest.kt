@@ -669,6 +669,12 @@ class PortalClientNetworkTest {
     assertEquals(2, server.requestCount)
   }
 
+  @Test fun aReplyCannotFillAReasonBelongingToAnotherAction() = runBlocking {
+    val page = actionPage("<form action='/rispondi'><input name='motivo'></form>")
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente", boardForm) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
   @Test fun anOptionalCheckboxDoesNotSendConsent() = runBlocking {
     val page = actionPage("<form><input name='giustifica'><input type='checkbox' name='consenso' value='si'></form>")
     portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)

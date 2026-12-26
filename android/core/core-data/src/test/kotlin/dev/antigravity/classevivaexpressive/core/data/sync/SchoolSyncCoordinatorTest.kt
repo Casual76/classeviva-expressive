@@ -517,6 +517,18 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun diskFailureWhileSavingTheCheckCannotResendB() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(b.copy(justified = true))
+    coEvery { absenceDao.replaceByYear(any(), any(), any()) } throws IllegalStateException("Disco pieno")
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    assertTrue(sync.justifyAbsence(b).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
   fun missingTargetInTheReceiptCannotClearTheSavedYear() = runTest {
     val coordinator = buildCoordinator()
     val cache = keepSnapshots()
