@@ -543,6 +543,21 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun anUnverifiedChangeOfBStopsItsFirstSubmission() = runTest {
+    stubLog()
+    val b = absence.copy(id = "b")
+    val changes = listOf(b.copy(explicit = false, detailUrl = "/altra"), b.copy(explicit = false, canJustify = false))
+    for (changed in changes) {
+      keepSnapshots()
+      val sync = buildCoordinator()
+      coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true), changed)
+      assertTrue(sync.justifyAbsence(absence).isSuccess)
+      assertTrue(sync.justifyAbsence(b).isFailure)
+    }
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
   fun anOmittedRowComesBackAfterARefreshEvenWithoutItsState() = runTest {
     stubLog()
     keepSnapshots()

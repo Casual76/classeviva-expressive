@@ -1318,14 +1318,14 @@ const val UnknownReply = "Non so se la risposta è arrivata. Riapri la circolare
 const val UnknownFile = "Non so se il file è arrivato. Controlla sul registro prima di mandarlo di nuovo."
 
 const val SentFile = "File mandato. Controlla sul sito che ci sia."
-const val WaitingReply = "Risposta mandata, ma sul registro non risulta ancora. Ricontrolla più tardi."
+const val WaitingReply = "Testo mandato, ma sul registro la risposta non risulta ancora. Ricontrolla più tardi."
 
 /** L'identità dell'oggetto lega la conferma al singolo tentativo, anche fra due pagine. */
 class BoardAttempt(val message: String)
 
 enum class AbsenceCheck(val message: String) {
   SENDING(UnknownJustification), UNKNOWN(UnknownJustification), NOT_FOUND(MissingSubmission),
-  WAITING("Giustificazione mandata, ma sul registro non risulta ancora. Ricontrolla più tardi."),
+  WAITING("Richiesta mandata, ma sul registro l'assenza non risulta ancora giustificata. Ricontrolla più tardi."),
   STALE("Aggiorna le assenze prima di giustificare questa voce.")
 }
 

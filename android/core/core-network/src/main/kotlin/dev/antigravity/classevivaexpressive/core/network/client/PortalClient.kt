@@ -1099,11 +1099,18 @@ class PortalClient private constructor(
     val kind = if (fileAttachment != null || target == null) "file" else "testo"
     val buttons = doc.select(".rispondi_$kind[relazione_id]")
     // Senza testo e senza file «Conferma» puo' essere di altro: prima il modulo che parla di giustificare.
-    val specific = if (target?.absenceId != null && textValue == null && fileAttachment == null) matchingForms(doc, listOf("giustifica", "justify")) else emptyList()
-    val forms = specific.ifEmpty { matchingForms(doc, formKeywords) }
+    val bare = target?.absenceId?.takeIf { textValue == null && fileAttachment == null }
+    val specific = if (bare != null) matchingForms(doc, listOf("giustifica", "justify")) else emptyList()
     val links = doc.select("a[href]").toList().filter { link ->
       formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
     }.mapNotNull { link -> link.absUrl("href").takeIf(String::isNotBlank)?.let { link to FormPost(it, emptyList()) } }
+    // Se questa assenza ha un suo collegamento, un «Conferma» che non la nomina e' di altro.
+    fun names(entries: List<Pair<String, String>>) = bare != null && entries.any { it.second == bare }
+    val ownLink = links.any { (_, post) -> names(post.url.parameters()) }
+    val forms = specific.ifEmpty { matchingForms(doc, formKeywords) }.filter { form ->
+      form in specific || !ownLink ||
+        names(form.absUrl("action").parameters() + form.select("[name]").map { it.attr("name") to it.formValue() })
+    }
 
     // I Compiti conservano la prima scelta del portale, compreso il ripiego sul collegamento.
     if (target == null) {
