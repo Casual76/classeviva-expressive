@@ -678,29 +678,32 @@ class RestClientNetworkTest {
   }
 
   @Test
-  fun aRejectedListCannotConfirmAnAbsenceOrEraseTheYear() = runBlocking {
+  fun aDataWrapperAloneIsStillAnUnknownPayload() = runBlocking {
     setActiveSession(token = "token-abs", studentId = "312345")
-    server.enqueue(jsonResponse("""{"success":false,"events":[]}"""))
-    server.enqueue(jsonResponse("""{"status":"error","events":[{"evtId":1,"evtCode":"ABA0","evtDate":"20260921","justified":true}]}"""))
-    repeat(2) {
-      val error = runCatching { restClient.getAbsences("2026-09-01", "2027-08-31", true) }.exceptionOrNull()
-      assertTrue(error is ClassevivaUnrecognizedPayloadException)
+    for (body in listOf("""{"data":[]}""", """{"data":[{"evtId":"a"}]}""", """{"events":[],"error":"no"}""")) {
+      server.enqueue(jsonResponse(body))
+      assertTrue(runCatching { restClient.getAbsences() }.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
     }
   }
 
   @Test
-  fun siblingListsAndNestedErrorsCannotProveAbsences() = runBlocking {
+  fun ambiguousListsKeepTheOriginalRowsWithoutConfirmingThem() = runBlocking {
     setActiveSession(token = "token-abs", studentId = "312345")
     val rows = """[{"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":true}]"""
+    server.enqueue(jsonResponse("""{"events":[],"absences":$rows}"""))
+    assertTrue(restClient.getAbsences().isEmpty())
     for (body in listOf(
-      """{"events":[],"absences":$rows}""", """{"events":$rows,"items":[]}""",
+      """{"events":$rows,"items":[]}""", """{"success":false,"events":$rows}""",
       """{"events":{"success":false,"items":$rows}}""", """{"events":$rows,"data":{"events":[]}}""",
+      """{"status":"errore","events":$rows}""", """{"events":$rows,"result":"ko"}""",
     )) {
       server.enqueue(jsonResponse(body))
-      assertTrue(runCatching { restClient.getAbsences() }.exceptionOrNull() is ClassevivaUnrecognizedPayloadException)
+      val row = restClient.getAbsences("2026-03-01", "2026-03-31", true).single()
+      assertEquals("a", row.id)
+      assertTrue(row.justified && !row.explicit)
     }
     server.enqueue(jsonResponse("""{"events":$rows,"absences":$rows}"""))
-    assertTrue(restClient.getAbsences().single().justified)
+    assertTrue(restClient.getAbsences().single().explicit)
   }
 
   @Test

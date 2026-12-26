@@ -386,9 +386,11 @@ class SchoolSyncCoordinatorTest {
     keepSnapshots()
     coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
     coordinator.justifyAbsence(absence, "Visita")
-    for (other in listOf(absence.copy(type = AbsenceType.EXIT), absence.copy(date = "2025-11-18"))) {
-      coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(other)
+    for (rows in listOf(emptyList(), listOf(absence.copy(explicit = false)), listOf(absence.copy(type = AbsenceType.EXIT)),
+      listOf(absence.copy(date = "2025-11-18")))) {
+      coEvery { restClient.getAbsences(any(), any(), any()) } returns rows
       coordinator.refreshAbsences(force = true)
+      assertTrue(coordinator.attempts.value.keys.any { it.third == absence.id })
       assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure)
     }
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
