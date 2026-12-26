@@ -828,6 +828,14 @@ class PortalClientNetworkTest {
     assertEquals(4, server.requestCount)
   }
 
+  @Test fun aLoginWithOnlyTheFieldNameCannotConfirmAFile() = runBlocking {
+    val page = actionPage("<form action='/upload'><input type='file' name='pdf'></form>",
+      "<form><input name='password'></form>")
+    val failure = runCatching { portalClient.uploadNoticeboard(page, file, boardForm) }.exceptionOrNull()
+    assertTrue(failure is PortalSubmissionUnconfirmedException)
+    assertEquals(3, server.requestCount)
+  }
+
   @Test
   fun loginHtmlUnderAnOrdinaryAddressCannotConfirmThePost() = runBlocking {
     val page = actionPage("<form action='/giustifica'><input name='motivo'></form>",
