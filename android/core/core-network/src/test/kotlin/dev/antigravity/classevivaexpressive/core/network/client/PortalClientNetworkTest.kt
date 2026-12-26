@@ -513,11 +513,13 @@ class PortalClientNetworkTest {
     assertEquals("/consegna U invia=Svolto&opzione=si", server.takeRequest().submission())
   }
 
-  @Test fun aDedicatedLinkStillRequiresTheSite() = runBlocking {
+  @Test fun aDedicatedLinkWithTheRightPublicationPostsOnce() = runBlocking {
     val page = actionPage("<a class=rispondi_testo relazione_id=31 href='/reply?pubId=22'>Rispondi</a>")
-    val failure = runCatching { portalClient.replyNoticeboard(page, "Sì", boardForm) }.exceptionOrNull()
-    assertEquals("Completa sul sito", failure?.message)
-    assertEquals(2, server.requestCount)
+    portalClient.replyNoticeboard(page, "Sì", boardForm)
+    assertEquals(3, server.requestCount)
+    repeat(2) { server.takeRequest() }
+    assertEquals("/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC",
+      server.takeRequest().submission())
   }
 
   @Test fun theHistoricalFieldIsTheLastResortWhenThereIsNoTextControl() = runBlocking {
@@ -556,11 +558,67 @@ class PortalClientNetworkTest {
     assertEquals("/b?id=14", server.takeRequest().path)
   }
 
+  @Test fun searchDoesNotHideTheConfirmationForThisAbsence() = runBlocking {
+    val page = actionPage("""
+      <form action='/salva?evtId=18'><button>Conferma</button></form>
+      <form action='/cerca'><input name=q></form>
+    """)
+    portalClient.justifyAbsence(page, null, null, target = absenceForm)
+    repeat(2) { server.takeRequest() }
+    assertEquals("/salva?evtId=18 U", server.takeRequest().submission())
+  }
+
+  @Test fun siblingActionDoesNotChangeThePublicationOfAnInputButton() = runBlocking {
+    val page = actionPage("""
+      <form><input type=button class=rispondi_testo data-pub-id=22 relazione_id=31>
+      <input type=button class=rispondi_testo data-pub-id=23 relazione_id=32></form>
+    """)
+    portalClient.replyNoticeboard(page, "Sì", boardForm)
+    repeat(2) { server.takeRequest() }
+    assertEquals("/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC",
+      server.takeRequest().submission())
+  }
+
   @Test fun aBlankJustificationPrefersTheSpecificForm() = runBlocking {
     val page = actionPage("<form action='/altro'>Conferma</form><form action='/g'>Giustifica</form>")
     portalClient.justifyAbsence(page, null, null, target = absenceForm)
     repeat(2) { server.takeRequest() }
     assertEquals("/g", server.takeRequest().path)
+  }
+
+  @Test fun theChosenReasonDoesNotEndUpInTheNotesInsteadOfTheList() = runBlocking {
+    val page = actionPage("""
+      <form action='/g'><select name=giustificazione><option value=Malattia selected>Malattia</option>
+      <option value=Visita>Visita</option></select><textarea name=note></textarea></form>
+    """)
+    portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)
+    repeat(2) { server.takeRequest() }
+    assertEquals("/g U giustificazione=Visita&note=", server.takeRequest().submission())
+  }
+
+  @Test fun theReasonMustNotReplaceTheOnlyAbsenceId() = runBlocking {
+    val page = actionPage("<form action='/g'><input type=hidden name=giustifica_id value=18><button>Conferma</button></form>")
+    assertTrue(runCatching { portalClient.justifyAbsence(page, null, "Visita", target = absenceForm) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test fun anUnrelatedMessageIsNotAFallbackForAnotherPublication() = runBlocking {
+    val page = actionPage("""
+      <form action='/reply?pubId=23'><textarea name=reply></textarea></form>
+      <form action='/invia'><input name=message></form>
+    """)
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente", boardForm) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test fun anotherPublicationCannotHideTheHistoricalFieldOfThisOne() = runBlocking {
+    val page = actionPage("""
+      <form action='/reply?pubId=22'><input type=hidden name=risposta_testo value=precedente></form>
+      <form action='/reply?pubId=23'><textarea name=reply></textarea></form>
+    """)
+    portalClient.replyNoticeboard(page, "Presente", boardForm)
+    repeat(2) { server.takeRequest() }
+    assertEquals("/reply?pubId=22 U risposta_testo=Presente", server.takeRequest().submission())
   }
 
   @Test fun theOnlyTextareaTakesPrecedenceOverTechnicalValues() = runBlocking {

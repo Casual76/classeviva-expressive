@@ -530,6 +530,34 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun aSchoolThatNeverWritesTheStateStillGetsEveryAbsenceOnce() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(explicit = false), b.copy(explicit = false))
+    for (row in listOf(absence, b)) assertTrue(sync.justifyAbsence(row).exceptionOrNull() is SubmissionUncertain)
+    sync.refreshAbsences(force = true).getOrThrow()
+    for (row in listOf(absence, b)) assertTrue(sync.justifyAbsence(row).exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun anOmittedRowComesBackAfterARefreshEvenWithoutItsState() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    assertTrue(sync.justifyAbsence(b).isFailure)
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true), b.copy(explicit = false))
+    sync.refreshAbsences(force = true).getOrThrow()
+    sync.justifyAbsence(b)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
   fun aChangedUnconfirmedRowDoesNotBlockAnotherVerifiedRow() = runTest {
     stubLog()
     keepSnapshots()

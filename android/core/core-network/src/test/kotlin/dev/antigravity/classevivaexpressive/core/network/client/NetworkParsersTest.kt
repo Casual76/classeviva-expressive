@@ -211,6 +211,26 @@ class NetworkParsersTest {
     assertNull(detail.portalDetailUrl)
   }
 
+  @Test fun actionsNextToTheListAreNotDownloads() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"files":{"items":[],"uploadUrl":"/carica.php","replyAction":{"url":"/rispondi.php"}}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/carica.php", detail.fileUploadUrl)
+    assertEquals("https://web.spaggiari.eu/rispondi.php", detail.replyUrl)
+    assertTrue(detail.downloadUrls.isEmpty())
+  }
+
+  @Test fun falseIsNotAReplyWrittenByTheFamily() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"reply":{"replText":false},"replyUrl":"/rispondi.php"}
+    """).obj(), base)
+    assertNull(detail.replyText)
+    assertFalse(detail.replyChecked)
+    assertEquals("https://web.spaggiari.eu/rispondi.php", detail.replyUrl)
+  }
+
   @Test
   fun aReplyTextCannotRemoveAnActionWithTheSameAddress() {
     val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
@@ -515,6 +535,19 @@ class NetworkParsersTest {
     assertNull(noReply.signReply)
   }
 
+  @Test fun changingTheDateChangesTheReply() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"reply":{"replText":"2026-12-20 ore 15"}}
+    """).obj(), base)
+    assertTrue(detail.replyChecked)
+    assertTrue(isSameReply(detail, "2026-12-20\nore 15"))
+    assertFalse(isSameReply(detail, "2026-12-21 ore 15"))
+    assertFalse(isSameReply(detail, "ore 15"))
+    val conflict = Json.parseToJsonElement("""{"reply":{"replText":"2026-12-20 ore 15","text":"2026-12-21 ore 15"}}""")
+    assertFalse(normalizeCommunicationDetail(conflict.obj(), base).replyChecked)
+  }
+
   @Test
   fun partialAnswersOnlyAffectPresentFieldsOfRequestedActions() {
     val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","needSign":true,"needJoin":true}"""))
@@ -580,7 +613,7 @@ class NetworkParsersTest {
         """{"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":$value,"justifyUrl":"/giustifica"}""",
       ))
       assertFalse(row.explicit)
-      assertEquals(value in listOf("\"read\"", "\"done\""), row.justified)
+      assertEquals(value in listOf("-1", "\"read\"", "\"done\""), row.justified)
       assertTrue(row.canJustify)
     }
   }
