@@ -625,6 +625,21 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun aPartialReadingCannotSendTheMissingSecondAbsence() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns Result.success(listOf(a.copy(justified = true)))
+    coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.success(listOf(b.copy(justified = true)))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertFalse(vm.state.value.justificationSent)
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(b, any(), any()) }
+  }
+
+  @Test
   fun aPartialSuccessKeepsTheWrittenReasonOnlyForThisSheet() = runTest(testDispatcher) {
     val a = absence("a", "2026-11-04")
     val b = absence("b", "2026-11-03")

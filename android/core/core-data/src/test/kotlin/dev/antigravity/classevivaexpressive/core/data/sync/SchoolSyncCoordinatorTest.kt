@@ -400,6 +400,20 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun anotherReceiptCanResolveAnEarlierUncertainSubmission() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true), b.copy(justified = true))
+    assertTrue(sync.justifyAbsence(b).isSuccess)
+    assertTrue(sync.attempts.value.isEmpty())
+    assertTrue(sync.justifyAbsence(absence).getOrThrow().single().justified)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
   fun noPostForAnAbsenceNowMissingOrAlreadyJustified() = runTest {
     val coordinator = buildCoordinator()
     keepSnapshots()

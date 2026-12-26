@@ -258,6 +258,7 @@ class RequestPauseTest {
     assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
     now += 599_000L
     assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
+    assertTrue(cache.values.any { it.payload == (now + 1_000L).toString() })
     coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
     assertTrue(background(coordinator()).tooManyRequests)
     assertEquals(0, server.requestCount)
@@ -279,6 +280,18 @@ class RequestPauseTest {
     assertTrue(background(coordinator()).tooManyRequests)
     coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
     assertEquals(1, server.requestCount)
+  }
+
+  @Test fun two404sCannotClearAnUncertainSubmission() = runBlocking {
+    val sync = coordinator()
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(404)
+    }
+    assertTrue(sync.justifyAbsence(a, "Visita").exceptionOrNull() is SubmissionUncertain)
+    sync.refreshAbsences(force = true)
+    assertTrue(sync.justifyAbsence(a, "Visita").exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
   @Test fun aTyped422DoesNotStartANewRoundAfter429() = runBlocking {
