@@ -568,6 +568,25 @@ class PortalClientNetworkTest {
     assertEquals("/salva?evtId=18 U", server.takeRequest().submission())
   }
 
+  @Test fun theLinkOfThisAbsenceWinsOverTheConfirmationOfSomethingElse() = runBlocking {
+    val page = actionPage("""
+      <form action='/cerca'><input name=q></form>
+      <form action='/profilo'><input type=hidden name=op value=conferma_email><button>Conferma email</button></form>
+      <a href='/giustifica?evtId=18'>Giustifica</a>
+    """)
+    val error = runCatching { portalClient.justifyAbsence(page, null, null, target = absenceForm) }.exceptionOrNull()
+    assertEquals(2, server.requestCount)
+    assertEquals(server.url("/giustifica?evtId=18").toString(),
+      (error as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
+  }
+
+  @Test fun aMenuLinkDoesNotStopTheConfirmationThatWorkedBefore() = runBlocking {
+    val page = actionPage("<a href='/giustificazioni'>Giustificazioni</a><form action='/salva'><button>Conferma</button></form>")
+    portalClient.justifyAbsence(page, null, null, target = absenceForm)
+    repeat(2) { server.takeRequest() }
+    assertEquals("/salva U", server.takeRequest().submission())
+  }
+
   @Test fun aStyledReplyFieldStillBelongsToItsOwnPublication() = runBlocking {
     val page = actionPage("""
       <form action='/reply'><textarea class=rispondi_testo name=reply data-pub-id=23></textarea></form>
