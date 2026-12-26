@@ -85,6 +85,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmission
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import io.mockk.coEvery
+import io.mockk.Called
 import io.mockk.coVerify
 import dev.antigravity.classevivaexpressive.core.network.client.NoticeboardServerReplies
 import io.mockk.every
@@ -1174,7 +1175,7 @@ class SchoolSyncCoordinatorTest {
       )
     }
     // Il portale e' un ripiego: con ClasseViva che risponde non si tocca.
-    coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any()) }
+    verify { portalClient wasNot Called }
   }
 
   @Test
@@ -1227,7 +1228,7 @@ class SchoolSyncCoordinatorTest {
     val sign = coordinator.acknowledgeCommunication(detail)
 
     assertTrue(joinYes.isFailure && joinNo.isFailure && sign.isFailure)
-    coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any(), any(), any()) }
+    verify { portalClient wasNot Called }
     coVerify(exactly = 0) { communicationDao.saveRead(any(), any(), any()) }
     coVerify(exactly = 0) { communicationDao.markRead(any(), any(), any()) }
   }
