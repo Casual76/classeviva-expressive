@@ -93,3 +93,5 @@
 163	802	F	/p?pubId=22	-	STOP	<form id=risposta data-pub-id=22 method=post><button class=rispondi_file relazione_id=31>Carica</button></form><input type=hidden form=risposta name=studentId value=56>
 164	802	T	/p?pubId=22	-	STOP	<button class=rispondi_testo relazione_id=31 data-pub-id=22 data-url='/rispondi?riga=23'>Rispondi</button>
 165	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<main data-pub-id=22><button class='rispondi_testo btn-2' relazione_id=31 data-pub-id=22 data-url='/rispondi?pubId=22'>Rispondi</button><input type=hidden name=pubId value=22></main>
+166	802	T	/p?pubId=22	-	STOP	<section data-student-id=56><form id=risposta data-pub-id=22><textarea name=testo_risposta></textarea></form></section><footer><button form=risposta class=rispondi_testo relazione_id=31>Rispondi</button></footer>
+167	802	F	/p?pubId=22	-	STOP	<form data-pub-id=22><select name=studentId><option disabled value="">Scegli alunno</option><option value=56>Bruno</option><option value=55>Anna</option></select><button class=rispondi_file relazione_id=31>Carica</button></form>

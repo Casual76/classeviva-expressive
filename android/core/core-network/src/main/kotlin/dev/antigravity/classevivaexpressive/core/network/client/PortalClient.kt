@@ -188,7 +188,8 @@ private class NoticeRecipient(private val item: SchoolForm, page: String, privat
     val controls = (form?.select("input, textarea, select").orEmpty() + outside)
       .filterNot { it !== button && it.`is`(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]") }
     val own = (listOf(button) + listOfNotNull(form) + controls).distinct()
-    val around = (own + button.parents()).distinct()
+    // Un elenco vale tutte le sue voci: quale si vede lo decide il browser.
+    val around = (own + button.parents() + form?.parents().orEmpty() + controls.flatMap { it.select("option") }).distinct()
     return identifies(own.entries()) == true && identifies(around.entries()) != null && around.none { element ->
       strange(element.field()) || element.attributes().asList().any { it.key !in SilentAttributes && it.value.hasStrangeNumber() }
     }

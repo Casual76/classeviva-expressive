@@ -409,7 +409,7 @@ private fun JsonElement.numbers(): List<String> = when (this) {
 }
 
 /** Falso se qualcosa che ha il nome di un id non e' di questa circolare. L'«id» dentro la risposta ([reply]) puo' essere della risposta. */
-private fun JsonObject.isAbout(notice: Communication, student: String?, reply: Boolean) = entries.all { (key, value) ->
+private fun JsonObject.isAbout(notice: Communication, student: String?, reply: Boolean): Boolean = entries.all { (key, value) ->
   val name = key.plainKey()
   when {
     name in setOf("evtcode", "eventcode") -> scalar(key).let { it == null || it == notice.evtCode }
@@ -417,7 +417,8 @@ private fun JsonObject.isAbout(notice: Communication, student: String?, reply: B
     name in StudentKeys || reply && name == "id" -> true
     name == "pubid" -> value.numbers().all { it == notice.pubId }
     name == "cntid" -> value.numbers().all { it == notice.id }
-    name in NoticeKeys && value is JsonObject -> value.isAbout(notice, student, reply = false) && value.matchesStudent(student)
+    name in NoticeKeys && value !is JsonPrimitive -> (if (value is JsonArray) value.toList() else listOf(value)).filterIsInstance<JsonObject>()
+      .all { it.isAbout(notice, student, reply = false) && it.matchesStudent(student) }
     name.startsWith("id") || name.endsWith("id") || value is JsonPrimitive && name in NoticeKeys ->
       value.numbers().all { it == notice.id || it == notice.pubId || student != null && normalizeStudentId(it) == student }
     else -> true
