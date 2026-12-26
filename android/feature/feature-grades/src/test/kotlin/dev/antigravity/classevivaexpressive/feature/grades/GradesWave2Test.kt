@@ -104,6 +104,28 @@ class GradesWave2Test {
   }
 
   @Test
+  fun sameDayWithoutAnOrderDoesNotPickAnArbitraryLastMark() {
+    val grades = listOf(grade("a", 7.0), grade("b", null).copy(valueLabel = "i"))
+    for (input in listOf(grades, grades.reversed())) {
+      assertEquals("2 voti", buildSubjectRows(input, emptyList(), null).single().detail)
+      assertNull(GradeMath.summary(input).last)
+      val newer = grade("c", 8.0, date = "2026-03-11")
+      assertEquals("3 voti · ultimo 8", buildSubjectRows(input + newer, emptyList(), null).single().detail)
+    }
+  }
+
+  @Test
+  fun lastAssessmentMayBeAJudgmentWithoutANumber() {
+    val grades = listOf(grade("a", 7.0, date = "2026-03-08"), grade("b", null).copy(valueLabel = "i"))
+    for (input in listOf(grades, grades.reversed())) {
+      val row = buildSubjectRows(input, emptyList(), null).single()
+      assertEquals("2 voti · ultimo i", row.detail)
+      assertEquals(7.0, row.average!!, 0.001)
+      assertNull(GradeMath.summary(input).last)
+    }
+  }
+
+  @Test
   fun subjectRows_showTheLastGradeAsTheTeacherWroteIt() {
     val grades = listOf(grade("1", 5.0, date = "2026-02-10"), grade("2", 7.75, date = "2026-03-10").copy(valueLabel = "8-"))
     assertEquals("2 voti · ultimo 8-", buildSubjectRows(grades, emptyList(), null).single().detail)

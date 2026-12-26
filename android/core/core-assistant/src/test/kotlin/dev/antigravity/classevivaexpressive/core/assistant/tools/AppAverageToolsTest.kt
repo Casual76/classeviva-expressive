@@ -56,6 +56,19 @@ class AppAverageToolsTest {
 
   private fun cardAverage(out: ToolOutput) = out.result!!.card!!.fields["average"]!!.jsonPrimitive.double
 
+  @Test fun theLatestJudgmentIsAlsoLastInTheSubjectSummary() = runTest {
+    val seven = grade("m1", "Matematica", 7.0, null)
+    val judgment = grade("m2", "Matematica", 7.0, null).copy(numericValue = null, valueLabel = "i")
+    val subject = buildJsonObject { put("materia", "Matematica") }
+    every { ctx.grades.observeGrades() } returns flowOf(listOf(seven, judgment))
+    assertSays(VotiMediaTool().run(JsonObject(emptyMap()), ctx), "Matematica: 7 · 2 · ultimo i")
+    assertSays(VotiMediaTool().run(subject, ctx), "ultimo voto: i", "1 che fanno media su 2")
+
+    every { ctx.grades.observeGrades() } returns flowOf(listOf(judgment.copy(date = seven.date), seven))
+    assertSays(VotiMediaTool().run(JsonObject(emptyMap()), ctx), "Matematica: 7 · 2 · ultimo —")
+    assertSays(VotiMediaTool().run(subject, ctx), "ultimo voto: —", "1 che fanno media su 2")
+  }
+
   @Test fun theOverallAverageIsTheOneOfTheApp() = runTest {
     val out = VotiMediaTool().run(JsonObject(emptyMap()), ctx)
     assertSays(
