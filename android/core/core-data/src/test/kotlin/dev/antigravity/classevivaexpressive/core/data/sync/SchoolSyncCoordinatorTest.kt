@@ -48,6 +48,9 @@ import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
+import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
+import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
 import dev.antigravity.classevivaexpressive.core.domain.model.GradeVersion
@@ -1157,6 +1160,32 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 0) { agendaDao.replaceByYear(any(), any(), any()) }
     // Agenda e Compiti leggono la stessa risposta: la richiesta resta una.
     coVerify(exactly = 1) { restClient.getAgenda(any(), any()) }
+  }
+
+  @Test
+  fun archivedPeriodsKeepTheOctoberGradeAndTheirLastSuccess() = runTest {
+    val past = SchoolYearRef(2024, 2025)
+    val first = Period("Q1", 1, "Primo quadrimestre", "Primo", false, "2024-09-10", "2025-01-31")
+    val grade = Grade("1", "Arte", "8", 8.0, date = "2024-10-10", type = "Orale")
+    val cache = homeworkTestCache()
+    val key = yearScopedCacheKey(session.studentId, PeriodsSection, past)
+    val saved = SnapshotCacheEntity(key, Json.encodeToString(listOf(first)), 1L)
+    cache[key] = saved
+    val metadataKey = Triple(session.studentId, past.id, PeriodsSection)
+    metadataRows[metadataKey] = SyncMetadataEntity(session.studentId, past.id, PeriodsSection, 2L, 1L, null)
+    coEvery { restClient.getPeriods() } returns listOf(first.copy(startDate = "2025-09-10", endDate = "2026-01-31"))
+    val coordinator = buildCoordinator(selectedYears = flowOf(past))
+
+    val status = coordinator.refreshSections(force = true, sections = setOf(GradesSection, PeriodsSection))
+
+    val periods = Json.decodeFromString<List<Period>>(cache.getValue(key).payload)
+    assertEquals(8.0, overallGradeAverage(filterGradesByPeriod(listOf(grade), periods, "Q1")))
+    assertEquals(saved, cache[key])
+    coVerify(exactly = 0) { restClient.getPeriods() }
+    assertEquals(null, status.lastSuccessfulSyncEpochMillis)
+    assertTrue(status.message.orEmpty().contains("periodi"))
+    assertEquals(1L, metadataRows.getValue(metadataKey).lastSuccessAtEpochMillis)
+    assertFalse(cache.containsKey(fullRefreshFreshnessCacheKey(session.studentId, PeriodsSection, past)))
   }
 
   /** Voti e Libri di un anno passato il registro non li pubblica: aprirli non li aggiorna, e «adesso» non e' vero. */
