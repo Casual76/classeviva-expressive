@@ -426,7 +426,7 @@ class PortalClientNetworkTest {
     }
   }
 
-  private val replyButton = "<button class=rispondi_testo relazione_id=31>Rispondi</button>"
+  private val replyButton = "<button class=rispondi_testo relazione_id=31 data-pub-id=22>Rispondi</button>"
   private val boardForm = SchoolForm("55", "2025-2026", notice =
     dev.antigravity.classevivaexpressive.core.domain.model.Communication("21", "22", "CIR", "Gita", "", "Scuola", "2026-03-20", false)
   ) {}
@@ -449,7 +449,7 @@ class PortalClientNetworkTest {
   @Test fun schoolSubmissions() = runBlocking {
     val cases = checkNotNull(PortalClientNetworkTest::class.java.getResource("/fixtures/invii.tsv")).readText().lines()
       .filter { it.isNotBlank() }.map { it.split('\t') }
-    assertEquals(84, cases.map { it.first() }.distinct().size)
+    assertEquals(91, cases.map { it.first() }.distinct().size)
     for (case in cases) {
       val (number, _, gesture, path, redirect) = case
       val expected = case[5]
@@ -458,7 +458,7 @@ class PortalClientNetworkTest {
         override fun dispatch(request: RecordedRequest): MockResponse = when {
           request.path == PortalLoginApiPath -> jsonResponse("""{"data":{"auth":{"loggedIn":true}}}""")
             .addHeader("Set-Cookie", "PHPSESSID=session-demo; Path=/; HttpOnly")
-          request.method == "POST" && number == "63" -> MockResponse().setResponseCode(303).setHeader("Location", "/fine")
+          request.method == "POST" && number == "160" -> MockResponse().setResponseCode(303).setHeader("Location", "/fine")
           request.method == "POST" -> MockResponse().setBody("ok")
           request.path == "/fine" -> jsonResponse("""{"success":false}""")
           request.path == path && redirect != "-" -> MockResponse().setResponseCode(302).setHeader("Location", redirect)
@@ -475,13 +475,13 @@ class PortalClientNetworkTest {
         add("GET $path")
         if (redirect != "-") add("GET $redirect")
         if (expected != "STOP") add("POST " + expected.substringBefore(' '))
-        if (number == "63") add("GET /fine")
+        if (number == "160") add("GET /fine")
       }
       assertEquals(number, calls, requests.map { "${it.method} ${it.path}" })
       if (expected != "STOP") assertEquals(number, expected, requests.single { it.method == "POST" && it.path != PortalLoginApiPath }.submission())
       when {
         expected == "STOP" -> assertTrue("$number: $failure", failure is dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)
-        number == "63" -> assertTrue(number, failure is PortalSubmissionUnconfirmedException)
+        number == "160" -> assertTrue(number, failure is PortalSubmissionUnconfirmedException)
         else -> assertEquals(number, null, failure)
       }
     }
@@ -518,6 +518,13 @@ class PortalClientNetworkTest {
     assertEquals(3, server.requestCount)
     repeat(2) { server.takeRequest() }
     assertEquals("/consegna U invia=Svolto&opzione=si", server.takeRequest().submission())
+  }
+
+  @Test fun homeworkStopsWhenTheFirstMatchingLinkDoesNotResolve() = runBlocking {
+    val page = actionPage("""<a href="//files:abc/consegna">Consegna</a><a href="/altra">Invia</a>""")
+    val error = runCatching { portalClient.submitHomework(page, "Svolto", null) }.exceptionOrNull()
+    assertEquals(2, server.requestCount)
+    assertEquals("Dall'app non è riuscito: prova sul sito di ClasseViva.", error?.message)
   }
 
   @Test fun aDedicatedLinkWithTheRightPublicationPostsOnce() = runBlocking {
@@ -606,7 +613,7 @@ class PortalClientNetworkTest {
   }
 
   @Test fun aLoginWithOnlyTheFieldNameCannotConfirmAFile() = runBlocking {
-    val page = actionPage("<button class=rispondi_file relazione_id=31>Carica</button>",
+    val page = actionPage("<button class=rispondi_file relazione_id=31 data-pub-id=22>Carica</button>",
       "<form><input name='password'></form>") + "?pubId=22"
     val failure = runCatching { portalClient.uploadNoticeboard(page, file, boardForm) }.exceptionOrNull()
     assertTrue(failure is PortalSubmissionUnconfirmedException)
@@ -683,7 +690,7 @@ class PortalClientNetworkTest {
   private fun schoolForms(response: () -> MockResponse, check: (Throwable?) -> Unit) = runBlocking {
     enqueuePortalLogin()
     for ((index, kind) in listOf("testo", "file").withIndex()) {
-      server.enqueue(MockResponse().setBody("<button class=rispondi_$kind relazione_id=31></button>"))
+      server.enqueue(MockResponse().setBody("<button class=rispondi_$kind relazione_id=31 data-pub-id=22></button>"))
       server.enqueue(response())
       val url = server.url("/pagina?pubId=22").toString()
       val failure = runCatching {

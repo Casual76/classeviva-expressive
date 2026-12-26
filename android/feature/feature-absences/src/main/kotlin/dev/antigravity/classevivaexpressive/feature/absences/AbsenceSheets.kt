@@ -196,7 +196,8 @@ internal fun JustificationSheetContent(
 internal fun AbsenceDetailContent(
   absence: AbsenceRecord,
   missed: MissedDay?,
-  onJustify: (() -> Unit)?,
+  /** Per una registrazione da giustificare. */
+  onOpenSite: (() -> Unit)?,
   onClose: () -> Unit,
 ) {
   Column(
@@ -276,8 +277,8 @@ internal fun AbsenceDetailContent(
       verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
       FluidButton(text = "Chiudi", onClick = onClose, style = FluidButtonStyle.Plain)
-      if (onJustify != null) {
-        FluidButton(text = "Giustifica", onClick = onJustify, style = FluidButtonStyle.Filled)
+      if (onOpenSite != null) {
+        FluidButton(text = "Apri il sito", onClick = onOpenSite, style = FluidButtonStyle.Filled)
       }
     }
   }

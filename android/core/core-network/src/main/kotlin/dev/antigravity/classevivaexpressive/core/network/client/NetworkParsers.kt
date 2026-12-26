@@ -394,25 +394,29 @@ internal fun JsonObject.reportsFailure(): Boolean =
 
 internal fun JsonObject.matchesStudent(student: String?): Boolean {
   if (student == null) return true
-  return entries.none { (key, _) ->
-    val id = scalar(key)?.takeIf { key.plainKey() in StudentKeys && normalizeStudentId(it) != null }
-    id != null && id != student && normalizeStudentId(id) != student
-  }
+  return entries.none { (key, value) -> key.plainKey() in StudentKeys && value.numbers().any { it != student && normalizeStudentId(it) != student } }
 }
 
 private val StudentKeys = setOf("studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "student", "studente", "alunno")
+private val NoticeKeys = setOf("comunicazione", "circolare", "pubblicazione", "communication", "publication")
 private fun String.plainKey() = lowercase().replace("_", "").replace("-", "")
 
-/** Falso se un id o un codice dice che e' un'altra circolare. Un «id» dentro la risposta ([reply]) puo' essere della risposta. */
-private fun JsonObject.isAbout(notice: Communication, reply: Boolean) = entries.all { (key, _) ->
-  val value = scalar(key)
-  value == null || when (key.plainKey()) {
-    "pubid", "pubblicazioneid", "idpubblicazione" -> value == notice.pubId
-    "cntid" -> value == notice.id
-    "commid", "eventoid", "evtid", "comid", "comunicazioneid", "circolareid", "idcircolare" -> value == notice.id || value == notice.pubId
-    "id" -> reply || value == notice.id || value == notice.pubId
-    "evtcode", "eventcode" -> value == notice.evtCode
-    "code" -> value.none(Char::isLetter) || value == notice.evtCode
+/** I numeri e i codici studente dentro un valore, anche se e' un oggetto. */
+private fun JsonElement.numbers(): List<String> = when (this) {
+  is JsonObject -> values.flatMap { it.numbers() }
+  is JsonArray -> flatMap { it.numbers() }
+  is JsonPrimitive -> listOfNotNull(contentOrNull?.trim()?.takeIf { normalizeStudentId(it) != null })
+}
+
+/** Falso se qualcosa che ha il nome di un id non e' di questa circolare. L'«id» dentro la risposta ([reply]) puo' essere della risposta. */
+private fun JsonObject.isAbout(notice: Communication, student: String?, reply: Boolean) = entries.all { (key, value) ->
+  val name = key.plainKey()
+  when {
+    name in setOf("evtcode", "eventcode") -> scalar(key).let { it == null || it == notice.evtCode }
+    name == "code" -> scalar(key).let { it == null || it.none(Char::isLetter) || it == notice.evtCode }
+    name in StudentKeys || reply && name == "id" -> true
+    name.startsWith("id") || name.endsWith("id") || value is JsonPrimitive && name in NoticeKeys ->
+      value.numbers().all { it == notice.id || it == notice.pubId || student != null && normalizeStudentId(it) == student }
     else -> true
   }
 }
@@ -466,8 +470,7 @@ internal fun normalizeAbsence(data: JsonElement, student: String? = null): Absen
     type = type,
     hours = absenceHours(obj, type, evtCode),
     justified = justified ?: false,
-    // Dall'app non si manda: vedi PortalClient.justifyAbsence. Assenze offre il sito.
-    canJustify = false,
+    canJustify = justifyUrl != null,
     explicit = explicit,
     justificationDate = runCatching { normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")) }.getOrNull(),
     justificationReason = sanitizeRegisterText(obj.string("justifReasonDesc", "motivoGiustificazione", "justificationReason")),
@@ -573,7 +576,7 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
     (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
       (text.isNullOrBlank() || text.plainReply() == registered?.plainReply())
   } && (listOf(root, reply) + NoticeObjects.map { root[it].obj() }).all {
-    !it.reportsFailure() && it.matchesStudent(student) && it.isAbout(base, reply = it === reply)
+    !it.reportsFailure() && it.matchesStudent(student) && it.isAbout(base, student, reply = it === reply)
   }
   val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)

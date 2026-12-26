@@ -623,13 +623,19 @@ class NetworkParsersTest {
   }
 
   @Test
-  fun aReplyForAnotherStudentCannotConfirmMine() {
+  fun aReplyOfSomeoneOrSomethingElseCannotConfirmMine() {
     val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"21","pubId":"22","evtCode":"CIR"}"""))
-    fun checked(student: String) = normalizeCommunicationDetail(
-      Json.parseToJsonElement("""{"item":{"pubId":"22"},"reply":{"student_id":"$student","replText":"Sì"}}""").obj(), base, "55",
+    fun checked(extra: String) = normalizeCommunicationDetail(
+      Json.parseToJsonElement("""{"item":{"pubId":"22"},"reply":{$extra,"replText":"Sì"}}""").obj(), base, "55",
     ).replyChecked
-    assertFalse(checked("56"))
-    assertTrue(checked("S55A"))
+    for (other in listOf(
+      """"student_id":"56"""", """"student":{"id":56}""", """"idComunicazione":23""", """"circolare":23""", """"comunicazione_id":"23"""",
+      """"evtCode":"CF"""",
+    )) assertFalse(other, checked(other))
+    for (ours in listOf(
+      """"student_id":"S55A"""", """"student":{"id":55,"name":"Anna"}""", """"idComunicazione":21""", """"circolare":"Gita"""", """"id":901""",
+      """"replFile":{"url":"/file.php?id=7"}""",
+    )) assertTrue(ours, checked(ours))
   }
 
   @Test
@@ -652,12 +658,12 @@ class NetworkParsersTest {
       ))
       assertFalse(row.explicit)
       assertEquals(value in listOf("-1", "\"read\"", "\"done\""), row.justified)
-      assertFalse(row.canJustify)
+      assertTrue(row.canJustify)
     }
   }
 
   @Test
-  fun missingIdentityDoesNotConfirmAJustification() {
+  fun missingIdentityDoesNotDisableTheOriginalActionOrConfirmIt() {
     for (fields in listOf(
       """"evtId":"a","evtCode":"ABA0" """,
       """"evtId":"a","evtDate":"20260325" """,
@@ -665,19 +671,19 @@ class NetworkParsersTest {
       """"evtId":"a","evtCode":"ABA0","evtDate":"2026-02-31" """,
     )) {
       val row = normalizeAbsence(Json.parseToJsonElement("""{$fields,"justified":false,"justifyUrl":"/giustifica"}"""))
-      assertFalse(row.canJustify)
+      assertTrue(row.canJustify)
       assertFalse(row.explicit)
     }
     val row = normalizeAbsence(Json.parseToJsonElement(
       """{"id":"a","evtDate":"20260325","type":"EXIT","justifyUrl":"/giustifica"}""",
     ))
     assertEquals(AbsenceType.ABSENCE, row.type)
-    assertFalse(row.canJustify)
+    assertTrue(row.canJustify)
     assertFalse(row.explicit)
   }
 
   @Test
-  fun aRegisterAddressIsKeptButTheAppDoesNotOfferToJustify() {
+  fun normalizeAbsence_preservesPortalJustificationUrlsForGateway() {
     val absence = normalizeAbsence(
       Json.parseToJsonElement(
         """
@@ -695,7 +701,7 @@ class NetworkParsersTest {
 
     assertFalse(absence.justified)
     assertEquals("2026-03-25", absence.date)
-    assertFalse(absence.canJustify)
+    assertTrue(absence.canJustify)
     assertEquals("https://web.spaggiari.eu/sgv/app/default/justify.php?id=44", absence.justifyUrl)
     assertEquals("https://web.spaggiari.eu/sgv/app/default/absence.php?id=44", absence.detailUrl)
   }

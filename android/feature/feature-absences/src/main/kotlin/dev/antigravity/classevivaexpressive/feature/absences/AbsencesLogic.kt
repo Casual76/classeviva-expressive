@@ -267,7 +267,7 @@ internal fun absenceDetailLines(absence: AbsenceRecord): List<String> = listOfNo
   absence.hours?.takeIf { it > 0 }?.let { hoursLabel(absence.type, it) },
   absence.justificationReason?.takeIf(String::isNotBlank)?.let { "Motivo: $it" },
   absence.justificationDate?.takeIf(String::isNotBlank)?.let { "${absence.justifiedLabel()} il ${it.toReadableDate()}" },
-  if (!absence.justified && !absence.canJustify) "Si giustifica dal portale della scuola." else null,
+  if (!absence.justified) "Si giustifica sul sito di ClasseViva." else null,
 )
 
 /** Il titolo del dettaglio: «Assenza del 17 nov 2026». */

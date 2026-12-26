@@ -128,7 +128,7 @@ class AbsencesLogicTest {
   fun detailLines_explainPortalOnceOnlyInTheDetail() {
     val lines = absenceDetailLines(record("p", "2026-11-10", canJustify = false))
     assertEquals("Solo portale", lines.first())
-    assertEquals("Si giustifica dal portale della scuola.", lines.last())
+    assertEquals("Si giustifica sul sito di ClasseViva.", lines.last())
   }
 
   // ─── Filtri per tipo ─────────────────────────────────────────────────────

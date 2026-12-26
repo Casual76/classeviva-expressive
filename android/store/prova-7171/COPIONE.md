@@ -80,13 +80,14 @@ Senza rete. In ogni versione apri Orario, fotografa i due giorni, chiudi, riapri
 
 Se nella 7.17.1 mancano mercoledì o giovedì, il seme non ha preso: ci si ferma, perché il resto non proverebbe niente.
 
-## Giro 8: i fogli delle assenze
+## Giro 8: le assenze si giustificano sul sito (8.0.2)
 
 Registro finto, 360 × 640 dp, caratteri al 200%, senza inviare nulla.
 
-1. In «Giustifica tutte (12)» scrivi tre righe, chiudi la tastiera e scorri fino a vedere per intero «Invia (12)» e «Annulla». Annulla.
-2. Apri una data con sei lezioni, scorri da «Cosa ho perso quel giorno» fino a «Giustifica» e «Chiudi». Verifica che «Giustifica» apra solo quella data, poi chiudi.
-3. Ripeti con TalkBack. Scorri con due dita e raggiungi ogni tasto con il fuoco, senza uscire dal foglio.
+1. In Assenze non c'è più «Giustifica» né «Giustifica tutte». In fondo si legge «Le assenze si giustificano sul sito di ClasseViva.» con «Apri il sito»: tocca, si apre il browser, torna indietro.
+2. Apri una data con sei lezioni, scorri da «Cosa ho perso quel giorno» fino ad «Apri il sito» e «Chiudi». Una già giustificata ha solo «Chiudi».
+3. Tocca la notifica di un'assenza da giustificare: si apre il suo dettaglio, non un foglio da compilare.
+4. Ripeti con TalkBack. Scorri con due dita e raggiungi ogni tasto con il fuoco, senza uscire dal foglio.
 
 ## Giro 9: materie simili e invii (8.0.2)
 

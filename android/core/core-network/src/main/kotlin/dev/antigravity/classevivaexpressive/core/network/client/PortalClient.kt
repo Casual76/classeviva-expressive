@@ -121,10 +121,10 @@ private fun String.parameters(): List<Pair<String, String>> {
 private fun String.isNumber() = isNotEmpty() && all(Char::isDigit)
 
 /**
- * Riconosce il pulsante di una circolare. Meglio uno buono rifiutato che una risposta mandata a un'altra.
- * [page] e' l'indirizzo dato dal registro, [location] quello a cui si e' arrivati.
+ * Riconosce il pulsante di una circolare: lo dicono lui, quello che ha intorno o la relazione dell'indirizzo dato dal registro ([page]).
+ * Che la pagina parli della nostra circolare non basta: puo' averne il pulsante di un'altra. Meglio uno buono rifiutato.
  */
-private class NoticeRecipient(private val item: SchoolForm, page: String, location: String, private val route: String?) {
+private class NoticeRecipient(private val item: SchoolForm, page: String, private val location: String, private val route: String?) {
   private val address = page.parameters()
   private val ids = setOfNotNull(item.notice?.id, item.notice?.pubId)
   private val years = item.year.let { setOf(it, it.take(4), it.takeLast(4), it.dropLast(4) + it.takeLast(2)) }
@@ -169,25 +169,26 @@ private class NoticeRecipient(private val item: SchoolForm, page: String, locati
 
   private fun String.hasStrangeNumber() = Regex("\\d+").findAll(this).any { it.value !in known }
 
+  /** Il nome e il valore, che per un elenco e' la voce che si vede. */
+  private fun Element.field() = attr("name") to
+    if (tagName() != "select") `val`() else (selectFirst("option[selected]") ?: selectFirst("option"))?.attr("value").orEmpty()
+
+  /** Attributi, indirizzi e valore. Un link alla pagina stessa («#») non nomina niente. */
   private fun List<Element>.entries() = flatMap { element ->
-    element.attributes().asList().filter { it.key != "id" }.map { it.key to it.value } +
-      element.absUrl("action").parameters() + element.absUrl("href").parameters() +
-      (element.attr("name") to if (element.tagName() == "select") element.selectFirst("option[selected]")?.attr("value").orEmpty() else element.`val`())
+    element.attributes().asList().filter { it.key != "id" }.map { it.key to it.value } + element.field() +
+      listOf("action", "href", "formaction").map { element.absUrl(it) }.filter { it.substringBefore('#') != location.substringBefore('#') }
+        .flatMap { it.parameters() }
   }
 
-  /** O il pulsante nomina la circolare, o la nomina l'indirizzo e sulla pagina non compare altro. */
   fun owns(button: Element): Boolean {
-    val document = button.ownerDocument() ?: return false
-    val form = button.attr("form").takeIf(String::isNotBlank)?.let { document.getElementById(it) } ?: button.closest("form")
+    val form = button.attr("form").takeIf(String::isNotBlank)?.let { button.ownerDocument()?.getElementById(it) } ?: button.closest("form")
     // Un pulsante non porta gli id di quello accanto, anche se stanno nello stesso modulo.
     val controls = form?.select("input, textarea, select")?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]").orEmpty()
-    val around = listOf(button) + button.parents() + listOfNotNull(form)
-    val near = identifies(around.entries() + controls.entries()) ?: return false
-    if (controls.any { strange(it.attr("name") to it.`val`()) } || around.any { element ->
-        element.id().hasStrangeNumber() || element.attributes().asList().any { it.key.startsWith("data-") && strange(it.key to it.value) }
-      }) return false
-    return near || identifies(address) == true && identifies(document.body().allElements.entries()) != null &&
-      document.body().select("[relazione_id]").map { it.attr("relazione_id") }.distinct().size == 1
+    val around = (listOf(button) + button.parents() + listOfNotNull(form) + controls).distinct()
+    return identifies(around.entries()) == true && around.none { element ->
+      element.id().hasStrangeNumber() || strange(element.field()) ||
+        element.attributes().asList().any { it.key.startsWith("data-") && strange(it.key to it.value) }
+    }
   }
 }
 
@@ -1112,7 +1113,7 @@ class PortalClient private constructor(
 
   private fun sitePage(url: String?) = url?.takeIf { it.toHttpUrlOrNull()?.let(::isPortalOrigin) == true } ?: portalLoginUrl
 
-  /** Non si e' mai visto un modulo vero, e il registro in pratica non ne da' l'indirizzo: si giustifica sul sito. */
+  /** Non si e' mai visto un modulo vero: si giustifica sul sito, e Assenze porta li'. */
   @Suppress("UNUSED_PARAMETER")
   suspend fun justifyAbsence(
     justifyUrl: String?,
@@ -1136,9 +1137,10 @@ class PortalClient private constructor(
     val keywords = listOf("consegna", "restituisci", "invia", "carica", "upload")
     val post = doc.selectFirst(".rispondi_file[relazione_id]")?.let { noticeboardPost(it, "file", text, attachment) }
       ?: matchingForms(doc, keywords).firstOrNull()?.let { homeworkPost(it, doc.location(), keywords, text, attachment != null) }
-    val url = post?.url ?: doc.select("a[href]").toList().filter { link ->
-      keywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
-    }.map { it.absUrl("href") }.firstOrNull { it.isNotBlank() }
+    val url = post?.url ?: doc.select("a[href]").firstOrNull { link ->
+      val said = (link.text() + " " + link.attr("href")).lowercase()
+      keywords.any { it in said }
+    }?.absUrl("href")?.takeIf(String::isNotBlank)
       ?: throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
     val request = portalRequest().url(url).header("User-Agent", PortalUserAgent)
     if (post != null) request.post(post.body(attachment) { Base64.decode(it, Base64.DEFAULT) })

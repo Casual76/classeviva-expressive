@@ -37,7 +37,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
-import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidCalendar
 import dev.antigravity.fluidengine.ui.fluid.FluidCalendarMark
@@ -64,13 +63,11 @@ import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
-import dev.antigravity.fluidengine.ui.fluid.FluidSwipeAction
 import dev.antigravity.fluidengine.ui.fluid.FluidSweepOrigin
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidSweepController
 import dev.antigravity.fluidengine.ui.fluid.fluidColumns
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroups
-import dev.antigravity.fluidengine.ui.fluid.fluidSwipeActions
 import dev.antigravity.fluidengine.ui.fluid.fluidSweepOrigin
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowBack
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowForward
@@ -80,7 +77,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidCalendarState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidSwipeState
 import dev.antigravity.fluidengine.ui.theme.FluidEditorialCard
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
@@ -126,9 +122,12 @@ fun AbsencesRoute(
       !initialAbsenceId.isNullOrBlank() && it.id == initialAbsenceId && it.id != consumedInitialAbsenceId
     } ?: return@LaunchedEffect
     consumedInitialAbsenceId = target.id
-    if (!target.justified && target.canJustify) viewModel.requestJustification(target) else viewModel.openDetail(target)
+    viewModel.openDetail(target)
   }
 
+  val context = LocalContext.current
+  val allowLeaving = LocalAllowAppLeaving.current
+  val openSite: () -> Unit = { context.openClassevivaSite(allowLeaving) }
   val metrics = rememberFluidScreenMetrics()
   val urgent = remember(state.absences) { pendingAbsences(state.absences).isNotEmpty() }
 
@@ -166,9 +165,7 @@ fun AbsencesRoute(
       // Se il registro non dice mai com'e' andata, aggiornare non basta: si guarda sul sito.
       if (state.absences.any { it.check == AbsenceCheck.UNKNOWN || it.check == AbsenceCheck.WAITING }) {
         item(key = "absences:site") {
-          val context = LocalContext.current
-          val allowLeaving = LocalAllowAppLeaving.current
-          FluidButton(text = "Apri il sito", onClick = { context.openClassevivaSite(allowLeaving) }, style = FluidButtonStyle.Tinted)
+          FluidButton(text = "Apri il sito", onClick = openSite, style = FluidButtonStyle.Tinted)
         }
       }
       stuckSince?.let { since ->
@@ -191,7 +188,7 @@ fun AbsencesRoute(
       }
 
       val openDetail: (AbsenceRecord) -> Unit = viewModel::openDetail
-      val justifyOne: (AbsenceRecord) -> Unit = viewModel::requestJustification
+      val toJustify = state.pending.isNotEmpty() || state.hasPortalOnly
       val columns = metrics.columns(maxColumns = 2)
       if (columns > 1 && state.pending.isNotEmpty()) {
         // Largo: a sinistra cosa fare, a destra cosa e' gia' successo.
@@ -201,9 +198,9 @@ fun AbsencesRoute(
           sections = listOf(
             FluidColumnSection(key = "absences:pending-section") {
               Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                PendingHeader(state.batchJustifiable.size, onJustifyAll = viewModel::requestBatchJustification)
+                FluidSectionHeader("Da giustificare")
                 FluidGlassGroup(state.pending) { absence ->
-                  AbsenceRow(absence, onOpen = { openDetail(absence) }, onJustify = { justifyOne(absence) })
+                  AbsenceRow(absence, onOpen = { openDetail(absence) })
                 }
               }
             },
@@ -214,10 +211,10 @@ fun AbsencesRoute(
                   AbsencesCalendarSection(state, onSelect = viewModel::selectCalendarDate, onOpen = openDetail)
                 } else if (state.history.isNotEmpty()) {
                   FluidGlassGroup(state.history) { absence ->
-                    AbsenceRow(absence, onOpen = { openDetail(absence) }, onJustify = null)
+                    AbsenceRow(absence, onOpen = { openDetail(absence) })
                   }
                 }
-                if (state.hasPortalOnly) FluidSectionFootnote(PortalOnlyNote)
+                if (toJustify) OnSiteNote(openSite)
               }
             },
           ),
@@ -226,10 +223,10 @@ fun AbsencesRoute(
         // A zero pendenti la sezione «Da giustificare» non c'e' proprio: lo storico sale sotto il cruscotto.
         if (state.pending.isNotEmpty()) {
           item(key = "absences:pending-header") {
-            PendingHeader(state.batchJustifiable.size, onJustifyAll = viewModel::requestBatchJustification)
+            FluidSectionHeader("Da giustificare")
           }
           fluidGlassGroups(state.pending, key = "absences:pending") { absence ->
-            AbsenceRow(absence, onOpen = { openDetail(absence) }, onJustify = { justifyOne(absence) })
+            AbsenceRow(absence, onOpen = { openDetail(absence) })
           }
         }
         item(key = "absences:history-header") {
@@ -243,11 +240,11 @@ fun AbsencesRoute(
             if (state.pending.isEmpty()) HistoryEmptyState(filtered = state.typeFilter.isNotEmpty())
           }
           else -> fluidGlassGroups(state.history, key = "absences:history") { absence ->
-            AbsenceRow(absence, onOpen = { openDetail(absence) }, onJustify = null)
+            AbsenceRow(absence, onOpen = { openDetail(absence) })
           }
         }
-        if (state.hasPortalOnly) {
-          item(key = "absences:portal-note") { FluidSectionFootnote(PortalOnlyNote) }
+        if (toJustify) {
+          item(key = "absences:portal-note") { OnSiteNote(openSite) }
         }
       }
     }
@@ -293,11 +290,7 @@ fun AbsencesRoute(
       AbsenceDetailContent(
         absence = absence,
         missed = state.missedDay?.takeIf { it.date == absence.date.take(10) },
-        onJustify = if (!absence.justified && absence.canJustify && !absence.blocked) {
-          { viewModel.requestJustification(absence) }
-        } else {
-          null
-        },
+        onOpenSite = openSite.takeIf { !absence.justified },
         onClose = viewModel::dismissDetail,
       )
     }
@@ -314,7 +307,14 @@ fun AbsencesRoute(
   }
 }
 
-private const val PortalOnlyNote = "Le registrazioni «Solo portale» si giustificano dal sito della scuola."
+/** L'app non manda giustificazioni: non si e' mai visto il modulo vero, e una mandata male non si riprende. */
+@Composable
+private fun OnSiteNote(onOpenSite: () -> Unit) {
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    FluidSectionFootnote("Le assenze si giustificano sul sito di ClasseViva.")
+    FluidButton(text = "Apri il sito", onClick = onOpenSite, style = FluidButtonStyle.Tinted)
+  }
+}
 
 // ─── Cruscotto ────────────────────────────────────────────────────────────
 
@@ -398,21 +398,6 @@ private fun AbsenceTypeChips(
 // ─── Sezioni ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun PendingHeader(batchCount: Int, onJustifyAll: () -> Unit) {
-  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    FluidSectionHeader("Da giustificare", modifier = Modifier.weight(1f))
-    if (batchCount >= 2) {
-      FluidButton(
-        text = "Giustifica tutte ($batchCount)",
-        onClick = onJustifyAll,
-        style = FluidButtonStyle.Tinted,
-        size = FluidButtonSize.Small,
-      )
-    }
-  }
-}
-
-@Composable
 private fun HistoryHeader(mode: AbsencesViewMode, onViewMode: (AbsencesViewMode) -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     FluidSectionHeader("Storico")
@@ -491,7 +476,7 @@ private fun AbsencesCalendarSection(
       pickedDay == null -> FluidSectionFootnote("Tocca un giorno segnato per vedere cosa è successo.")
       dayRows.isEmpty() -> FluidSectionFootnote("Nessuna registrazione il ${pickedDay.toReadableDate()}.")
       else -> FluidGlassGroup(dayRows) { absence ->
-        AbsenceRow(absence, onOpen = { onOpen(absence) }, onJustify = null)
+        AbsenceRow(absence, onOpen = { onOpen(absence) })
       }
     }
   }
@@ -500,30 +485,18 @@ private fun AbsencesCalendarSection(
 // ─── Riga ─────────────────────────────────────────────────────────────────
 
 /**
- * Una registrazione: la data, il tipo leggibile e, se si puo', l'azione. Niente lettere in sigla e niente frasi
- * ripetute su ogni riga: lo stato si capisce dal tono e dal tasto, e le spiegazioni stanno una volta in fondo.
+ * Una registrazione: la data e il tipo leggibile. Niente lettere in sigla e niente frasi ripetute su ogni riga: lo
+ * stato si capisce dal tono, e le spiegazioni e il tasto stanno una volta in fondo e nel dettaglio.
  */
 @Composable
 private fun AbsenceRow(
   absence: AbsenceRecord,
   /** Apre il dettaglio con «Cosa ho perso». */
   onOpen: () -> Unit,
-  /** Giustifica: c'e' solo nella sezione «Da giustificare». */
-  onJustify: (() -> Unit)?,
 ) {
-  val actionable = onJustify != null && !absence.justified && absence.canJustify && !absence.blocked
-  val portalOnly = !absence.justified && !absence.canJustify
-  val swipeState = rememberFluidSwipeState()
-  val swipeColor = MaterialTheme.colorScheme.primary
-  val swipeAction = if (actionable && onJustify != null) {
-    FluidSwipeAction(label = "Giustifica", icon = FluidIcons.Send, color = swipeColor, onAction = onJustify)
-  } else {
-    null
-  }
   FluidListRow(
     title = absence.date.toRowDate(),
     subtitle = absenceKindLabel(absence),
-    modifier = Modifier.fluidSwipeActions(state = swipeState, startAction = swipeAction, enabled = swipeAction != null),
     meta = absenceRowMeta(absence),
     tone = absenceTone(absence),
     leading = {
@@ -538,23 +511,12 @@ private fun AbsenceRow(
     },
     badge = when {
       absence.blocked -> { { FluidStatusBadge(label = "Da verificare", tone = FluidTone.Warning) } }
-      actionable && onJustify != null -> {
-        {
-          FluidButton(
-            text = "Giustifica",
-            onClick = onJustify,
-            style = FluidButtonStyle.Tinted,
-            size = FluidButtonSize.Small,
-          )
-        }
-      }
-      portalOnly -> {
+      !absence.justified && !absence.canJustify -> {
         { FluidStatusBadge(label = "Solo portale", tone = FluidTone.Neutral) }
       }
       else -> null
     },
     onClick = onOpen,
-    disclosure = !actionable,
     animatePress = true,
   )
 }
