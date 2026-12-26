@@ -5,6 +5,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import java.time.LocalDate
@@ -95,6 +96,7 @@ class DashboardTodayMomentTest {
     TemplateSlot(dayOfWeek = day, time = time, durationMinutes = 60, subject = subject)
 
   private val week = TimetableTemplate(
+    sourceSchoolYear = SchoolYearRef(2026, 2027),
     slots = listOf(
       slot(3, "09:00", "STORIA"),
       slot(3, "08:00", "MATEMATICA"),
@@ -105,6 +107,19 @@ class DashboardTodayMomentTest {
 
   private fun agenda(id: String, date: String, category: AgendaCategory, done: Boolean = false) =
     AgendaItem(id = id, title = id, subtitle = "", date = date, category = category, done = done)
+
+  @Test
+  fun tomorrowIgnoresOtherSchoolYearsButKeepsDatedCommitments() {
+    val items = listOf(agenda("v", "2026-12-10", AgendaCategory.ASSESSMENT))
+    for (year in listOf(SchoolYearRef(2025, 2026), SchoolYearRef(2027, 2028))) {
+      val other = week.copy(sourceSchoolYear = year)
+      assertEquals(TodayMoment.Empty, resolveTodayMoment(emptyList(), LocalTime.NOON, tuesday, other, emptyList()))
+      val next = nextSchoolDay(tuesday, other, items)!!
+      assertEquals(LocalDate.of(2026, 12, 10), next.date)
+      assertNull(next.firstSubject)
+      assertEquals(0, next.lessonCount)
+    }
+  }
 
   @Test
   fun dayOver_pivotsToTomorrowWithTheFirstLessonAndWhatIsDue() {
@@ -152,7 +167,10 @@ class DashboardTodayMomentTest {
   }
 
   /** Lezioni da lunedi' a sabato. */
-  private val everyDay = TimetableTemplate(slots = (1..6).map { slot(it, "08:00", "GIORNO $it") })
+  private val everyDay = TimetableTemplate(
+    slots = (1..6).map { slot(it, "08:00", "GIORNO $it") },
+    sourceSchoolYear = SchoolYearRef(2026, 2027),
+  )
 
   @Test
   fun closedDays_areNotTheNextSchoolDay() {

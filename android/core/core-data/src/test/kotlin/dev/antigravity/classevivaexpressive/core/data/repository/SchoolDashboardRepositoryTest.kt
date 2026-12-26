@@ -213,6 +213,26 @@ class SchoolDashboardRepositoryTest {
   }
 
   @Test
+  fun archivedTimetableStaysOnItsPageAndOutOfHomeAndWidget() = runTest {
+    val past = SchoolYearRef.previousOf(currentYear)
+    every { schoolYears.observeSelectedSchoolYear() } returns flowOf(past)
+    every { schoolYears.lastSelectedSchoolYear } returns past
+    val before = (1L..4L).map { lesson(LocalDate.of(2025, 12, 15).minusWeeks(it), "08:00", "Storia") }
+    val key = yearScopedCacheKey("student-1", LessonsSection, past)
+    every { cache.observeByKey(key) } returns flowOf(SnapshotCacheEntity(key, Json.encodeToString(before), 1L))
+    val added = slot("09:00", "Greco").copy(dayOfWeek = 1)
+    every { templates.observeTemplate(past.id) } returns flowOf(TimetableTemplate(manualOverrides = mapOf("1:09:00" to added)))
+    val repo = repository(timetableUseCase = PredictiveTimetableUseCase())
+    assertEquals(listOf("Storia", "Greco"), repo.observeTimetableTemplate().first().slots.map { it.subject })
+
+    val monday = LocalDate.of(2026, 12, 14)
+    assertTrue(lessonsShownOn(monday).isEmpty())
+    // Anche senza le correzioni, l'orario che si impara dallo storico è di un altro anno.
+    every { templates.observeTemplate(past.id) } returns flowOf(TimetableTemplate())
+    assertTrue(lessonsShownOn(monday).isEmpty())
+  }
+
+  @Test
   fun homeKeepsItsLessonsEvenIfTheSavedTimetableCannotBeRead() = runTest {
     every { templates.observeTemplate(any()) } returns flow { throw java.io.IOException("disco") }
     lessonsOfTheWeeksBefore()
