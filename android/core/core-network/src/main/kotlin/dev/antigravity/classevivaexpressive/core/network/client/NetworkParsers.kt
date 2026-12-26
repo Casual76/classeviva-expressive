@@ -479,7 +479,7 @@ private fun JsonElement.downloadUrls(): Set<String> = buildSet {
     when (value) {
       is JsonArray -> value.forEach { visit(it, file) }
       is JsonObject -> value.forEach { (key, child) ->
-        visit(child, file || key.lowercase() in setOf("attachments", "allegati", "files", "replfile", "repltext", "replytext"))
+        visit(child, file || key.lowercase() in setOf("attachments", "allegati", "files", "replfile"))
       }
       is JsonPrimitive -> if (file) normalizeUrlCandidate(value.contentOrNull)?.let { add(it) }
     }
