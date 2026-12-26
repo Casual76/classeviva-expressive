@@ -1309,11 +1309,12 @@ class PortalClient private constructor(
           throw PortalSubmissionUnconfirmedException()
         }
         val text = response.body?.string().orEmpty().trim()
+        if ('<' in text && Jsoup.parse(text).selectFirst("input[type=password]") != null) throw PortalSubmissionUnconfirmedException()
         val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull()
-        if (text.lowercase() in setOf("false", "ko", "error", "errore") || result != null &&
-          (declaresError(result) || listOf("success", "ok", "result").any { result.bool(it) == false } ||
-            result.string("status")?.lowercase() in setOf("ko", "error", "failed", "failure", "false", "rejected"))
-        ) throw ClassevivaNetworkException("Il registro ha rifiutato l'invio.")
+        if (text.lowercase() in setOf("false", "ko", "error", "errore") || result?.reportsFailure() == true) {
+          if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException()
+          throw ClassevivaNetworkException("Il registro ha rifiutato l'invio.")
+        }
         // Per le assenze la ricevuta è la rilettura del registro, già prevista dopo il POST.
         if (justification) return
         val confirmed = response.request.method == "POST" && (response.code == 204 || response.code in 200..201 &&

@@ -29,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import retrofit2.HttpException
 
 private val NoticeboardAttachmentIndexedUrl = Regex("""(.*/noticeboard/attach/[^/]+/[^/?#]+)/(\d+)([?#].*)?$""")
@@ -246,28 +248,27 @@ class ClassevivaRestClient @Inject constructor(
     }
   }
 
-  suspend fun getAbsences(): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
-    val session = requireSession()
-    apiCall {
-      extractExpectedArray(apiService.getAbsences(session.studentId).toPayload().let { validatedSchoolPayload(it, "events", "absences", "items") }, "events", "absences", "items")
-        .map(::normalizeAbsence)
+  private fun JsonObject.absences(): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
+    fun list(value: JsonElement, depth: Int): JsonArray {
+      if (value is JsonArray) return value
+      if (depth > 8 || value !is JsonObject || value.reportsFailure()) throw ClassevivaUnrecognizedPayloadException()
+      return listOf("events", "absences", "items", "data").mapNotNull { value[it] }
+        .map { list(it, depth + 1) }.distinct().singleOrNull() ?: throw ClassevivaUnrecognizedPayloadException()
     }
+    return list(validatedSchoolPayload(this, "events", "absences", "items"), 0).map(::normalizeAbsence)
+  }
+
+  suspend fun getAbsences() = withContext(Dispatchers.IO) {
+    val session = requireSession()
+    apiCall { apiService.getAbsences(session.studentId).toPayload().absences() }
   }
 
   suspend fun getAbsences(startDate: String, endDate: String, requireResponse: Boolean = false): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
     val session = requireSession()
     try {
       apiCall {
-        extractExpectedArray(
-          apiService.getAbsencesInRange(
-            studentId = session.studentId,
-            begin = toApiDateParam(startDate),
-            end = toApiDateParam(endDate),
-          ).toPayload().let { validatedSchoolPayload(it, "events", "absences", "items") },
-          "events",
-          "absences",
-          "items",
-        ).map(::normalizeAbsence)
+        apiService.getAbsencesInRange(session.studentId, toApiDateParam(startDate), toApiDateParam(endDate))
+          .toPayload().absences()
       }
     } catch (exception: ClassevivaNetworkException) {
       // Il registro risponde 404 all'intervallo quando nell'anno non c'e' ancora nessun evento — a

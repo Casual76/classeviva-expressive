@@ -383,6 +383,10 @@ private fun normalizeHomeworkLinks(data: JsonElement?): List<RemoteAttachment> {
   }
 }
 
+internal fun JsonObject.reportsFailure(): Boolean =
+  declaresError(this) || listOf("success", "ok", "result").any { bool(it) == false } ||
+    string("status")?.lowercase() in setOf("ko", "error", "failed", "failure", "false", "rejected")
+
 internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
   val obj = data.obj()
   val evtCode = obj.string("evtCode", "code", "eventCode", "type").orEmpty().uppercase()
@@ -409,18 +413,24 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     normalizeUrlCandidate(obj.string("detailUrl", "detailLink", "detailHref"))
       ?: findActionUrl(data, "detail", "event", "scheda", "notice")
     )
-  val dates = listOf("evtDate", "data", "date").mapNotNull { obj.string(it)?.let(::normalizeDate) }
+  val dates = listOf("evtDate", "data", "date").mapNotNull { obj.string(it)?.let { date -> runCatching { normalizeDate(date) }.getOrDefault(date) } }
   val ids = listOf("id", "evtId", "absenceId").mapNotNull { obj.string(it) }
-  val answers = listOf("isJustified", "giustificata", "justified").mapNotNull { obj.bool(it) }
+  val answer = listOf("isJustified", "giustificata", "justified").mapNotNull { obj[it] }.map {
+    when ((it as? JsonPrimitive)?.content?.trim()?.lowercase()) {
+      "true", "1", "s", "si", "sì", "yes", "y" -> true
+      "false", "0", "no", "n" -> false
+      else -> null
+    }
+  }.distinct().singleOrNull()
   val rawDate = dates.firstOrNull() ?: normalizeDate(null)
   val explicit = ids.distinct().size == 1 && dates.distinct().size == 1 && types.distinct().size == 1 &&
-    answers.distinct().size == 1 && runCatching { LocalDate.parse(rawDate) }.isSuccess && !declaresError(obj)
+    answer != null && runCatching { LocalDate.parse(rawDate) }.isSuccess && !obj.reportsFailure()
   return AbsenceRecord(
     id = ids.firstOrNull() ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}",
     date = rawDate,
     type = type,
     hours = absenceHours(obj, type, evtCode),
-    justified = answers.firstOrNull() ?: false,
+    justified = answer == true && !obj.reportsFailure(),
     canJustify = explicit && justifyUrl != null,
     explicit = explicit,
     justificationDate = normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")),
@@ -502,10 +512,17 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
   if (root.isEmpty() || listOf(root, item, reply).any {
-      declaresError(it) || it.bool("success") == false || it.bool("ok") == false || it.string("pubId")?.let { id -> id != base.pubId } == true ||
+      it.reportsFailure() || it.string("pubId")?.let { id -> id != base.pubId } == true ||
         it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
     }) throw ClassevivaUnrecognizedPayloadException()
-  val written = listOf("replText", "replyText", "text").firstNotNullOfOrNull { key -> reply[key] as? JsonPrimitive }
+  val texts = listOf("replText", "replyText", "text").mapNotNull { reply[it] }.map {
+    when {
+      it is JsonNull -> null
+      it is JsonPrimitive && it.isString -> it.content.trim().ifEmpty { null }
+      else -> throw ClassevivaUnrecognizedPayloadException()
+    }
+  }.distinct()
+  if (texts.size > 1) throw ClassevivaUnrecognizedPayloadException()
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link")
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
   val replyUrl = findActionUrl(root, "reply", "response", "risposta")
@@ -554,8 +571,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   return CommunicationDetail(
     communication = communication,
     content = detailText ?: base.contentPreview,
-    replyText = written?.takeIf { it.isString }?.content?.trim()?.takeIf(String::isNotEmpty),
-    replyChecked = written is JsonNull || written?.isString == true,
+    replyText = texts.singleOrNull(),
+    replyChecked = texts.isNotEmpty(),
     portalDetailUrl = portalDetailUrl,
     acknowledgeUrl = acknowledgeUrl,
     replyUrl = replyUrl,
