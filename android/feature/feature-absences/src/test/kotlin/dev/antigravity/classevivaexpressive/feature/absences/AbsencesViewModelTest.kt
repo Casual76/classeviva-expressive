@@ -349,6 +349,53 @@ class AbsencesViewModelTest {
 
   // ─── Allegato ────────────────────────────────────────────────────────────
 
+  private fun TestScope.pickCertificate(vm: AbsencesViewModel, read: suspend () -> Result<PickedAttachment>) {
+    backgroundScope.launch(testDispatcher) { vm.onAttachmentPicked(read()) }
+  }
+
+  @Test
+  fun aLateCertificateCannotMoveToAnotherSheetEvenForTheSameAbsence() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    val b = absence("b", "2026-11-18")
+    absencesFlow.value = listOf(a, b)
+    val vm = buildViewModel()
+    for (next in listOf(b, a)) {
+      val release = CompletableDeferred<Unit>()
+      vm.requestJustification(a)
+      pickCertificate(vm) {
+        release.await()
+        Result.success(PickedAttachment("a.pdf", "application/pdf", byteArrayOf(1)))
+      }
+      vm.dismissJustification()
+      vm.requestJustification(next)
+      release.complete(Unit)
+      advanceUntilIdle()
+      assertNull(vm.state.value.attachment)
+      assertNull(vm.state.value.attachmentError)
+      vm.dismissJustification()
+    }
+  }
+
+  @Test
+  fun readingACertificateBlocksSubmissionUntilItArrives() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    absencesFlow.value = listOf(a)
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } returns Result.success(listOf(a.copy(justified = true)))
+    val vm = buildViewModel()
+    val release = CompletableDeferred<Unit>()
+    vm.requestJustification(a)
+    pickCertificate(vm) {
+      release.await()
+      Result.success(PickedAttachment("a.pdf", "application/pdf", byteArrayOf(1)))
+    }
+    vm.justify("Visita")
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(any(), any(), any()) }
+    release.complete(Unit)
+    advanceUntilIdle()
+    vm.justify("Visita")
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, "Visita", match { it.attachment?.fileName == "a.pdf" }) }
+  }
+
   @Test
   fun justify_sendsThePickedCertificate() = runTest(testDispatcher) {
     val target = absence("a1", "2026-11-17")
