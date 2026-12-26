@@ -38,6 +38,10 @@ import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCache
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
+import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
@@ -75,6 +79,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaSchool
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.NetworkDocumentStream
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmissionUnconfirmedException
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import io.mockk.coEvery
@@ -92,6 +97,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
@@ -306,6 +312,100 @@ class SchoolSyncCoordinatorTest {
     assertTrue("$told", told!!.contains("note"))
     assertEquals(told, coordinator.syncStatus.value.message)
     assertEquals(SyncState.PARTIAL, coordinator.syncStatus.value.state)
+  }
+
+  private val absence = AbsenceRecord("a", "2025-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
+
+  private fun keepSnapshots(): Map<String, SnapshotCacheEntity> {
+    val cache = mutableMapOf<String, SnapshotCacheEntity>()
+    coEvery { snapshotCacheDao.getByKey(any()) } answers { cache[firstArg()] }
+    coEvery { snapshotCacheDao.upsert(any()) } answers {
+      firstArg<SnapshotCacheEntity>().let { cache[it.cacheKey] = it }
+    }
+    return cache
+  }
+
+  @Test
+  fun acceptedJustificationWithFailedReadCannotBePostedAgainBeforeRefresh() = runTest {
+    stubLog()
+    val cache = keepSnapshots()
+    val coordinator = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    val request = AbsenceJustificationRequest(
+      absence.id, "Visita di controllo", AttachmentPayload("cert.pdf", "application/pdf", "Y2VydA=="),
+    )
+    val first = coordinator.justifyAbsence(absence, request = request)
+    assertTrue(first.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    assertTrue(cache.values.any { "Visita di controllo" in it.payload })
+    assertFalse(cache.values.any { "Y2VydA==" in it.payload || "cert.pdf" in it.payload })
+    assertTrue(coordinator.justifyAbsence(absence, request = request).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+
+    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(coordinator.refreshAbsences(force = true).getOrThrow().single().justified)
+    assertFalse(cache.values.any { "Visita di controllo" in it.payload })
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 2) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
+  fun discardingAPendingJustificationIsLocalAndScopedToTheYear() = runTest {
+    val cache = keepSnapshots()
+    every { snapshotCacheDao.observeByKey(any()) } answers { flowOf(cache[firstArg()]) }
+    val year = MutableStateFlow(currentYear)
+    val coordinator = buildCoordinator(year)
+    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence)
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure)
+    val draft = coordinator.observePendingJustifications().first().single()
+    assertEquals("Visita", draft.reason)
+    year.value = SchoolYearRef(2024, 2025)
+    assertTrue(coordinator.observePendingJustifications().first().isEmpty())
+    coordinator.discardJustification(draft).getOrThrow()
+    year.value = currentYear
+    assertEquals(draft, coordinator.observePendingJustifications().first().single())
+    coordinator.discardJustification(draft).getOrThrow()
+    assertTrue(coordinator.observePendingJustifications().first().isEmpty())
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
+  fun onlyTheSameJustifiedAbsenceIsAReceipt() = runTest {
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    val another = absence.copy(id = "altra", justified = true)
+    val replies = listOf(listOf(absence, another), listOf(another), emptyList(), listOf(absence.copy(id = "ok", justified = true)))
+    coEvery { restClient.getAbsences(any(), any()) } returnsMany replies
+    for (id in listOf("a", "b", "c")) {
+      val result = coordinator.justifyAbsence(absence.copy(id = id), "Visita")
+      assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    }
+    assertTrue(coordinator.justifyAbsence(absence.copy(id = "ok"), "Visita").isSuccess)
+    coVerify(exactly = 4) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 4) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun missingTargetInTheReceiptCannotClearTheSavedYear() = runTest {
+    val coordinator = buildCoordinator()
+    val cache = keepSnapshots()
+    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationUnconfirmedException)
+    assertTrue(cache.values.any { "Visita" in it.payload })
+    coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
+  fun aRejectedFormLeavesTheAbsenceAvailableAndDoesNotReread() = runTest {
+    val coordinator = buildCoordinator()
+    val cache = keepSnapshots()
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any()) } throws ClassevivaNetworkException("Modulo assente")
+    assertEquals("Modulo assente", coordinator.justifyAbsence(absence, "Visita").exceptionOrNull()?.message)
+    assertFalse(cache.values.any { "Visita" in it.payload })
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
   }
 
   /** Assenze appena aggiornate non si richiedono: quello che torna e' lo stato dell'app, che puo' parlare di altro. */
@@ -618,6 +718,33 @@ class SchoolSyncCoordinatorTest {
     assertTrue(upload.isSuccess)
     coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
     coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any()) }
+  }
+
+  @Test
+  fun aDifferentRegisteredReplyIsNeverOverwrittenByTheDraft() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "No")
+    val result = coordinator.replyToCommunication(detail, "Sì")
+    assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
+    coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
+  }
+
+  @Test
+  fun ambiguousPortalReplyNeedsTheSameTextInTheExistingDetailRead() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { portalClient.replyNoticeboard(any(), any()) } throws PortalSubmissionUnconfirmedException(canReadBack = true)
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
+    assertEquals("Sì", coordinator.replyToCommunication(detail, "Sì").getOrThrow().replyText)
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    assertTrue(coordinator.replyToCommunication(detail, "No").isFailure)
+    coEvery { portalClient.replyNoticeboard(any(), any()) } throws PortalSubmissionUnconfirmedException()
+    assertTrue(coordinator.replyToCommunication(detail, "Forse").isFailure)
+    coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
+    coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
+    coVerify(exactly = 3) { portalClient.replyNoticeboard(any(), any()) }
   }
 
   @Test

@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +55,7 @@ internal fun JustificationSheetContent(
   target: JustificationTarget,
   attachment: PickedAttachment?,
   attachmentError: String?,
+  isReadingAttachment: Boolean,
   error: String?,
   isSubmitting: Boolean,
   onClearError: () -> Unit,
@@ -64,18 +63,19 @@ internal fun JustificationSheetContent(
   onRemoveAttachment: () -> Unit,
   onDismiss: () -> Unit,
   submitModifier: Modifier,
-  onSubmit: (String) -> Unit,
+  onReasonChange: (String) -> Unit,
+  onSubmit: () -> Unit,
 ) {
-  val first = target.absences.first()
-  var reason by rememberSaveable(target.ids.joinToString()) {
-    mutableStateOf(if (target.isBatch) "" else first.justificationReason.orEmpty())
-  }
+  val reason = target.reason
   val updateReason: (String) -> Unit = {
-    reason = it
+    onReasonChange(it)
     if (error != null) onClearError()
   }
 
-  Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+  Column(
+    modifier = Modifier.verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
     Text(
       text = justificationSummary(target),
       style = MaterialTheme.typography.bodyMedium,
@@ -116,7 +116,7 @@ internal fun JustificationSheetContent(
         text = "Allega certificato",
         onClick = onPickAttachment,
         style = FluidButtonStyle.Tinted,
-        enabled = !isSubmitting,
+        enabled = !isSubmitting && !isReadingAttachment,
         leading = { FluidIcon(imageVector = FluidIcons.AttachFile, contentDescription = null) },
       )
     } else {
@@ -167,7 +167,8 @@ internal fun JustificationSheetContent(
           error != null -> FluidActionState.Failed
           else -> FluidActionState.Idle
         },
-        onClick = { onSubmit(reason) },
+        enabled = !isReadingAttachment,
+        onClick = onSubmit,
         modifier = submitModifier,
         style = FluidGlassButtonStyle.Prominent,
       )
@@ -185,7 +186,10 @@ internal fun AbsenceDetailContent(
   onJustify: (() -> Unit)?,
   onClose: () -> Unit,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Column(
+    modifier = Modifier.verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
     Text(text = absenceDetailTitle(absence), style = MaterialTheme.typography.titleLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       FluidStatusBadge(label = absenceStatusLabel(absence), tone = absenceTone(absence))

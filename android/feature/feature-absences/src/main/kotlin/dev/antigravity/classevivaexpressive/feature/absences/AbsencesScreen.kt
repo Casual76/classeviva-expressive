@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationUnconfirmedMessage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
@@ -89,7 +89,6 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.YearMonth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** I tipi di file che un certificato puo' essere: un PDF o una foto. */
@@ -110,17 +109,12 @@ fun AbsencesRoute(
   val rootConfirmation = LocalFluidConfirmationState.current
   val submitButtonKey = remember { Any() }
   val modalHost = LocalFluidGlassModalHostState.current
-  val context = LocalContext.current
-  val scope = rememberCoroutineScope()
+  val context = LocalContext.current.applicationContext
   // Il selettore sta nella pagina, non nel foglio: se il sistema ricrea l'attivita' mentre si sceglie il file, il
   // risultato torna a un launcher che esiste ancora.
   val certificateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) {
-      scope.launch {
-        val picked = withContext(Dispatchers.IO) { readCertificate(context, uri) }
-        viewModel.onAttachmentPicked(picked)
-      }
-    }
+    if (uri == null) viewModel.onAttachmentPicked(null)
+    else viewModel.onAttachmentPicked { withContext(Dispatchers.IO) { readCertificate(context, uri) } }
   }
 
   LaunchedEffect(state.justificationSent, rootConfirmation) {
@@ -171,6 +165,28 @@ fun AbsencesRoute(
             tone = FluidTone.Warning,
             onDismiss = viewModel::clearMessage,
           )
+        }
+      }
+      if (!state.isSubmitting) state.toVerify.forEach { draft ->
+        item(key = "absences:verify:${draft.absenceId}") {
+          var expanded by remember(draft) { mutableStateOf(false) }
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FluidInlineMessage(
+              title = "${absenceLabel(draft.type)} · ${draft.date.toRowDate()}",
+              message = JustificationUnconfirmedMessage,
+              tone = FluidTone.Warning,
+              action = if (expanded) "Chiudi" else "Dettagli",
+              onClick = { expanded = !expanded },
+            )
+            if (expanded) {
+              draft.reason?.let { Text(it) }
+              FluidButton(
+                text = "Scarta giustificazione",
+                style = FluidButtonStyle.Plain,
+                onClick = { viewModel.discardJustification(draft) },
+              )
+            }
+          }
         }
       }
       stuckSince?.let { since ->
@@ -271,16 +287,20 @@ fun AbsencesRoute(
         target = target,
         attachment = state.attachment,
         attachmentError = state.attachmentError,
+        isReadingAttachment = state.isReadingAttachment,
         error = error,
         isSubmitting = state.isSubmitting,
         onClearError = viewModel::clearMessage,
-        onPickAttachment = { certificateLauncher.launch(CertificateMimeTypes) },
+        onPickAttachment = {
+          if (viewModel.beginAttachmentPick()) certificateLauncher.launch(CertificateMimeTypes)
+        },
         onRemoveAttachment = viewModel::removeAttachment,
         onDismiss = viewModel::dismissJustification,
         submitModifier = Modifier.fluidSweepOrigin(key = submitButtonKey),
-        onSubmit = { reason ->
+        onReasonChange = viewModel::updateReason,
+        onSubmit = {
           submitOrigin = sweepController?.resolveButtonOrigin(submitButtonKey)
-          viewModel.justify(reason)
+          viewModel.justify()
         },
       )
     }
@@ -294,7 +314,7 @@ fun AbsencesRoute(
       AbsenceDetailContent(
         absence = absence,
         missed = state.missedDay?.takeIf { it.date == absence.date.take(10) },
-        onJustify = if (!absence.justified && absence.canJustify) {
+        onJustify = if (!absence.justified && absence.canJustify && state.toVerify.none { it.absenceId == absence.id }) {
           { viewModel.requestJustification(absence) }
         } else {
           null

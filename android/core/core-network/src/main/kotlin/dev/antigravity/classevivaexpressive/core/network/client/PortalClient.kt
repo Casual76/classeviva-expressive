@@ -36,17 +36,18 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import okhttp3.logging.HttpLoggingInterceptor
+import okio.BufferedSink
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import android.util.Base64
 
 private const val PortalLoginUrl = "https://web.spaggiari.eu/home/app/default/login.php"
-private const val PortalBaseUrl = "https://web.spaggiari.eu"
-private const val PortalNoticeboardUrl = "$PortalBaseUrl/sif/app/default/bacheca_personale.php"
+private const val PortalNoticeboardPath = "/sif/app/default/bacheca_personale.php"
 private const val PortalUserAgent = UserAgent
 private const val PortalAuthApiPath = "/auth-p7/app/default/AuthApi4.php"
 private const val PortalAuthApiLoginQuery = "a=aLoginPwd"
@@ -58,6 +59,18 @@ private const val RefusedPasswordPauseMillis = 6L * 60L * 60L * 1000L
 
 private class PortalPasswordRefusedException : ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
 
+class PortalSubmissionUnconfirmedException(
+  cause: Throwable? = null,
+  val canReadBack: Boolean = false,
+) : ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
+
+/** Il portale non dà una chiave per distinguere una ripetizione da un secondo invio. */
+private class SingleSubmission(private val body: RequestBody) : RequestBody() {
+  override fun contentType() = body.contentType()
+  override fun contentLength() = body.contentLength()
+  override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+  override fun isOneShot() = true
+}
 
 class NetworkDocumentStream internal constructor(
   private val body: ResponseBody,
@@ -196,7 +209,7 @@ class PortalClient private constructor(
   @Volatile private var publishedPortalSnapshot: PortalSessionSnapshot? = null
 
   /** A coroutine carries one epoch through discovery, parsing, retries and submission. */
-  private suspend fun <T> withPortalOperation(block: suspend () -> T): T {
+  private suspend fun <T> withPortalOperation(submittedOnReturn: Boolean = false, block: suspend () -> T): T {
     // Prima di tutto: il biglietto che riapre il portale passa dal servizio REST, non dal client di qui.
     ensureRequestsAllowed()
     val enclosing = operationLease.get()
@@ -208,7 +221,14 @@ class PortalClient private constructor(
     val cookies = operationCookies.get() ?: OperationCookies()
     requireCurrentOperation(lease)
     return withContext(Dispatchers.IO + operationLease.asContextElement(lease) + operationCookies.asContextElement(cookies)) {
-      block().also { requireCurrentOperation(lease) }
+      val result = block()
+      try {
+        requireCurrentOperation(lease)
+      } catch (error: ClassevivaNetworkException) {
+        if (submittedOnReturn) throw PortalSubmissionUnconfirmedException(error)
+        throw error
+      }
+      result
     }
   }
 
@@ -1029,43 +1049,46 @@ class PortalClient private constructor(
     formKeywords: List<String>,
     textValue: String? = null,
     fileAttachment: AttachmentPayload? = null,
-  ): Unit = withPortalOperation {
-    ensurePortalSession()
+  ): Unit = withPortalOperation(submittedOnReturn = "consegna" !in formKeywords) {
+    val homework = "consegna" in formKeywords
+    if (homework) ensurePortalSession() else checkingPortalLimit { ensurePortalSession() }
 
-    for (candidate in listOf(pageUrl)) {
-      val response = portalHttpClient.newCall(
-        portalRequest().url(candidate).header("User-Agent", PortalUserAgent).build()
-      ).execute()
-      val html = response.body?.string() ?: continue
-      val responseUrl = response.request.url.toString()
-      val doc = Jsoup.parse(html, responseUrl)
-
-      val noticeboardSubmission = findPortalNoticeboardSubmission(
-        doc = doc,
-        keywords = formKeywords,
-        textValue = textValue,
-        fileAttachment = fileAttachment,
-      )
-      if (noticeboardSubmission != null) {
-        submitNoticeboardSubmission(noticeboardSubmission, textValue, fileAttachment)
-        return@withPortalOperation
+    val page = portalRequest().url(pageUrl).header("User-Agent", PortalUserAgent).build()
+    val doc = portalHttpClient.newCall(page).execute().use { response ->
+      if (!homework && response.code == TooManyRequestsCode) throw rateLimited({ response.header(it) })
+      if (!homework && (!response.isSuccessful || response.request.url.encodedPath.contains("login", true))) {
+        throw ClassevivaNetworkException("Non riesco ad aprire il modulo di ClasseViva.")
       }
-
-      val form = findMatchingForm(doc, formKeywords)
-      if (form != null) {
-        submitForm(form, responseUrl, formKeywords, textValue, fileAttachment)
-        return@withPortalOperation
-      }
-
-      val link = findMatchingLink(doc, formKeywords, responseUrl)
-      if (link != null) {
-        executePortalRequest(
-          portalRequest().url(link).header("User-Agent", PortalUserAgent).build()
-        )
+      Jsoup.parse(response.body?.string().orEmpty(), response.request.url.toString())
+    }
+    val responseUrl = doc.location()
+    val justification = "giustifica" in formKeywords
+    if (!justification) {
+      val submission = findPortalNoticeboardSubmission(doc, formKeywords, textValue, fileAttachment)
+      if (submission != null) {
+        submitNoticeboardSubmission(submission, textValue, fileAttachment, homework)
         return@withPortalOperation
       }
     }
 
+    val form = findMatchingForm(doc, formKeywords)
+    if (form != null) {
+      if (homework) {
+        submitForm(form, responseUrl, formKeywords, textValue, fileAttachment)
+      } else {
+        val body = schoolFormBody(form, formKeywords, textValue, fileAttachment, justification)
+        submitSchoolForm(form.absUrl("action").ifBlank { responseUrl }, body, justification)
+      }
+      return@withPortalOperation
+    }
+
+    if (homework) {
+      val link = findMatchingLink(doc, formKeywords, responseUrl)
+      if (link != null) {
+        executePortalRequest(portalRequest().url(link).header("User-Agent", PortalUserAgent).build())
+        return@withPortalOperation
+      }
+    }
     throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
   }
 
@@ -1218,21 +1241,26 @@ class PortalClient private constructor(
     submission: PortalNoticeboardSubmission,
     textValue: String?,
     fileAttachment: AttachmentPayload?,
+    homework: Boolean,
   ) {
+    val url = portalOrigin.newBuilder().encodedPath(PortalNoticeboardPath).query(null).build().toString()
+    fun send(body: RequestBody) {
+      if (homework) executePortalRequest(portalRequest().url(url).header("User-Agent", PortalUserAgent).post(body).build())
+      else submitSchoolForm(url, body, justification = false)
+    }
     if (fileAttachment != null) {
       val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("action", submission.action)
         .addFormDataPart("relazione_id", submission.relationId)
-      val bytes = Base64.decode(fileAttachment.base64Content, Base64.DEFAULT)
+      val bytes = if (homework) Base64.decode(fileAttachment.base64Content, Base64.DEFAULT)
+      else java.util.Base64.getDecoder().decode(fileAttachment.base64Content)
       val mediaType = (fileAttachment.mimeType ?: "application/octet-stream").toMediaType()
       multipart.addFormDataPart(
         submission.fileFieldName ?: "file_risposta",
         fileAttachment.fileName,
         bytes.toRequestBody(mediaType),
       )
-      executePortalRequest(
-        portalRequest().url(PortalNoticeboardUrl).header("User-Agent", PortalUserAgent).post(multipart.build()).build()
-      )
+      send(multipart.build())
       return
     }
 
@@ -1242,8 +1270,79 @@ class PortalClient private constructor(
     if (textValue != null) {
       form.add(submission.textFieldName ?: "testo_risposta", textValue)
     }
-    executePortalRequest(
-      portalRequest().url(PortalNoticeboardUrl).header("User-Agent", PortalUserAgent).post(form.build()).build()
+    send(form.build())
+  }
+
+  private fun schoolFormBody(
+    form: Element,
+    keywords: List<String>,
+    text: String?,
+    file: AttachmentPayload?,
+    justification: Boolean,
+  ): RequestBody {
+    val fields = form.select("input[name], textarea[name], select[name]").toList().filter {
+      it.attr("name").isNotBlank() && !it.hasAttr("disabled") && it.closest("fieldset[disabled]") == null
+    }
+    val hints = keywords + if (justification) listOf("motivo", "motivazione", "reason") else listOf("testo", "message")
+    val recipient = fields.firstOrNull { field ->
+      !field.hasAttr("readonly") &&
+        (field.tagName() == "textarea" || (field.tagName() == "input" && field.attr("type").lowercase() in listOf("", "text"))) &&
+        listOf("name", "id", "placeholder").any { attr -> hints.any { field.attr(attr).contains(it, ignoreCase = true) } }
+    }
+    val fileName = fields.firstOrNull { it.`is`("input[type=file]") }?.attr("name")
+    if ((text != null && recipient == null) || (file != null && fileName == null)) {
+      throw ClassevivaNetworkException("Il modulo non permette questo invio. Prova sul sito di ClasseViva.")
+    }
+    val values = fields.filterNot { it.`is`("input[type=file]") }.map {
+      it.attr("name") to if (it === recipient && text != null) text else it.`val`()
+    }
+    if (file == null) return FormBody.Builder().apply { values.forEach { (k, v) -> add(k, v) } }.build()
+    val bytes = java.util.Base64.getDecoder().decode(file.base64Content)
+    val mediaType = (file.mimeType ?: "application/octet-stream").toMediaType()
+    return MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+      values.forEach { (k, v) -> addFormDataPart(k, v) }
+      addFormDataPart(checkNotNull(fileName), file.fileName, bytes.toRequestBody(mediaType))
+    }.build()
+  }
+
+  private fun submitSchoolForm(url: String, body: RequestBody, justification: Boolean) {
+    val request = portalRequest().url(url).header("User-Agent", PortalUserAgent).post(SingleSubmission(body)).build()
+    try {
+      portalHttpClient.newCall(request).execute().use { response ->
+        if (response.code == TooManyRequestsCode) {
+          val limit = rateLimited({ response.header(it) })
+          if (response.request.method != "POST") throw PortalSubmissionUnconfirmedException(limit)
+          throw limit
+        }
+        if (response.code in 400..499 && response.code != 408 && response.request.method == "POST") {
+          throw ClassevivaNetworkException("Il portale Classeviva ha rifiutato l'azione (${response.code}).")
+        }
+        val finalUrl = response.request.url
+        if (!response.isSuccessful || !isPortalOrigin(finalUrl) || finalUrl.encodedPath.contains("login", ignoreCase = true)) {
+          throw PortalSubmissionUnconfirmedException()
+        }
+        // Per le assenze la ricevuta è la rilettura del registro, già prevista dopo il POST.
+        if (justification) return
+        val confirmed = response.request.method == "POST" && when (response.code) {
+          204 -> true
+          200, 201 -> noticeboardReceipt(response.body?.string().orEmpty())
+          else -> false
+        }
+        if (!confirmed) throw PortalSubmissionUnconfirmedException(canReadBack = true)
+      }
+    } catch (error: ClassevivaNetworkException) {
+      throw error
+    } catch (error: IOException) {
+      throw PortalSubmissionUnconfirmedException(error)
+    }
+  }
+
+  private fun noticeboardReceipt(body: String): Boolean {
+    val text = body.trim()
+    if (text.equals("ok", ignoreCase = true)) return true
+    val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull() ?: return false
+    return result.size == 1 && (
+      result.string("success", "ok") == "true" || result.string("status").equals("ok", ignoreCase = true)
     )
   }
 

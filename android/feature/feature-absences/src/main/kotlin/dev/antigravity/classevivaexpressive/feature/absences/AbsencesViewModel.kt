@@ -3,6 +3,10 @@ package dev.antigravity.classevivaexpressive.feature.absences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationPausedException
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationUnconfirmedException
+import dev.antigravity.classevivaexpressive.core.data.sync.PendingJustification
+import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.math.calculateAttendanceBudget
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
@@ -40,6 +44,7 @@ import kotlinx.coroutines.launch
 
 data class AbsencesUiState(
   val absences: List<AbsenceRecord> = emptyList(),
+  val toVerify: List<PendingJustification> = emptyList(),
   /** Da giustificare dall'app, gia' filtrate per tipo. */
   val pending: List<AbsenceRecord> = emptyList(),
   /** Lo storico senza le [pending], filtrato per tipo. */
@@ -57,6 +62,7 @@ data class AbsencesUiState(
   val justification: JustificationTarget? = null,
   val attachment: PickedAttachment? = null,
   val attachmentError: String? = null,
+  val isReadingAttachment: Boolean = false,
   /** Il dettaglio aperto, con «Cosa ho perso». */
   val detailAbsence: AbsenceRecord? = null,
   val missedDay: MissedDay? = null,
@@ -90,6 +96,7 @@ private data class AbsencesControl(
   val isRefreshing: Boolean = false,
   val attachment: PickedAttachment? = null,
   val attachmentError: String? = null,
+  val attachmentRead: Any? = null,
   val typeFilter: Set<AbsenceType> = emptySet(),
   val viewMode: AbsencesViewMode = AbsencesViewMode.Rows,
   val selectedCalendarDate: String? = null,
@@ -110,6 +117,7 @@ class AbsencesViewModel @Inject constructor(
   lessonsRepository: LessonsRepository,
   homeworkRepository: HomeworkRepository,
   materialsRepository: MaterialsRepository,
+  private val coordinator: SchoolSyncCoordinator? = null,
 ) : ViewModel() {
   /**
    * Solo le assenze, senza «Cosa ho perso» ne' monte ore: per chi costruisce il ViewModel a mano (i test strumentali
@@ -138,8 +146,9 @@ class AbsencesViewModel @Inject constructor(
     absencesRepository.observeAbsences(),
     schoolContext,
     control,
-  ) { absences, context, control ->
-    buildState(absences, context, control)
+    coordinator?.observePendingJustifications() ?: flowOf(emptyList()),
+  ) { absences, context, control, toVerify ->
+    buildState(absences, context, control, toVerify)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AbsencesUiState())
 
   internal val stuckSince = absencesRepository.observeAbsencesStuckSince()
@@ -179,7 +188,17 @@ class AbsencesViewModel @Inject constructor(
 
   // ─── Giustificazione ─────────────────────────────────────────────────────
 
+  internal fun discardJustification(draft: PendingJustification) {
+    if (control.value.isSubmitting) return
+    viewModelScope.launch {
+      coordinator?.discardJustification(draft)?.onFailure {
+        control.update { it.copy(notice = AbsencesNotice("Non riesco a scartare la giustificazione.")) }
+      }
+    }
+  }
+
   fun requestJustification(absence: AbsenceRecord) {
+    if (state.value.toVerify.any { it.absenceId == absence.id }) return
     openJustification(listOf(absence))
   }
 
@@ -195,10 +214,15 @@ class AbsencesViewModel @Inject constructor(
       it.copy(
         justification = JustificationTarget(targets),
         detailAbsenceId = null,
-        attachment = if (it.justification?.ids == targets.mapTo(LinkedHashSet()) { a -> a.id }) it.attachment else null,
+        attachment = null,
+        attachmentRead = null,
         attachmentError = null,
       )
     }
+  }
+
+  internal fun updateReason(reason: String) {
+    control.update { if (it.isSubmitting) it else it.copy(justification = it.justification?.copy(reason = reason)) }
   }
 
   fun dismissJustification() {
@@ -209,20 +233,44 @@ class AbsencesViewModel @Inject constructor(
         justification = null,
         notice = if (ownError) null else current.notice,
         attachment = null,
+        attachmentRead = null,
         attachmentError = null,
       )
     }
   }
 
-  fun onAttachmentPicked(result: Result<PickedAttachment>) {
-    result
-      .onSuccess { picked -> control.update { it.copy(attachment = picked, attachmentError = null) } }
-      .onFailure { error ->
+  // Il selettore può sopravvivere al foglio. Solo chi l'ha aperto può ricevere il file.
+  private var pickerOwner: Any? = null
+
+  internal fun beginAttachmentPick(): Boolean {
+    val current = control.value
+    if (pickerOwner != null || current.justification == null || current.isSubmitting || current.attachmentRead != null) return false
+    val owner = Any()
+    pickerOwner = owner
+    control.update { it.copy(attachmentRead = owner, attachmentError = null) }
+    return true
+  }
+
+  internal fun onAttachmentPicked(read: (suspend () -> Result<PickedAttachment>)?) {
+    val owner = pickerOwner ?: return
+    pickerOwner = null
+    if (control.value.attachmentRead !== owner) return
+    viewModelScope.launch {
+      try {
+        val result = read?.invoke() ?: return@launch
+        val error = result.exceptionOrNull()
         if (error is CancellationException) throw error
         control.update {
-          it.copy(attachmentError = error.message?.takeIf(String::isNotBlank) ?: "Non riesco a leggere il file.")
+          if (it.attachmentRead !== owner) it else it.copy(
+            attachmentRead = null,
+            attachment = result.getOrNull(),
+            attachmentError = error?.let { failure -> failure.message?.takeIf(String::isNotBlank) ?: "Non riesco a leggere il file." },
+          )
         }
+      } finally {
+        control.update { if (it.attachmentRead === owner) it.copy(attachmentRead = null) else it }
       }
+    }
   }
 
   fun removeAttachment() {
@@ -233,21 +281,24 @@ class AbsencesViewModel @Inject constructor(
    * Invia la motivazione a tutte le assenze del foglio, una dopo l'altra: il portale ne accetta una per volta.
    * Quelle non riuscite restano nel foglio, con l'errore, per riprovare solo quelle.
    */
-  fun justify(reason: String) {
+  fun justify(reason: String = control.value.justification?.reason.orEmpty()) {
     val snapshot = control.value
-    val target = snapshot.justification ?: return
-    if (snapshot.isSubmitting) return
+    val target = snapshot.justification?.copy(reason = reason) ?: return
+    if (snapshot.isSubmitting || snapshot.attachmentRead != null) return
     val attachment = snapshot.attachment?.toPayload()
     val reasonText = reason.ifBlank { null }
     control.update {
       it.copy(
         isSubmitting = true,
+        justification = target,
         notice = if (it.notice?.justificationErrorAbsenceId?.let { id -> id in target.ids } == true) null else it.notice,
       )
     }
     viewModelScope.launch {
       val succeeded = mutableListOf<AbsenceRecord>()
       val failed = mutableListOf<Pair<AbsenceRecord, String>>()
+      val unknown = mutableSetOf<String>()
+      var pause: String? = null
       try {
         for (absence in target.absences) {
           val result = absencesRepository.justifyAbsence(
@@ -255,12 +306,17 @@ class AbsencesViewModel @Inject constructor(
             reasonText,
             AbsenceJustificationRequest(absenceId = absence.id, reasonText = reasonText, attachment = attachment),
           )
-          result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-          result
-            .onSuccess { succeeded += absence }
-            .onFailure { error ->
-              failed += absence to (error.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza.")
+          when (val error = result.exceptionOrNull()) {
+            null -> succeeded += absence
+            is CancellationException -> throw error
+            is JustificationPausedException -> pause = error.message
+            is JustificationUnconfirmedException -> {
+              unknown += absence.id
+              pause = error.pauseMessage
             }
+            else -> failed += absence to (error.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza.")
+          }
+          if (pause != null) break
         }
       } catch (cancelled: CancellationException) {
         control.update { it.copy(isSubmitting = false) }
@@ -269,36 +325,38 @@ class AbsencesViewModel @Inject constructor(
         // Un errore che non e' passato dal Result: le assenze non ancora tentate contano come non riuscite.
         val message = failure.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza."
         val tried = (succeeded + failed.map { it.first }).mapTo(HashSet()) { it.id }
-        target.absences.filterNot { it.id in tried }.forEach { failed += it to message }
+        target.absences.filterNot { it.id in tried || it.id in unknown }.forEach { failed += it to message }
       }
       val outcome = BatchJustificationOutcome(succeeded, failed)
-      control.update { current -> current.afterJustification(target, outcome) }
+      control.update { current -> current.afterJustification(target, outcome, unknown, pause) }
     }
   }
 
   private fun AbsencesControl.afterJustification(
     target: JustificationTarget,
     outcome: BatchJustificationOutcome,
+    unknown: Set<String>,
+    pause: String?,
   ): AbsencesControl {
     // Il foglio si chiude o si restringe solo se mostra ancora quello che e' stato inviato.
     val stillShowing = justification?.ids == target.ids
-    return if (outcome.allSucceeded) {
+    val remaining = target.absences.filterNot { it in outcome.succeeded || it.id in unknown }
+    return if (remaining.isEmpty()) {
       copy(
         isSubmitting = false,
         justification = if (stillShowing) null else justification,
         attachment = if (stillShowing) null else attachment,
-        notice = AbsencesNotice(
+        notice = if (unknown.isNotEmpty()) pause?.let { AbsencesNotice(it) } else AbsencesNotice(
           message = if (target.isBatch) outcome.summary else "Giustificazione inviata.",
           justificationSent = true,
         ),
       )
     } else {
-      val remaining = outcome.failed.map { it.first }
       copy(
         isSubmitting = false,
-        justification = if (stillShowing) JustificationTarget(remaining) else justification,
+        justification = if (stillShowing) target.copy(absences = remaining) else justification,
         notice = AbsencesNotice(
-          message = if (target.isBatch) outcome.summary else outcome.failed.first().second,
+          message = pause ?: if (target.isBatch && unknown.isEmpty()) outcome.summary else outcome.failed.first().second,
           justificationErrorAbsenceId = remaining.first().id,
         ),
       )
@@ -325,18 +383,21 @@ private fun buildState(
   absences: List<AbsenceRecord>,
   context: SchoolContext,
   control: AbsencesControl,
+  toVerify: List<PendingJustification>,
 ): AbsencesUiState {
-  val allPending = pendingAbsences(absences)
-  val allHistory = absenceHistory(absences, allPending)
+  val available = absences.filterNot { row -> toVerify.any { it.absenceId == row.id } }
+  val allPending = pendingAbsences(available)
+  val allHistory = absenceHistory(available, allPending)
   val history = filterByType(allHistory, control.typeFilter)
   val detail = control.detailAbsenceId?.let { id -> absences.firstOrNull { it.id == id } }
   // Le assenze del foglio si rileggono dalla lista: dopo un aggiornamento il foglio mostra i dati nuovi.
   val justification = control.justification?.let { target ->
     val byId = absences.associateBy { it.id }
-    JustificationTarget(target.absences.map { byId[it.id] ?: it })
+    target.copy(absences = target.absences.map { byId[it.id] ?: it })
   }
   return AbsencesUiState(
     absences = absences,
+    toVerify = toVerify,
     pending = filterByType(allPending, control.typeFilter),
     history = history,
     typeCounts = typeCounts(absences),
@@ -349,6 +410,7 @@ private fun buildState(
     justification = justification,
     attachment = control.attachment,
     attachmentError = control.attachmentError,
+    isReadingAttachment = control.attachmentRead != null,
     detailAbsence = detail,
     missedDay = detail?.let { missedOnDay(it.date, context.lessons, context.homeworks, context.materials) },
     lastMessage = control.notice?.message,
