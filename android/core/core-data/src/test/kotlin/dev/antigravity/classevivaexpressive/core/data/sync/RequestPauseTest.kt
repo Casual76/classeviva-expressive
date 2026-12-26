@@ -251,17 +251,17 @@ class RequestPauseTest {
 
   @Test fun justificationWaitSurvivesReopeningAndDoesNotCountAsSent() = runBlocking {
     val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
-    coEvery { portal.justifyAbsence(any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
+    coEvery { portal.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
     assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
     now += 599_000L
     assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
-    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
     assertTrue(background(coordinator()).tooManyRequests)
     assertEquals(0, server.requestCount)
     assertFalse(cache.values.any { "Visita" in it.payload })
     now += 2_000L
     assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
-    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
   @Test fun a429WhileCheckingAnAcceptedFormPausesAndKeepsTheDraft() = runBlocking {
@@ -274,7 +274,7 @@ class RequestPauseTest {
     assertTrue(cache.values.any { "Visita" in it.payload })
     assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
     assertTrue(background(coordinator()).tooManyRequests)
-    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
     assertEquals(1, server.requestCount)
   }
 

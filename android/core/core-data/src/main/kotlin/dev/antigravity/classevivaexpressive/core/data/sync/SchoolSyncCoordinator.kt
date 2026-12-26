@@ -101,6 +101,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestCl
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.LoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import dev.antigravity.classevivaexpressive.core.network.client.SchoolForm
 import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmissionUnconfirmedException
 import dev.antigravity.classevivaexpressive.core.network.client.isServerRefusal
 import dev.antigravity.classevivaexpressive.core.network.client.requestsStoppedBy
@@ -680,6 +681,11 @@ class SchoolSyncCoordinator @Inject constructor(
     }
   }
 
+  private fun noticeForm(detail: CommunicationDetail, operation: SessionOperation) = SchoolForm(notice = detail.communication) {
+    ensureSessionUnchanged(operation)
+    ensureCommunicationScope(detail, operation.session.studentId, schoolYearStore.observeSelectedSchoolYear().first())
+  }
+
   private fun ensureCommunicationScope(detail: CommunicationDetail, studentId: String, year: SchoolYearRef) {
     if (detail.sourceStudentId != studentId || detail.sourceSchoolYearId != year.id ||
       !filterByDate(detail.communication.date, schoolYearStart(year), schoolYearEnd(year))
@@ -747,7 +753,7 @@ class SchoolSyncCoordinator @Inject constructor(
       )
     }
     val updated = try {
-      portalClient.replyNoticeboard(replyUrl = replyUrl, text = text)
+      portalClient.replyNoticeboard(replyUrl, text, noticeForm(detail, operation))
       afterPortalReply(detail, operation, selectedYear)
     } catch (unknown: PortalSubmissionUnconfirmedException) {
       // Solo dopo un 2xx, con la sola lettura del dettaglio già prevista.
@@ -777,7 +783,7 @@ class SchoolSyncCoordinator @Inject constructor(
       )
     }
     portalClient.uploadNoticeboard(
-      uploadUrl = uploadUrl,
+      uploadUrl = uploadUrl, target = noticeForm(detail, operation),
       attachment = AttachmentPayload(
         fileName = fileName,
         mimeType = mimeType,
@@ -1011,7 +1017,7 @@ class SchoolSyncCoordinator @Inject constructor(
         justifyUrl = effectiveRequest.justifyUrl,
         detailUrl = effectiveRequest.detailUrl,
         reasonText = effectiveRequest.reasonText,
-        fileAttachment = effectiveRequest.attachment,
+        fileAttachment = effectiveRequest.attachment, target = SchoolForm(absenceId = record.id),
       )
     } catch (cancelled: CancellationException) {
       throw cancelled

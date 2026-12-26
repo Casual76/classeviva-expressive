@@ -1299,6 +1299,8 @@ interface DocumentsRepository {
   suspend fun queueDownload(document: DocumentItem): Result<DocumentAsset>
 }
 
+class CompleteOnSite(val url: String) : Exception("Completa sul sito")
+
 interface AbsencesRepository {
   fun observeAbsences(): Flow<List<AbsenceRecord>>
   fun observeAbsencesStuckSince(): Flow<Long?> = flowOf(null)

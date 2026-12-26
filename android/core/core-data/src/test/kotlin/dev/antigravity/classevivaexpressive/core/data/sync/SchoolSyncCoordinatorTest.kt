@@ -339,13 +339,13 @@ class SchoolSyncCoordinatorTest {
     assertTrue(cache.values.any { "Visita di controllo" in it.payload })
     assertFalse(cache.values.any { "Y2VydA==" in it.payload || "cert.pdf" in it.payload })
     assertTrue(coordinator.justifyAbsence(absence, request = request).isFailure)
-    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
 
     coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true))
     assertTrue(coordinator.refreshAbsences(force = true).getOrThrow().single().justified)
     assertFalse(cache.values.any { "Visita di controllo" in it.payload })
-    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     coVerify(exactly = 2) { restClient.getAbsences(any(), any()) }
   }
 
@@ -366,7 +366,7 @@ class SchoolSyncCoordinatorTest {
     assertEquals(draft, coordinator.observePendingJustifications().first().single())
     coordinator.discardJustification(draft).getOrThrow()
     assertTrue(coordinator.observePendingJustifications().first().isEmpty())
-    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
   }
 
@@ -383,7 +383,7 @@ class SchoolSyncCoordinatorTest {
     }
     assertTrue(coordinator.justifyAbsence(absence.copy(id = "ok"), "Visita").isSuccess)
     coVerify(exactly = 4) { restClient.getAbsences(any(), any()) }
-    coVerify(exactly = 4) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 4) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
   @Test
@@ -394,7 +394,7 @@ class SchoolSyncCoordinatorTest {
     assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationUnconfirmedException)
     assertTrue(cache.values.any { "Visita" in it.payload })
     coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
-    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
   }
 
@@ -402,7 +402,7 @@ class SchoolSyncCoordinatorTest {
   fun aRejectedFormLeavesTheAbsenceAvailableAndDoesNotReread() = runTest {
     val coordinator = buildCoordinator()
     val cache = keepSnapshots()
-    coEvery { portalClient.justifyAbsence(any(), any(), any(), any()) } throws ClassevivaNetworkException("Modulo assente")
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaNetworkException("Modulo assente")
     assertEquals("Modulo assente", coordinator.justifyAbsence(absence, "Visita").exceptionOrNull()?.message)
     assertFalse(cache.values.any { "Visita" in it.payload })
     coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
@@ -716,8 +716,8 @@ class SchoolSyncCoordinatorTest {
     val upload = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1))
     assertEquals("Risposta", reply.getOrThrow().replyText)
     assertTrue(upload.isSuccess)
-    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
-    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any()) }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any(), any()) }
   }
 
   @Test
@@ -727,7 +727,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "No")
     val result = coordinator.replyToCommunication(detail, "Sì")
     assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
-    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
   }
 
@@ -735,16 +735,16 @@ class SchoolSyncCoordinatorTest {
   fun ambiguousPortalReplyNeedsTheSameTextInTheExistingDetailRead() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(replyUrl = "/rispondi")
-    coEvery { portalClient.replyNoticeboard(any(), any()) } throws PortalSubmissionUnconfirmedException(canReadBack = true)
+    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException(canReadBack = true)
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
     assertEquals("Sì", coordinator.replyToCommunication(detail, "Sì").getOrThrow().replyText)
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
     assertTrue(coordinator.replyToCommunication(detail, "No").isFailure)
-    coEvery { portalClient.replyNoticeboard(any(), any()) } throws PortalSubmissionUnconfirmedException()
+    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
     assertTrue(coordinator.replyToCommunication(detail, "Forse").isFailure)
     coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
     coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
-    coVerify(exactly = 3) { portalClient.replyNoticeboard(any(), any()) }
+    coVerify(exactly = 3) { portalClient.replyNoticeboard(any(), any(), any()) }
   }
 
   @Test
@@ -755,8 +755,8 @@ class SchoolSyncCoordinatorTest {
       assertTrue(coordinator.replyToCommunication(stale, "Risposta").isFailure)
       assertTrue(coordinator.uploadCommunicationFile(stale, "file.txt", "text/plain", byteArrayOf(1)).isFailure)
     }
-    coVerify(exactly = 0) { portalClient.replyNoticeboard(any(), any()) }
-    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any()) }
+    coVerify(exactly = 0) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any(), any()) }
   }
 
   @Test

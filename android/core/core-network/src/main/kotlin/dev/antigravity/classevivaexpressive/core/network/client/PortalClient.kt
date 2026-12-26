@@ -11,6 +11,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.PortalCookieDto
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
+import dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
+import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -90,64 +92,38 @@ data class PortalNoticeboardDetail(
   val fileUploadUrl: String? = null,
 )
 
-internal data class PortalNoticeboardSubmission(
-  val action: String,
-  val relationId: String,
-  val textFieldName: String? = null,
-  val fileFieldName: String? = null,
-)
+private fun unsupportedForm(): Nothing =
+  throw ClassevivaNetworkException("Non riesco a compilare questo modulo dall'app. Prova sul sito di ClasseViva.")
 
-private data class PortalNoticeboardActionCandidate(
-  val selector: String,
-  val action: String,
-  val textFieldName: String? = null,
-  val fileFieldName: String? = null,
-)
-
-internal fun findPortalNoticeboardSubmission(
-  doc: Document,
-  keywords: List<String>,
-  textValue: String? = null,
-  fileAttachment: AttachmentPayload? = null,
-): PortalNoticeboardSubmission? {
-  val normalizedKeywords = keywords.map { it.lowercase() }
-  val candidates = when {
-    fileAttachment != null || normalizedKeywords.any { it in listOf("carica", "upload", "allega", "file") } -> listOf(
-      PortalNoticeboardActionCandidate(
-        selector = ".rispondi_file",
-        action = "insert_risposta_file",
-        fileFieldName = "file_risposta",
-      ),
-    )
-    textValue != null || normalizedKeywords.any { it in listOf("rispondi", "risposta", "reply", "invia") } -> listOf(
-      PortalNoticeboardActionCandidate(
-        selector = ".rispondi_testo",
-        action = "insert_risposta_testo",
-        textFieldName = "testo_risposta",
-      ),
-    )
-    normalizedKeywords.any { it in listOf("adesione", "aderisci", "join", "partecipa") } -> listOf(
-      PortalNoticeboardActionCandidate(".rispondi_bottone", "insert_risposta_bottone"),
-      PortalNoticeboardActionCandidate(".rispondi_conferma", "insert_risposta_conferma"),
-    )
-    normalizedKeywords.any { it in listOf("conferma", "presa", "visione", "sign", "firma", "ack") } -> listOf(
-      PortalNoticeboardActionCandidate(".rispondi_conferma", "insert_risposta_conferma"),
-      PortalNoticeboardActionCandidate(".rispondi_bottone", "insert_risposta_bottone"),
-    )
-    else -> emptyList()
-  }
-
-  return candidates.firstNotNullOfOrNull { candidate ->
-    val relationId = doc.selectFirst("${candidate.selector}[relazione_id]")
-      ?.attr("relazione_id")
-      ?.takeIf(String::isNotBlank)
-      ?: return@firstNotNullOfOrNull null
-    PortalNoticeboardSubmission(
-      action = candidate.action,
-      relationId = relationId,
-      textFieldName = candidate.textFieldName,
-      fileFieldName = candidate.fileFieldName,
-    )
+/** Gli id del contenuto e della pubblicazione non sono intercambiabili con relazione_id. */
+class SchoolForm(
+  val absenceId: String? = null,
+  val notice: Communication? = null,
+  val beforePost: suspend () -> Unit = {},
+) {
+  fun checkIds(fields: List<Pair<String, String>>, vararg urls: String) {
+    val ids = mutableMapOf<String, String>()
+    fun check(name: String, value: String) {
+      val key = when (name.lowercase().replace("_", "")) {
+        "id", "evtid", "absenceid", "idassenza", "assenzaid", "giustificaid" -> "id"
+        "pubid", "idpubblicazione" -> "pub"
+        "cntid", "commid" -> "cnt"
+        "relazioneid", "replyid" -> "relation"
+        else -> return
+      }
+      val matches = when (key) {
+        "id" -> absenceId?.let { it == value } ?: notice?.let { value == it.id || value == it.pubId }
+        "pub" -> notice?.let { it.pubId == value }
+        "cnt" -> notice?.let { it.id == value }
+        else -> null
+      }
+      if (value.isBlank() || matches == false || ids.getOrPut(key) { value } != value) unsupportedForm()
+    }
+    for (url in urls) {
+      val parsed = url.toHttpUrlOrNull() ?: unsupportedForm()
+      for (i in 0 until parsed.querySize) check(parsed.queryParameterName(i), parsed.queryParameterValue(i).orEmpty())
+    }
+    fields.forEach { (name, value) -> check(name, value) }
   }
 }
 
@@ -1049,6 +1025,7 @@ class PortalClient private constructor(
     formKeywords: List<String>,
     textValue: String? = null,
     fileAttachment: AttachmentPayload? = null,
+    target: SchoolForm = SchoolForm(),
   ): Unit = withPortalOperation(submittedOnReturn = "consegna" !in formKeywords) {
     val homework = "consegna" in formKeywords
     if (homework) ensurePortalSession() else checkingPortalLimit { ensurePortalSession() }
@@ -1063,21 +1040,31 @@ class PortalClient private constructor(
     }
     val responseUrl = doc.location()
     val justification = "giustifica" in formKeywords
+    val form = findMatchingForm(doc, formKeywords)
     if (!justification) {
-      val submission = findPortalNoticeboardSubmission(doc, formKeywords, textValue, fileAttachment)
-      if (submission != null) {
-        submitNoticeboardSubmission(submission, textValue, fileAttachment, homework)
+      val kind = if (fileAttachment != null || "upload" in formKeywords) "file" else "testo"
+      val ids = doc.select(".rispondi_$kind[relazione_id]").map { it.attr("relazione_id") }.filter(String::isNotBlank)
+      if (ids.isNotEmpty()) {
+        if (!homework) {
+          if (form != null || ids.distinct().size != 1) unsupportedForm()
+          target.checkIds(listOf("relazione_id" to ids.first()), pageUrl, responseUrl)
+          target.beforePost()
+        }
+        submitNoticeboardSubmission(kind, ids.first(), textValue, fileAttachment, homework)
         return@withPortalOperation
       }
     }
-
-    val form = findMatchingForm(doc, formKeywords)
     if (form != null) {
-      if (homework) {
-        submitForm(form, responseUrl, formKeywords, textValue, fileAttachment)
-      } else {
-        val body = schoolFormBody(form, formKeywords, textValue, fileAttachment, justification)
-        submitSchoolForm(form.absUrl("action").ifBlank { responseUrl }, body, justification)
+      if (homework) submitForm(form, responseUrl, formKeywords, textValue, fileAttachment)
+      else {
+        val url = form.absUrl("action").ifBlank { responseUrl }
+        val fields = form.select("input[name], textarea[name], select[name]").toList().filter {
+          it.attr("name").isNotBlank() && !it.hasAttr("disabled") && it.closest("fieldset[disabled]") == null
+        }
+        target.checkIds(fields.map { it.attr("name") to it.`val`() }, pageUrl, responseUrl, url)
+        val body = schoolFormBody(fields, textValue, fileAttachment, justification)
+        target.beforePost()
+        submitSchoolForm(url, body, justification)
       }
       return@withPortalOperation
     }
@@ -1089,6 +1076,10 @@ class PortalClient private constructor(
         return@withPortalOperation
       }
     }
+    if (!homework) {
+      if (findMatchingLink(doc, formKeywords, responseUrl) != null) throw CompleteOnSite(responseUrl)
+      unsupportedForm()
+    }
     throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
   }
 
@@ -1097,27 +1088,28 @@ class PortalClient private constructor(
     detailUrl: String?,
     reasonText: String?,
     fileAttachment: AttachmentPayload? = null,
+    target: SchoolForm = SchoolForm(),
   ) {
     val targetUrl = justifyUrl ?: detailUrl
       ?: throw ClassevivaNetworkException("URL giustificazione assenza non disponibile.")
     submitPortalAction(
-      pageUrl = targetUrl,
+      pageUrl = targetUrl, target = target,
       formKeywords = listOf("giustifica", "giustificazione", "justify", "conferma"),
       textValue = reasonText,
       fileAttachment = fileAttachment,
     )
   }
 
-  suspend fun replyNoticeboard(replyUrl: String, text: String) =
+  suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm = SchoolForm()) =
     submitPortalAction(
-      pageUrl = replyUrl,
+      pageUrl = replyUrl, target = target,
       formKeywords = listOf("rispondi", "risposta", "reply", "invia"),
       textValue = text,
     )
 
-  suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload) =
+  suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm = SchoolForm()) =
     submitPortalAction(
-      pageUrl = uploadUrl,
+      pageUrl = uploadUrl, target = target,
       formKeywords = listOf("carica", "upload", "allega", "file"),
       fileAttachment = attachment,
     )
@@ -1191,12 +1183,14 @@ class PortalClient private constructor(
   }
 
   private fun findMatchingForm(doc: Document, keywords: List<String>): Element? {
-    return doc.select("form").firstOrNull { form ->
+    val forms = doc.select("form").toList().filter { form ->
       val inputNames = form.select("input, textarea, select, button")
         .joinToString(" ") { "${it.attr("name")} ${it.attr("id")} ${it.attr("value")} ${it.attr("placeholder")}" }
       val text = (form.text() + " " + form.attr("action") + " " + inputNames).lowercase()
       keywords.any { text.contains(it) }
     }
+    if ("consegna" !in keywords && forms.size > 1) unsupportedForm()
+    return forms.firstOrNull()
   }
 
   private fun findMatchingLink(doc: Document, keywords: List<String>, baseUrl: String): String? {
@@ -1238,7 +1232,7 @@ class PortalClient private constructor(
   }
 
   private fun submitNoticeboardSubmission(
-    submission: PortalNoticeboardSubmission,
+    kind: String, relationId: String,
     textValue: String?,
     fileAttachment: AttachmentPayload?,
     homework: Boolean,
@@ -1250,13 +1244,13 @@ class PortalClient private constructor(
     }
     if (fileAttachment != null) {
       val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
-        .addFormDataPart("action", submission.action)
-        .addFormDataPart("relazione_id", submission.relationId)
+        .addFormDataPart("action", "insert_risposta_$kind")
+        .addFormDataPart("relazione_id", relationId)
       val bytes = if (homework) Base64.decode(fileAttachment.base64Content, Base64.DEFAULT)
       else java.util.Base64.getDecoder().decode(fileAttachment.base64Content)
       val mediaType = (fileAttachment.mimeType ?: "application/octet-stream").toMediaType()
       multipart.addFormDataPart(
-        submission.fileFieldName ?: "file_risposta",
+        "file_risposta",
         fileAttachment.fileName,
         bytes.toRequestBody(mediaType),
       )
@@ -1265,34 +1259,27 @@ class PortalClient private constructor(
     }
 
     val form = FormBody.Builder()
-      .add("action", submission.action)
-      .add("relazione_id", submission.relationId)
+      .add("action", "insert_risposta_$kind")
+      .add("relazione_id", relationId)
     if (textValue != null) {
-      form.add(submission.textFieldName ?: "testo_risposta", textValue)
+      form.add("testo_risposta", textValue)
     }
     send(form.build())
   }
 
   private fun schoolFormBody(
-    form: Element,
-    keywords: List<String>,
-    text: String?,
-    file: AttachmentPayload?,
-    justification: Boolean,
+    fields: List<Element>, text: String?, file: AttachmentPayload?, justification: Boolean,
   ): RequestBody {
-    val fields = form.select("input[name], textarea[name], select[name]").toList().filter {
-      it.attr("name").isNotBlank() && !it.hasAttr("disabled") && it.closest("fieldset[disabled]") == null
+    if (fields.any { it.`is`("input[type=checkbox], input[type=radio]") && !it.hasAttr("checked") }) unsupportedForm()
+    val hints = if (justification) setOf("motivo", "motivazione", "reason", "justificationreason")
+      else setOf("risposta", "reply", "replytext", "testorisposta", "testo", "message", "response")
+    val recipient = fields.singleOrNull { field ->
+      !field.hasAttr("readonly") && field.`is`("textarea, input:not([type]), input[type=text]") &&
+        field.attr("name").lowercase().replace("_", "") in hints
     }
-    val hints = keywords + if (justification) listOf("motivo", "motivazione", "reason") else listOf("testo", "message")
-    val recipient = fields.firstOrNull { field ->
-      !field.hasAttr("readonly") &&
-        (field.tagName() == "textarea" || (field.tagName() == "input" && field.attr("type").lowercase() in listOf("", "text"))) &&
-        listOf("name", "id", "placeholder").any { attr -> hints.any { field.attr(attr).contains(it, ignoreCase = true) } }
-    }
-    val fileName = fields.firstOrNull { it.`is`("input[type=file]") }?.attr("name")
-    if ((text != null && recipient == null) || (file != null && fileName == null)) {
-      throw ClassevivaNetworkException("Il modulo non permette questo invio. Prova sul sito di ClasseViva.")
-    }
+    val fileName = fields.singleOrNull { it.`is`("input[type=file]") }?.attr("name")
+    if (text != null && (recipient == null || fields.count { it.attr("name") == recipient.attr("name") } != 1)) unsupportedForm()
+    if (file != null && fileName == null) unsupportedForm()
     val values = fields.filterNot { it.`is`("input[type=file]") }.map {
       it.attr("name") to if (it === recipient && text != null) text else it.`val`()
     }
