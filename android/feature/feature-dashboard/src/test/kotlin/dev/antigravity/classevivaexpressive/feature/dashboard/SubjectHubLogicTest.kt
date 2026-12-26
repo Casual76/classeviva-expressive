@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectKeys
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectSummary
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
@@ -104,6 +105,32 @@ class SubjectHubLogicTest {
     grades = grades, lessons = emptyList(), homeworks = emptyList(), agenda = emptyList(),
     materials = emptyList(), subjects = emptyList(), goals = goals.toList(), periods = periods, today = today,
   )
+
+  @Test
+  fun aLessonNameWithoutGradesOffersTheActualGradeNames() {
+    for ((short, full) in listOf(
+      "ITALIANO" to "LINGUA E LETTERATURA ITALIANA",
+      "SCIENZE MOTORIE" to "SCIENZE MOTORIE E SPORTIVE",
+      "INGLESE (ROSSI) A24" to "INGLESE",
+      "DIRITTO ECONOMIA" to "Diritto-Economia",
+    )) {
+      val marks = listOf(grade("a", full, 6.0, "2026-03-01"), grade("b", full.lowercase(), 8.0, "2026-03-02"))
+      fun open(key: String) = buildSubjectHub(
+        key, marks, listOf(lesson("l", "2026-03-03", null, "ROSSI", short).copy(isSigned = true)),
+        emptyList(), emptyList(), emptyList(), listOf(Subject("s", full, 1, listOf("ROSSI"))),
+        listOf(goal(9.0).copy(subject = short), goal(8.0).copy(subject = full)), periods, today,
+      )
+      val fromTeacher = open(SubjectKeys.exactKey(short))
+      assertEquals(listOf(full), fromTeacher.choices)
+      assertNull(fromTeacher.goal)
+      val chosen = open(SubjectKeys.exactKey(fromTeacher.choices.single()))
+      assertEquals(open(SubjectSummary(full).hubKey()), chosen)
+      assertTrue(chosen.choices.isEmpty())
+      assertEquals(listOf("b", "a"), chosen.grades.map { it.id })
+      assertEquals(7.0, chosen.average!!, 0.001)
+      assertEquals(8.0, chosen.yearTarget!!, 0.001)
+    }
+  }
 
   @Test
   fun similarSubjectsKeepTheirOwnGradesGoalsAndSimulation() {
