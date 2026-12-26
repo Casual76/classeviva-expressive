@@ -24,7 +24,7 @@ import java.util.Locale
 // ─────────────────────────────────────────────────────────────────────────────
 // SCHEDA MATERIA — logica pura (Wave 4-B)
 //
-// Il colore e gli argomenti seguono la famiglia. I voti e gli obiettivi seguono il nome intero.
+// Il colore e gli argomenti seguono la famiglia. I voti, gli obiettivi e i docenti seguono il nome intero.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** La chiave canonica di quello che la rotta ha ricevuto (una chiave o un nome di materia). */
@@ -228,10 +228,13 @@ internal fun buildSubjectHub(
   val subjectGrades = grades.filter { choices.isEmpty() && it.subject.sameSubjectAs(rawName) }
   val title = rawName.trim().lowercase(Locale.ITALIAN).replaceFirstChar { it.uppercase() }
 
-  // I docenti: quelli del registro per prima, poi chi firma piu' lezioni, poi chi mette i voti.
+  // I docenti: quelli del registro per prima, poi chi firma piu' lezioni, poi chi mette i voti. Solo della materia
+  // aperta: finche' c'e' da scegliere fra materie simili, di tutte.
+  val undecided = family != null && choices.isNotEmpty()
   val teacherNames = (
-    registrySubjects.flatMap { it.teachers } +
-      subjectLessons.mapNotNull { it.teacher?.takeIf(String::isNotBlank) }
+    registrySubjects.filter { undecided || it.description.sameSubjectAs(rawName) }.flatMap { it.teachers } +
+      subjectLessons.filter { undecided || it.subject.sameSubjectAs(rawName) }
+        .mapNotNull { it.teacher?.takeIf(String::isNotBlank) }
         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } +
       subjectGrades.mapNotNull { it.teacher?.takeIf(String::isNotBlank) }
     )

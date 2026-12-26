@@ -165,6 +165,34 @@ class SubjectHubLogicTest {
   }
 
   @Test
+  fun similarSubjectsKeepTheirOwnTeachersAndTheirMaterials() {
+    val first = "MATEMATICA"
+    val second = "MATEMATICA E COMPLEMENTI"
+    fun open(key: String, grades: List<Grade> = listOf(grade("a", first, 7.0, "2026-03-01"), grade("b", second, 8.0, "2026-03-02"))) =
+      buildSubjectHub(
+        key, grades,
+        listOf(lesson("l1", "2026-03-03", "Derivate", "ROSSI MARIO", first), lesson("l2", "2026-03-04", "Matrici", "VERDI ANNA", second)),
+        emptyList(), emptyList(),
+        listOf(material("m1", "Rossi Mario", "Varie", "2026-03-01"), material("m2", "Verdi Anna", "Varie", "2026-03-02")),
+        listOf(Subject("1", first, 1, listOf("ROSSI MARIO", "NERI LUCA")), Subject("2", second, 2, listOf("VERDI ANNA"))),
+        emptyList(), periods, today,
+      )
+
+    val maths = open(SubjectKeys.exactKey(first))
+    assertEquals(listOf("ROSSI MARIO", "NERI LUCA"), maths.teacherNames)
+    assertEquals(listOf("m1"), maths.materials.map { it.id })
+    val more = open(SubjectKeys.exactKey(second))
+    assertEquals(listOf("VERDI ANNA"), more.teacherNames)
+    assertEquals(listOf("m2"), more.materials.map { it.id })
+    // Gli argomenti restano della famiglia, come il colore.
+    assertEquals(listOf("l2", "l1"), maths.recentTopics.map { it.id })
+    // Aperta dalla famiglia, prima di scegliere, la scheda e' ancora di tutte e due.
+    val both = open("matematica")
+    assertEquals(2, both.choices.size)
+    assertEquals(listOf("ROSSI MARIO", "NERI LUCA", "VERDI ANNA"), both.teacherNames)
+  }
+
+  @Test
   fun aGoalNeverUsesGradesOfADifferentSubjectInTheSameFamily() {
     val hub = goalHub(goal(7.0, "Q2"), grades = listOf(
       grade("a", "MATEMATICA", 4.0, "2026-03-01"),
