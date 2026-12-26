@@ -105,11 +105,20 @@ class SchoolSyncWorker @AssistedInject constructor(
           sessionStore.commitAccountWork(work) { SyncWorkScheduler.cancel(applicationContext) }
           return@withAccountWork
         }
-        val before = capturePayloads(work.session.studentId)
-        val scope = requireNotNull(before.scope)
+        val student = work.session.studentId
+        val scope = NotificationScope(student, schoolYearStore.currentSchoolYearRef().id)
         val checkpointKey = notificationCheckpointCacheKey(scope)
-        val checkpoint = decodeNotificationCheckpoint(snapshotCacheDao.getByKey(checkpointKey)?.payload)
-          ?.takeIf { it.scope == scope } ?: before
+        suspend fun checkpoint() = decodeNotificationCheckpoint(snapshotCacheDao.getByKey(checkpointKey)?.payload)
+          ?.takeIf { it.scope == scope }
+        // Al primo giro anche un ripristino durante la rete deve poter aggiornare il riferimento.
+        if (checkpoint() == null) sessionStore.commitAccountWork(work) {
+          if (checkpoint() == null) {
+            val initial = capturePayloads(student)
+            if (initial.scope == scope) snapshotCacheDao.upsert(
+              SnapshotCacheEntity(checkpointKey, encodeNotificationCheckpoint(initial), System.currentTimeMillis()),
+            )
+          }
+        }
         val fastSections = BackgroundSyncPolicy.fastSections(settings.notificationPreferences)
         var tooManyRequests = false
         if (fastSections.isNotEmpty()) {
@@ -127,7 +136,8 @@ class SchoolSyncWorker @AssistedInject constructor(
           withSchoolNotificationDeliveryLock {
             val current = capturePayloads(work.session.studentId)
             if (current.scope == scope) {
-              val acknowledged = notificationDispatcher.dispatch(previous = checkpoint, current = current)
+              // Il ripristino o un altro giro può aver riconosciuto altri voti nel frattempo.
+              val acknowledged = notificationDispatcher.dispatch(previous = checkpoint() ?: current, current = current)
               snapshotCacheDao.upsert(
                 SnapshotCacheEntity(
                   cacheKey = checkpointKey,

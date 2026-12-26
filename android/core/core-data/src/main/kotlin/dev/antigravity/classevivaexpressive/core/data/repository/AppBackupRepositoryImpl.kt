@@ -1,16 +1,21 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
-import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
+import android.content.Context
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
+import dev.antigravity.classevivaexpressive.core.data.notifications.NotificationScope
+import dev.antigravity.classevivaexpressive.core.data.notifications.decodeNotificationCheckpoint
+import dev.antigravity.classevivaexpressive.core.data.notifications.encodeNotificationCheckpoint
+import dev.antigravity.classevivaexpressive.core.data.notifications.notificationCheckpointCacheKey
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalBackupSnapshot
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
 import dev.antigravity.classevivaexpressive.core.data.sync.captureAccountWork
 import dev.antigravity.classevivaexpressive.core.data.sync.commitAccountWork
 import dev.antigravity.classevivaexpressive.core.data.sync.withAccountWork
-
-import dagger.Binds
-import dagger.Module
-import dagger.hilt.InstallIn
-import dagger.hilt.components.SingletonComponent
 import dev.antigravity.classevivaexpressive.core.database.database.BackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryDao
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryEntity
@@ -29,18 +34,31 @@ import dev.antigravity.classevivaexpressive.core.database.database.StudentScoreS
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalDao
 import dev.antigravity.classevivaexpressive.core.database.database.SubjectGoalEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
+import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupImportSummary
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.GradeVersion
 import dev.antigravity.classevivaexpressive.core.domain.model.OtherStudentBackupException
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentScoreSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.model.Subject
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
+import java.io.File
+import java.nio.charset.CharacterCodingException
+import java.time.LocalDate
+import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -48,6 +66,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * 1: impostazioni, orari, eventi, voti visti, obiettivi, punteggi.
@@ -56,6 +78,25 @@ import kotlinx.serialization.json.Json
  *    cronologia mostra, che il registro non restituisce e che senza backup si perdevano.
  */
 private const val BackupVersion = 3
+
+class BackupFileException internal constructor(unsupported: Boolean = false) : IllegalArgumentException(
+  if (unsupported) "Backup creato con una versione non supportata."
+  else "Il file non è un backup valido o è danneggiato.",
+)
+
+class BackupSpaceException : IllegalStateException(
+  "Non c'è abbastanza spazio per il ripristino. Liberane un po' e riprova. Non è cambiato nulla.",
+)
+
+class PartialBackupException(saved: List<String>, missing: List<String>, val skippedGoals: Int = 0) : IllegalStateException(buildString {
+  fun List<String>.names() = if (size == 1) first() else dropLast(1).joinToString(", ") + " e " + last()
+  append("Ripristino incompleto. ")
+  if (saved.isNotEmpty()) append("Hai già ripristinato ${saved.names()}. ")
+  append(if (missing.singleOrNull() in listOf("l’anno scolastico", "l’orario")) "Resta" else "Restano")
+  append(" da ripristinare ${missing.names()}. Riprova con lo stesso file per completare il ripristino.")
+})
+
+private val backupJson = Json { ignoreUnknownKeys = true }
 
 /**
  * Un voto dentro il file di backup.
@@ -196,8 +237,14 @@ class DefaultAppBackupRepository @Inject constructor(
   private val transactionRunner: BackupTransactionRunner,
   private val sessionStore: SessionStore,
   private val homeworkCompletionDao: HomeworkCompletionDao,
+  private val externalDashboardInvalidators: Set<@JvmSuppressWildcards ExternalDashboardInvalidator>,
+  @param:ApplicationContext private val context: Context,
+  private val reminderRefresher: SchoolReminderRefresher,
   private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) : AppBackupRepository {
+
+  // Spenta finché non si decide se chiedere conferma anche a chi importa il proprio file della 7.17.1.
+  internal var confirmLegacyPersonalData = false
 
   override suspend fun exportBackupTo(expectedAuthenticationEpoch: Long, write: suspend (String) -> Unit): Result<Unit> = backupResult("Esportazione backup non riuscita.") {
     val work = sessionStore.captureAccountWork(allowOffline = true, expectedAuthenticationEpoch = expectedAuthenticationEpoch)
@@ -221,51 +268,62 @@ class DefaultAppBackupRepository @Inject constructor(
   ): Result<AppBackupImportSummary> = backupResult("Importazione backup non riuscita.") {
     val work = sessionStore.captureAccountWork(allowOffline = true, expectedAuthenticationEpoch = expectedAuthenticationEpoch)
     withContext(Dispatchers.IO) { withAccountWork(work) {
-      val payload = read()
+      val payload = try { read() } catch (_: CharacterCodingException) { throw BackupFileException() }
       currentCoroutineContext().ensureActive()
-      val decoded = json.decodeFromString<AppBackupPayload>(payload)
-      if (decoded.version !in 1..BackupVersion) throw UnsupportedBackupVersionException()
+      val (decoded, legacy) = readBackup(payload)
       val studentId = work.session.studentId
       // Eventi, orario, impostazioni e punteggi non dicono di chi sono: finirebbero nel profilo attivo e nel suo Account Pampa.
       val students = decoded.studentIds()
       val foreign = students.any { it != studentId }
       val personalData = decoded.customEvents.isNotEmpty() || decoded.scoreSnapshots.isNotEmpty() ||
         decoded.timetableTemplates.isNotEmpty() || decoded.settings.subjectColors.isNotEmpty()
-      // La 7.17.1 prendeva il proprietario dal primo voto: senza voti il file non dice di chi e'.
-      val unknownOwner = students.isEmpty() && personalData
+      // La 7.17.1 prendeva il nome dal primo voto, che poteva essere di chi aveva già fatto l'uscita.
+      val unknownOwner = personalData && (students.isEmpty() || (legacy && !foreign && confirmLegacyPersonalData))
       if (!acceptOtherStudents && (foreign || unknownOwner)) {
         // Se intanto l'accesso e' cambiato si dice quello: la domanda sarebbe per chi non c'e' piu'.
         sessionStore.commitAccountWork(work) { throw OtherStudentBackupException(studentId in students, unknownOwner) }
       }
-      // La 8.0 scrive sempre le spunte dei compiti: un file che non le nomina viene dalla 7.17.1 o da prima, e il suo orario
-      // ha le correzioni con le chiavi di allora.
-      val backup = if ("\"homeworkCompletions\"" in payload) {
-        decoded
-      } else {
-        decoded.copy(timetableTemplates = decoded.timetableTemplates.mapValues { it.value.withPublishedMovesFolded() })
-      }
+      // La 7.17.1 accettava qualsiasi obiettivo. Verificarne prima il proprietario, anche se verrà saltato.
+      val backup = decoded.copy(
+        subjectGoals = decoded.subjectGoals.filter { it.subject.isNotBlank() && it.targetAverage in 1.0..10.0 },
+        timetableTemplates = if (legacy) decoded.timetableTemplates.mapValues { it.value.withPublishedMovesFolded() }
+          else decoded.timetableTemplates,
+      )
+      val summary = importSummary(backup, studentId, decoded.subjectGoals.size - backup.subjectGoals.size)
+      checkFreeSpace(payload)
       userLocalSync.beginLocalBulkWrite()
       try {
-        val (summary, dataEpoch, snapshot) = sessionStore.commitAccountWork(work) {
-          val imported = applyBackup(backup, studentId)
-          userLocalSync.markLocalWrite()
-          val importedSettings = settingsStore.readSettings()
-          val captured = UserLocalBackupSnapshot(
-            customEvents = customEventDao.getAll(),
-            subjectGoals = subjectGoalDao.getAll().filter { it.studentId == studentId },
-            timetableTemplates = timetableTemplateStore.readAllTemplates(),
-            subjectColors = importedSettings.subjectColors,
-            homeworkCompletions = homeworkCompletionDao.getByStudent(studentId),
-            // L'import e' una scelta esplicita: propaga anche notifiche e sync periodico agli altri dispositivi.
-            notificationPreferences = importedSettings.notificationPreferences,
-            periodicSyncEnabled = importedSettings.periodicSyncEnabled,
-          )
-          Triple(imported, sessionStore.dataEpoch.value, captured)
+        val (dataEpoch, snapshot, partial) = sessionStore.commitAccountWork(work) {
+          // Dopo l'ammissione terminiamo anche se la schermata si chiude al ritorno da Room.
+          val failure = withContext(NonCancellable) {
+            writeRoom(backup)
+            val partial = backup.writePreferences(summary.skippedGoals)
+            runCatching { userLocalSync.markLocalWrite() }
+            externalDashboardInvalidators.notifySafely()
+            runCatching { reconcileSchoolNotificationChannels(context) { settingsStore.readSettings().notificationPreferences } }
+            partial
+          }
+          val captured = if (failure != null) null else runCatching {
+            UserLocalBackupSnapshot(
+              customEvents = customEventDao.getAll(),
+              subjectGoals = subjectGoalDao.getAll().filter { it.studentId == studentId },
+              timetableTemplates = timetableTemplateStore.readAllTemplates(),
+              subjectColors = backup.settings.subjectColors,
+              homeworkCompletions = homeworkCompletionDao.getByStudent(studentId),
+              notificationPreferences = backup.settings.notificationPreferences,
+              periodicSyncEnabled = backup.settings.periodicSyncEnabled,
+            )
+          }.getOrNull()
+          Triple(sessionStore.dataEpoch.value, captured, failure)
         }
-        userLocalSync.onBackupImported(studentId, dataEpoch, snapshot)
+        // Il ricalcolo riacquisisce il blocco dell'accesso. Va eseguito fuori da commitAccountWork.
+        withContext(NonCancellable) { runCatching { reminderRefresher.refreshFromCache() } }
+        if (partial != null) throw partial
+        if (snapshot != null) runCatching { userLocalSync.onBackupImported(studentId, dataEpoch, snapshot) }
+        currentCoroutineContext().ensureActive()
         summary
       } finally {
-        userLocalSync.endLocalBulkWrite()
+        runCatching { userLocalSync.endLocalBulkWrite() }
       }
     } }
   }
@@ -280,17 +338,129 @@ class DefaultAppBackupRepository @Inject constructor(
 
   private suspend fun <T> backupResult(message: String, block: suspend () -> T): Result<T> = try {
     Result.success(block())
-  } catch (cancelled: CancellationException) {
-    throw cancelled
-  } catch (unsupported: UnsupportedBackupVersionException) {
-    Result.failure(unsupported)
-  } catch (otherStudent: OtherStudentBackupException) {
-    Result.failure(otherStudent)
-  } catch (_: Exception) {
-    Result.failure(IllegalStateException(message))
+  } catch (failure: Exception) {
+    when (failure) {
+      is CancellationException -> throw failure
+      is BackupFileException, is BackupSpaceException, is PartialBackupException, is OtherStudentBackupException -> Result.failure(failure)
+      else -> Result.failure(IllegalStateException(message))
+    }
   }
 
-  private class UnsupportedBackupVersionException : IllegalArgumentException("Backup creato con una versione non supportata.")
+  private fun checkFreeSpace(payload: String) {
+    // Con un percorso non accessibile File può restituire zero anche per la capacità totale.
+    fun available(directory: () -> File?) = runCatching {
+      directory()?.takeIf { it.totalSpace > 0L }?.usableSpace
+    }.getOrNull()
+    val free = listOfNotNull(
+      available { context.getDatabasePath("classeviva_expressive_native.db").parentFile },
+      available { context.filesDir },
+    ).minOrNull() ?: return
+    if (free < maxOf(20L * 1024 * 1024, 10L * payload.encodeToByteArray().size)) throw BackupSpaceException()
+  }
+
+  private fun readBackup(payload: String): Pair<AppBackupPayload, Boolean> = try {
+    val root = backupJson.parseToJsonElement(payload).jsonObject
+    val version = root.getValue("version").jsonPrimitive
+    require(!version.isString)
+    if (version.int !in 1..BackupVersion) throw BackupFileException(unsupported = true)
+    val settings = root.getValue("settings").jsonObject
+    // Gli esportatori dalla v1 scrivono anche i valori di serie e le raccolte vuote.
+    require("themeMode" in settings && "networkConfig" in settings && "seenGrades" in root)
+    root.getValue("timetableTemplates").jsonObject.values.forEach {
+      require("slots" in it.jsonObject && "manualOverrides" in it.jsonObject)
+    }
+    val decoded = backupJson.decodeFromJsonElement<AppBackupPayload>(root)
+    decoded.validateRows()
+    decoded to ("homeworkCompletions" !in root)
+  } catch (invalid: BackupFileException) {
+    throw invalid
+  } catch (_: Exception) {
+    // Il messaggio del decoder può contenere dati dello studente.
+    throw BackupFileException()
+  }
+
+  /** Le stringhe annidate sono gli stessi tipi che Agenda, Voti e Analisi leggeranno da Room. */
+  private fun AppBackupPayload.validateRows() {
+    fun checkScope(student: String, year: String) {
+      require(student.isNotBlank() && year.toSchoolYearRefOrNull() != null)
+    }
+
+    // I vecchi parser conservavano anche le date nel formato restituito dalla scuola.
+    fun checkDate(date: String) {
+      require(date.isNotBlank())
+    }
+
+    require(exportedAtEpochMillis >= 0)
+    settings.glassPreference?.let { require(it in 0f..1f) }
+    selectedSchoolYearId?.let { require(it.toSchoolYearRefOrNull() != null) }
+    timetableTemplates.forEach { (year, template) ->
+      require(year.toSchoolYearRefOrNull() != null && template.sampledWeeks >= 0 && template.lastComputedAt >= 0)
+      template.manualOverrides.keys.forEach { require(OverrideKey.matches(it.asciiDigits())) }
+      (template.slots + template.manualOverrides.values).forEach { slot ->
+        require(slot.dayOfWeek in 1..7 && slot.durationMinutes in 1..1440)
+        require(slot.sampleCount >= 0 && slot.confidence in 0f..1f)
+        LocalTime.parse(slot.time.asciiDigits().padStart(5, '0'))
+        slot.endTime?.let { LocalTime.parse(it.asciiDigits()) }
+      }
+    }
+    customEvents.checkIds { it.id }
+    customEvents.forEach { row ->
+      val event = backupJson.decodeFromString<CustomEvent>(row.payload)
+      require(event.id == row.id && event.date == row.date && event.time == row.time && event.title.isNotBlank())
+      LocalDate.parse(event.date)
+      event.time?.let { LocalTime.parse(it) }
+    }
+    scoreSnapshots.checkIds { it.id }
+    scoreSnapshots.forEach { row ->
+      val score = backupJson.decodeFromString<StudentScoreSnapshot>(row.payload)
+      require(score.score in 0.0..100.0 && score.computedAtEpochMillis == row.createdAtEpochMillis && row.createdAtEpochMillis >= 0)
+    }
+    seenGrades.checkIds { it.id }
+    seenGrades.forEach { require(it.studentId.isNotBlank() && it.gradeId.isNotBlank() && it.seenAtEpochMillis >= 0) }
+    subjectGoals.checkIds { it.id }
+    subjectGoals.forEach { require(it.studentId.isNotBlank() && it.updatedAtEpochMillis >= 0) }
+    grades.checkIds { it.id }
+    grades.forEach {
+      checkScope(it.studentId, it.schoolYearId)
+      // Il registro può fornire un voto senza materia o senza etichetta, anche nello storico.
+      require((it.firstSeenAtMs ?: 0L) >= 0)
+      checkDate(it.date)
+    }
+    val agendaVersions = agendaHistory + homeworkHistory
+    val history = gradeHistory + agendaVersions
+    history.checkIds { it.id }
+    history.forEach {
+      checkScope(it.studentId, it.schoolYearId)
+      require(it.itemId.isNotBlank() && it.recordedAtEpochMillis >= 0)
+    }
+    gradeHistory.forEach { checkDate(backupJson.decodeFromString<GradeVersion>(it.payload).date) }
+    // Nello storico l'ora può essere testo libero, ad esempio «prima ora».
+    agendaVersions.forEach { checkDate(backupJson.decodeFromString<AgendaItemVersion>(it.payload).date) }
+    val metadataKeys = mutableSetOf<Triple<String, String, String>>()
+    gradeMetadata.forEach {
+      checkScope(it.studentId, it.schoolYearId)
+      require(it.updatedAtEpochMillis >= 0 && metadataKeys.add(Triple(it.studentId, it.schoolYearId, it.section)))
+      when (it.section) {
+        PeriodsSection -> backupJson.decodeFromString<List<Period>>(it.payload).forEach { period ->
+          checkDate(period.startDate)
+          checkDate(period.endDate)
+        }
+        SubjectsSection -> backupJson.decodeFromString<List<Subject>>(it.payload)
+        else -> throw BackupFileException()
+      }
+    }
+    val choices = mutableSetOf<Triple<String, String, String>>()
+    homeworkCompletions.forEach {
+      checkScope(it.studentId, it.schoolYearId)
+      require(it.homeworkId.isNotBlank() && it.updatedAtEpochMillis >= 0)
+      require(choices.add(Triple(it.studentId, it.schoolYearId, it.homeworkId)))
+    }
+  }
+
+  private inline fun <T> List<T>.checkIds(id: (T) -> String) {
+    val keys = mapTo(mutableSetOf<String>(), id)
+    require(keys.size == size && keys.none(String::isBlank))
+  }
 
   /**
    * Solo i dati di [studentId], lo studente che ha fatto l'accesso: l'uscita lascia nel database voti e storico di chi
@@ -327,16 +497,7 @@ class DefaultAppBackupRepository @Inject constructor(
     )
   }
 
-  private suspend fun applyBackup(backup: AppBackupPayload, activeStudentId: String): AppBackupImportSummary {
-    // DataStore prima, e fuori dalla transazione: Room non lo sa annullare, e fingere che tutto sia
-    // atomico sarebbe peggio che dirlo. Sono scritture idempotenti, quindi un secondo tentativo dopo
-    // un errore piu' avanti non fa danni.
-    settingsStore.writeSettings(backup.settings)
-    backup.selectedSchoolYearId?.toSchoolYearRefOrNull()?.let { schoolYearStore.selectSchoolYear(it) }
-    val mergedTemplates = timetableTemplateStore.readAllTemplates() + backup.timetableTemplates
-    // Una mappa vuota li' vorrebbe dire «lo studente e' uscito»: un file senza orari non tocca niente.
-    if (backup.timetableTemplates.isNotEmpty()) timetableTemplateStore.writeAllTemplates(mergedTemplates)
-
+  private suspend fun writeRoom(backup: AppBackupPayload) {
     val gradeEntities = backup.grades.map(GradeBackupEntry::toEntity)
 
     transactionRunner.inTransaction {
@@ -348,21 +509,54 @@ class DefaultAppBackupRepository @Inject constructor(
       changeHistoryDao.upsertAll(backup.gradeHistory.map { it.toEntity() })
       changeHistoryDao.upsertAll(backup.agendaHistory.map { it.toEntity(HistoryKindAgenda) })
       changeHistoryDao.upsertAll(backup.homeworkHistory.map { it.toEntity(HistoryKindHomework) })
-      homeworkCompletionDao.upsertAll(
-        backup.homeworkCompletions
-          .filter { it.studentId.isNotBlank() && it.schoolYearId.isNotBlank() && it.homeworkId.isNotBlank() }
-          .map(HomeworkCompletionBackupEntry::toEntity),
-      )
+      homeworkCompletionDao.upsertAll(backup.homeworkCompletions.map(HomeworkCompletionBackupEntry::toEntity))
       backup.gradeMetadata.forEach { metadata -> snapshotCacheDao.upsert(metadata.toEntity()) }
       rebuildGradesSnapshot(gradeEntities)
     }
+  }
 
+  private suspend fun AppBackupPayload.writePreferences(skippedGoals: Int): PartialBackupException? {
+    val year = selectedSchoolYearId?.toSchoolYearRefOrNull()
+    // Lo stesso ordine serve al messaggio in caso di interruzione, anche senza anno o orario.
+    val writes = buildMap<String, suspend () -> Unit> {
+      put("le impostazioni") { settingsStore.writeSettings(settings) }
+      if (year != null) put("l’anno scolastico") { schoolYearStore.selectSchoolYear(year) }
+      if (timetableTemplates.isNotEmpty()) put("l’orario") { timetableTemplateStore.importTemplates(timetableTemplates) }
+    }
+    for ((index, write) in writes.values.withIndex()) {
+      try {
+        write()
+      } catch (_: Exception) {
+        val saved = buildList {
+          if (grades.isNotEmpty()) add("i voti")
+          if (customEvents.isNotEmpty()) add("gli eventi")
+          if (subjectGoals.isNotEmpty()) add("gli obiettivi")
+          if (scoreSnapshots.isNotEmpty()) add("i punteggi")
+          if (seenGrades.isNotEmpty()) add("i voti già visti")
+          if (homeworkCompletions.isNotEmpty()) add("le spunte dei compiti")
+          if (gradeHistory.isNotEmpty() || agendaHistory.isNotEmpty() || homeworkHistory.isNotEmpty()) add("lo storico")
+          if (gradeMetadata.any { it.section == PeriodsSection }) add("i periodi")
+          if (gradeMetadata.any { it.section == SubjectsSection }) add("le materie")
+          addAll(writes.keys.take(index).map { part ->
+            if (part == "l’anno scolastico" && schoolYearStore.lastSelectedSchoolYear != year)
+              "la scelta dell’anno scolastico (ora è attivo un altro anno)"
+            else part
+          })
+        }
+        return PartialBackupException(saved, writes.keys.drop(index), skippedGoals)
+      }
+    }
+    return null
+  }
+
+  private fun importSummary(backup: AppBackupPayload, activeStudentId: String, skippedGoals: Int): AppBackupImportSummary {
     return AppBackupImportSummary(
       settingsImported = true,
       timetableTemplates = backup.timetableTemplates.size,
       customEvents = backup.customEvents.size,
       seenGrades = backup.seenGrades.size,
       subjectGoals = backup.subjectGoals.size,
+      skippedGoals = skippedGoals,
       scoreSnapshots = backup.scoreSnapshots.size,
       grades = backup.grades.size,
       gradeHistory = backup.gradeHistory.size,
@@ -404,39 +598,32 @@ class DefaultAppBackupRepository @Inject constructor(
     }
   }
 
-  /**
-   * Lo snapshot dei voti si **ricostruisce**, non si copia dal file.
-   *
-   * Il diff delle notifiche confronta lo snapshot di prima con quello di dopo la sincronizzazione.
-   * Senza snapshot, la prima sincronizzazione dopo un restore troverebbe tutto nuovo e notificherebbe
-   * ogni voto dell'anno; con quello salvato nel file, che puo' essere di settimane fa, notificherebbe
-   * una finestra che dipende da quando e' stato fatto il backup. Sintetizzandolo da cio' che si e'
-   * appena scritto, il "prima" combacia sempre con quello che l'utente ha davanti — e il file resta
-   * la meta', perche' lo snapshot sarebbe la stessa lista una seconda volta.
-   */
   private suspend fun rebuildGradesSnapshot(grades: List<GradeEntity>) {
     val now = System.currentTimeMillis()
-    grades.map { it.studentId to it.schoolYearId }.distinct().forEach { (studentId, yearId) ->
-      val year = yearId.toSchoolYearRefOrNull() ?: return@forEach
-      // L'import aggiorna solo una parte delle righe. Le altre sono già note e restano nella tabella.
-      val entities = gradeDao.getByYearOnce(studentId, yearId)
+    grades.groupBy { NotificationScope(it.studentId, it.schoolYearId) }.forEach { (scope, restored) ->
+      val year = requireNotNull(scope.schoolYearId.toSchoolYearRefOrNull())
+      // Il worker usa la copia completa se non ha ancora un riferimento separato per le notifiche.
+      val all = gradeDao.getByYearOnce(scope.studentId, scope.schoolYearId).map { it.toGrade() }
+      val payload = json.encodeToString(all)
       snapshotCacheDao.upsert(
-        SnapshotCacheEntity(
-          cacheKey = yearScopedCacheKey(studentId, GradesSection, year),
-          payload = json.encodeToString(entities.map { it.toGrade() }),
-          updatedAtEpochMillis = now,
-        ),
+        SnapshotCacheEntity(yearScopedCacheKey(scope.studentId, GradesSection, year), payload, now),
       )
+
+      val key = notificationCheckpointCacheKey(scope)
+      val checkpoint = decodeNotificationCheckpoint(snapshotCacheDao.getByKey(key)?.payload)
+        ?.takeIf { it.scope == scope } ?: return@forEach
+      // I voti importati sono già noti. Gli altri avvisi, anche quelli bloccati da Android, restano in attesa.
+      val previous = checkpoint.grades?.let { runCatching { json.decodeFromString<List<Grade>>(it) }.getOrNull() }
+      val baseline = if (previous == null) payload else {
+        val importedIds = restored.mapTo(mutableSetOf()) { it.id }
+        json.encodeToString(previous.filterNot { it.id in importedIds } + all.filter { it.id in importedIds })
+      }
+      snapshotCacheDao.upsert(SnapshotCacheEntity(key, encodeNotificationCheckpoint(checkpoint.copy(grades = baseline)), now))
     }
   }
 
   private fun GradeMetadataBackupEntry.toEntity(): SnapshotCacheEntity {
-    val year = schoolYearId.toSchoolYearRefOrNull()
-    val key = if (year != null) {
-      yearScopedCacheKey(studentId, section, year)
-    } else {
-      "$studentId::$schoolYearId::$section"
-    }
+    val key = yearScopedCacheKey(studentId, section, requireNotNull(schoolYearId.toSchoolYearRefOrNull()))
     return SnapshotCacheEntity(
       cacheKey = key,
       payload = payload,
@@ -450,7 +637,7 @@ class DefaultAppBackupRepository @Inject constructor(
     return SchoolYearRef(
       startYear = parts[0].toIntOrNull() ?: return null,
       endYear = parts[1].toIntOrNull() ?: return null,
-    )
+    ).takeIf { it.startYear in 1000..9998 && it.endYear == it.startYear + 1 && it.id == this }
   }
 
   private data class MetadataRequest(
@@ -461,6 +648,9 @@ class DefaultAppBackupRepository @Inject constructor(
   )
 }
 
+// Il vecchio orario usava le cifre della lingua del telefono. Convalidiamo senza cambiare le chiavi.
+private fun String.asciiDigits() = map { it.digitToIntOrNull()?.digitToChar() ?: it }.joinToString("")
+private val OverrideKey = Regex("""[1-7]:(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?:[+][1-9][0-9]*)?""")
 private val GradeMetadataSections = listOf(PeriodsSection, SubjectsSection)
 
 internal fun GradeEntity.toBackup(): GradeBackupEntry = GradeBackupEntry(

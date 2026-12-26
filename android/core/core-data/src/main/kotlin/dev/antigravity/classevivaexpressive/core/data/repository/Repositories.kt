@@ -2258,7 +2258,7 @@ class WearHomeworkWriter @Inject constructor(
 
 private suspend fun <T> Flow<T>.firstValue(): T = first()
 
-private suspend fun Set<ExternalDashboardInvalidator>.notifySafely() {
+internal suspend fun Set<ExternalDashboardInvalidator>.notifySafely() {
   forEach { invalidator ->
     runCatching { invalidator.invalidateDashboard() }
   }

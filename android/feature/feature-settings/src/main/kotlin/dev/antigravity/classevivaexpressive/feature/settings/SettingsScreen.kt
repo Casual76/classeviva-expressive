@@ -122,6 +122,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.flow.StateFlow
 import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
+import dev.antigravity.classevivaexpressive.core.data.repository.BackupFileException
+import dev.antigravity.classevivaexpressive.core.data.repository.BackupSpaceException
+import dev.antigravity.classevivaexpressive.core.data.repository.PartialBackupException
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupImportSummary
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
@@ -749,7 +752,7 @@ class SettingsViewModel private constructor(
     importOwned(expectedAuthenticationEpoch, false) {
       content ?: withContext(Dispatchers.IO) {
         applicationContext.contentResolver.openInputStream(uri)?.use { stream ->
-          stream.readBytes().decodeToString()
+          stream.readBytes().decodeToString(throwOnInvalidSequence = true)
         } ?: error("Impossibile aprire il file selezionato.")
       }.also { content = it }
     }
@@ -757,24 +760,30 @@ class SettingsViewModel private constructor(
 
   private fun importOwned(epoch: Long, accepted: Boolean, read: suspend () -> String) {
     importing = true
+    _backupConfirmation.value = null
+    lastMessage.value = null
     viewModelScope.launch {
-      try {
-        val summary = appBackupRepository.importBackupFrom(epoch, accepted, read).getOrThrow()
-        val description = summary.describe()
-        lastMessage.value = description
-        _backupConfirmation.value = BackupConfirmation(
-          title = "Backup ripristinato",
-          subtitle = description,
-        )
+      val summary = try {
+        appBackupRepository.importBackupFrom(epoch, accepted, read).getOrThrow()
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (other: OtherStudentBackupException) {
         _otherStudentBackup.value = OtherStudentBackup(epoch, other.includesActiveStudent, other.unknownOwner, read)
-      } catch (_: Exception) {
-        lastMessage.value = "Importazione backup non riuscita."
+        return@launch
+      } catch (failure: Exception) {
+        lastMessage.value = when (failure) {
+          is BackupSpaceException -> failure.message
+          is PartialBackupException -> failure.message.orEmpty() + skippedGoalsNotice(failure.skippedGoals)
+          is BackupFileException -> "${failure.message} Non è cambiato nulla."
+          else -> "Ripristino non riuscito. Non è cambiato nulla."
+        }
+        return@launch
       } finally {
         importing = false
       }
+      val description = summary.describe()
+      lastMessage.value = description
+      _backupConfirmation.value = BackupConfirmation("Backup ripristinato", description)
     }
   }
 }
@@ -2017,12 +2026,19 @@ internal fun AppBackupImportSummary.describe(): String {
     append("Backup importato: ")
     append(parts.joinToString(", "))
     append(".")
+    append(skippedGoalsNotice(skippedGoals))
     if (skippedForeignStudentGrades > 0) {
       append(" ")
       append(skippedForeignStudentGrades)
       append(" voti appartengono a un altro profilo e non sono visibili con questo account.")
     }
   }
+}
+
+private fun skippedGoalsNotice(count: Int) = when (count) {
+  0 -> ""
+  1 -> " Un obiettivo non valido è stato saltato."
+  else -> " Sono stati saltati $count obiettivi non validi."
 }
 
 private fun plural(count: Int, singular: String, plural: String): String =

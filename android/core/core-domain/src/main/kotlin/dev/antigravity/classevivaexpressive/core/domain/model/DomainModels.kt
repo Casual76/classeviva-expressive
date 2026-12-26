@@ -1396,6 +1396,7 @@ data class AppBackupImportSummary(
   val gradeSchoolYears: List<String> = emptyList(),
   /** Voti appartenenti a un altro profilo: scritti, ma invisibili con l'account corrente. */
   val skippedForeignStudentGrades: Int = 0,
+  val skippedGoals: Int = 0,
 )
 
 /** Come si guarda l'agenda: il mese intero o la settimana sulle ore. */

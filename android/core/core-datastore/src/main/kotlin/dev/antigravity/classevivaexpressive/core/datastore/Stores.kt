@@ -386,6 +386,20 @@ class TimetableTemplateStore internal constructor(
   fun observeTemplate(schoolYearId: String): Flow<TimetableTemplate> =
     dataStore.data.map { prefs -> prefs.templates()[schoolYearId] ?: TimetableTemplate() }
 
+  /** Sostituisce solo gli anni importati. Se il vecchio archivio non si legge, lo conserva. */
+  suspend fun importTemplates(imported: Map<String, TimetableTemplate>) {
+    if (imported.isEmpty()) return
+    dataStore.edit { prefs ->
+      val previous = prefs[TimetableTemplatesKey]?.let {
+        json.decodeFromString<StoredTimetableTemplates>(it).templates
+      }.orEmpty()
+      val current = if (prefs[TimetableMovesFoldedKey] == true) previous
+        else previous.mapValues { it.value.withPublishedMovesFolded() }
+      prefs[TimetableTemplatesKey] = json.encodeToString(StoredTimetableTemplates(current + imported))
+      prefs[TimetableMovesFoldedKey] = true
+    }
+  }
+
   /** Il ricalcolo aggiorna solo le ore apprese. Le correzioni possono essere cambiate nel frattempo. */
   suspend fun writeTemplate(schoolYearId: String, template: TimetableTemplate): TimetableTemplate {
     lateinit var saved: TimetableTemplate
