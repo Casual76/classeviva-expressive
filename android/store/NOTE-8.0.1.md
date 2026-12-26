@@ -1,4 +1,4 @@
-<!-- BOZZA. Non pubblicata. Solo per noi: niente su più studenti sullo stesso telefono, niente sulle sospensioni delle lezioni,
+<!-- NON ESCE: la 8.0.1 si salta (26/12). Il testo buono è NOTE-8.0.2.md, che la comprende. Solo per noi: niente su più studenti sullo stesso telefono, niente sulle sospensioni delle lezioni,
 niente sull'account. La correzione dell'orario non ripara chi ha già la 8.0.0, e l'app non può accorgersene: la 7.17.1 lasciava cambiare
 a mano anche materia, docente e aula, quindi un'ora scambiata è uguale a una corretta apposta. Per questo l'avviso sta nelle note. -->
 # Classeviva Expressive 8.0.1
