@@ -647,6 +647,60 @@ class PortalClientNetworkTest {
     assertEquals(1, server.requestCount)
   }
 
+  private fun schoolForms(response: () -> MockResponse, check: (Throwable?) -> Unit) = runBlocking {
+    enqueuePortalLogin()
+    val forms = listOf(
+      "<form action='/giustifica'><input name='motivo'></form>",
+      "<form action='/rispondi'><textarea name='reply'></textarea></form>",
+      "<form action='/carica'><input type='file' name='file'></form>",
+    )
+    for ((index, form) in forms.withIndex()) {
+      server.enqueue(MockResponse().setBody(form))
+      server.enqueue(response())
+      val url = server.url("/pagina").toString()
+      val failure = runCatching {
+        when (index) {
+          0 -> portalClient.justifyAbsence(url, null, "Visita")
+          1 -> portalClient.replyNoticeboard(url, "Presente")
+          else -> portalClient.uploadNoticeboard(url, file)
+        }
+      }.exceptionOrNull()
+      check(failure)
+      assertEquals(1 + 2 * (index + 1), server.requestCount)
+      if (index == 0) server.takeRequest()
+      assertEquals("GET", server.takeRequest().method)
+      val posted = server.takeRequest()
+      assertEquals("POST", posted.method)
+      assertTrue(posted.bodySize > 0)
+    }
+  }
+
+  @Test fun explicitReceiptForAllThreeForms() = schoolForms({ MockResponse().setResponseCode(204) }) {
+    assertEquals(null, it)
+  }
+
+  @Test fun negative200IsNotAReceiptForAnyForm() = schoolForms({
+    MockResponse().setBody("""{"success":false,"message":"Rifiutato"}""")
+  }) { assertTrue(it is ClassevivaNetworkException && it !is PortalSubmissionUnconfirmedException) }
+
+  @Test fun timedOutSchoolFormsAreNeverRepeated() = schoolForms({ MockResponse().setResponseCode(408) }) {
+    assertTrue(it is PortalSubmissionUnconfirmedException)
+  }
+
+  @Test fun lostResponseAfterReceiptNeverRepeatsThePost() = schoolForms({
+    MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+  }) { assertTrue(it is PortalSubmissionUnconfirmedException) }
+
+  @Test fun changedPageCannotSubmitAnyForm() = runBlocking {
+    enqueuePortalLogin()
+    repeat(4) { server.enqueue(MockResponse().setBody("<form action='/altro'><input name='nome'></form>")) }
+    val page = server.url("/pagina").toString()
+    assertTrue(runCatching { portalClient.justifyAbsence(page, null, "Visita") }.isFailure)
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Sì") }.isFailure)
+    assertTrue(runCatching { portalClient.uploadNoticeboard(page, file) }.isFailure)
+    assertEquals(4, server.requestCount)
+  }
+
   private fun jsonResponse(body: String): MockResponse =
     MockResponse()
       .setResponseCode(200)

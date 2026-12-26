@@ -392,6 +392,14 @@ class NetworkParsersTest {
       local,
     ).communication
 
+    val written = Json.parseToJsonElement("""{"reply":{"replText":"No"}}""").obj()
+    assertEquals("No", normalizeCommunicationDetail(written, base.copy(needsReply = true)).replyText)
+
+    val description = Json.parseToJsonElement("""{"reply":{"description":"Sì"}}""").obj()
+    assertNull(normalizeCommunicationDetail(description, base).replyText)
+    val wrong = Json.parseToJsonElement("""{"item":{"pubId":"99"},"reply":{"replText":"Sì"}}""").obj()
+    assertTrue(runCatching { normalizeCommunicationDetail(wrong, base) }.isFailure)
+
     // Nessuna risposta: `replJoin` e' il suo `false` di serie, `replSign` e' null.
     val open = detail("""{ "replJoin": false, "replSign": null }""")
     assertEquals(NoticeboardReply.PENDING, open.joinReply)
@@ -459,6 +467,19 @@ class NetworkParsersTest {
 
     assertEquals("9357479", communication.id)
     assertEquals("24510451", communication.pubId)
+  }
+
+  @Test
+  fun inventedDatesAndTypesCannotEnableJustification() {
+    for (fields in listOf(
+      """"evtId":"a","evtCode":"ABA0" """,
+      """"evtId":"a","evtDate":"20260325" """,
+      """"evtCode":"ABA0","evtDate":"20260325" """,
+      """"evtId":"a","evtCode":"ABA0","evtDate":"2026-02-31" """,
+    )) {
+      val row = normalizeAbsence(Json.parseToJsonElement("""{$fields,"justified":false,"justifyUrl":"/giustifica"}"""))
+      assertFalse(row.canJustify)
+    }
   }
 
   @Test
