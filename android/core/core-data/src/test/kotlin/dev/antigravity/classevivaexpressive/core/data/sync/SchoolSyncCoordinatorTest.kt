@@ -27,6 +27,7 @@ import dev.antigravity.classevivaexpressive.core.data.preview.CachedPrivateAsset
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaItemEntity
+import dev.antigravity.classevivaexpressive.core.database.database.BackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationEntity
@@ -185,6 +186,9 @@ class SchoolSyncCoordinatorTest {
       studentScoreDao = mockk(relaxed = true),
       settingsStore = mockk(relaxed = true),
     ).also {
+      it.homeworkTransactions = object : BackupTransactionRunner {
+        override suspend fun <T> inTransaction(block: suspend () -> T): T = block()
+      }
       it.attachSession(session)
     }
   }

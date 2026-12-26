@@ -27,6 +27,7 @@ import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCache
 import dev.antigravity.classevivaexpressive.core.data.preview.PrivateAssetStore
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
+import dev.antigravity.classevivaexpressive.core.database.database.BackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryDao
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryEntity
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventDao
@@ -171,6 +172,7 @@ class SchoolSyncCoordinator @Inject constructor(
   private val settingsStore: SettingsStore,
   private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) {
+  @Inject internal lateinit var homeworkTransactions: BackupTransactionRunner
   @Volatile private var activeSession: UserSession? = null
   val syncStatus = MutableStateFlow(SyncStatus())
   private val syncMutex = Mutex()
@@ -1580,9 +1582,6 @@ class SchoolSyncCoordinator @Inject constructor(
         else -> fetchDedicatedHomeworks(operation, throttleKey, previousDedicated.isNullOrEmpty(), tryRest).fold(
           onSuccess = { fetched ->
             val inYear = filterHomeworksForYear(fetched, schoolYear)
-            recordDedicatedHomeworkHistory(operation, schoolYear, previousDedicated, inYear, now)
-            storeYearScopedValue(operation, HomeworkDedicatedSection, schoolYear, inYear)
-            commitOperation(operation) { lastDedicatedHomeworkFetch[throttleKey] = now }
             dedicatedRefreshed = true
             inYear
           },
@@ -1659,7 +1658,22 @@ class SchoolSyncCoordinator @Inject constructor(
           if (links.isEmpty()) homework else homework.copy(linkedAgendaIds = (homework.linkedAgendaIds + links).distinct())
         }
       }
-      storeYearScopedValue(operation, HomeworkSection, schoolYear, merged)
+      val student = operation.session.studentId
+      val history = if (dedicatedRefreshed && previousDedicated != null) {
+        dedicatedHomeworkHistory(student, schoolYear, previousDedicated, dedicated, now)
+      } else emptyList()
+      val dedicatedPayload = if (dedicatedRefreshed) json.encodeToString(dedicated) else null
+      val mergedPayload = json.encodeToString(merged)
+      commitOperation(operation) {
+        homeworkTransactions.inTransaction {
+          if (history.isNotEmpty()) changeHistoryDao.upsertAll(history)
+          if (dedicatedPayload != null) {
+            writeSnapshotIfChanged(yearScopedCacheKey(student, HomeworkDedicatedSection, schoolYear), dedicatedPayload)
+          }
+          writeSnapshotIfChanged(yearScopedCacheKey(student, HomeworkSection, schoolYear), mergedPayload)
+        }
+        if (dedicatedRefreshed) lastDedicatedHomeworkFetch[throttleKey] = now
+      }
     }.onFailure { cause ->
       errors.record(HomeworkSection, cause)
     }
@@ -1702,17 +1716,14 @@ class SchoolSyncCoordinator @Inject constructor(
     )
   }
 
-  private suspend fun recordDedicatedHomeworkHistory(
-    operation: SessionOperation,
+  private fun dedicatedHomeworkHistory(
+    studentId: String,
     schoolYear: SchoolYearRef,
-    previous: List<Homework>?,
+    previous: List<Homework>,
     incoming: List<Homework>,
     recordedAtEpochMillis: Long,
-  ) {
-    // La prima lettura e' il punto di partenza, non una modifica.
-    previous ?: return
-    val studentId = operation.session.studentId
-    val entries = dedicatedHomeworkRevisions(previous, incoming, recordedAtEpochMillis).map { (itemId, version) ->
+  ): List<ChangeHistoryEntity> {
+    return dedicatedHomeworkRevisions(previous, incoming, recordedAtEpochMillis).map { (itemId, version) ->
       val payload = json.encodeToString(version)
       ChangeHistoryEntity(
         id = historyEntryId(HistoryKindHomework, studentId, schoolYear.id, itemId, recordedAtEpochMillis, payload),
@@ -1724,9 +1735,6 @@ class SchoolSyncCoordinator @Inject constructor(
         payload = payload,
       )
     }
-    if (entries.isEmpty()) return
-    ensureSessionUnchanged(operation)
-    commitOperation(operation) { changeHistoryDao.upsertAll(entries) }
   }
 
   private suspend fun syncAgenda(
