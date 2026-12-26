@@ -336,7 +336,7 @@ class SchoolSyncCoordinatorTest {
     )
     val first = coordinator.justifyAbsence(absence, request = request)
     assertTrue(first.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
-    assertTrue(cache.values.any { "Visita di controllo" in it.payload })
+    assertFalse(cache.values.any { "Visita di controllo" in it.payload })
     assertFalse(cache.values.any { "Y2VydA==" in it.payload || "cert.pdf" in it.payload })
     assertTrue(coordinator.justifyAbsence(absence, request = request).isFailure)
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
@@ -350,24 +350,60 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
-  fun discardingAPendingJustificationIsLocalAndScopedToTheYear() = runTest {
-    val cache = keepSnapshots()
-    every { snapshotCacheDao.observeByKey(any()) } answers { flowOf(cache[firstArg()]) }
-    val year = MutableStateFlow(currentYear)
-    val coordinator = buildCoordinator(year)
-    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence)
-    assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure)
-    val draft = coordinator.observePendingJustifications().first().single()
-    assertEquals("Visita", draft.reason)
-    year.value = SchoolYearRef(2024, 2025)
-    assertTrue(coordinator.observePendingJustifications().first().isEmpty())
-    coordinator.discardJustification(draft).getOrThrow()
-    year.value = currentYear
-    assertEquals(draft, coordinator.observePendingJustifications().first().single())
-    coordinator.discardJustification(draft).getOrThrow()
-    assertTrue(coordinator.observePendingJustifications().first().isEmpty())
+  fun retryAfterFailedReadDoesNotRepeatThePost() = runTest {
+    stubLog()
+    keepSnapshots()
+    val coordinator = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    repeat(2) { assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure) }
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
+  fun a429StillStopsTheGroupWithFullStorage() = runTest {
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } coAnswers {
+      coEvery { snapshotCacheDao.upsert(any()) } throws IllegalStateException("disco pieno")
+      throw dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L)
+    }
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationPausedException)
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
+  fun aFreshNegativeReadingReleasesOnlyTheMatchingAttempt() = runTest {
+    stubLog()
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    coordinator.justifyAbsence(absence, "Visita")
+    for (other in listOf(absence.copy(type = AbsenceType.EXIT), absence.copy(date = "2025-11-18"))) {
+      coEvery { restClient.getAbsences(any(), any()) } returns listOf(other)
+      coordinator.refreshAbsences(force = true)
+      assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure)
+    }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence)
+    coordinator.refreshAbsences(force = true)
+    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").isSuccess)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun noPostForAnAbsenceNowMissingOrAlreadyJustified() = runTest {
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    every { absenceDao.observeByYear(any(), any()) } returns flowOf(emptyList())
+    assertTrue(coordinator.justifyAbsence(absence).isFailure)
+    val row = dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity(
+      "a", session.studentId, currentYear.id, absence.date, "ABSENCE", null, true, true, null, null, null, null,
+    )
+    every { absenceDao.observeByYear(any(), any()) } returns flowOf(listOf(row))
+    assertTrue(coordinator.justifyAbsence(absence).getOrThrow().single().justified)
+    coVerify(exactly = 0) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
   @Test
@@ -392,7 +428,7 @@ class SchoolSyncCoordinatorTest {
     val cache = keepSnapshots()
     coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
     assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationUnconfirmedException)
-    assertTrue(cache.values.any { "Visita" in it.payload })
+    assertFalse(cache.values.any { "Visita" in it.payload })
     coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }

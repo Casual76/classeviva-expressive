@@ -271,6 +271,33 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun aLinkAndAnUnchangedListCannotSayJustificationSent() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23").copy(justifyUrl = "/pagina")
+    absencesFlow.value = listOf(a)
+    // Dopo il GET del solo collegamento la vecchia strada restituiva l'elenco invariato come successo.
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns Result.success(listOf(a))
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertFalse(vm.state.value.justificationSent)
+    assertFalse(vm.state.value.lastMessage == "Giustificazione inviata.")
+  }
+
+  @Test
+  fun anOpenSheetCannotSendARemovedOrJustifiedRow() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23")
+    absencesFlow.value = listOf(a)
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    absencesFlow.value = listOf(a.copy(justified = true))
+    vm.justify("Visita")
+    absencesFlow.value = emptyList()
+    vm.justify("Visita")
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
   fun justify_callsRepositoryWithReasonAndClearsSelection() = runTest(testDispatcher) {
     val target = absence("a4", "2026-03-23")
     absencesFlow.value = listOf(target)
@@ -564,6 +591,26 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun theFirstReadBackCanAlreadyExcludeTheSecondAbsence() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    absencesFlow.value = listOf(a, b)
+    val updated = listOf(a.copy(justified = true), b.copy(justified = true))
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } coAnswers {
+      absencesFlow.value = updated
+      Result.success(updated)
+    }
+    coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.success(updated)
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.updateReason("Visita")
+    vm.justify()
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, "Visita", any()) }
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(b, any(), any()) }
+  }
+
+  @Test
   fun aPartialSuccessKeepsTheWrittenReasonOnlyForThisSheet() = runTest(testDispatcher) {
     val a = absence("a", "2026-11-04")
     val b = absence("b", "2026-11-03")
@@ -573,12 +620,13 @@ class AbsencesViewModelTest {
     coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.failure(Exception("Errore"))
     val vm = buildViewModel()
     vm.requestBatchJustification()
-    vm.justify("Visita di controllo")
+    vm.updateReason("Visita di controllo")
+    vm.justify()
     advanceUntilIdle()
 
     val remaining = checkNotNull(vm.state.value.justification)
     assertEquals(setOf("b"), remaining.ids)
-    vm.justify(remaining.reason)
+    vm.justify()
     advanceUntilIdle()
     coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, any(), any()) }
     coVerify(exactly = 2) { absencesRepository.justifyAbsence(b, "Visita di controllo", any()) }

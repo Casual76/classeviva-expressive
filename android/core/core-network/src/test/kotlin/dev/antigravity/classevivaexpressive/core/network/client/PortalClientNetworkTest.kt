@@ -436,10 +436,13 @@ class PortalClientNetworkTest {
   }
 
   @Test
-  fun aJustificationLinkDoesNotSubmitEvenWithoutAReason() = runBlocking {
-    val page = actionPage("<a href='/modulo'>Giustifica</a>", "<form></form>")
-    assertTrue(runCatching { portalClient.justifyAbsence(page, null, null) }.isFailure)
+  fun aLinkIsNotAJustificationPost() = runBlocking {
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody("<a href='/modulo'>Giustifica</a>"))
+    server.enqueue(MockResponse().setBody("<form></form>"))
+    val sent = runCatching { portalClient.justifyAbsence(server.url("/pagina").toString(), null, "Visita") }
     assertEquals(2, server.requestCount)
+    assertTrue(sent.isFailure)
   }
 
   @Test

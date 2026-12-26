@@ -264,14 +264,14 @@ class RequestPauseTest {
     coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
-  @Test fun a429WhileCheckingAnAcceptedFormPausesAndKeepsTheDraft() = runBlocking {
+  @Test fun a429WhileCheckingAnAcceptedFormPausesWithoutSavingTheReason() = runBlocking {
     val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
     server.dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse = tooMany("600")
     }
     val failure = coordinator().justifyAbsence(a, "Visita").exceptionOrNull()
     assertTrue(failure is JustificationUnconfirmedException)
-    assertTrue(cache.values.any { "Visita" in it.payload })
+    assertFalse(cache.values.any { "Visita" in it.payload })
     assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
     assertTrue(background(coordinator()).tooManyRequests)
     coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
