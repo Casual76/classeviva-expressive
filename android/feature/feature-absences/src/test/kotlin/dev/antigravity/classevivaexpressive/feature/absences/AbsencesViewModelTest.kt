@@ -530,7 +530,10 @@ class AbsencesViewModelTest {
     val c = absence("c", "2026-11-05")
     val portal = absence("p", "2026-11-06", canJustify = false)
     absencesFlow.value = listOf(a, b, c, portal)
-    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers { Result.success(listOf(firstArg<AbsenceRecord>().copy(justified = true))) }
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
+      val posted = firstArg<AbsenceRecord>()
+      Result.success(absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it })
+    }
     val vm = buildViewModel()
 
     assertEquals(setOf("a", "b", "c"), vm.state.value.batchJustifiable.map { it.id }.toSet())
@@ -560,7 +563,10 @@ class AbsencesViewModelTest {
     val b = absence("b", "2026-11-04")
     val c = absence("c", "2026-11-05")
     absencesFlow.value = listOf(a, b, c)
-    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers { Result.success(listOf(firstArg<AbsenceRecord>().copy(justified = true))) }
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
+      val posted = firstArg<AbsenceRecord>()
+      Result.success(absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it })
+    }
     coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.failure(Exception("Errore server"))
     val vm = buildViewModel()
 

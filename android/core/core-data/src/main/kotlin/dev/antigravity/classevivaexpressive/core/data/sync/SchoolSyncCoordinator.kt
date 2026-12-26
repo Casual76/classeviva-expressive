@@ -157,7 +157,7 @@ private const val MaxRequestPauseMillis = 6L * 60L * 60L * 1000L
 internal fun fullRefreshFreshnessCacheKey(studentId: String, section: String, schoolYear: SchoolYearRef): String =
   yearScopedCacheKey(studentId, "full_refresh::$section", schoolYear)
 
-private class AlreadyJustified(val row: AbsenceRecord) : Exception()
+private class AlreadyJustified(val rows: List<AbsenceRecord>) : Exception()
 internal class AbsenceAttempt(val date: String, val type: String, val state: AbsenceCheck) {
   fun matches(row: AbsenceRecord) = row.explicit && row.date == date && row.type.name == type
 }
@@ -945,7 +945,7 @@ class SchoolSyncCoordinator @Inject constructor(
       if (record.source != (student to year.id) || schoolYearStore.observeSelectedSchoolYear().first() != year ||
         row == null || !sending.matches(row) || request.absenceId != record.id
       ) throw ClassevivaNetworkException("Le assenze sono cambiate. Riapri il foglio.")
-      if (row.justified) throw AlreadyJustified(row)
+      if (row.justified) throw AlreadyJustified(rows)
       if (record.justified || !record.canJustify || !row.canJustify || row.justifyUrl != record.justifyUrl || row.detailUrl != record.detailUrl) {
         throw ClassevivaNetworkException("Le assenze sono cambiate. Riapri il foglio.")
       }
@@ -963,7 +963,7 @@ class SchoolSyncCoordinator @Inject constructor(
       syncMutex.withLock {
         var local = current()
         activeRequestPause(operation)?.let {
-          throw ClassevivaRateLimitedException(it.payload.toLong() - requestPauseClock())
+          throw JustificationPausedException(checkNotNull(ClassevivaRateLimitedException(it.payload.toLong() - requestPauseClock()).message))
         }
         portalClient.justifyAbsence(record.justifyUrl, record.detailUrl, request.reasonText ?: reason, request.attachment,
           SchoolForm(absenceId = record.id) {
@@ -971,7 +971,7 @@ class SchoolSyncCoordinator @Inject constructor(
             posted = true
           })
         reading = true
-        val rows = restClient.getAbsences(schoolYearStart(year).toString(), schoolYearEnd(year).toString())
+        val rows = restClient.getAbsences(schoolYearStart(year).toString(), schoolYearEnd(year).toString(), requireResponse = true)
         val checked = rows.singleOrNull { it.id == record.id }?.takeIf(sending::matches)
           ?: throw SubmissionUncertain(UnknownJustification)
         val byId = rows.groupBy { it.id }
@@ -979,14 +979,15 @@ class SchoolSyncCoordinator @Inject constructor(
           byId[old.id]?.singleOrNull()?.takeIf { it.explicit && it.type == old.type && it.date == old.date && (it.id == record.id || it.justified) } ?: old
         }
         saveAbsences(operation, year, updated)
+        reconcileAttempts(student, year, rows, null)
         if (!checked.justified) {
           next = AbsenceCheck.NOT_FOUND
           throw ClassevivaNetworkException(MissingSubmission)
         }
-        updated
+        rows
       }
     } catch (done: AlreadyJustified) {
-      listOf(done.row)
+      done.rows
     } catch (error: Exception) {
       val limit = (error as? ClassevivaRateLimitedException) ?: (error.cause as? ClassevivaRateLimitedException)
       if (next == null && (reading || error is PortalSubmissionUnconfirmedException || posted && error is CancellationException)) {
@@ -1893,28 +1894,40 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val student = operation.session.studentId
-      val pending = attempts.value.filter { (key, attempt) ->
-        key.first == student && key.second == year.id && attempt.state != AbsenceCheck.SENDING
+      val checking = attempts.value.filter { (key, attempt) ->
+        key.first == student && key.second == year.id && dateInWindow(attempt.date, window.start, window.end)
       }
       val rows = recognizedOrUnused({ hasSavedRows(operation, AbsencesSection, year) }) {
-        restClient.getAbsences(window.start.toString(), window.end.toString())
+        restClient.getAbsences(window.start.toString(), window.end.toString(), requireResponse = checking.isNotEmpty())
       } ?: return@runSyncCatching errors.skip(AbsencesSection)
-      val checked = pending.filter { (_, attempt) -> dateInWindow(attempt.date, window.start, window.end) }
-      if (checked.isNotEmpty() && (rows.any { !it.explicit } || checked.any { (key, attempt) ->
-          rows.count { it.id == key.third } > 1 || rows.any { it.id == key.third && !attempt.matches(it) }
-        })) throw ClassevivaUnrecognizedPayloadException()
+      if (checking.any { (key, attempt) ->
+          val same = rows.filter { it.id == key.third }
+          if (same.isEmpty()) rows.any { !it.explicit } else same.singleOrNull()?.let(attempt::matches) != true
+        }) throw ClassevivaUnrecognizedPayloadException()
       val all = if (!fast) rows else mergeDatedWindow(
         readYearScopedValue(operation, AbsencesSection, year, emptyList<AbsenceRecord>()), rows,
         window.start, window.end, { it.date }, { it.id },
       )
       saveAbsences(operation, year, all)
-      // Solo i tentativi già incerti prima della lettura, mai le righe conservate dalla cache.
-      for ((key, attempt) in checked) attempts.update { map ->
-        if (map[key] !== attempt) map
-        else if (rows.none { it.id == key.third && !it.justified }) map - key
-        else map + (key to AbsenceAttempt(attempt.date, attempt.type, AbsenceCheck.NOT_FOUND))
-      }
+      reconcileAttempts(student, year, rows, window)
     }.onFailure { errors.record(AbsencesSection, it) }
+  }
+
+  // Sotto syncMutex un nuovo invio può prenotarsi ma non concludersi durante la lettura.
+  private fun reconcileAttempts(student: String, year: SchoolYearRef, rows: List<AbsenceRecord>, window: SyncDateWindow?) {
+    val byId = rows.groupBy { it.id }
+    attempts.update { map ->
+      map.mapNotNull { (key, attempt) ->
+        val same = byId[key.third]
+        val row = same?.singleOrNull()?.takeIf(attempt::matches)
+        when {
+          key.first != student || key.second != year.id || attempt.state == AbsenceCheck.SENDING -> key to attempt
+          row != null && !row.justified -> key to AbsenceAttempt(attempt.date, attempt.type, AbsenceCheck.NOT_FOUND)
+          row != null || same == null && window != null && dateInWindow(attempt.date, window.start, window.end) -> null
+          else -> key to attempt
+        }
+      }.toMap()
+    }
   }
 
   private suspend fun saveAbsences(operation: SessionOperation, year: SchoolYearRef, rows: List<AbsenceRecord>) {

@@ -254,7 +254,7 @@ class ClassevivaRestClient @Inject constructor(
     }
   }
 
-  suspend fun getAbsences(startDate: String, endDate: String): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
+  suspend fun getAbsences(startDate: String, endDate: String, requireResponse: Boolean = false): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
     val session = requireSession()
     try {
       apiCall {
@@ -278,7 +278,7 @@ class ClassevivaRestClient @Inject constructor(
       try {
         getAbsences().filter { absence -> absence.date.take(10) in startDate.take(10)..endDate.take(10) }
       } catch (fallback: ClassevivaNetworkException) {
-        if (fallback.isHttpNotFound() && !isStrictSchoolRead()) emptyList() else throw fallback
+        if (fallback.isHttpNotFound() && !requireResponse && !isStrictSchoolRead()) emptyList() else throw fallback
       }
     }
   }

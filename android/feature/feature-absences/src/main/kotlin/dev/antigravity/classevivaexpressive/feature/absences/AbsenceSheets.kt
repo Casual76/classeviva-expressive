@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.PaintedChips
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.asReadableSubject
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -172,7 +173,7 @@ internal fun JustificationSheetContent(
       } else FluidDropletActionButton(
         label = if (target.isBatch) "Invia (${target.absences.size})" else "Invia",
         pendingLabel = "Invio…",
-        errorLabel = "Invia",
+        errorLabel = if (target.absences.all { it.check == AbsenceCheck.NOT_FOUND }) "Riprova" else "Invia",
         icon = FluidIcons.Send,
         state = when {
           isSubmitting -> FluidActionState.Working()

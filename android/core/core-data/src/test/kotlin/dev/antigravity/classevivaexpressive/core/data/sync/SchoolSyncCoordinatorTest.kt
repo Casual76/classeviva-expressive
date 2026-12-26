@@ -337,7 +337,7 @@ class SchoolSyncCoordinatorTest {
     stubLog()
     val cache = keepSnapshots()
     val coordinator = buildCoordinator()
-    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
     val request = AbsenceJustificationRequest(
       absence.id, "Visita di controllo", AttachmentPayload("cert.pdf", "application/pdf", "Y2VydA=="),
     )
@@ -347,13 +347,13 @@ class SchoolSyncCoordinatorTest {
     assertFalse(cache.values.any { "Y2VydA==" in it.payload || "cert.pdf" in it.payload })
     assertTrue(coordinator.justifyAbsence(absence, request = request).isFailure)
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
-    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
 
-    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true))
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
     assertTrue(coordinator.refreshAbsences(force = true).getOrThrow().single().justified)
     assertFalse(cache.values.any { "Visita di controllo" in it.payload })
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
-    coVerify(exactly = 2) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 2) { restClient.getAbsences(any(), any(), any()) }
   }
 
   @Test
@@ -361,10 +361,10 @@ class SchoolSyncCoordinatorTest {
     stubLog()
     keepSnapshots()
     val coordinator = buildCoordinator()
-    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
     repeat(2) { assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure) }
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
-    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
   }
 
   @Test
@@ -376,7 +376,7 @@ class SchoolSyncCoordinatorTest {
       throw dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L)
     }
     assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationPausedException)
-    coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any(), any()) }
   }
 
   @Test
@@ -384,17 +384,17 @@ class SchoolSyncCoordinatorTest {
     stubLog()
     val coordinator = buildCoordinator()
     keepSnapshots()
-    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
     coordinator.justifyAbsence(absence, "Visita")
     for (other in listOf(absence.copy(type = AbsenceType.EXIT), absence.copy(date = "2025-11-18"))) {
-      coEvery { restClient.getAbsences(any(), any()) } returns listOf(other)
+      coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(other)
       coordinator.refreshAbsences(force = true)
       assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure)
     }
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
-    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence)
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence)
     coordinator.refreshAbsences(force = true)
-    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true))
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
     assertTrue(coordinator.justifyAbsence(absence, "Visita").isSuccess)
     coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
   }
@@ -403,13 +403,13 @@ class SchoolSyncCoordinatorTest {
   fun anotherReceiptCanResolveAnEarlierUncertainSubmission() = runTest {
     keepSnapshots()
     val sync = buildCoordinator()
-    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
     assertTrue(sync.justifyAbsence(absence).isFailure)
     val b = absence.copy(id = "b")
-    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true), b.copy(justified = true))
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true), b.copy(justified = true))
     assertTrue(sync.justifyAbsence(b).isSuccess)
     assertTrue(sync.attempts.value.isEmpty())
-    assertTrue(sync.justifyAbsence(absence).getOrThrow().single().justified)
+    assertTrue(sync.justifyAbsence(absence).getOrThrow().single { it.id == "a" }.justified)
     coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
@@ -433,14 +433,14 @@ class SchoolSyncCoordinatorTest {
     keepSnapshots()
     val another = absence.copy(id = "altra", justified = true)
     val replies = listOf(listOf(absence, another), listOf(another), emptyList(), listOf(absence.copy(id = "ok", justified = true)))
-    coEvery { restClient.getAbsences(any(), any()) } returnsMany replies
+    coEvery { restClient.getAbsences(any(), any(), any()) } returnsMany replies
     for (id in listOf("a", "b", "c")) {
       val result = coordinator.justifyAbsence(absence.copy(id = id), "Visita")
       if (id == "a") assertEquals("L'ultimo invio non risulta ancora sul registro.", result.exceptionOrNull()?.message)
       else assertTrue(result.exceptionOrNull() is SubmissionUncertain)
     }
     assertTrue(coordinator.justifyAbsence(absence.copy(id = "ok"), "Visita").isSuccess)
-    coVerify(exactly = 4) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 4) { restClient.getAbsences(any(), any(), any()) }
     coVerify(exactly = 4) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
   }
 
@@ -448,12 +448,12 @@ class SchoolSyncCoordinatorTest {
   fun missingTargetInTheReceiptCannotClearTheSavedYear() = runTest {
     val coordinator = buildCoordinator()
     val cache = keepSnapshots()
-    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
     assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is SubmissionUncertain)
     assertFalse(cache.values.any { "Visita" in it.payload })
     coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
-    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
   }
 
   @Test
@@ -488,7 +488,7 @@ class SchoolSyncCoordinatorTest {
     }
     assertTrue(coordinator.justifyAbsence(absence).isFailure)
     assertEquals(0, posts)
-    coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any(), any()) }
   }
 
   @Test
@@ -498,14 +498,14 @@ class SchoolSyncCoordinatorTest {
     coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaNetworkException("Modulo assente")
     assertEquals("Modulo assente", coordinator.justifyAbsence(absence, "Visita").exceptionOrNull()?.message)
     assertFalse(cache.values.any { "Visita" in it.payload })
-    coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any(), any()) }
   }
 
   /** Assenze appena aggiornate non si richiedono: quello che torna e' lo stato dell'app, che puo' parlare di altro. */
   @Test
   fun refreshAbsences_doesNotReportTheFailureOfAnotherSection() = runTest {
     stubLog()
-    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
     val coordinator = buildCoordinator()
     fun failed(section: String) = dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus(
       state = SyncState.PARTIAL,
@@ -519,7 +519,7 @@ class SchoolSyncCoordinatorTest {
 
     coordinator.syncStatus.value = failed(AbsencesSection)
     assertTrue(coordinator.refreshAbsences(force = false).isFailure)
-    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
   }
 
   @Test
@@ -1342,7 +1342,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getSubjects() } throws unrecognized
     coEvery { restClient.getLessons(any(), any()) } throws unrecognized
     coEvery { restClient.getAgenda(any(), any()) } throws unrecognized
-    coEvery { restClient.getAbsences(any(), any()) } throws unrecognized
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws unrecognized
     coEvery { restClient.getCommunications() } throws unrecognized
     coEvery { restClient.getNotes() } throws unrecognized
     coEvery { restClient.getMaterials() } throws unrecognized
@@ -1704,7 +1704,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getLessons(any(), any()) } returns emptyList()
     coEvery { restClient.getHomeworks() } returns emptyList()
     coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
-    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
     coEvery { restClient.getCommunications() } returns emptyList()
     coEvery { restClient.getNotes() } returns emptyList()
     coEvery { restClient.getMaterials() } returns emptyList()
@@ -2688,7 +2688,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getLessons(any(), any()) } returns emptyList()
     coEvery { restClient.getHomeworks() } returns emptyList()
     coEvery { restClient.getAgenda(any(), any()) } returns agenda
-    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
     coEvery { restClient.getCommunications() } returns emptyList()
     coEvery { restClient.getNotes() } returns emptyList()
     coEvery { restClient.getMaterials() } returns emptyList()

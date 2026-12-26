@@ -280,6 +280,7 @@ class AbsencesViewModel @Inject constructor(
       val failed = mutableListOf<Pair<AbsenceRecord, String>>()
       var stopped: String? = null
       var site: String? = null
+      var latest: List<AbsenceRecord>? = null
       try {
         for (absence in target.absences) {
           val row = state.value.absences.singleOrNull { it.sameRow(absence) }
@@ -287,11 +288,17 @@ class AbsencesViewModel @Inject constructor(
             stopped = if (row?.blocked == true) UnknownJustification else "Le assenze sono cambiate. Riapri il foglio."
             break
           }
-          if (row.justified) {
+          val seen = latest?.singleOrNull { it.id == row.id }
+          if (latest != null && (seen == null || !seen.explicit || seen.type != row.type || seen.date != row.date)) {
+            stopped = "Le assenze sono cambiate. Riapri il foglio."
+            break
+          }
+          if (row.justified || seen?.justified == true) {
             done += absence
             continue
           }
           val result = absencesRepository.justifyAbsence(absence, text, AbsenceJustificationRequest(absence.id, text, attachment))
+          result.getOrNull()?.let { latest = it }
           val error = result.exceptionOrNull()
           when {
             error is CancellationException -> throw error
