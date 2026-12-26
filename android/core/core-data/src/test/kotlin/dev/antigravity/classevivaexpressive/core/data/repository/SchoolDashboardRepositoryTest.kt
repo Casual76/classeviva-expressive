@@ -1075,19 +1075,19 @@ class SchoolDashboardRepositoryTest {
   }
 
   @Test
-  fun unknownHomeworkReservesSpaceAndDoesNotDuplicateItsAgendaTwin() = runTest {
+  fun alarmsKeptForAnUnreadableHomeworkCopyDoNotPushOutTheExams() = runTest {
     val scope = NotificationScope("student-1", currentYear.id)
     val date = LocalDate.now().plusDays(3).toString()
     val twin = AgendaItem("9", "Compito", "", date, category = AgendaCategory.HOMEWORK)
     val exams = (1..15).map { twin.copy(id = "v$it", category = AgendaCategory.ASSESSMENT) }
     val current = SyncSnapshotPayloads(scope = scope, agenda = Json.encodeToString(exams + twin), homeworks = "{")
-    val kept = "school:homework:student-1:42:$date"
+    val kept = (1..15).map { "school:homework:student-1:$it:$date" }
     withReminders { _, dispatcher, alarms ->
-      every { alarms.upcoming() } returns listOf(FluidReminderInfo(kept, "Compito", null, 1L, true))
+      every { alarms.upcoming() } returns kept.map { FluidReminderInfo(it, "Compito", null, 1L, true) }
       dispatcher.dispatch(current, current)
-      verify(exactly = 0) { alarms.cancel(kept) }
-      verify(exactly = 14) { alarms.schedule(any(), any(), any(), exact = true) }
-      verify(exactly = 14) { alarms.schedule(match { it.startsWith("school:assessment:") }, any(), any(), exact = true) }
+      verify(exactly = 0) { alarms.cancel(any()) }
+      verify(exactly = 15) { alarms.schedule(any(), any(), any(), exact = true) }
+      verify(exactly = 15) { alarms.schedule(match { it.startsWith("school:assessment:") }, any(), any(), exact = true) }
     }
   }
 

@@ -37,6 +37,21 @@ class SchoolWidgetInvalidatorTest {
   }
 
   @Test
+  fun aCancelledGlanceCallCannotStopFollowingEdits() = runTest {
+    var draws = 0
+    var retries = 0
+    val widget = SchoolWidgetInvalidator(backgroundScope, retry = { retries++ }) {
+      if (++draws == 1) throw kotlinx.coroutines.CancellationException("Glance")
+    }
+    repeat(2) {
+      widget.invalidateDashboard()
+      advanceTimeBy(300)
+    }
+    assertEquals(2, draws)
+    assertEquals(1, retries)
+  }
+
+  @Test
   fun failedLogoutRedrawDoesNotInterruptCleanupOrTheNextUpdate() = runTest {
     var draws = 0
     var retries = 0

@@ -124,6 +124,18 @@ class IncompleteGradeDatesTest {
       server.enqueue(MockResponse().setBody("""{"grades":[]}"""))
       createCoordinator().refreshSections(force = false, sections = setOf(GradesSection))
       assertEquals(14, server.requestCount)
+      // Rimane la risposta vuota preparata per il tentativo che ha rispettato la pausa.
+      assertTrue(coordinator.refreshSections(true, setOf(GradesSection)).failedSections.isEmpty())
+      assertTrue(read(october).isEmpty())
+      val beforeFailure = db.gradeDao().getAll()
+      val oldCopy = db.snapshotCacheDao().getByKey(key)
+      db.openHelper.writableDatabase.execSQL("""
+        CREATE TRIGGER interrompi AFTER INSERT ON snapshot_cache WHEN NEW.cacheKey = '$key'
+        BEGIN SELECT RAISE(ABORT, 'copia interrotta'); END
+      """.trimIndent())
+      assertEquals(listOf(GradesSection), read(conflict))
+      assertEquals(oldCopy, db.snapshotCacheDao().getByKey(key))
+      assertEquals(beforeFailure, db.gradeDao().getAll())
     } finally {
       server.shutdown()
       db.close()

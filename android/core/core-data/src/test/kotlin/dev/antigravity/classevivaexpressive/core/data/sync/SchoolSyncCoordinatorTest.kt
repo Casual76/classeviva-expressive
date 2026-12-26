@@ -1296,6 +1296,20 @@ class SchoolSyncCoordinatorTest {
     assertTrue(cache.values.none { it.payload == "unknown" })
   }
 
+  @Test fun cancelledAgendaDoesNotRepeatTheDedicatedRequestDuringTheFastPause() = runTest {
+    homeworkTestCache()
+    coEvery { restClient.getHomeworksSection() } returns listOf(dedicatedHomework())
+    coEvery { restClient.getAgenda(any(), any()) } throws CancellationException("pagina chiusa")
+    val coordinator = buildCoordinator()
+    val cancelled = runCatching { coordinator.refreshHomeworks(force = true) }.exceptionOrNull()
+    assertTrue(cancelled is CancellationException)
+    coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
+    coordinator.refreshCurrentSchoolYearForNotifications(
+      force = true, sections = setOf(HomeworkSection), mode = BackgroundSyncMode.FAST,
+    )
+    coVerify(exactly = 1) { restClient.getHomeworksSection() }
+  }
+
   @Test fun anUnknownFirstRestIndexDoesNotRepeatV1OrBypassTheTwentyMinuteWait() = runTest {
     homeworkTestCache()
     coEvery { portalClient.getHomeworksIndex(any()) } throws ClassevivaNetworkException("Portale non disponibile")
@@ -1594,6 +1608,29 @@ class SchoolSyncCoordinatorTest {
     coordinator.refreshAll(force = true)
 
     coVerify(exactly = 0) { changeHistoryDao.upsertAll(any()) }
+  }
+
+  @Test
+  fun twoDifferentFallbackKeysCannotGiveAwayTheSameExamTwice() = runTest {
+    stubLog()
+    val day = "2026-04-10"
+    val exam = AgendaCategory.ASSESSMENT
+    val initial = agendaEntity("A", "Storia", day, exam, time = "09:00", subject = "Storia")
+    coEvery { agendaDao.getByYearOnce(session.studentId, currentYear.id) } returns listOf(initial)
+    coEvery { snapshotCacheDao.getByKey(any()) } returns null
+    val history = AgendaItem("B", "Storia", "", day, time = "10:00", subject = "Storia", category = exam)
+    val physics = history.copy(id = "C", title = "Fisica", time = "09:00", subject = "Fisica")
+    val coordinator = buildCoordinator()
+    for (incoming in listOf(listOf(history, physics), listOf(physics, history))) {
+      coEvery { restClient.getAgenda(any(), any()) } returns incoming
+      assertTrue(coordinator.refreshSections(true, setOf(AgendaSection)).failedSections.isEmpty())
+    }
+    coVerify(exactly = 2) {
+      agendaDao.replaceByYear(session.studentId, currentYear.id, match { rows ->
+        rows.associate { it.id to it.title } == mapOf("A" to "Storia", "C" to "Fisica")
+      })
+    }
+    coVerify(exactly = 0) { agendaDao.deleteCategoryOverride(any(), any(), any()) }
   }
 
   @Test

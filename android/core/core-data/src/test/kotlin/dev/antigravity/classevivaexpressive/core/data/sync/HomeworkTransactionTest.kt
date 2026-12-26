@@ -111,6 +111,26 @@ class HomeworkTransactionTest {
   }
 
   @Test
+  fun aMergedHomeworkOfAnotherSubjectCannotInheritEvent() = runBlocking {
+    withDatabase { db ->
+      val saved = after.copy(subject = "Storia")
+      db.snapshotCacheDao().upsert(SnapshotCacheEntity(key(HomeworkSection), Json.encodeToString(listOf(saved)), 1L))
+      val choice = AgendaCategoryOverrideEntity("student-1", year.id, "homework-hw-42", "EVENT", 1L)
+      val other = choice.copy(agendaItemId = "hw-42")
+      val choices = db.agendaCategoryOverrideDao()
+      choices.upsert(choice)
+      choices.upsert(other)
+      assertEquals(listOf(after), coordinator(db).refreshHomeworks(force = true))
+      assertEquals(listOf(other), choices.getByStudent("student-1"))
+      val plan = planSchoolReminders(
+        NotificationScope("student-1", year.id), emptyList(), listOf(after), NotificationPreferences(),
+        LocalDateTime.of(2026, 10, 26, 10, 0), overrides = choices.getByStudent("student-1"),
+      )
+      assertEquals("school:homework:student-1:hw-42:2026-10-28", plan.toSchedule.single().id)
+    }
+  }
+
+  @Test
   fun oldSubjectlessEventStillRingsAsChosenAfterTheFirstRefresh() = runBlocking {
     val old = """[{"id":"A","title":"Prova","subtitle":"","date":"2026-10-27","category":"EVENT"}]"""
     val item = Json.decodeFromString<List<AgendaItem>>(old).single()
