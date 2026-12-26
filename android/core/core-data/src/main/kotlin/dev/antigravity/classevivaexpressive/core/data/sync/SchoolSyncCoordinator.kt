@@ -558,13 +558,13 @@ class SchoolSyncCoordinator @Inject constructor(
     val pending = boardPosts[key]
     val entity = communicationDao.getByPubIdAndEvtCode(studentId, year.id, pubId, evtCode)
     val base = entity?.toCommunication(json)
-    val restDetail = if (base == null) restClient.getCommunicationDetail(pubId, evtCode)
-    else runSyncCatching { restClient.getCommunicationDetail(base) }.getOrElse {
+    val restDetail = if (base == null) watchLimit(operation) { restClient.getCommunicationDetail(pubId, evtCode) }
+    else runSyncCatching { watchLimit(operation) { restClient.getCommunicationDetail(base) } }.getOrElse {
       // L'anteprima locale non contiene una risposta verificata.
       CommunicationDetail(base, base.contentPreview.ifBlank { base.title }, actions = base.actions)
     }
     if (restDetail.communication.pubId != pubId || restDetail.communication.evtCode != evtCode) throw ClassevivaUnrecognizedPayloadException()
-    val detail = enrichCommunicationDetailFromPortalIfNeeded(restDetail)
+    val detail = enrichCommunicationDetailFromPortalIfNeeded(restDetail, operation)
     if (!filterByDate(detail.communication.date, schoolYearStart(year), schoolYearEnd(year))) {
       throw ClassevivaNetworkException("La circolare non appartiene all'anno selezionato.")
     }
@@ -1342,8 +1342,12 @@ class SchoolSyncCoordinator @Inject constructor(
       val wait = ClassevivaRateLimitedException(it.payload.toLong() - requestPauseClock())
       throw JustificationPausedException(checkNotNull(wait.message))
     }
+    watchLimit(operation, post)
+  }
+
+  private suspend fun <T> watchLimit(operation: SessionOperation, request: suspend () -> T): T =
     try {
-      post()
+      request()
     } catch (error: Exception) {
       val limit = generateSequence<Throwable>(error) { it.cause }.take(8).filterIsInstance<ClassevivaRateLimitedException>().firstOrNull()
       if (limit != null) {
@@ -1352,7 +1356,6 @@ class SchoolSyncCoordinator @Inject constructor(
       }
       throw error
     }
-  }
 
   private suspend fun activeRequestPause(operation: SessionOperation, sending: Boolean = false): SnapshotCacheEntity? =
     commitOperation(operation) {
@@ -2287,7 +2290,7 @@ class SchoolSyncCoordinator @Inject constructor(
   }
 
   private suspend fun enrichCommunicationDetailFromPortalIfNeeded(
-    detail: CommunicationDetail,
+    detail: CommunicationDetail, operation: SessionOperation,
   ): CommunicationDetail {
     val portalUrl = detail.portalDetailUrl?.takeIf(String::isNotBlank) ?: return detail
     val hasUsefulContent = detail.content.isNotBlank() &&
@@ -2299,7 +2302,7 @@ class SchoolSyncCoordinator @Inject constructor(
         (detail.communication.needsJoin && detail.joinUrl.isNullOrBlank()) ||
         (detail.communication.needsFile && detail.fileUploadUrl.isNullOrBlank())
     if (hasUsefulContent && !needsPortalActionDiscovery) return detail
-    val portal = runSyncCatching { portalClient.getNoticeboardDetail(portalUrl) }.getOrNull() ?: return detail
+    val portal = runSyncCatching { watchLimit(operation) { portalClient.getNoticeboardDetail(portalUrl) } }.getOrNull() ?: return detail
     val content = portal.content?.takeIf(String::isNotBlank) ?: detail.content
     val actions = (
       detail.actions +

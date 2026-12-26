@@ -103,7 +103,12 @@ private data class FormPost(
 )
 
 private fun String.parameters() = toHttpUrl().let { url ->
-  List(url.querySize) { url.queryParameterName(it) to url.queryParameterValue(it).orEmpty() }
+  val query = List(url.querySize) { url.queryParameterName(it) to url.queryParameterValue(it).orEmpty() }
+  val path = url.pathSegments
+  val board = path.indexOf("noticeboard")
+  if (board >= 0 && path.getOrNull(board + 1) in setOf("read", "reply", "upload") && board + 3 < path.size) {
+    query + listOf("evtCode" to path[board + 2], "pubId" to path[board + 3])
+  } else query
 }
 
 /** Più candidati richiedono un id della voce. Studente e anno, da soli, non bastano. */
@@ -1127,11 +1132,14 @@ class PortalClient private constructor(
     )
 
   suspend fun getNoticeboardDetail(pageUrl: String): PortalNoticeboardDetail? = withPortalOperation {
-    ensurePortalSession()
+    checkingPortalLimit { ensurePortalSession() }
     val response = portalHttpClient.newCall(
       portalRequest().url(pageUrl).header("User-Agent", PortalUserAgent).build()
     ).execute()
-    val html = response.body?.string() ?: return@withPortalOperation null
+    val html = response.use {
+      if (it.code == TooManyRequestsCode) throw rateLimited({ name -> it.header(name) })
+      it.body?.string()
+    } ?: return@withPortalOperation null
     val responseUrl = response.request.url.toString()
     val doc = Jsoup.parse(html, responseUrl)
     doc.select("script, style, nav, header, footer").remove()

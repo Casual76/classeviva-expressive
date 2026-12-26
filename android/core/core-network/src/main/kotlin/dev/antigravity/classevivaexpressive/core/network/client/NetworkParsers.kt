@@ -524,11 +524,16 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   }.distinct()
   if (texts.size > 1) throw ClassevivaUnrecognizedPayloadException()
   // Una risposta già scritta o un allegato da scaricare non è un indirizzo di invio.
-  val channels = JsonObject(root.filterKeys { it !in setOf("attachments", "allegati") && (it != "reply" || reply.isEmpty()) })
+  fun submissionChannels(value: JsonElement): JsonElement = when (value) {
+    is JsonObject -> JsonObject(value.filterKeys { it !in setOf("attachments", "allegati", "reply") }.mapValues { submissionChannels(it.value) })
+    is JsonArray -> JsonArray(value.map(::submissionChannels))
+    else -> value
+  }
+  val channels = submissionChannels(root).obj()
   val portalDetailUrl = findActionUrl(channels, "detail", "notice", "view") ?: normalizeUrlCandidate(channels.string("href", "link"))
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
   val replyUrl = findActionUrl(channels, "reply", "response", "risposta")
-    ?: normalizeUrlCandidate(reply.string("url", "href", "link", "action", "path"))
+    ?: normalizeUrlCandidate(root.string("reply") ?: reply.string("url", "href", "link", "action", "path"))
   val joinUrl = findActionUrl(root, "join", "ades", "particip")
   val fileUploadUrl = findActionUrl(channels, "upload", "file", "attach", "alleg")
   val detailText = noticeboardText(item) ?: noticeboardText(root)
