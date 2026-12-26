@@ -30,7 +30,7 @@ class SyncStatusPersistenceTest {
 
     val status = observePersistedSyncStatus(dao, studentId, schoolYear).first()
 
-    assertEquals(456L, status.lastSuccessfulSyncEpochMillis)
+    assertEquals(456L, status.status.lastSuccessfulSyncEpochMillis)
   }
 
   @Test
@@ -46,7 +46,7 @@ class SyncStatusPersistenceTest {
 
     val status = observePersistedSyncStatus(dao, studentId, schoolYear).first()
 
-    assertEquals(789L, status.lastSuccessfulSyncEpochMillis)
+    assertEquals(789L, status.status.lastSuccessfulSyncEpochMillis)
   }
 
   @Test

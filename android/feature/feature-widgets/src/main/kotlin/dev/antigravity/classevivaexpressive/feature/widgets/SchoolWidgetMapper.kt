@@ -6,6 +6,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.toJustifyLabel
 import java.time.Instant
@@ -159,6 +160,13 @@ object SchoolWidgetMapper {
       emptyList()
     }
 
+    val cached = snapshot.cachedFeatures
+    val known = with(preferences) {
+      (!(showHomework || showAssessments || showOtherEvents) || RegistroFeature.AGENDA in cached) &&
+        (!showHomework || RegistroFeature.HOMEWORKS in cached) &&
+        (!showGrades || RegistroFeature.GRADES in cached) &&
+        (!showCommunications || RegistroFeature.NOTICEBOARD in cached)
+    }
     val lastSync = snapshot.syncStatus.lastSuccessfulSyncEpochMillis
     val stale = lastSync == null || nowEpochMillis - lastSync > StaleWarningMillis
     val syncLabel = when {
@@ -186,7 +194,11 @@ object SchoolWidgetMapper {
       unreadCommunications = unreadCommunications,
       unseenGradeCount = snapshot.unseenGrades.size.takeIf { preferences.showGrades } ?: 0,
       unreadCommunicationCount = snapshot.unreadCommunications.size.takeIf { preferences.showCommunications } ?: 0,
-      emptyMessage = "Nessun impegno o elemento da leggere nei prossimi giorni.",
+      emptyMessage = if (!known || lastSync == null) {
+        "Dati non ancora disponibili."
+      } else {
+        "Nessun impegno o elemento da leggere nei prossimi giorni."
+      },
       pendingJustificationCount = pendingJustifications,
       signals = signals,
       currentLessonLine = lessonLine,

@@ -1036,6 +1036,7 @@ data class DashboardSnapshot(
   val pendingAbsenceJustificationsCount: Int = 0,
   val schoolDocuments: List<DocumentItem> = emptyList(),
   val syncStatus: SyncStatus = SyncStatus(),
+  @Transient val cachedFeatures: Set<RegistroFeature> = emptySet(),
 )
 
 @Serializable
@@ -1202,6 +1203,8 @@ interface GradesRepository {
   suspend fun removeSubjectGoal(subject: String, periodCode: String?)
 }
 
+data class AgendaCategoryEdit(val studentId: String, val schoolYearId: String, val item: AgendaItem)
+
 interface AgendaRepository {
   fun observeAgenda(): Flow<List<AgendaItem>>
   fun observeCustomEvents(): Flow<List<CustomEvent>>
@@ -1214,7 +1217,8 @@ interface AgendaRepository {
    * idempotente per id: sovrascrive il contenuto anche per gli eventi creati da Aria (`cv-event:`).
    */
   suspend fun updateCustomEvent(event: CustomEvent) { addCustomEvent(event) }
-  suspend fun setCategoryOverride(itemId: String, category: AgendaCategory)
+  fun beginCategoryEdit(item: AgendaItem): AgendaCategoryEdit?
+  suspend fun setCategoryOverride(edit: AgendaCategoryEdit, category: AgendaCategory): Boolean
   suspend fun refreshAgenda(force: Boolean = false): Result<List<AgendaItem>>
 }
 

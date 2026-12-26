@@ -306,13 +306,13 @@ class HomeworkCompletionRepositoryTest {
     coEvery { cache.getByKey(any()) } returns null
     coEvery { cache.getByKey(yearScopedCacheKey("student-1", HomeworkSection, currentYear)) } returns
       SnapshotCacheEntity("homeworks", Json.encodeToString(homeworks), 1L)
-    val refresher = DefaultSchoolReminderRefresher(context, settingsStore, cache, store, schoolYears, completions, Json)
+    val refresher = DefaultSchoolReminderRefresher(context, settingsStore, cache, store, schoolYears, completions, Json, overrides)
     val repo = repository(reminders = refresher)
     fun open() = planned.last().filterNot(Homework::done).map(Homework::id)
     mockkStatic(SchoolNotifyConfigFile)
     try {
       every { markSchoolNotificationSessionActive(any(), any()) } just Runs
-      every { reconcileSchoolReminders(any(), any(), any(), capture(planned), any(), any(), any()) } just Runs
+      every { reconcileSchoolReminders(any(), any(), null, capture(planned), any(), any(), any(), any()) } just Runs
 
       refresher.refreshFromCache()
       assertEquals(listOf("hw-open"), open())
@@ -343,14 +343,14 @@ class HomeworkCompletionRepositoryTest {
       homeworks = Json.encodeToString(homeworks),
       scope = NotificationScope("student-1", currentYear.id),
     )
-    val dispatcher = SyncNotificationDispatcher(mockk(relaxed = true), Json, settingsStore, completions)
+    val dispatcher = SyncNotificationDispatcher(mockk(relaxed = true), Json, settingsStore, completions, overrides)
     mockkStatic(SchoolNotifyConfigFile, NotificationSupportFile)
     mockkStatic(NotificationManagerCompat::class)
     try {
       every { NotificationManagerCompat.from(any()) } returns mockk(relaxed = true)
       every { readNotificationRuntimeState(any()) } returns NotificationRuntimeState()
       every { markSchoolNotificationSessionActive(any(), any()) } just Runs
-      every { reconcileSchoolReminders(any(), any(), any(), capture(planned), any(), any(), any()) } just Runs
+      every { reconcileSchoolReminders(any(), any(), null, capture(planned), any(), any(), any(), any()) } just Runs
 
       dispatcher.dispatch(SyncSnapshotPayloads(), current)
       assertEquals(listOf("hw-registry-done"), planned.single().filterNot(Homework::done).map(Homework::id))

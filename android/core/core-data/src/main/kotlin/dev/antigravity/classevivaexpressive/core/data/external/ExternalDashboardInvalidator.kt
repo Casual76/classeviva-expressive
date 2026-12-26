@@ -7,6 +7,7 @@ import dagger.hilt.components.SingletonComponent
 
 interface ExternalDashboardInvalidator {
   suspend fun invalidateDashboard()
+  suspend fun clearDashboard() = invalidateDashboard()
 }
 
 @Module

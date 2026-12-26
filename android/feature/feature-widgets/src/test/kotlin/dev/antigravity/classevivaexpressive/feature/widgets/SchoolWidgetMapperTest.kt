@@ -6,6 +6,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import java.time.LocalDate
@@ -85,9 +86,51 @@ class SchoolWidgetMapperTest {
   }
 
   @Test
+  fun map_beforeFirstSuccessShowsUnavailableUnlessThereAreRows() {
+    val failed = DashboardSnapshot(syncStatus = SyncStatus(state = SyncState.ERROR))
+    fun model(snapshot: DashboardSnapshot) =
+      SchoolWidgetMapper.map(snapshot, SchoolWidgetPreferences(), hasSession = true, today = today)
+
+    assertEquals(WidgetStatus.EMPTY, model(failed).status)
+    assertEquals("Dati non ancora disponibili.", model(failed).emptyMessage)
+    assertEquals("Dati non ancora disponibili.", model(DashboardSnapshot()).emptyMessage)
+
+    val local = agenda("e1", AgendaCategory.CUSTOM, "2026-06-24", "Allenamento")
+    val withEvent = model(failed.copy(upcomingItems = listOf(local)))
+    assertEquals(WidgetStatus.CONTENT, withEvent.status)
+    assertEquals("Allenamento", withEvent.upcoming.single().title)
+  }
+
+  @Test
+  fun aProfileSyncAloneCannotConfirmAnEmptyAgenda() {
+    val profileOnly = DashboardSnapshot(syncStatus = SyncStatus(lastSuccessfulSyncEpochMillis = 123L))
+    val model = SchoolWidgetMapper.map(profileOnly, SchoolWidgetPreferences(), hasSession = true, today = today)
+    assertEquals("Dati non ancora disponibili.", model.emptyMessage)
+  }
+
+  @Test
+  fun onlyEnabledSectionsAreNeededForAnEmptyWidget() {
+    val snapshot = DashboardSnapshot(
+      syncStatus = SyncStatus(lastSuccessfulSyncEpochMillis = 123L),
+      cachedFeatures = setOf(RegistroFeature.AGENDA),
+    )
+    val agendaOnly = SchoolWidgetPreferences(showHomework = false, showGrades = false, showCommunications = false)
+    fun message(options: SchoolWidgetPreferences) =
+      SchoolWidgetMapper.map(snapshot, options, hasSession = true, today = today).emptyMessage
+
+    assertTrue(message(agendaOnly).contains("Nessun impegno"))
+    assertEquals("Dati non ancora disponibili.", message(agendaOnly.copy(showHomework = true)))
+    assertEquals("Dati non ancora disponibili.", message(agendaOnly.copy(showGrades = true)))
+    assertEquals("Dati non ancora disponibili.", message(agendaOnly.copy(showCommunications = true)))
+  }
+
+  @Test
   fun map_emptyCacheShowsEmptyState() {
     val model = SchoolWidgetMapper.map(
-      snapshot = DashboardSnapshot(syncStatus = SyncStatus(lastSuccessfulSyncEpochMillis = 1_772_000_000_000L)),
+      snapshot = DashboardSnapshot(
+        syncStatus = SyncStatus(lastSuccessfulSyncEpochMillis = 1_772_000_000_000L),
+        cachedFeatures = setOf(RegistroFeature.AGENDA, RegistroFeature.HOMEWORKS, RegistroFeature.GRADES, RegistroFeature.NOTICEBOARD),
+      ),
       preferences = SchoolWidgetPreferences(),
       hasSession = true,
       today = today,

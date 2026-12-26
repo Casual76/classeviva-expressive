@@ -173,7 +173,7 @@ class SchoolSyncCoordinator @Inject constructor(
   private val settingsStore: SettingsStore,
   private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
 ) {
-  @Inject internal lateinit var homeworkTransactions: BackupTransactionRunner
+  @Inject internal lateinit var snapshotTransactions: BackupTransactionRunner
   @Volatile private var activeSession: UserSession? = null
   val syncStatus = MutableStateFlow(SyncStatus())
   private val syncMutex = Mutex()
@@ -1695,7 +1695,7 @@ class SchoolSyncCoordinator @Inject constructor(
       val dedicatedPayload = if (dedicatedRefreshed) json.encodeToString(dedicated) else null
       val mergedPayload = json.encodeToString(merged)
       commitOperation(operation) {
-        homeworkTransactions.inTransaction {
+        snapshotTransactions.inTransaction {
           if (history.isNotEmpty()) changeHistoryDao.upsertAll(history)
           if (dedicatedPayload != null) {
             writeSnapshotIfChanged(yearScopedCacheKey(student, HomeworkDedicatedSection, schoolYear), dedicatedPayload)
@@ -1786,6 +1786,7 @@ class SchoolSyncCoordinator @Inject constructor(
       val existingById = existingAgenda.associateBy { it.id }
       val existingByIdentity = uniqueByIdentityKeys(existingAgenda) { it.agendaIdentityKeys() }
       val incomingIdentityCounts = identityKeyCounts(agenda) { it.agendaIdentityKeys() }
+      val incomingIds = agenda.mapTo(mutableSetOf(), AgendaItem::id)
       val now = System.currentTimeMillis()
       val resolvedAgenda = agenda.map { item ->
         val existing = resolveStableMatch(
@@ -1794,7 +1795,7 @@ class SchoolSyncCoordinator @Inject constructor(
           incomingIdentityCounts = incomingIdentityCounts,
           existingById = existingById,
           existingByIdentity = existingByIdentity,
-        )
+        )?.takeUnless { it.id != item.id && it.id in incomingIds }
         ResolvedAgendaItem(
           item = item,
           existing = existing,
@@ -1839,26 +1840,25 @@ class SchoolSyncCoordinator @Inject constructor(
           firstSeenAtMs = existing?.firstSeenAtMs ?: now,
         )
       }
-      if (historyEntries.isNotEmpty()) {
-        ensureSessionUnchanged(operation)
-        commitOperation(operation) { changeHistoryDao.upsertAll(historyEntries) }
+      val payload = json.encodeToString(resolvedAgenda.map { (item, existing, localId) ->
+        item.copy(
+          id = localId,
+          createdAt = item.createdAt ?: existing?.createdAt ?: existing?.firstSeenAtMs?.let(::epochMillisToCreatedAt),
+        )
+      })
+      fun knownSubject(value: String?) = identityPart(value).takeUnless { it.isBlank() || it == "materia non specificata" }
+      commitOperation(operation) {
+        snapshotTransactions.inTransaction {
+          if (historyEntries.isNotEmpty()) changeHistoryDao.upsertAll(historyEntries)
+          for ((item, existing, localId) in resolvedAgenda) {
+            val previous = knownSubject(existing?.subject) ?: continue
+            val current = knownSubject(item.subject) ?: continue
+            if (previous != current) agendaDao.deleteCategoryOverride(session.studentId, schoolYear.id, localId)
+          }
+          agendaDao.replaceByYear(session.studentId, schoolYear.id, entities)
+          writeSnapshotIfChanged(yearScopedCacheKey(session.studentId, AgendaSection, schoolYear), payload)
+        }
       }
-      ensureSessionUnchanged(operation)
-      commitOperation(operation) { agendaDao.replaceByYear(session.studentId, schoolYear.id, entities) }
-      storeYearScopedValue(
-        operation,
-        AgendaSection,
-        schoolYear,
-        resolvedAgenda.map { resolved ->
-          val existing = resolved.existing
-          resolved.item.copy(
-            id = resolved.localId,
-            createdAt = resolved.item.createdAt
-              ?: existing?.createdAt
-              ?: existing?.firstSeenAtMs?.let(::epochMillisToCreatedAt),
-          )
-        },
-      )
     }.onFailure { cause ->
       errors.record(AgendaSection, cause)
     }

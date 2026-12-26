@@ -488,6 +488,9 @@ interface AgendaDao {
   @Query("DELETE FROM agenda_items WHERE studentId = :studentId AND schoolYearId = :schoolYearId")
   suspend fun deleteByYear(studentId: String, schoolYearId: String)
 
+  @Query("DELETE FROM agenda_category_overrides WHERE studentId = :studentId AND schoolYearId = :schoolYearId AND agendaItemId = :id")
+  suspend fun deleteCategoryOverride(studentId: String, schoolYearId: String, id: String)
+
   @Transaction
   suspend fun replaceByYear(studentId: String, schoolYearId: String, entities: List<AgendaItemEntity>) {
     deleteByYear(studentId, schoolYearId)

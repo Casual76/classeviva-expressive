@@ -29,6 +29,7 @@ import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.applyHomeworkCompletions
 import dev.antigravity.classevivaexpressive.core.data.repository.buildLessonsWithFallback
+import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideDao
 import dev.antigravity.classevivaexpressive.core.database.database.HomeworkCompletionDao
 import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
@@ -185,6 +186,7 @@ class SyncNotificationDispatcher @Inject constructor(
   private val json: Json,
   private val settingsStore: SettingsStore,
   private val homeworkCompletionDao: HomeworkCompletionDao,
+  private val agendaCategoryOverrideDao: AgendaCategoryOverrideDao,
 ) {
   suspend fun dispatch(previous: SyncSnapshotPayloads, current: SyncSnapshotPayloads): SyncSnapshotPayloads =
     withSchoolNotificationDeliveryLock {
@@ -244,12 +246,8 @@ class SyncNotificationDispatcher @Inject constructor(
       // Se le spunte non si leggono i promemoria restano com'erano: gli avvisi gia' dati vanno segnati lo stesso, o
       // al giro dopo tornerebbero.
       try {
-        reconcileSchoolReminders(
-          context = context,
-          scope = scope,
-          agenda = decodeList<AgendaItem>(current.agenda),
-          homeworks = homeworksForReminders(decodeList<Homework>(current.homeworks), scope, homeworkCompletionDao),
-          preferences = preferences,
+        reconcileCachedReminders(
+          context, scope, current.agenda, current.homeworks, preferences, json, homeworkCompletionDao, agendaCategoryOverrideDao,
         )
       } catch (error: CancellationException) {
         throw error
@@ -302,6 +300,7 @@ class SyncNotificationDispatcher @Inject constructor(
       emptySet()
     }
     val newRelevant = after
+      .filterNot { it.category == AgendaCategory.ASSESSMENT && it.date < LocalDate.now().toString() }
       .filter { it.category == AgendaCategory.ASSESSMENT || it.category == AgendaCategory.HOMEWORK }
       .filterNot { it.category == AgendaCategory.HOMEWORK && it.id in coveredByHomework }
     val prevRelevant = before.filter { it.category == AgendaCategory.ASSESSMENT || it.category == AgendaCategory.HOMEWORK }
@@ -592,14 +591,26 @@ private fun buildLiveTimetableNotification(
   return builder.build()
 }
 
-/** I compiti dei promemoria: la scelta fatta sul telefono vince sul registro, come nel resto dell'app. */
-private suspend fun homeworksForReminders(
-  homeworks: List<Homework>,
+/** Le correzioni locali valgono per la sera. Il confronto delle novità usa le copie originali. */
+private suspend fun reconcileCachedReminders(
+  context: Context,
   scope: NotificationScope?,
-  homeworkCompletionDao: HomeworkCompletionDao,
-): List<Homework> {
-  if (scope == null) return homeworks
-  return applyHomeworkCompletions(homeworks, homeworkCompletionDao.getForScope(scope.studentId, scope.schoolYearId))
+  agendaPayload: String?,
+  homeworkPayload: String?,
+  preferences: NotificationPreferences,
+  json: Json,
+  completions: HomeworkCompletionDao,
+  overrides: AgendaCategoryOverrideDao,
+) {
+  val agenda = agendaPayload?.let { runCatching { json.decodeFromString<List<AgendaItem>>(it) }.getOrNull() }
+  val tasks = homeworkPayload?.let { runCatching { json.decodeFromString<List<Homework>>(it) }.getOrNull() }
+  val homeworks = if (scope == null || tasks.isNullOrEmpty()) tasks else {
+    applyHomeworkCompletions(tasks, completions.getForScope(scope.studentId, scope.schoolYearId))
+  }
+  val choices = if (scope == null || (agenda.isNullOrEmpty() && tasks.isNullOrEmpty())) emptyList() else {
+    overrides.observeByYear(scope.studentId, scope.schoolYearId).first()
+  }
+  reconcileSchoolReminders(context, scope, agenda, homeworks, preferences, overrides = choices)
 }
 
 /**
@@ -613,6 +624,7 @@ suspend fun refreshSchoolRemindersFromCache(
   sessionStore: dev.antigravity.classevivaexpressive.core.datastore.SessionStore,
   schoolYearStore: dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore,
   homeworkCompletionDao: HomeworkCompletionDao,
+  agendaCategoryOverrideDao: AgendaCategoryOverrideDao,
   json: Json,
 ) {
   val work = runCatching { sessionStore.captureAccountWork(allowOffline = true) }.getOrNull() ?: return
@@ -630,16 +642,10 @@ suspend fun refreshSchoolRemindersFromCache(
       val homeworksPayload = snapshotCacheDao
         .getByKey(dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey(studentId, HomeworkCacheSection, currentYear))
         ?.payload
-      val agenda = runCatching { json.decodeFromString<List<AgendaItem>>(agendaPayload ?: "") }.getOrDefault(emptyList())
-      val homeworks = runCatching { json.decodeFromString<List<Homework>>(homeworksPayload ?: "") }.getOrDefault(emptyList())
       markSchoolNotificationSessionActive(context, studentId)
-      val scope = NotificationScope(studentId, currentYear.id)
-      reconcileSchoolReminders(
-        context = context,
-        scope = scope,
-        agenda = agenda,
-        homeworks = homeworksForReminders(homeworks, scope, homeworkCompletionDao),
-        preferences = prefs,
+      reconcileCachedReminders(
+        context, NotificationScope(studentId, currentYear.id), agendaPayload, homeworksPayload,
+        prefs, json, homeworkCompletionDao, agendaCategoryOverrideDao,
       )
     }
   }

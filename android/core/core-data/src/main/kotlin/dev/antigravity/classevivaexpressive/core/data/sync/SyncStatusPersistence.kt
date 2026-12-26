@@ -16,10 +16,18 @@ import dev.antigravity.classevivaexpressive.core.data.repository.SubjectsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
+import dev.antigravity.classevivaexpressive.core.domain.model.Communication
+import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
 
 internal const val SyncStatusSection = "sync_status:last_successful"
 
@@ -36,28 +44,58 @@ internal suspend fun SnapshotCacheDao.recordSuccessfulSync(studentId: String, co
   )
 }
 
+internal data class DashboardSync(
+  val status: SyncStatus = SyncStatus(),
+  val cachedFeatures: Set<RegistroFeature> = emptySet(),
+)
+
 internal fun observePersistedSyncStatus(
   snapshotCacheDao: SnapshotCacheDao,
   studentId: String,
   schoolYear: SchoolYearRef,
-): Flow<SyncStatus> {
+  widgetJson: Json? = null,
+): Flow<DashboardSync> {
   val syncKey = syncStatusCacheKey(studentId)
-  val flows = syncStatusCacheKeys(studentId, schoolYear).map(snapshotCacheDao::observeByKey)
-  return combine(flows) { entries ->
-    SyncStatus(
-      lastSuccessfulSyncEpochMillis = entries
-        .filterNotNull()
-        .map { entry ->
-          if (entry.cacheKey == syncKey) {
-            entry.payload.toLongOrNull() ?: entry.updatedAtEpochMillis
-          } else {
-            entry.updatedAtEpochMillis
-          }
-        }
-        .maxOrNull(),
+  val flows = (listOf(SyncStatusSection, ProfileSection) + syncStatusYearScopedSections).map { section ->
+    val key = when (section) {
+      SyncStatusSection -> syncKey
+      ProfileSection -> "$studentId::$ProfileSection"
+      else -> yearScopedCacheKey(studentId, section, schoolYear)
+    }
+    val read = widgetReaders[section]
+    val copies = snapshotCacheDao.observeByKey(key).distinctUntilChanged().map { row ->
+      val time = if (key == syncKey) row?.payload?.toLongOrNull() else null
+      val feature = if (row == null || widgetJson == null || read == null) null
+        else runSyncCatching { read(widgetJson, row.payload) }.getOrNull()
+      (time ?: row?.updatedAtEpochMillis) to feature
+    }
+    if (widgetJson == null || read == null) copies else {
+      val marker = snapshotCacheDao.observeByKey(fullRefreshFreshnessCacheKey(studentId, section, schoolYear))
+      combine(copies, marker) { copy, last ->
+        if (last?.payload == "partial" || last?.payload == "unknown") copy.first to null else copy
+      }
+    }
+  }
+  return combine(flows) { copies ->
+    DashboardSync(
+      SyncStatus(lastSuccessfulSyncEpochMillis = copies.mapNotNull { it.first }.maxOrNull()),
+      copies.mapNotNullTo(mutableSetOf()) { it.second },
     )
   }
 }
+
+// Anche una lista vuota vale, purché il lettore della sezione riesca a decodificarla.
+private inline fun <reified T> widgetReader(feature: RegistroFeature): (Json, String) -> RegistroFeature = { json, payload ->
+  json.decodeFromString<List<T>>(payload)
+  feature
+}
+
+private val widgetReaders = mapOf(
+  AgendaSection to widgetReader<AgendaItem>(RegistroFeature.AGENDA),
+  HomeworkSection to widgetReader<Homework>(RegistroFeature.HOMEWORKS),
+  GradesSection to widgetReader<Grade>(RegistroFeature.GRADES),
+  CommunicationsSection to widgetReader<Communication>(RegistroFeature.NOTICEBOARD),
+)
 
 internal fun SyncStatus.withPersistedLastSuccess(persisted: SyncStatus): SyncStatus {
   val persistedLast = persisted.lastSuccessfulSyncEpochMillis ?: return this
@@ -67,11 +105,6 @@ internal fun SyncStatus.withPersistedLastSuccess(persisted: SyncStatus): SyncSta
   } else {
     this
   }
-}
-
-private fun syncStatusCacheKeys(studentId: String, schoolYear: SchoolYearRef): List<String> {
-  return listOf(syncStatusCacheKey(studentId), "$studentId::$ProfileSection") +
-    syncStatusYearScopedSections.map { section -> yearScopedCacheKey(studentId, section, schoolYear) }
 }
 
 private val syncStatusYearScopedSections = listOf(

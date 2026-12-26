@@ -1,7 +1,6 @@
 package dev.antigravity.classevivaexpressive.feature.widgets
 
 import android.content.Context
-import androidx.glance.appwidget.updateAll
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.shownEngineSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
@@ -32,6 +31,7 @@ import kotlinx.coroutines.withContext
 class WidgetAppearanceWatcher @Inject constructor(
   @param:ApplicationContext private val context: Context,
   private val settingsRepository: SettingsRepository,
+  private val widgets: SchoolWidgetInvalidator,
 ) {
   fun start(scope: CoroutineScope) {
     scope.launch {
@@ -51,7 +51,7 @@ class WidgetAppearanceWatcher @Inject constructor(
         .distinctUntilChanged()
         // The first value is whatever the widget was already drawn with; only a change is news.
         .drop(1)
-        .collect { SchoolOverviewWidget().updateAll(context) }
+        .collect { widgets.invalidateDashboard() }
     }
   }
 }

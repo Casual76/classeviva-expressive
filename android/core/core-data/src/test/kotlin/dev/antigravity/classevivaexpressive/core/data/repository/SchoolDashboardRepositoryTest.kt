@@ -1,21 +1,41 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
+import android.content.Context
+import androidx.core.app.NotificationManagerCompat
+import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
+import dev.antigravity.classevivaexpressive.core.data.notifications.AgendaChannelId
+import dev.antigravity.classevivaexpressive.core.data.notifications.NotificationScope
+import dev.antigravity.classevivaexpressive.core.data.notifications.SyncNotificationDispatcher
+import dev.antigravity.classevivaexpressive.core.data.notifications.SyncSnapshotPayloads
+import dev.antigravity.classevivaexpressive.core.data.notifications.markSchoolNotificationSessionActive
+import dev.antigravity.classevivaexpressive.core.data.notifications.postSchoolMessages
+import dev.antigravity.classevivaexpressive.core.data.notifications.readNotificationRuntimeState
+import dev.antigravity.classevivaexpressive.core.data.notifications.tryEnsureSchoolNotifications
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
+import dev.antigravity.classevivaexpressive.core.data.sync.fullRefreshFreshnessCacheKey
 import dev.antigravity.classevivaexpressive.core.data.sync.syncStatusCacheKey
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.data.testTimetableStore
 import dev.antigravity.classevivaexpressive.core.database.database.*
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
+import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
+import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
+import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
+import dev.antigravity.classevivaexpressive.core.domain.model.NotificationChannelStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.NotificationRuntimeState
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.Period
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
+import dev.antigravity.classevivaexpressive.core.domain.model.RegistroFeature
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
@@ -23,10 +43,16 @@ import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.core.domain.model.newSlotFingerprint
 import dev.antigravity.classevivaexpressive.core.domain.model.overrideFingerprint
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
+import dev.antigravity.fluidengine.foundation.notify.FluidReminderInfo
+import dev.antigravity.fluidengine.notify.FluidNotify
+import dev.antigravity.fluidengine.notify.FluidNotifyMessage
+import dev.antigravity.fluidengine.notify.FluidReminderTime
+import dev.antigravity.fluidengine.notify.FluidReminders
 import io.mockk.Called
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -72,6 +98,7 @@ class SchoolDashboardRepositoryTest {
   private val customEvents = mockk<CustomEventDao>()
   private val overrides = mockk<AgendaCategoryOverrideDao>()
   private val completions = mockk<HomeworkCompletionDao>()
+  private val widget = mockk<ExternalDashboardInvalidator>(relaxed = true)
   private val sync = mockk<SchoolSyncCoordinator>()
   private val templates = mockk<TimetableTemplateStore>()
   private val timetable = mockk<PredictiveTimetableUseCase>()
@@ -108,9 +135,202 @@ class SchoolDashboardRepositoryTest {
     absenceDao = absences, communicationDao = communications, attachmentCacheDao = mockk(), materialDao = mockk(),
     documentDao = documents, syncCoordinator = sync, downloadManager = mockk(), sessionStore = store,
     schoolYearStore = schoolYears, timetableTemplateStore = timetableStore, userLocalSync = recorder, capabilityResolver = mockk(),
-    predictiveTimetableUseCase = timetableUseCase, externalDashboardInvalidators = emptySet(), context = mockk(),
+    predictiveTimetableUseCase = timetableUseCase, externalDashboardInvalidators = setOf(widget), context = mockk(),
     reminderRefresher = reminderRefresher,
   )
+
+  @Test
+  fun unreadableHomeworkDoesNotCertifyAnEmptyWidget() = runTest {
+    val key = yearScopedCacheKey("student-1", HomeworkSection, currentYear)
+    every { cache.observeByKey(key) } returns flowOf(SnapshotCacheEntity(key, "[", 123L))
+    val snapshot = repository().observeDashboard().first()
+    assertTrue(RegistroFeature.HOMEWORKS !in snapshot.cachedFeatures)
+  }
+
+  @Test
+  fun aPartialOrUndecodableCopyCannotConfirmAnEmptySection() = runTest {
+    val sections = listOf(AgendaSection, HomeworkSection, GradesSection, CommunicationsSection)
+    val copies = mutableMapOf<String, String>()
+    every { cache.observeByKey(any()) } answers {
+      val key = firstArg<String>()
+      flowOf(copies[key]?.let { SnapshotCacheEntity(key, it, 10L) })
+    }
+    val repo = repository()
+    for (section in sections) copies[yearScopedCacheKey("student-1", section, currentYear)] = "[{}]"
+    assertTrue(repo.observeDashboard().first().cachedFeatures.isEmpty())
+    for (section in sections) copies[yearScopedCacheKey("student-1", section, currentYear)] = "[]"
+    val all = setOf(RegistroFeature.AGENDA, RegistroFeature.HOMEWORKS, RegistroFeature.GRADES, RegistroFeature.NOTICEBOARD)
+    assertEquals(all, repo.observeDashboard().first().cachedFeatures)
+    copies[fullRefreshFreshnessCacheKey("student-1", HomeworkSection, currentYear)] = "partial"
+    copies[fullRefreshFreshnessCacheKey("student-1", AgendaSection, currentYear)] = "unknown"
+    assertEquals(setOf(RegistroFeature.GRADES, RegistroFeature.NOTICEBOARD), repo.observeDashboard().first().cachedFeatures)
+  }
+
+  @Test
+  fun onlyCopiesForThisYearCountEvenWithoutTheGlobalMarker() = runTest {
+    val other = yearScopedCacheKey("student-1", AgendaSection, SchoolYearRef.previousOf(currentYear))
+    val profile = "student-1::$ProfileSection"
+    val saved = mutableSetOf(other, profile)
+    every { cache.observeByKey(any()) } answers {
+      val key = firstArg<String>()
+      flowOf(if (key in saved) SnapshotCacheEntity(key, if (key == profile) "{}" else "[]", 123L) else null)
+    }
+    val repo = repository()
+    assertTrue(repo.observeDashboard().first().cachedFeatures.isEmpty())
+    saved += yearScopedCacheKey("student-1", AgendaSection, currentYear)
+    assertEquals(setOf(RegistroFeature.AGENDA), repo.observeDashboard().first().cachedFeatures)
+  }
+
+  @Test
+  fun personalEventWritesRedrawTheWidgetWithoutObserversOrSync() = runTest {
+    val event = CustomEvent("custom-1", "Allenamento", "", "", "2026-10-12")
+    coEvery { customEvents.getById(event.id) } returns null
+    coEvery { customEvents.upsert(any()) } returns Unit
+    coEvery { customEvents.deleteById(event.id) } returns Unit
+    val repo = repository()
+
+    repo.addCustomEvent(event)
+    repo.updateCustomEvent(event.copy(title = "Partita"))
+    repo.removeCustomEvent(event.id)
+
+    coVerifyOrder {
+      customEvents.upsert(any())
+      widget.invalidateDashboard()
+      customEvents.upsert(any())
+      widget.invalidateDashboard()
+      customEvents.deleteById(event.id)
+      widget.invalidateDashboard()
+    }
+    coVerify(exactly = 3) { widget.invalidateDashboard() }
+    verify { sync wasNot Called }
+  }
+
+  @Test
+  fun aCategoryPickerCannotChangeTheReplacementRowOrAnotherSchoolScope() = runTest {
+    val exam = agendaItem("A", AgendaCategory.ASSESSMENT, LocalDate.now().plusDays(2))
+    val rows = MutableStateFlow(listOf(exam))
+    val selected = MutableStateFlow(currentYear)
+    every { schoolYears.observeSelectedSchoolYear() } returns selected
+    coEvery { schoolYears.selectedSchoolYear() } answers { selected.value }
+    every { schoolYears.lastSelectedSchoolYear } answers { selected.value }
+    every { agenda.observeByYear(any(), any()) } returns rows
+    coEvery { overrides.upsert(any()) } returns Unit
+    val repo = repository()
+    val edit = checkNotNull(repo.beginCategoryEdit(repo.observeAgenda().first().single()))
+    suspend fun save() {
+      assertTrue(!repo.setCategoryOverride(edit, AgendaCategory.EVENT))
+    }
+    rows.value = listOf(exam.copy(subject = "Fisica"))
+    save()
+    rows.value = listOf(exam.copy(title = "Altra verifica"))
+    save()
+    rows.value = emptyList()
+    save()
+    rows.value = listOf(exam)
+    selected.value = SchoolYearRef.previousOf(currentYear)
+    save()
+    selected.value = currentYear
+    store.clear()
+    store.writeSession(UserSession("token-2", "student-2", "student-2", StudentProfile(id = "student-2")))
+    save()
+    coVerify(exactly = 0) { overrides.upsert(any()) }
+    coVerify(exactly = 0) { widget.invalidateDashboard() }
+  }
+
+  @Test
+  fun aCategoryPickerCannotWriteAfterTheHomeworkCopyBecomesUnreadable() = runTest {
+    val key = yearScopedCacheKey("student-1", HomeworkSection, currentYear)
+    val task = Homework("42", "Fisica", "Dinamica", "2026-10-10")
+    val saved = SnapshotCacheEntity(key, Json.encodeToString(listOf(task)), 1L)
+    val copy = MutableStateFlow(saved)
+    every { cache.observeByKey(key) } returns copy
+    coEvery { schoolYears.selectedSchoolYear() } returns currentYear
+    coEvery { overrides.upsert(any()) } returns Unit
+    val repo = repository()
+    val edit = checkNotNull(repo.beginCategoryEdit(repo.observeAgenda().first().single()))
+    copy.value = saved.copy(payload = "[")
+    assertTrue(!repo.setCategoryOverride(edit, AgendaCategory.EVENT))
+    coVerify(exactly = 0) { overrides.upsert(any()) }
+  }
+
+  private fun SchoolDataRepository.openExam() = agendaItem("a1", AgendaCategory.ASSESSMENT, LocalDate.now()).let { row ->
+    every { agenda.observeByYear(any(), any()) } returns flowOf(listOf(row))
+    checkNotNull(beginCategoryEdit(row.toAgendaItem()))
+  }
+
+  @Test
+  fun correctingACategoryReplansBeforeTheWidgetAndReleasesTheAccount() = runBlocking {
+    coEvery { schoolYears.selectedSchoolYear() } returns currentYear
+    val order = mutableListOf<String>()
+    coEvery { overrides.upsert(any()) } answers { order += "salvato" }
+    val repo = repository(reminderRefresher = object : SchoolReminderRefresher {
+      override suspend fun refreshFromCache() { order += "promemoria" }
+    })
+    val gate = store.accountGuard
+    coEvery { widget.invalidateDashboard() } coAnswers {
+      order += "widget"
+      gate.withCurrentAccount(gate.capture(), requireReady = false) { order += "libero" }
+      error("Glance non disponibile")
+    }
+
+    val edit = repo.openExam()
+    val finished = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+      repo.setCategoryOverride(edit, AgendaCategory.EVENT)
+    }
+    assertEquals(listOf("salvato", "promemoria", "widget", "libero"), order)
+    assertEquals(true, finished)
+  }
+
+  @Test
+  fun leavingAfterTheCategoryWriteStillReplansAndRequestsTheWidget() = runTest {
+    coEvery { schoolYears.selectedSchoolYear() } returns currentYear
+    coEvery { overrides.upsert(any()) } returns Unit
+    val saved = CompletableDeferred<Unit>()
+    val recorder = object : UserLocalSyncRecorder by UserLocalSyncRecorder.NoOp {
+      override suspend fun onAgendaCategoryOverrideSaved(
+        studentId: String, schoolYearId: String, agendaItemId: String, category: AgendaCategory,
+      ) {
+        saved.complete(Unit)
+        awaitCancellation()
+      }
+    }
+    val refresher = mockk<SchoolReminderRefresher>(relaxed = true)
+    val repo = repository(reminderRefresher = refresher, recorder = recorder)
+    val save = launch { repo.setCategoryOverride(repo.openExam(), AgendaCategory.EVENT) }
+    saved.await()
+    save.cancel()
+    save.join()
+    coVerifyOrder {
+      overrides.upsert(any())
+      refresher.refreshFromCache()
+      widget.invalidateDashboard()
+    }
+  }
+
+  @Test
+  fun categoryAndTimetableEditsRedrawTheWidgetLocally() = runTest {
+    coEvery { schoolYears.selectedSchoolYear() } returns currentYear
+    coEvery { overrides.upsert(any()) } returns Unit
+    coEvery { templates.writeOverride(any(), any(), any()) } returns Unit
+    coEvery { templates.deleteOverride(any(), any()) } returns Unit
+    val repo = repository()
+    val key = "${currentYear.id}/3:08:00"
+
+    repo.setCategoryOverride(repo.openExam(), AgendaCategory.EVENT)
+    repo.saveSlotOverride(key, slot("08:00", "Storia"))
+    repo.deleteSlotOverride(key)
+
+    coVerifyOrder {
+      overrides.upsert(any())
+      widget.invalidateDashboard()
+      templates.writeOverride(currentYear.id, "3:08:00", any())
+      widget.invalidateDashboard()
+      templates.deleteOverride(currentYear.id, "3:08:00")
+      widget.invalidateDashboard()
+    }
+    coVerify(exactly = 3) { widget.invalidateDashboard() }
+    verify { sync wasNot Called }
+  }
 
   @Test fun oneRefreshReturnsItsOwnLimitEvenIfTheGlobalStatusIsIdle() = runTest {
     val limited = SyncStatus(state = SyncState.PARTIAL, tooManyRequests = true)
@@ -727,6 +947,249 @@ class SchoolDashboardRepositoryTest {
     assertEquals(1, stats.gradeDistribution.veryGood)
     assertEquals(listOf(8.0), stats.gradeTrend.map { it.value })
     assertEquals(listOf(8.0), stats.subjectSummaries.single().recentValues)
+  }
+
+  private suspend fun withReminders(
+    check: suspend (SchoolReminderRefresher, SyncNotificationDispatcher, FluidReminders) -> Unit,
+  ) {
+    val context = mockk<Context>(relaxed = true)
+    val settingsStore = mockk<SettingsStore> { every { settings } returns flowOf(AppSettings()) }
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    coEvery { schoolYears.selectedSchoolYear() } returns currentYear
+    coEvery { completions.getForScope("student-1", currentYear.id) } returns emptyList()
+    val refresher = DefaultSchoolReminderRefresher(context, settingsStore, cache, store, schoolYears, completions, Json, overrides)
+    val dispatcher = SyncNotificationDispatcher(context, Json, settingsStore, completions, overrides)
+    val alarms = mockk<FluidReminders>(relaxUnitFun = true)
+    val engine = mockk<FluidNotify> { every { reminders } returns alarms }
+    every { alarms.upcoming() } returns emptyList()
+    val config = "dev.antigravity.classevivaexpressive.core.data.notifications.SchoolNotifyConfigKt"
+    val support = "dev.antigravity.classevivaexpressive.core.data.notifications.NotificationSupportKt"
+    mockkStatic(config, support)
+    mockkStatic(NotificationManagerCompat::class)
+    try {
+      every { NotificationManagerCompat.from(any()) } returns mockk(relaxed = true)
+      every { markSchoolNotificationSessionActive(any(), any()) } returns Unit
+      every { tryEnsureSchoolNotifications(any()) } returns engine
+      every { readNotificationRuntimeState(any()) } returns NotificationRuntimeState(
+        permissionGranted = true, appNotificationsEnabled = true,
+        channels = listOf(NotificationChannelStatus(id = AgendaChannelId, enabled = true)),
+      )
+      check(refresher, dispatcher, alarms)
+    } finally {
+      unmockkStatic(NotificationManagerCompat::class)
+      unmockkStatic(config, support)
+    }
+  }
+
+  @Test
+  fun afterAnEmptyCheckpointOnlyTheFutureAssessmentIsAnnounced() = runTest {
+    val today = LocalDate.now()
+    val past = AgendaItem("ieri", "Storia", "", today.minusDays(1).toString(), category = AgendaCategory.ASSESSMENT)
+    val future = past.copy(id = "domani", title = "Fisica", date = today.plusDays(1).toString())
+    val previous = SyncSnapshotPayloads(scope = NotificationScope("student-1", currentYear.id), agenda = "[]")
+    val current = previous.copy(agenda = Json.encodeToString(listOf(past, future)))
+    withReminders { _, dispatcher, _ ->
+      val posted = mutableListOf<List<FluidNotifyMessage>>()
+      every { postSchoolMessages(any(), capture(posted)) } returns Result.success(Unit)
+
+      assertEquals(current.agenda, dispatcher.dispatch(previous, current).agenda)
+      assertEquals(listOf("agenda-assessment:student-1:domani"), posted.flatten().map { it.id })
+      assertEquals("Verifica — Fisica", posted.single().single().title)
+    }
+  }
+
+  @Test
+  fun unreadableCopiesKeepOnlyTheirOwnAlarmsAndAnEmptyListClearsThem() = runTest {
+    val scope = NotificationScope("student-1", currentYear.id)
+    val day = LocalDate.now().plusDays(2)
+    val exam = "school:assessment:student-1:42:$day"
+    val task = "school:homework:student-1:42:$day"
+    val promoted = "school:assessment:student-1:homework-7:$day"
+    val demoted = "school:homework:student-1:agenda:8:$day"
+    val agendaKey = yearScopedCacheKey(scope.studentId, AgendaSection, currentYear)
+    val homeworkKey = yearScopedCacheKey(scope.studentId, HomeworkSection, currentYear)
+    var current = SyncSnapshotPayloads(scope = scope, agenda = "[]", homeworks = "[")
+    coEvery { cache.getByKey(agendaKey) } answers { current.agenda?.let { SnapshotCacheEntity(agendaKey, it, 1L) } }
+    coEvery { cache.getByKey(homeworkKey) } answers { current.homeworks?.let { SnapshotCacheEntity(homeworkKey, it, 1L) } }
+
+    withReminders { refresher, dispatcher, alarms ->
+      val ids = listOf(exam, task, promoted, demoted)
+      every { alarms.upcoming() } returns ids.map { FluidReminderInfo(it, "Titolo", null, 1L, true) }
+      val cancelled = mutableListOf<String>()
+      every { alarms.cancel(capture(cancelled)) } returns Unit
+      suspend fun checkBoth(expected: Set<String>) {
+        cancelled.clear()
+        refresher.refreshFromCache()
+        assertEquals(expected, cancelled.toSet())
+        cancelled.clear()
+        dispatcher.dispatch(current, current)
+        assertEquals(expected, cancelled.toSet())
+      }
+
+      checkBoth(setOf(exam, demoted))
+      current = current.copy(agenda = "{", homeworks = "[]")
+      checkBoth(setOf(task, promoted))
+      current = current.copy(agenda = null, homeworks = null)
+      checkBoth(emptySet())
+      current = current.copy(agenda = "[]", homeworks = "[]")
+      checkBoth(ids.toSet())
+    }
+  }
+
+  @Test
+  fun restoringTheTypeOfAnAgendaTaskDoesNotRequireTheUnreadableHomeworkCopy() = runTest {
+    val scope = NotificationScope("student-1", currentYear.id)
+    val date = LocalDate.now().plusDays(2).toString()
+    val task = AgendaItem("9", "Compito", "", date, category = AgendaCategory.HOMEWORK)
+    val current = SyncSnapshotPayloads(scope = scope, agenda = Json.encodeToString(listOf(task)), homeworks = "[")
+    val id = "school:homework:student-1:agenda:9:$date"
+    val choice = AgendaCategoryOverrideEntity(scope.studentId, scope.schoolYearId, "9", "EVENT", 1L)
+    val choices = MutableStateFlow(listOf(choice))
+    every { overrides.observeByYear(scope.studentId, scope.schoolYearId) } returns choices
+    withReminders { _, dispatcher, alarms ->
+      every { alarms.upcoming() } returns listOf(FluidReminderInfo(id, "Compito", null, 1L, true))
+      dispatcher.dispatch(current, current)
+      verify(exactly = 1) { alarms.cancel(id) }
+      every { alarms.upcoming() } returns emptyList()
+      choices.value = listOf(choice.copy(category = "HOMEWORK"))
+      dispatcher.dispatch(current, current)
+      verify(exactly = 1) { alarms.schedule(id, any(), any(), exact = true) }
+    }
+  }
+
+  @Test
+  fun unreadableHomeworkDoesNotEraseAnAlreadyScheduledStandaloneAgendaTask() = runTest {
+    val scope = NotificationScope("student-1", currentYear.id)
+    val day = LocalDate.now().plusDays(2)
+    val item = AgendaItem("9", "Compito", "", day.toString(), category = AgendaCategory.HOMEWORK)
+    val current = SyncSnapshotPayloads(scope = scope, agenda = Json.encodeToString(listOf(item)), homeworks = "[")
+    val id = "school:homework:student-1:agenda:9:$day"
+    withReminders { _, dispatcher, alarms ->
+      every { alarms.upcoming() } returns listOf(FluidReminderInfo(id, "Compito", null, 1L, true))
+      dispatcher.dispatch(current, current)
+      verify(exactly = 0) { alarms.cancel(id) }
+      val empty = current.copy(agenda = "[]")
+      dispatcher.dispatch(empty, empty)
+      verify(exactly = 1) { alarms.cancel(id) }
+    }
+  }
+
+  @Test
+  fun unknownHomeworkReservesSpaceAndDoesNotDuplicateItsAgendaTwin() = runTest {
+    val scope = NotificationScope("student-1", currentYear.id)
+    val date = LocalDate.now().plusDays(3).toString()
+    val twin = AgendaItem("9", "Compito", "", date, category = AgendaCategory.HOMEWORK)
+    val exams = (1..15).map { twin.copy(id = "v$it", category = AgendaCategory.ASSESSMENT) }
+    val current = SyncSnapshotPayloads(scope = scope, agenda = Json.encodeToString(exams + twin), homeworks = "{")
+    val kept = "school:homework:student-1:42:$date"
+    withReminders { _, dispatcher, alarms ->
+      every { alarms.upcoming() } returns listOf(FluidReminderInfo(kept, "Compito", null, 1L, true))
+      dispatcher.dispatch(current, current)
+      verify(exactly = 0) { alarms.cancel(kept) }
+      verify(exactly = 14) { alarms.schedule(any(), any(), any(), exact = true) }
+      verify(exactly = 14) { alarms.schedule(match { it.startsWith("school:assessment:") }, any(), any(), exact = true) }
+    }
+  }
+
+  @Test
+  fun eveningAlarmsFollowMergedAgendaCategoriesAndCompletionsInBothPaths() = runTest {
+    val scope = NotificationScope("student-1", currentYear.id)
+    val day = LocalDate.now().plusDays(2)
+    val exam = AgendaItem("42", "Storia", "", day.toString(), category = AgendaCategory.ASSESSMENT)
+    val twin = exam.copy(id = "9", title = "Esercizi", category = AgendaCategory.HOMEWORK)
+    val task = Homework("42", "Fisica", "Esercizi", day.toString(), linkedAgendaIds = listOf("9"))
+    val current = SyncSnapshotPayloads(
+      scope = scope, agenda = Json.encodeToString(listOf(exam, twin)), homeworks = Json.encodeToString(listOf(task)),
+    )
+    val agendaKey = yearScopedCacheKey(scope.studentId, AgendaSection, currentYear)
+    val homeworkKey = yearScopedCacheKey(scope.studentId, HomeworkSection, currentYear)
+    coEvery { cache.getByKey(agendaKey) } returns SnapshotCacheEntity(agendaKey, checkNotNull(current.agenda), 1L)
+    coEvery { cache.getByKey(homeworkKey) } returns SnapshotCacheEntity(homeworkKey, checkNotNull(current.homeworks), 1L)
+    val choices = MutableStateFlow(emptyList<AgendaCategoryOverrideEntity>())
+    every { overrides.observeByYear(scope.studentId, scope.schoolYearId) } returns choices
+    fun choose(id: String, category: AgendaCategory) =
+      AgendaCategoryOverrideEntity(scope.studentId, scope.schoolYearId, id, category.name, 1L)
+    val examId = "school:assessment:student-1:42:$day"
+    val taskId = "school:homework:student-1:42:$day"
+    val promotedId = "school:assessment:student-1:homework-42:$day"
+    val evening = FluidReminderTime.local(day.minusDays(1).atTime(18, 0))
+
+    withReminders { refresher, dispatcher, alarms ->
+      every { alarms.upcoming() } returns listOf(FluidReminderInfo(taskId, "Fisica", null, 1L, true))
+      choices.value = listOf(choose("homework-42", AgendaCategory.EVENT))
+      refresher.refreshFromCache()
+      dispatcher.dispatch(current, current)
+      verify(exactly = 2) { alarms.cancel(taskId) }
+      verify(exactly = 2) { alarms.schedule(examId, evening, any(), exact = true) }
+      verify(exactly = 2) { alarms.schedule(any(), any(), any(), exact = true) }
+
+      choices.value = listOf(choose("homework-42", AgendaCategory.ASSESSMENT))
+      refresher.refreshFromCache()
+      dispatcher.dispatch(current, current)
+      verify(exactly = 2) { alarms.schedule(promotedId, evening, any(), exact = true) }
+      verify(exactly = 4) { alarms.schedule(examId, evening, any(), exact = true) }
+      verify(exactly = 6) { alarms.schedule(any(), any(), any(), exact = true) }
+
+      coEvery { completions.getForScope(scope.studentId, scope.schoolYearId) } returns listOf(
+        HomeworkCompletionEntity(scope.studentId, scope.schoolYearId, task.id, true, 1L),
+      )
+      choices.value = choices.value + choose("42", AgendaCategory.HOMEWORK)
+      val afternoon = FluidReminderTime.local(day.minusDays(1).atTime(17, 0))
+      refresher.refreshFromCache()
+      dispatcher.dispatch(current, current)
+      verify(exactly = 2) {
+        alarms.schedule("school:homework:student-1:agenda:42:$day", afternoon, match {
+          it.open.orEmpty().contains("agendaId=42")
+        }, exact = true)
+      }
+      verify(exactly = 8) { alarms.schedule(any(), any(), any(), exact = true) }
+      verify(exactly = 0) { postSchoolMessages(any(), any()) }
+    }
+  }
+
+  @Test
+  fun changingAssessmentCategoryCancelsTheAlarmAndTheWorkerRespectsIt() = runTest {
+    val scope = NotificationScope("student-1", currentYear.id)
+    val day = LocalDate.now().plusDays(2)
+    val item = agendaItem("v1", AgendaCategory.ASSESSMENT, day).copy(subject = "Storia")
+    val old = agendaItem("v2", AgendaCategory.EVENT, day.minusDays(3))
+    every { agenda.observeByYear(any(), any()) } returns flowOf(listOf(item, old))
+    val payload = Json.encodeToString(listOf(item.toAgendaItem(), old.toAgendaItem()))
+    val current = SyncSnapshotPayloads(scope = scope, agenda = payload)
+    val key = yearScopedCacheKey(scope.studentId, AgendaSection, currentYear)
+    val choices = MutableStateFlow(emptyList<AgendaCategoryOverrideEntity>())
+    every { overrides.observeByYear(scope.studentId, scope.schoolYearId) } returns choices
+    coEvery { overrides.upsert(any()) } answers {
+      val row = firstArg<AgendaCategoryOverrideEntity>()
+      choices.value = choices.value.filterNot { it.agendaItemId == row.agendaItemId } + row
+    }
+    coEvery { cache.getByKey(any()) } returns null
+    coEvery { cache.getByKey(key) } returns SnapshotCacheEntity(key, payload, 1L)
+    val id = "school:assessment:student-1:v1:$day"
+    withReminders { refresher, dispatcher, alarms ->
+      val repo = repository(reminderRefresher = refresher)
+      every { alarms.upcoming() } returns listOf(FluidReminderInfo(id, "Storia", null, 1L, true))
+      suspend fun edit(id: String) = checkNotNull(repo.beginCategoryEdit(repo.observeAgenda().first().single { it.id == id }))
+      assertTrue(repo.setCategoryOverride(edit(item.id), AgendaCategory.EVENT))
+      verify(exactly = 1) { alarms.cancel(id) }
+      every { alarms.upcoming() } returns emptyList()
+      refresher.refreshFromCache()
+      val checkpoint = dispatcher.dispatch(current, current)
+      assertEquals(payload, checkpoint.agenda)
+      verify(exactly = 3) { alarms.upcoming() }
+
+      assertTrue(repo.setCategoryOverride(edit(old.id), AgendaCategory.ASSESSMENT))
+      assertEquals(payload, dispatcher.dispatch(checkpoint, current).agenda)
+      verify(exactly = 0) { alarms.schedule(any(), any(), any(), exact = true) }
+
+      assertTrue(repo.setCategoryOverride(edit(item.id), AgendaCategory.ASSESSMENT))
+      val evening = FluidReminderTime.local(day.minusDays(1).atTime(18, 0))
+      verify(exactly = 1) { alarms.schedule(id, evening, any(), exact = true) }
+      assertEquals(payload, dispatcher.dispatch(checkpoint, current).agenda)
+      verify(exactly = 0) { postSchoolMessages(any(), any()) }
+      coVerify(exactly = 0) { cache.upsert(any()) }
+      verify { sync wasNot Called }
+    }
   }
 
   @Test

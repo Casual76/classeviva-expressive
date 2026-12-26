@@ -5,6 +5,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import app.cash.turbine.test
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategoryEdit
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
@@ -275,10 +276,29 @@ class AgendaViewModelTest {
     every { agendaRepository.observeAgenda() } returns flowOf(emptyList())
     every { agendaRepository.observeCustomEvents() } returns flowOf(emptyList())
 
+    val item = AgendaItem("agenda-42", "Storia", "", "2026-03-26", category = AgendaCategory.ASSESSMENT)
+    val edit = AgendaCategoryEdit("student-1", "2025-2026", item)
+    every { agendaRepository.beginCategoryEdit(item) } returns edit
+    coEvery { agendaRepository.setCategoryOverride(edit, AgendaCategory.HOMEWORK) } returns true
     val vm = buildViewModel()
-    vm.setCategory("agenda-42", AgendaCategory.HOMEWORK)
+    vm.openCategory(item)
+    vm.setCategory(checkNotNull(vm.categoryEdit), AgendaCategory.HOMEWORK)
 
-    coVerify { agendaRepository.setCategoryOverride("agenda-42", AgendaCategory.HOMEWORK) }
+    coVerify { agendaRepository.setCategoryOverride(edit, AgendaCategory.HOMEWORK) }
+    assertEquals(null, vm.categoryError)
+  }
+
+  @Test
+  fun categoryPickerExplainsWhyAChangedRowWasNotSaved() = runTest {
+    val item = AgendaItem("A", "Storia", "", "2026-03-26", category = AgendaCategory.ASSESSMENT)
+    val edit = AgendaCategoryEdit("student-1", "2025-2026", item)
+    every { agendaRepository.beginCategoryEdit(item) } returns edit
+    coEvery { agendaRepository.setCategoryOverride(edit, AgendaCategory.EVENT) } returns false
+    val vm = buildViewModel()
+    vm.openCategory(item)
+    vm.setCategory(checkNotNull(vm.categoryEdit), AgendaCategory.EVENT)
+    assertEquals(null, vm.categoryEdit)
+    assertEquals("La voce è cambiata. Riaprila e riprova.", vm.categoryError)
   }
 
   // ─── Refresh ──────────────────────────────────────────────────────────────

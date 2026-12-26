@@ -16,6 +16,9 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.antigravity.classevivaexpressive.core.data.R
+import dev.antigravity.classevivaexpressive.core.data.repository.applyAgendaCategoryOverrides
+import dev.antigravity.classevivaexpressive.core.data.repository.mergeHomeworksIntoAgenda
+import dev.antigravity.classevivaexpressive.core.database.database.AgendaCategoryOverrideEntity
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
@@ -1468,15 +1471,18 @@ internal fun planSchoolReminders(
   now: LocalDateTime,
   dismissedIds: Set<String> = emptySet(),
   maxReminders: Int = DefaultMaxScheduledReminders,
+  overrides: List<AgendaCategoryOverrideEntity> = emptyList(),
 ): SchoolReminderPlan {
   if (!preferences.enabled || scope == null || maxReminders <= 0) return SchoolReminderPlan()
   val today = now.toLocalDate()
   val futureCandidates = mutableListOf<PlannedSchoolReminder>()
   val graceRetainIds = mutableSetOf<String>()
+  val rows = applyAgendaCategoryOverrides(mergeHomeworksIntoAgenda(agenda, homeworks), overrides)
+    .filterNot { it.done }
 
   if (preferences.agenda) {
     val maxAssessmentDate = today.plusDays(14)
-    agenda
+    rows
       .asSequence()
       .filter { it.category == AgendaCategory.ASSESSMENT }
       .distinctBy { it.id }
@@ -1511,30 +1517,34 @@ internal fun planSchoolReminders(
 
   if (preferences.homework) {
     val maxHomeworkDate = today.plusDays(7)
-    homeworks
+    rows
       .asSequence()
-      .filterNot { it.done }
+      .filter { it.category == AgendaCategory.HOMEWORK }
       .distinctBy { it.id }
-      .forEach { hw ->
-        val due = runCatching { LocalDate.parse(hw.dueDate) }.getOrNull() ?: return@forEach
+      .forEach { item ->
+        val due = runCatching { LocalDate.parse(item.date) }.getOrNull() ?: return@forEach
         if (!due.isAfter(today) || due.isAfter(maxHomeworkDate)) return@forEach
-        val id = "$SchoolHomeworkReminderPrefix${scope.studentId}:${hw.id}:${hw.dueDate}"
+        // Il compito conserva id e link originali. Una voce riclassificata si apre in Agenda.
+        val taskId = item.id.takeIf { it.startsWith("homework-") }?.removePrefix("homework-")
+        val key = taskId ?: "agenda:${item.id}"
+        val id = "$SchoolHomeworkReminderPrefix${scope.studentId}:$key:${item.date}"
         if (id in dismissedIds) return@forEach
         val triggerAt = LocalDateTime.of(due.minusDays(1), HomeworkReminderTime)
         if (!triggerAt.isAfter(now)) {
           graceRetainIds += id
           return@forEach
         }
-        val subject = hw.subject.ifBlank { "Compito" }
-        val detail = hw.description.takeIf(String::isNotBlank)
+        val subject = item.subject?.takeIf(String::isNotBlank) ?: "Compito"
+        val detail = item.title.takeIf(String::isNotBlank)
+        val link = if (taskId != null) NotificationDeepLinks.homework(taskId) else NotificationDeepLinks.agenda(item.id, item.date)
         futureCandidates += PlannedSchoolReminder(
           id = id,
           at = triggerAt,
           content = FluidReminderContent(
             title = "Compito per domani — $subject",
-            text = detail?.take(140) ?: "Consegna entro il ${readableDate(hw.dueDate)}.",
+            text = detail?.take(140) ?: "Consegna entro il ${readableDate(item.date)}.",
             channel = HomeworkChannelId,
-            open = NotificationDeepLinks.scoped(NotificationDeepLinks.homework(hw.id), scope),
+            open = NotificationDeepLinks.scoped(link, scope),
             thread = HomeworkThread,
           ),
         )
@@ -1554,11 +1564,12 @@ internal fun planSchoolReminders(
 internal fun reconcileSchoolReminders(
   context: Context,
   scope: NotificationScope?,
-  agenda: List<AgendaItem>,
-  homeworks: List<Homework>,
+  agenda: List<AgendaItem>?,
+  homeworks: List<Homework>?,
   preferences: NotificationPreferences,
   now: LocalDateTime = LocalDateTime.now(),
   zone: ZoneId = ZoneId.systemDefault(),
+  overrides: List<AgendaCategoryOverrideEntity> = emptyList(),
 ) {
   val appContext = context.applicationContext ?: context
   val notify = tryEnsureSchoolNotifications(appContext) ?: return
@@ -1566,20 +1577,47 @@ internal fun reconcileSchoolReminders(
     val today = now.toLocalDate()
     SchoolDismissedReminders.pruneExpired(appContext, today)
     val dismissed = SchoolDismissedReminders.readAll(appContext)
+    val reminders = notify.reminders
+    val existing = reminders.upcoming().filter { it.id.startsWith(SchoolReminderPrefix) }
+    // La fonte segue la riga anche quando «Cambia tipo» l'ha spostata sull'altro canale.
+    val retained = existing.filter { alarm ->
+      val id = alarm.id
+      if (scope == null || !preferences.enabled || !reminderBelongsToStudent(id, scope.studentId) ||
+        id in dismissed || parseDismissedReminderDate(id)?.isAfter(today) != true
+      ) return@filter false
+      val assessment = id.startsWith(SchoolAssessmentReminderPrefix)
+      if (assessment && !preferences.agenda || !assessment && !preferences.homework) return@filter false
+      val fromHomework = if (assessment) {
+        id.startsWith("$SchoolAssessmentReminderPrefix${scope.studentId}:homework-")
+      } else {
+        !id.startsWith("$SchoolHomeworkReminderPrefix${scope.studentId}:agenda:")
+      }
+      if (fromHomework) homeworks == null else agenda == null
+    }.mapTo(mutableSetOf()) { it.id }
+    val existingById = existing.associateBy { it.id }
+    // Senza Compiti, rispetta anche la scelta esplicita se quel giorno non ha allarmi dubbi.
+    val knownAgenda = if (homeworks == null && scope != null) {
+      val explicit = overrides.mapTo(mutableSetOf()) { it.agendaItemId }
+      agenda.orEmpty().filter { item ->
+        item.category != AgendaCategory.HOMEWORK ||
+          (item.id in explicit && retained.none { it.endsWith(":${item.date}") }) ||
+          "$SchoolHomeworkReminderPrefix${scope.studentId}:agenda:${item.id}:${item.date}" in existingById ||
+          "$SchoolAssessmentReminderPrefix${scope.studentId}:${item.id}:${item.date}" in existingById
+      }
+    } else agenda.orEmpty()
     val plan = planSchoolReminders(
       scope = scope,
-      agenda = agenda,
-      homeworks = homeworks,
+      agenda = knownAgenda,
+      homeworks = homeworks.orEmpty(),
       preferences = preferences,
       now = now,
       dismissedIds = dismissed,
+      maxReminders = DefaultMaxScheduledReminders - retained.size,
+      overrides = overrides,
     )
-    val reminders = notify.reminders
-    val existing = reminders.upcoming().filter { it.id.startsWith(SchoolReminderPrefix) }
-    val existingById = existing.associateBy { it.id }
 
     existing.forEach { current ->
-      if (current.id !in plan.retainExistingIds) {
+      if (current.id !in retained && current.id !in plan.retainExistingIds) {
         reminders.cancel(current.id)
       }
     }

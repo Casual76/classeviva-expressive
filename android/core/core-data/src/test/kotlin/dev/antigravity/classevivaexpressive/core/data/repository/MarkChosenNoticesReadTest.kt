@@ -192,6 +192,8 @@ class MarkChosenNoticesReadTest {
 
       assertNull(detail.exceptionOrNull())
       assertEquals("Anteprima", detail.getOrThrow().content)
+      assertTrue(unread().isEmpty())
+      assertEquals(1, widgetUpdates)
     }
   }
 

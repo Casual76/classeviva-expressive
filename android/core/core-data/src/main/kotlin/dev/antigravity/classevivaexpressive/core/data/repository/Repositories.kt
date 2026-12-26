@@ -26,7 +26,9 @@ import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncController
 import dev.antigravity.classevivaexpressive.core.data.sync.NotificationPreferenceSyncField
 import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
+import dev.antigravity.classevivaexpressive.core.data.sync.DashboardSync
 import dev.antigravity.classevivaexpressive.core.data.sync.observePersistedSyncStatus
+import dev.antigravity.classevivaexpressive.core.data.sync.runSyncCatching
 import dev.antigravity.classevivaexpressive.core.data.sync.withPersistedLastSuccess
 import dev.antigravity.classevivaexpressive.core.data.preview.PrivateSessionDataCleaner
 import dev.antigravity.classevivaexpressive.core.data.preview.privateAccountPathPart
@@ -88,6 +90,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificati
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategoryEdit
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
@@ -245,11 +248,15 @@ class SchoolAuthRepository @Inject constructor(
     Result.failure(error)
   }
 
+  private suspend fun clearDashboards() {
+    externalDashboardInvalidators.forEach { runCatching { it.clearDashboard() } }
+  }
+
   override fun canStartOver(): Boolean = sessionStore.canStartOver()
 
   override suspend fun startOver(): Boolean = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
     val discarded = sessionStore.startOver {
-      externalDashboardInvalidators.notifySafely()
+      clearDashboards()
       syncCoordinator.clearPortalSession()
       var failure: Exception? = null
       suspend fun attempt(block: suspend () -> Unit) {
@@ -271,7 +278,7 @@ class SchoolAuthRepository @Inject constructor(
       sessionStore.clearAndRunWithPrevious(expectedAuthenticationEpoch = requestedEpoch) { previous ->
         // Remove already-published private data as soon as the durable account is gone, even
         // when cleanup is slow or fails. This also wakes dormant external surfaces locally.
-        externalDashboardInvalidators.notifySafely()
+        clearDashboards()
         syncCoordinator.attachSession(null)
         syncCoordinator.clearPortalSession()
         var failure: Exception? = null
@@ -315,7 +322,7 @@ class SchoolSettingsRepository @Inject constructor(
   private val schoolYearStore: SchoolYearStore,
   private val json: Json,
   private val userLocalSync: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
-  private val homeworkCompletionDao: HomeworkCompletionDao,
+  private val reminderRefresher: SchoolReminderRefresher,
 ) : SettingsRepository {
   private val notificationRuntimeState = MutableStateFlow(readNotificationRuntimeState(context))
 
@@ -467,15 +474,7 @@ class SchoolSettingsRepository @Inject constructor(
   }
 
   override suspend fun refreshLiveTimetable() = withContext(Dispatchers.IO) {
-    refreshSchoolRemindersFromCache(
-      context = context,
-      settingsStore = settingsStore,
-      snapshotCacheDao = snapshotCacheDao,
-      sessionStore = sessionStore,
-      schoolYearStore = schoolYearStore,
-      homeworkCompletionDao = homeworkCompletionDao,
-      json = json,
-    )
+    reminderRefresher.refreshFromCache()
     refreshLiveTimetableNotification(
       context = context,
       settingsStore = settingsStore,
@@ -615,6 +614,7 @@ class DefaultSchoolReminderRefresher @Inject constructor(
   private val schoolYearStore: SchoolYearStore,
   private val homeworkCompletionDao: HomeworkCompletionDao,
   private val json: Json,
+  private val agendaCategoryOverrideDao: AgendaCategoryOverrideDao,
 ) : SchoolReminderRefresher {
   override suspend fun refreshFromCache() = withContext(Dispatchers.IO) {
     refreshSchoolRemindersFromCache(
@@ -624,6 +624,7 @@ class DefaultSchoolReminderRefresher @Inject constructor(
       sessionStore = sessionStore,
       schoolYearStore = schoolYearStore,
       homeworkCompletionDao = homeworkCompletionDao,
+      agendaCategoryOverrideDao = agendaCategoryOverrideDao,
       json = json,
     )
   }
@@ -713,14 +714,17 @@ class SchoolDataRepository @Inject constructor(
     .flowOn(Dispatchers.Default)
 
   override fun observeSyncStatus(): Flow<SyncStatus> =
+    observeDashboardSync().map { it.status }.distinctUntilChanged()
+
+  private fun observeDashboardSync(widgetJson: Json? = null): Flow<DashboardSync> =
     combine(
       sessionStore.session,
       schoolYearStore.observeSelectedSchoolYear(),
     ) { session, schoolYear -> session to schoolYear }
       .flatMapLatest { (session, schoolYear) ->
         val persistedStatus = session?.studentId?.let { studentId ->
-          observePersistedSyncStatus(snapshotCacheDao, studentId, schoolYear)
-        } ?: flowOf(SyncStatus())
+          observePersistedSyncStatus(snapshotCacheDao, studentId, schoolYear, widgetJson)
+        } ?: flowOf(DashboardSync())
         combine(
           syncCoordinator.syncStatus,
           persistedStatus,
@@ -733,7 +737,7 @@ class SchoolDataRepository @Inject constructor(
               runtime.copy(state = dev.antigravity.classevivaexpressive.core.domain.model.SyncState.ERROR, message = "L'accesso protetto non è disponibile. Riprova.")
             else -> runtime
           }
-          available.withPersistedLastSuccess(persisted)
+          persisted.copy(status = available.withPersistedLastSuccess(persisted.status))
         }
       }
       .distinctUntilChanged()
@@ -773,7 +777,7 @@ class SchoolDataRepository @Inject constructor(
       observeGlobalValue(ProfileSection, StudentProfile()),
       academicFlow,
       schoolFlow,
-      observeSyncStatus(),
+      observeDashboardSync(json),
       observeSchoolDate(),
     ) { profile, academic, school, syncStatus, today ->
       val average = overallGradeAverage(academic.grades)
@@ -832,7 +836,8 @@ class SchoolDataRepository @Inject constructor(
         recentAbsences = academic.absences.sortedByDescending { it.date }.take(3),
         pendingAbsenceJustificationsCount = academic.absences.toJustifyCount(),
         schoolDocuments = school.documents.take(2),
-        syncStatus = syncStatus,
+        syncStatus = syncStatus.status,
+        cachedFeatures = syncStatus.cachedFeatures,
       )
       DatedDashboard(today, snapshot)
     }
@@ -854,8 +859,8 @@ class SchoolDataRepository @Inject constructor(
     val work = sessionStore.captureAccountWork()
     return withAccountWork(work) {
       val status = syncCoordinator.refreshSections(force = true, sections = sections, refreshProfile = feature == null)
-      if (feature == null) sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
       if (HomeworkSection in sections) runCatching { reminderRefresher.refreshFromCache() }
+      if (feature == null) sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
       status
     }
   }
@@ -874,8 +879,8 @@ class SchoolDataRepository @Inject constructor(
       sections = sections,
       refreshProfile = true,
     )
-      sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
       runCatching { reminderRefresher.refreshFromCache() }
+      sessionStore.commitAccountWork(work) { notifyExternalDashboardInvalidators() }
       observeDashboard().firstValue()
     }
   }
@@ -1129,6 +1134,7 @@ class SchoolDataRepository @Inject constructor(
         createdAt = createdAt,
       ),
     )
+    notifyExternalDashboardInvalidators()
     userLocalSync.onCustomEventSaved(work.session.studentId, persisted)
     }
   }
@@ -1159,6 +1165,7 @@ class SchoolDataRepository @Inject constructor(
     )
     userLocalSync.onCustomEventSaved(work.session.studentId, persisted)
     }
+    notifyExternalDashboardInvalidators()
   }
 
   override suspend fun removeCustomEvent(id: String) {
@@ -1167,25 +1174,38 @@ class SchoolDataRepository @Inject constructor(
     customEventDao.deleteById(id)
     userLocalSync.onCustomEventDeleted(work.session.studentId, id)
     }
+    notifyExternalDashboardInvalidators()
   }
 
-  override suspend fun setCategoryOverride(itemId: String, category: AgendaCategory) {
-    val work = sessionStore.captureAccountWork(allowOffline = true)
-    sessionStore.commitAccountWork(work) {
-    require(category in UserSelectableAgendaCategories) { "Unsupported agenda category override: $category" }
-    val session = work.session
-    val schoolYear = schoolYearStore.selectedSchoolYear()
-    agendaCategoryOverrideDao.upsert(
-      AgendaCategoryOverrideEntity(
-        studentId = session.studentId,
-        schoolYearId = schoolYear.id,
-        agendaItemId = itemId,
-        category = category.name,
-        updatedAtEpochMillis = System.currentTimeMillis(),
-      ),
-    )
-    userLocalSync.onAgendaCategoryOverrideSaved(session.studentId, schoolYear.id, itemId, category)
+  override fun beginCategoryEdit(item: AgendaItem): AgendaCategoryEdit? =
+    currentDashboardScope()?.let { AgendaCategoryEdit(checkNotNull(it.studentId), it.schoolYear.id, item) }
+
+  override suspend fun setCategoryOverride(edit: AgendaCategoryEdit, category: AgendaCategory): Boolean {
+    val work = runSyncCatching { sessionStore.captureAccountWork(allowOffline = true) }.getOrNull() ?: return false
+    var saved = false
+    try {
+      sessionStore.commitAccountWork(work) {
+        require(category in UserSelectableAgendaCategories) { "Unsupported agenda category override: $category" }
+        val session = work.session
+        val schoolYear = schoolYearStore.selectedSchoolYear()
+        val itemId = edit.item.id
+        if (session.studentId != edit.studentId || schoolYear.id != edit.schoolYearId ||
+          observeAgenda().first().singleOrNull { it.id == itemId } != edit.item
+        ) return@commitAccountWork
+        agendaCategoryOverrideDao.upsert(
+          AgendaCategoryOverrideEntity(session.studentId, schoolYear.id, itemId, category.name, System.currentTimeMillis()),
+        )
+        saved = true
+        userLocalSync.onAgendaCategoryOverrideSaved(session.studentId, schoolYear.id, itemId, category)
+      }
+    } finally {
+      // La schermata può chiudersi appena salvata la scelta. Il ricalcolo riprende il blocco da sé.
+      if (saved) withContext(kotlinx.coroutines.NonCancellable) {
+        runSyncCatching { reminderRefresher.refreshFromCache() }
+        notifyExternalDashboardInvalidators()
+      }
     }
+    return saved
   }
 
   override suspend fun refreshAgenda(force: Boolean): Result<List<AgendaItem>> = runCatching {
@@ -1282,6 +1302,7 @@ class SchoolDataRepository @Inject constructor(
         userLocalSync.onTimetableOverrideSaved(work.session.studentId, yearId, key, slot)
       }
     }
+    notifyExternalDashboardInvalidators()
   }
 
   private suspend fun checkTimetableYear(yearId: String) {
@@ -1395,11 +1416,13 @@ class SchoolDataRepository @Inject constructor(
       if (result == WearWrite.Applied) {
         applied = true
         userLocalSync.onHomeworkCompletionSaved(student, year.id, id, done)
-        notifyExternalDashboardInvalidators()
       }
       result != WearWrite.Refused
     }
-    if (applied) runCatching { reminderRefresher.refreshFromCache() }
+    if (applied) {
+      runCatching { reminderRefresher.refreshFromCache() }
+      notifyExternalDashboardInvalidators()
+    }
     return accepted
   }
 
@@ -1442,10 +1465,10 @@ class SchoolDataRepository @Inject constructor(
       ),
     )
     userLocalSync.onHomeworkCompletionSaved(session.studentId, schoolYear.id, homeworkId, done)
-    notifyExternalDashboardInvalidators()
     }
     // Anche il promemoria della sera segue la scelta appena fatta.
     runCatching { reminderRefresher.refreshFromCache() }
+    notifyExternalDashboardInvalidators()
   }
 
   /** Le versioni precedenti dei compiti della sezione Compiti, per id, dalla piu' recente. */
@@ -1548,7 +1571,9 @@ class SchoolDataRepository @Inject constructor(
   }
 
   override suspend fun getCommunicationDetail(pubId: String, evtCode: String): Result<CommunicationDetail> {
-    return syncCoordinator.getCommunicationDetail(pubId, evtCode)
+    return syncCoordinator.getCommunicationDetail(pubId, evtCode).onSuccess {
+      notifyExternalDashboardInvalidators()
+    }
   }
 
   override suspend fun getNoteDetail(id: String, categoryCode: String): Result<NoteDetail> {

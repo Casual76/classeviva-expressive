@@ -11,13 +11,59 @@ import dagger.multibindings.IntoSet
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 
 @Singleton
-class SchoolWidgetInvalidator @Inject constructor(
-  @param:ApplicationContext private val context: Context,
+class SchoolWidgetInvalidator internal constructor(
+  private val scope: CoroutineScope,
+  private val retry: () -> Unit = {},
+  private val redraw: suspend () -> Unit,
 ) : ExternalDashboardInvalidator {
+  @Inject constructor(@ApplicationContext context: Context) : this(
+    CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    { WidgetCalendarWorker.enqueue(context) },
+    { SchoolOverviewWidget().updateAll(context) },
+  )
+
+  private val requests = Channel<Unit>(Channel.CONFLATED)
+  private var collector = collectRequests()
+
+  @OptIn(FlowPreview::class)
+  private fun collectRequests() = scope.launch {
+    requests.receiveAsFlow().debounce(250L).collect { update() }
+  }
+
+  private suspend fun update() {
+    try {
+      redraw()
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      runCatching { retry() }
+    }
+  }
+
   override suspend fun invalidateDashboard() {
-    SchoolOverviewWidget().updateAll(context)
+    requests.trySend(Unit)
+  }
+
+  override suspend fun clearDashboard() {
+    // All'uscita il contenuto privato va tolto subito, anche se Glance era ancora al lavoro.
+    collector.cancel()
+    requests.tryReceive()
+    try {
+      update()
+    } finally {
+      collector = collectRequests()
+    }
   }
 }
 

@@ -91,12 +91,11 @@ import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSection
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.timeGridRange
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.toFluid
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.weekLabel
-import dev.antigravity.classevivaexpressive.core.domain.change.ChangeEntry
-import dev.antigravity.classevivaexpressive.core.domain.change.agendaChangeTimeline
+import dev.antigravity.classevivaexpressive.core.domain.change.changeTimeline
 import dev.antigravity.classevivaexpressive.core.domain.change.latestTitleDiff
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
+import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategoryEdit
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
-import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaViewMode
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
@@ -229,6 +228,7 @@ private val createdAtFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
  */
 /** How far ahead the bar is willing to call something "in arrivo". */
 private const val AgendaLookaheadDays = 7L
+private const val ChangedAgendaItem = "La voce è cambiata. Riaprila e riprova."
 
 /**
  * What the docked bar says about this screen once the title has left it.
@@ -497,9 +497,25 @@ class AgendaViewModel @Inject constructor(
     }
   }
 
-  fun setCategory(itemId: String, category: AgendaCategory) {
+  internal var categoryEdit by mutableStateOf<AgendaCategoryEdit?>(null)
+  internal var categoryError by mutableStateOf<String?>(null)
+
+  internal fun openCategory(item: AgendaItem) {
+    categoryEdit = agendaRepository.beginCategoryEdit(item)
+    if (categoryEdit == null) categoryError = ChangedAgendaItem
+  }
+
+  internal fun setCategory(edit: AgendaCategoryEdit, category: AgendaCategory) {
+    categoryEdit = null
+    if (category == edit.item.category) return
     viewModelScope.launch {
-      agendaRepository.setCategoryOverride(itemId, category)
+      try {
+        if (!agendaRepository.setCategoryOverride(edit, category)) categoryError = ChangedAgendaItem
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        categoryError = "Salvataggio non riuscito."
+      }
     }
   }
 
@@ -536,7 +552,6 @@ fun AgendaRoute(
   val modalHost = LocalFluidGlassModalHostState.current
   var selectedEntry by remember { mutableStateOf<AgendaEntry?>(null) }
   var upcomingSelectedId by rememberSaveable { mutableStateOf<String?>(null) }
-  var categoryEntry by remember { mutableStateOf<AgendaEntry?>(null) }
   // L'evento personale che il modulo sta modificando; null quando il modulo ne crea uno nuovo.
   var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
   var deletingEvent by remember { mutableStateOf<CustomEvent?>(null) }
@@ -577,7 +592,7 @@ fun AgendaRoute(
       startEditing(customEvent)
     } else {
       selectedEntry = null
-      categoryEntry = entry
+      viewModel.openCategory(entry.item)
     }
   }
   val subjects = remember(entries) { agendaSubjects(entries.mapNotNull { it.subject }) }
@@ -1030,19 +1045,7 @@ fun AgendaRoute(
       )
     }
 
-    FluidGlassModalPortal(
-      item = categoryEntry,
-      onDismissRequest = { categoryEntry = null },
-      paneTitle = "Cambia tipo",
-    ) { entry ->
-      CategoryPickerContent(
-        current = entry.category,
-        onSelect = { category ->
-          if (category != entry.category) viewModel.setCategory(entry.id, category)
-          categoryEntry = null
-        },
-      )
-    }
+    CategoryPicker(viewModel)
 
     PublishAriaPage(
       remember(selectedEntry) {
@@ -1525,11 +1528,11 @@ private fun AgendaEntryRow(
   titleMaxLines: Int = AgendaRowTitleMaxLines,
 ) {
   val highlight = changeHighlight()
-  val latestChange = remember(entry) { entry.changeTimeline().firstOrNull() }
+  val latestChange = remember(entry) { entry.item.changeTimeline().firstOrNull() }
   // Un impegno modificato non ha piu' una pillola che lo dice: lo dicono le parole cambiate,
   // evidenziate nel titolo per tutto il tempo in cui la modifica esiste.
   val title = remember(entry, highlight) {
-    latestTitleDiff(entry.title, entry.history)
+    entry.item.latestTitleDiff()
       ?.let { annotatedChange(it, highlight, showRemoved = false) }
       ?: AnnotatedString(entry.title)
   }
@@ -1608,6 +1611,21 @@ private fun CategoryPill(
     size = FluidButtonSize.Small,
     leading = { FluidIcon(FluidIcons.ExpandMore, contentDescription = null) },
   )
+}
+
+@Composable
+private fun CategoryPicker(viewModel: AgendaViewModel) {
+  FluidGlassModalPortal(
+    item = viewModel.categoryEdit,
+    onDismissRequest = { viewModel.categoryEdit = null },
+    paneTitle = "Cambia tipo",
+  ) { edit ->
+    CategoryPickerContent(current = edit.item.category, onSelect = { viewModel.setCategory(edit, it) })
+  }
+  viewModel.categoryError?.let { message ->
+    val dismiss = { viewModel.categoryError = null }
+    FluidAlert(onDismissRequest = dismiss, title = "Cambia tipo", message = message, actions = listOf(FluidAlertAction("Chiudi", dismiss)))
+  }
 }
 
 /** La scelta del tipo di un impegno del registro: le tre schede, e basta. */
@@ -1758,7 +1776,7 @@ private fun LazyListScope.agendaDetailItems(
   onDelete: (() -> Unit)? = null,
   onOpenAria: (() -> Unit)? = null,
 ) {
-  val timeline = entry.changeTimeline()
+  val timeline = entry.item.changeTimeline()
   // Ogni fatto una volta. Il genere sta nella pillola che lo cambia, la data in «Data evento», la
   // materia nel sottotitolo; e senza materia il sottotitolo diceva "Agenda", cioe' dove si era gia'.
   val headerSubtitle = entry.subject?.takeIf(String::isNotBlank)?.asReadableSubject() ?: entry.subtitle
@@ -2216,22 +2234,19 @@ private fun titlePlaceholder(category: AgendaCategory): String = when (category)
  */
 private const val AgendaRowTitleMaxLines = 3
 
-private data class AgendaEntry(
-  val id: String,
-  val title: String,
-  val subtitle: String,
-  val detail: String?,
-  val subject: String?,
-  val teacher: String?,
-  val date: LocalDate?,
-  val time: String?,
-  val category: AgendaCategory,
-  val sharePayload: String?,
-  val createdAt: String?,
-  val history: List<AgendaItemVersion>,
-  /** Un compito segnato come svolto: resta visibile, ma attenuato. */
-  val done: Boolean = false,
-)
+private data class AgendaEntry(val item: AgendaItem) {
+  val id = item.id
+  val title = item.title
+  val subtitle = item.subtitle
+  val detail = item.detail
+  val subject = item.subject
+  val teacher = item.teacher
+  val date = item.date.toLocalDateOrNull()
+  val time = item.time
+  val category = item.category
+  val createdAt = item.createdAt
+  val done = item.done
+}
 
 /** Cosa apre il modulo evento: il giorno di partenza e, in modifica, l'evento personale. */
 private data class EventFormRequest(val date: LocalDate, val editing: CustomEvent?)
@@ -2246,25 +2261,8 @@ private val UserSelectableAgendaCategories = listOf(
   AgendaCategory.EVENT,
 )
 
-private fun AgendaUiState.toAgendaEntries(): List<AgendaEntry> = buildList {
-  addAll(items.map {
-    AgendaEntry(
-      id = it.id,
-      title = it.title,
-      subtitle = it.subtitle,
-      detail = it.detail,
-      subject = it.subject,
-      teacher = it.teacher,
-      date = it.date.toLocalDateOrNull(),
-      time = it.time,
-      category = it.category,
-      sharePayload = it.sharePayload,
-      createdAt = it.createdAt,
-      history = it.history,
-      done = it.done,
-    )
-  })
-}.filter { it.date != null }
+private fun AgendaUiState.toAgendaEntries(): List<AgendaEntry> = items.map(::AgendaEntry)
+  .filter { it.date != null }
   .sortedWith(compareBy<AgendaEntry> { it.date }.thenBy(nullsLast()) { agendaExplicitTime(it.time) })
 
 /** Rosso la verifica, arancio il compito, l'accento l'evento: gli stessi colori di barra e segni. */
@@ -2301,7 +2299,7 @@ fun AgendaDetailRoute(
   val context = LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
   var editing by rememberSaveable { mutableStateOf(false) }
-  var choosingCategory by rememberSaveable { mutableStateOf(false) }
+  CategoryPicker(viewModel)
   var confirmDelete by remember { mutableStateOf(false) }
   val entry = remember(state.items, state.customEvents, entryId) {
     state.toAgendaEntries().firstOrNull { it.id == entryId }
@@ -2358,7 +2356,7 @@ fun AgendaDetailRoute(
       viewModel.resetEventSaveState()
       editing = true
     } else {
-      choosingCategory = true
+      viewModel.openCategory(entry.item)
     }
   }
 
@@ -2384,7 +2382,7 @@ fun AgendaDetailRoute(
         AgendaDetailHeader(entry = entry, subtitle = headerSubtitle, onChangeCategory = changeCategory)
       },
       secondary = {
-        val timeline = remember(entry) { entry.changeTimeline() }
+        val timeline = remember(entry) { entry.item.changeTimeline() }
         if (timeline.isNotEmpty()) {
           ChangeTimeline(entries = timeline, detectedAtLabel = { it.toReadableDateTime() })
           FluidListDivider()
@@ -2414,20 +2412,6 @@ fun AgendaDetailRoute(
         onEdit = viewModel::clearEventSaveFailure,
         onSave = { title, description, subject, eventDate, time, category ->
           viewModel.saveCustomEvent(title, description, subject, eventDate, time, category, event)
-        },
-      )
-    }
-
-    FluidGlassModalPortal(
-      item = if (choosingCategory && customEvent == null) entry else null,
-      onDismissRequest = { choosingCategory = false },
-      paneTitle = "Cambia tipo",
-    ) { shown ->
-      CategoryPickerContent(
-        current = shown.category,
-        onSelect = { category ->
-          if (category != shown.category) viewModel.setCategory(shown.id, category)
-          choosingCategory = false
         },
       )
     }
@@ -2512,24 +2496,6 @@ private fun AgendaEntry.createdAtLabel(): String? {
   }.getOrElse { value }
 }
 
-/** Le modifiche di questo impegno, dalla piu' recente. */
-private fun AgendaEntry.changeTimeline(): List<ChangeEntry> = agendaChangeTimeline(
-  current = AgendaItemVersion(
-    recordedAtEpochMillis = 0L,
-    title = title,
-    subtitle = subtitle,
-    date = date?.toString().orEmpty(),
-    time = time,
-    detail = detail,
-    subject = subject,
-    teacher = teacher,
-    category = category,
-    sharePayload = sharePayload,
-    createdAt = createdAt,
-  ),
-  newestFirst = history,
-)
-
 private fun Long.toReadableDateTime(): String {
   return Instant.ofEpochMilli(this)
     .atZone(ZoneId.systemDefault())
@@ -2538,7 +2504,7 @@ private fun Long.toReadableDateTime(): String {
 }
 
 private fun shareEntry(context: android.content.Context, entry: AgendaEntry) {
-  entry.sharePayload?.takeIf { it.isNotBlank() }?.let { payload ->
+  entry.item.sharePayload?.takeIf { it.isNotBlank() }?.let { payload ->
     val intent = Intent(Intent.ACTION_SEND)
       .setType("text/plain")
       .putExtra(Intent.EXTRA_TEXT, payload)

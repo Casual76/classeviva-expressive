@@ -186,7 +186,7 @@ class SchoolSyncCoordinatorTest {
       studentScoreDao = mockk(relaxed = true),
       settingsStore = mockk(relaxed = true),
     ).also {
-      it.homeworkTransactions = object : BackupTransactionRunner {
+      it.snapshotTransactions = object : BackupTransactionRunner {
         override suspend fun <T> inTransaction(block: suspend () -> T): T = block()
       }
       it.attachSession(session)
@@ -1594,6 +1594,27 @@ class SchoolSyncCoordinatorTest {
     coordinator.refreshAll(force = true)
 
     coVerify(exactly = 0) { changeHistoryDao.upsertAll(any()) }
+  }
+
+  @Test
+  fun movingAnExamCannotTakeTheIdOfItsReplacementWithIt() = runTest {
+    stubLog()
+    val day = "2026-04-10"
+    val initial = agendaEntity("A", "Storia", day, AgendaCategory.ASSESSMENT, subject = "Storia")
+    coEvery { agendaDao.getByYearOnce(session.studentId, currentYear.id) } returns listOf(initial)
+    coEvery { snapshotCacheDao.getByKey(any()) } returns null
+    val moved = AgendaItem("A", "Storia", "", "2026-05-07", subject = "Storia", category = AgendaCategory.ASSESSMENT)
+    val next = AgendaItem("B", "Fisica", "", day, subject = "Fisica", category = AgendaCategory.ASSESSMENT)
+    val coordinator = buildCoordinator()
+    for (incoming in listOf(listOf(moved, next), listOf(next, moved))) {
+      coEvery { restClient.getAgenda(any(), any()) } returns incoming
+      coordinator.refreshSections(force = true, sections = setOf(AgendaSection))
+    }
+    coVerify(exactly = 2) {
+      agendaDao.replaceByYear(session.studentId, currentYear.id, match { rows ->
+        rows.associate { it.id to it.title } == mapOf("A" to "Storia", "B" to "Fisica")
+      })
+    }
   }
 
   @Test
