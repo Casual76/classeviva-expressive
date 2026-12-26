@@ -104,8 +104,8 @@ class SchoolForm(
   fun checkIds(fields: List<Pair<String, String>>, vararg urls: String) {
     val ids = mutableMapOf<String, String>()
     fun check(name: String, value: String) {
-      val key = when (name.lowercase().replace("_", "")) {
-        "id", "evtid", "absenceid", "idassenza", "assenzaid", "giustificaid" -> "id"
+      val key = when (name.lowercase().replace("_", "").replace("-", "")) {
+        "id", "evtid", "absenceid", "idassenza", "assenzaid", "giustificaid", "idgiustifica" -> "id"
         "pubid", "idpubblicazione" -> "pub"
         "cntid", "commid" -> "cnt"
         "relazioneid", "replyid" -> "relation"
@@ -1043,14 +1043,15 @@ class PortalClient private constructor(
     val form = findMatchingForm(doc, formKeywords)
     if (!justification) {
       val kind = if (fileAttachment != null || "upload" in formKeywords) "file" else "testo"
-      val ids = doc.select(".rispondi_$kind[relazione_id]").map { it.attr("relazione_id") }.filter(String::isNotBlank)
+      val buttons = doc.select(".rispondi_$kind[relazione_id]")
+      val ids = buttons.map { it.attr("relazione_id") }.filter(String::isNotBlank)
       if (ids.isNotEmpty()) {
         if (!homework) {
           if (form != null || ids.distinct().size != 1) unsupportedForm()
-          target.checkIds(listOf("relazione_id" to ids.first()), pageUrl, responseUrl)
-          target.beforePost()
+          val fields = buttons.flatMap { it.dataset().toList() } + ("relazione_id" to ids.first())
+          target.checkIds(fields, pageUrl, responseUrl)
         }
-        submitNoticeboardSubmission(kind, ids.first(), textValue, fileAttachment, homework)
+        submitNoticeboardSubmission(kind, ids.first(), textValue, fileAttachment, homework, target)
         return@withPortalOperation
       }
     }
@@ -1061,7 +1062,8 @@ class PortalClient private constructor(
         val fields = form.select("input[name], textarea[name], select[name]").toList().filter {
           it.attr("name").isNotBlank() && !it.hasAttr("disabled") && it.closest("fieldset[disabled]") == null
         }
-        target.checkIds(fields.map { it.attr("name") to it.`val`() }, pageUrl, responseUrl, url)
+        if (form.selectFirst("input[type=checkbox]:not([checked]), input[type=radio]:not([checked])") != null) unsupportedForm()
+        target.checkIds(form.dataset().toList() + fields.map { it.attr("name") to it.`val`() }, pageUrl, responseUrl, url)
         val body = schoolFormBody(fields, textValue, fileAttachment, justification)
         target.beforePost()
         submitSchoolForm(url, body, justification)
@@ -1069,17 +1071,13 @@ class PortalClient private constructor(
       return@withPortalOperation
     }
 
-    if (homework) {
-      val link = findMatchingLink(doc, formKeywords, responseUrl)
-      if (link != null) {
-        executePortalRequest(portalRequest().url(link).header("User-Agent", PortalUserAgent).build())
-        return@withPortalOperation
-      }
+    val link = findMatchingLink(doc, formKeywords, responseUrl)
+    if (link != null) {
+      if (!homework) throw CompleteOnSite(responseUrl)
+      executePortalRequest(portalRequest().url(link).header("User-Agent", PortalUserAgent).build())
+      return@withPortalOperation
     }
-    if (!homework) {
-      if (findMatchingLink(doc, formKeywords, responseUrl) != null) throw CompleteOnSite(responseUrl)
-      unsupportedForm()
-    }
+    if (!homework) unsupportedForm()
     throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
   }
 
@@ -1201,7 +1199,7 @@ class PortalClient private constructor(
   }
 
   private fun findNoticeboardActionUrl(doc: Document, keywords: List<String>): String? {
-    return doc.select("a[href], form[action], button[formaction], input[formaction]").firstNotNullOfOrNull { element ->
+    return doc.select("a[href], form[action], button[formaction], input[formaction]").mapNotNull { element ->
       val text = listOf(
         element.text(),
         element.attr("value"),
@@ -1219,7 +1217,7 @@ class PortalClient private constructor(
       } else {
         null
       }
-    }
+    }.distinct().singleOrNull()
   }
 
   private fun hasPortalNoticeboardAcceptance(doc: Document): Boolean {
@@ -1231,14 +1229,15 @@ class PortalClient private constructor(
     return doc.selectFirst("$selector[relazione_id]") != null
   }
 
-  private fun submitNoticeboardSubmission(
+  private suspend fun submitNoticeboardSubmission(
     kind: String, relationId: String,
     textValue: String?,
     fileAttachment: AttachmentPayload?,
-    homework: Boolean,
+    homework: Boolean, target: SchoolForm,
   ) {
     val url = portalOrigin.newBuilder().encodedPath(PortalNoticeboardPath).query(null).build().toString()
-    fun send(body: RequestBody) {
+    suspend fun send(body: RequestBody) {
+      if (!homework) target.beforePost()
       if (homework) executePortalRequest(portalRequest().url(url).header("User-Agent", PortalUserAgent).post(body).build())
       else submitSchoolForm(url, body, justification = false)
     }
@@ -1270,7 +1269,6 @@ class PortalClient private constructor(
   private fun schoolFormBody(
     fields: List<Element>, text: String?, file: AttachmentPayload?, justification: Boolean,
   ): RequestBody {
-    if (fields.any { it.`is`("input[type=checkbox], input[type=radio]") && !it.hasAttr("checked") }) unsupportedForm()
     val hints = if (justification) setOf("motivo", "motivazione", "reason", "justificationreason")
       else setOf("risposta", "reply", "replytext", "testorisposta", "testo", "message", "response")
     val recipient = fields.singleOrNull { field ->
@@ -1311,7 +1309,7 @@ class PortalClient private constructor(
         val text = response.body?.string().orEmpty().trim()
         val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull()
         if (text.lowercase() in setOf("false", "ko", "error", "errore") || result != null &&
-          (declaresError(result) || result.bool("success") == false || result.bool("ok") == false ||
+          (declaresError(result) || listOf("success", "ok", "result").any { result.bool(it) == false } ||
             result.string("status")?.lowercase() in setOf("ko", "error", "failed", "failure", "false", "rejected"))
         ) throw ClassevivaNetworkException("Il registro ha rifiutato l'invio.")
         // Per le assenze la ricevuta è la rilettura del registro, già prevista dopo il POST.

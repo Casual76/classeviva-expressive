@@ -501,8 +501,8 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
 internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
-  if (listOf(root, item, reply).any {
-      declaresError(it) || it.bool("success") == false || it.string("pubId")?.let { id -> id != base.pubId } == true ||
+  if (root.isEmpty() || listOf(root, item, reply).any {
+      declaresError(it) || it.bool("success") == false || it.bool("ok") == false || it.string("pubId")?.let { id -> id != base.pubId } == true ||
         it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
     }) throw ClassevivaUnrecognizedPayloadException()
   val written = listOf("replText", "replyText", "text").firstNotNullOfOrNull { key -> reply[key] as? JsonPrimitive }
