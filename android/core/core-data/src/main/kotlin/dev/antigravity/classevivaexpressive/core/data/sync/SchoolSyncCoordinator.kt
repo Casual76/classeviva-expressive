@@ -1932,9 +1932,9 @@ class SchoolSyncCoordinator @Inject constructor(
       } ?: return@runSyncCatching errors.skip(AbsencesSection)
       val uncertain = checking.filterValues { it.state != AbsenceCheck.NOT_FOUND }
       val unsafe = uncertain.filter { (key, attempt) ->
-        val same = rows.filter { it.id == key.third }
-        if (same.isEmpty()) rows.any { !it.explicit }
-        else same.singleOrNull()?.let { it.explicit && (attempt.state == AbsenceCheck.STALE || attempt.matches(it)) } != true
+        rows.singleOrNull { it.id == key.third }?.let {
+          it.explicit && (attempt.state == AbsenceCheck.STALE || attempt.matches(it))
+        } != true
       }.keys.mapTo(mutableSetOf()) { it.third }
       val safe = if (unsafe.isEmpty()) rows else rows.filterNot { it.id in unsafe } +
         absenceDao.observeByYear(student, year.id).first().filter { it.id in unsafe }.map { it.toAbsenceRecord() }

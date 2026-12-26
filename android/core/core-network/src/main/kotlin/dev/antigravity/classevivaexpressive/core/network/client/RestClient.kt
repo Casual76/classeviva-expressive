@@ -249,13 +249,16 @@ class ClassevivaRestClient @Inject constructor(
   }
 
   private fun JsonObject.absences(): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
-    fun list(value: JsonElement, depth: Int): JsonArray {
-      if (value is JsonArray) return value
-      if (depth > 8 || value !is JsonObject || value.reportsFailure()) throw ClassevivaUnrecognizedPayloadException()
-      return listOf("events", "absences", "items", "data").mapNotNull { value[it] }
-        .map { list(it, depth + 1) }.distinct().singleOrNull() ?: throw ClassevivaUnrecognizedPayloadException()
+    val keys = arrayOf("events", "absences", "items")
+    val rows = extractExpectedArray(validatedSchoolPayload(this, *keys), *keys)
+    // La scelta dell'elenco non cambia. Per confermare devono concordare anche gli altri.
+    fun agrees(value: JsonElement): Boolean = when (value) {
+      is JsonArray -> value == rows
+      is JsonObject -> !value.reportsFailure() && (keys + "data").mapNotNull { value[it] }.all(::agrees)
+      else -> false
     }
-    return list(validatedSchoolPayload(this, "events", "absences", "items"), 0).map(::normalizeAbsence)
+    val clear = agrees(this)
+    return rows.map { normalizeAbsence(it).let { row -> if (clear) row else row.copy(explicit = false) } }
   }
 
   suspend fun getAbsences() = withContext(Dispatchers.IO) {

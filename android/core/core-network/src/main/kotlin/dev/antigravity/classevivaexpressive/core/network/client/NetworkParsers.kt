@@ -386,7 +386,9 @@ private fun normalizeHomeworkLinks(data: JsonElement?): List<RemoteAttachment> {
 
 internal fun JsonObject.reportsFailure(): Boolean =
   declaresError(this) || listOf("success", "ok", "result").any { bool(it) == false } ||
-    string("status")?.lowercase() in setOf("ko", "error", "failed", "failure", "false", "rejected")
+    listOf("status", "result").any {
+      (this[it] as? JsonPrimitive)?.content?.trim()?.lowercase() in setOf("ko", "error", "errore", "failed", "failure", "false", "rejected")
+    }
 
 internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
   val obj = data.obj()
