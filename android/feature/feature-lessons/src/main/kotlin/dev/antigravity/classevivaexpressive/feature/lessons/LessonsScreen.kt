@@ -284,9 +284,10 @@ class LessonsViewModel @Inject constructor(
     updateSlots(slots) { it.copy(confirmed = true) }
   }
 
-  /** La conferma dal foglio: con l'aula scritta li' (vuota la toglie). */
+  /** Solo un cambio esplicito di aula vale per tutto il blocco (vuota la toglie). */
   fun confirmSlotsWithRoom(slots: List<TemplateSlot>, room: String?) {
     val cleaned = room?.trim()?.takeIf(String::isNotBlank)
+    if (cleaned == slots.displayRoom()) return confirmSlots(slots)
     updateSlots(slots) { it.copy(confirmed = true, room = cleaned) }
   }
 
@@ -1550,6 +1551,8 @@ private fun String.toLocalDateOrNull(): LocalDate? {
   return runCatching { LocalDate.parse(this) }.getOrNull()
 }
 
+private fun List<TemplateSlot>.displayRoom(): String? = firstNotNullOfOrNull { it.room?.trim()?.takeIf(String::isNotBlank) }
+
 internal data class SlotBlock(
   val primary: TemplateSlot,
   val extra: List<TemplateSlot> = emptyList(),
@@ -1560,7 +1563,7 @@ internal data class SlotBlock(
   val isConfirmed: Boolean get() = allSlots.all(TemplateSlot::confirmed)
 
   /** L'aula del blocco: la prima scritta fra i suoi slot. */
-  fun displayRoom(): String? = allSlots.firstNotNullOfOrNull { it.room?.trim()?.takeIf(String::isNotBlank) }
+  fun displayRoom(): String? = allSlots.displayRoom()
 
   /**
    * Inizio e fine del blocco: la fine dell'ultimo slot, o l'inizio piu' la somma delle durate. Una
@@ -1925,7 +1928,8 @@ private fun SlotSheetContent(
   val primary = block.primary
   val confirmed = block.isConfirmed
   val savedRoom = block.displayRoom()
-  var room by rememberSaveable(primary.slotFingerprint()) { mutableStateOf(savedRoom.orEmpty()) }
+  var typedRoom by rememberSaveable(primary.slotFingerprint()) { mutableStateOf<String?>(null) }
+  val room = typedRoom ?: savedRoom.orEmpty()
   val roomValue = room.trim().takeIf(String::isNotBlank)
   val roomChanged = roomValue != savedRoom
   val busy = saveState is FluidActionState.Working
@@ -1978,7 +1982,7 @@ private fun SlotSheetContent(
     }
     FluidTextField(
       value = room,
-      onValueChange = { room = it },
+      onValueChange = { typedRoom = it },
       modifier = Modifier.fillMaxWidth(),
       label = "Aula (opzionale)",
       placeholder = "es. P1 Aula 21",
