@@ -392,6 +392,8 @@ internal fun SubjectDetailBody(
         ) {
           Text(
             text = "Media della materia",
+            // Il numero prende il suo posto per primo: col testo grande la scritta lo spingeva fuori dalla card.
+            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = LocalContentColor.current.copy(alpha = 0.86f),

@@ -1,7 +1,9 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalDensity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
@@ -709,6 +711,26 @@ private fun SchoolbookSheet(book: Schoolbook) {
   val context = LocalContext.current
   val allowLeaving = LocalAllowAppLeaving.current
   var copied by remember(book.id) { mutableStateOf(false) }
+  val actions: @Composable ColumnScope.() -> Unit = {
+    if (book.isbn.isNotBlank()) {
+      FluidButton(
+        text = if (copied) "ISBN copiato" else "Copia ISBN ${book.isbn}",
+        onClick = { copied = context.copyToClipboard("ISBN", book.isbn) },
+        style = FluidButtonStyle.Filled,
+        fillWidth = true,
+        leading = { FluidIcon(FluidIcons.ContentCopy, contentDescription = null) },
+      )
+    }
+    FluidButton(
+      text = "Condividi",
+      onClick = { context.shareText(book.shareText(), "Condividi libro", allowLeaving) },
+      style = FluidButtonStyle.Tinted,
+      fillWidth = true,
+      leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
+    )
+  }
+  // Un titolo lungo a testo grande e due tasti fermi non ci stanno insieme su un telefono basso: allora scorrono.
+  val pinned = LocalDensity.current.fontScale < 1.5f
   FluidSheetScaffold(
     title = book.title,
     message = listOfNotNull(
@@ -718,24 +740,7 @@ private fun SchoolbookSheet(book: Schoolbook) {
       book.recommendedFor?.takeIf(String::isNotBlank)?.let { "Consigliato per: $it" },
     ).joinToString("\n"),
     icon = { SchoolbookCover(book, 56.dp) },
-    actions = {
-      if (book.isbn.isNotBlank()) {
-        FluidButton(
-          text = if (copied) "ISBN copiato" else "Copia ISBN ${book.isbn}",
-          onClick = { copied = context.copyToClipboard("ISBN", book.isbn) },
-          style = FluidButtonStyle.Filled,
-          fillWidth = true,
-          leading = { FluidIcon(FluidIcons.ContentCopy, contentDescription = null) },
-        )
-      }
-      FluidButton(
-        text = "Condividi",
-        onClick = { context.shareText(book.shareText(), "Condividi libro", allowLeaving) },
-        style = FluidButtonStyle.Tinted,
-        fillWidth = true,
-        leading = { FluidIcon(FluidIcons.Share, contentDescription = null) },
-      )
-    },
+    actions = actions.takeIf { pinned },
   ) {
     val badges = book.badges()
     if (badges.isNotEmpty() || book.priceLabel() != null) {
@@ -750,6 +755,7 @@ private fun SchoolbookSheet(book: Schoolbook) {
         }
       }
     }
+    if (!pinned) actions()
   }
 }
 
