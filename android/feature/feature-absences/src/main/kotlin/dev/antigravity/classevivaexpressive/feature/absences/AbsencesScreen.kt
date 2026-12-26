@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,7 +88,6 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.time.YearMonth
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** I tipi di file che un certificato puo' essere: un PDF o una foto. */
@@ -110,17 +108,12 @@ fun AbsencesRoute(
   val rootConfirmation = LocalFluidConfirmationState.current
   val submitButtonKey = remember { Any() }
   val modalHost = LocalFluidGlassModalHostState.current
-  val context = LocalContext.current
-  val scope = rememberCoroutineScope()
+  val context = LocalContext.current.applicationContext
   // Il selettore sta nella pagina, non nel foglio: se il sistema ricrea l'attivita' mentre si sceglie il file, il
   // risultato torna a un launcher che esiste ancora.
   val certificateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) {
-      scope.launch {
-        val picked = withContext(Dispatchers.IO) { readCertificate(context, uri) }
-        viewModel.onAttachmentPicked(picked)
-      }
-    }
+    if (uri == null) viewModel.onAttachmentPicked(null)
+    else viewModel.onAttachmentPicked { withContext(Dispatchers.IO) { readCertificate(context, uri) } }
   }
 
   LaunchedEffect(state.justificationSent, rootConfirmation) {
@@ -271,10 +264,13 @@ fun AbsencesRoute(
         target = target,
         attachment = state.attachment,
         attachmentError = state.attachmentError,
+        isReadingAttachment = state.isReadingAttachment,
         error = error,
         isSubmitting = state.isSubmitting,
         onClearError = viewModel::clearMessage,
-        onPickAttachment = { certificateLauncher.launch(CertificateMimeTypes) },
+        onPickAttachment = {
+          if (viewModel.beginAttachmentPick()) certificateLauncher.launch(CertificateMimeTypes)
+        },
         onRemoveAttachment = viewModel::removeAttachment,
         onDismiss = viewModel::dismissJustification,
         submitModifier = Modifier.fluidSweepOrigin(key = submitButtonKey),

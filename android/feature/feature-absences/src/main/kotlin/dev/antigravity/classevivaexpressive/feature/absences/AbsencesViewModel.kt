@@ -57,6 +57,7 @@ data class AbsencesUiState(
   val justification: JustificationTarget? = null,
   val attachment: PickedAttachment? = null,
   val attachmentError: String? = null,
+  val isReadingAttachment: Boolean = false,
   /** Il dettaglio aperto, con «Cosa ho perso». */
   val detailAbsence: AbsenceRecord? = null,
   val missedDay: MissedDay? = null,
@@ -90,6 +91,7 @@ private data class AbsencesControl(
   val isRefreshing: Boolean = false,
   val attachment: PickedAttachment? = null,
   val attachmentError: String? = null,
+  val attachmentRead: Any? = null,
   val typeFilter: Set<AbsenceType> = emptySet(),
   val viewMode: AbsencesViewMode = AbsencesViewMode.Rows,
   val selectedCalendarDate: String? = null,
@@ -195,7 +197,8 @@ class AbsencesViewModel @Inject constructor(
       it.copy(
         justification = JustificationTarget(targets),
         detailAbsenceId = null,
-        attachment = if (it.justification?.ids == targets.mapTo(LinkedHashSet()) { a -> a.id }) it.attachment else null,
+        attachment = null,
+        attachmentRead = null,
         attachmentError = null,
       )
     }
@@ -209,20 +212,44 @@ class AbsencesViewModel @Inject constructor(
         justification = null,
         notice = if (ownError) null else current.notice,
         attachment = null,
+        attachmentRead = null,
         attachmentError = null,
       )
     }
   }
 
-  fun onAttachmentPicked(result: Result<PickedAttachment>) {
-    result
-      .onSuccess { picked -> control.update { it.copy(attachment = picked, attachmentError = null) } }
-      .onFailure { error ->
+  // Il selettore può sopravvivere al foglio. Solo chi l'ha aperto può ricevere il file.
+  private var pickerOwner: Any? = null
+
+  internal fun beginAttachmentPick(): Boolean {
+    val current = control.value
+    if (pickerOwner != null || current.justification == null || current.isSubmitting || current.attachmentRead != null) return false
+    val owner = Any()
+    pickerOwner = owner
+    control.update { it.copy(attachmentRead = owner, attachmentError = null) }
+    return true
+  }
+
+  internal fun onAttachmentPicked(read: (suspend () -> Result<PickedAttachment>)?) {
+    val owner = pickerOwner ?: return
+    pickerOwner = null
+    if (control.value.attachmentRead !== owner) return
+    viewModelScope.launch {
+      try {
+        val result = read?.invoke() ?: return@launch
+        val error = result.exceptionOrNull()
         if (error is CancellationException) throw error
         control.update {
-          it.copy(attachmentError = error.message?.takeIf(String::isNotBlank) ?: "Non riesco a leggere il file.")
+          if (it.attachmentRead !== owner) it else it.copy(
+            attachmentRead = null,
+            attachment = result.getOrNull(),
+            attachmentError = error?.let { failure -> failure.message?.takeIf(String::isNotBlank) ?: "Non riesco a leggere il file." },
+          )
         }
+      } finally {
+        control.update { if (it.attachmentRead === owner) it.copy(attachmentRead = null) else it }
       }
+    }
   }
 
   fun removeAttachment() {
@@ -236,7 +263,7 @@ class AbsencesViewModel @Inject constructor(
   fun justify(reason: String) {
     val snapshot = control.value
     val target = snapshot.justification ?: return
-    if (snapshot.isSubmitting) return
+    if (snapshot.isSubmitting || snapshot.attachmentRead != null) return
     val attachment = snapshot.attachment?.toPayload()
     val reasonText = reason.ifBlank { null }
     control.update {
@@ -349,6 +376,7 @@ private fun buildState(
     justification = justification,
     attachment = control.attachment,
     attachmentError = control.attachmentError,
+    isReadingAttachment = control.attachmentRead != null,
     detailAbsence = detail,
     missedDay = detail?.let { missedOnDay(it.date, context.lessons, context.homeworks, context.materials) },
     lastMessage = control.notice?.message,

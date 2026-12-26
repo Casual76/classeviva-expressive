@@ -350,7 +350,8 @@ class AbsencesViewModelTest {
   // ─── Allegato ────────────────────────────────────────────────────────────
 
   private fun TestScope.pickCertificate(vm: AbsencesViewModel, read: suspend () -> Result<PickedAttachment>) {
-    backgroundScope.launch(testDispatcher) { vm.onAttachmentPicked(read()) }
+    assertTrue(vm.beginAttachmentPick())
+    vm.onAttachmentPicked(read)
   }
 
   @Test
@@ -406,7 +407,7 @@ class AbsencesViewModelTest {
     val bytes = "pdf-bytes".toByteArray()
 
     vm.requestJustification(target)
-    vm.onAttachmentPicked(Result.success(PickedAttachment("cert.pdf", "application/pdf", bytes)))
+    pickCertificate(vm) { Result.success(PickedAttachment("cert.pdf", "application/pdf", bytes)) }
     advanceUntilIdle()
     assertEquals("cert.pdf", vm.state.value.attachment?.fileName)
 
@@ -429,12 +430,12 @@ class AbsencesViewModelTest {
     val vm = buildViewModel()
 
     vm.requestJustification(target)
-    vm.onAttachmentPicked(Result.failure(AttachmentTooLargeException()))
+    pickCertificate(vm) { Result.failure(AttachmentTooLargeException()) }
     advanceUntilIdle()
     assertNull(vm.state.value.attachment)
     assertTrue(vm.state.value.attachmentError!!.contains("5 MB"))
 
-    vm.onAttachmentPicked(Result.success(PickedAttachment("ok.jpg", "image/jpeg", ByteArray(4))))
+    pickCertificate(vm) { Result.success(PickedAttachment("ok.jpg", "image/jpeg", ByteArray(4))) }
     advanceUntilIdle()
     assertNull(vm.state.value.attachmentError)
     vm.removeAttachment()

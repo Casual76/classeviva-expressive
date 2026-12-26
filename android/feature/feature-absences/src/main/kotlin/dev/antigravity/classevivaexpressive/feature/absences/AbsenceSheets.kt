@@ -57,6 +57,7 @@ internal fun JustificationSheetContent(
   target: JustificationTarget,
   attachment: PickedAttachment?,
   attachmentError: String?,
+  isReadingAttachment: Boolean,
   error: String?,
   isSubmitting: Boolean,
   onClearError: () -> Unit,
@@ -116,7 +117,7 @@ internal fun JustificationSheetContent(
         text = "Allega certificato",
         onClick = onPickAttachment,
         style = FluidButtonStyle.Tinted,
-        enabled = !isSubmitting,
+        enabled = !isSubmitting && !isReadingAttachment,
         leading = { FluidIcon(imageVector = FluidIcons.AttachFile, contentDescription = null) },
       )
     } else {
@@ -167,6 +168,7 @@ internal fun JustificationSheetContent(
           error != null -> FluidActionState.Failed
           else -> FluidActionState.Idle
         },
+        enabled = !isReadingAttachment,
         onClick = { onSubmit(reason) },
         modifier = submitModifier,
         style = FluidGlassButtonStyle.Prominent,
