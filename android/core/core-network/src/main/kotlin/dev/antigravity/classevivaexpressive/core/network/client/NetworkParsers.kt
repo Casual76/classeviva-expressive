@@ -434,7 +434,7 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     justified = answer == true && !obj.reportsFailure(),
     canJustify = explicit && justifyUrl != null,
     explicit = explicit,
-    justificationDate = normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")),
+    justificationDate = runCatching { normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")) }.getOrNull(),
     justificationReason = sanitizeRegisterText(obj.string("justifReasonDesc", "motivoGiustificazione", "justificationReason")),
     justifyUrl = justifyUrl,
     detailUrl = detailUrl,
