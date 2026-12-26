@@ -10,8 +10,8 @@ Correzioni alla 8.0. Si aggiorna sopra la versione che hai: accesso, orari, even
 
 ## Che cosa si fa sul sito e che cosa nell'app
 
-- **Sul sito:** risposte alle circolari, file e giustificazioni delle assenze. Dove servono trovi «Apri il sito». Prima l'app provava a mandarli da sola, senza la certezza di mandare la cosa giusta.
-- **Nell'app:** firma e adesione alle circolari, e la consegna dei compiti quando il registro la permette.
+- **Sul sito:** risposte alle circolari, file e giustificazioni delle assenze. Dove servono trovi «Apri il sito». Prima l'app provava a mandarli da sola, senza la certezza di mandare la cosa giusta. Anche i compiti si consegnano sul sito, come già nella 8.0.0: lì il tasto è «Apri ClasseViva».
+- **Nell'app:** firma e adesione alle circolari.
 
 ## Controlla l'orario
 
@@ -34,7 +34,7 @@ Se nella 7.17.1 avevi corretto l'orario a mano e hai già installato la 8.0.0, g
 
 Correzioni.
 
-- **Sul sito:** risposte, file e giustificazioni, con «Apri il sito». Firma, adesione e consegna dei compiti restano nell'app.
+- **Sul sito:** risposte, file e giustificazioni, con «Apri il sito». Firma e adesione restano nell'app.
 - **Voti:** quelli blu, annullati o che non fanno media non contano più. La tua media può cambiare.
 - **Orario:** se con la 7.17.1 l'avevi corretto a mano e hai già la 8.0.0, controllalo: raramente un'ora può essersi scambiata.
 - **Home e widget** seguono l'orario corretto a mano.
