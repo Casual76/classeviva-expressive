@@ -1308,13 +1308,17 @@ class PortalClient private constructor(
         if (!response.isSuccessful || !isPortalOrigin(finalUrl) || finalUrl.encodedPath.contains("login", ignoreCase = true)) {
           throw PortalSubmissionUnconfirmedException()
         }
+        val text = response.body?.string().orEmpty().trim()
+        val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull()
+        if (text.lowercase() in setOf("false", "ko", "error", "errore") || result != null &&
+          (declaresError(result) || result.bool("success") == false || result.bool("ok") == false ||
+            result.string("status")?.lowercase() in setOf("ko", "error", "failed", "failure", "false", "rejected"))
+        ) throw ClassevivaNetworkException("Il registro ha rifiutato l'invio.")
         // Per le assenze la ricevuta è la rilettura del registro, già prevista dopo il POST.
         if (justification) return
-        val confirmed = response.request.method == "POST" && when (response.code) {
-          204 -> true
-          200, 201 -> noticeboardReceipt(response.body?.string().orEmpty())
-          else -> false
-        }
+        val confirmed = response.request.method == "POST" && (response.code == 204 || response.code in 200..201 &&
+          (text.equals("ok", true) || result?.size == 1 &&
+            (result.string("success", "ok") == "true" || result.string("status").equals("ok", true))))
         if (!confirmed) throw PortalSubmissionUnconfirmedException(canReadBack = true)
       }
     } catch (error: ClassevivaNetworkException) {
@@ -1322,15 +1326,6 @@ class PortalClient private constructor(
     } catch (error: IOException) {
       throw PortalSubmissionUnconfirmedException(error)
     }
-  }
-
-  private fun noticeboardReceipt(body: String): Boolean {
-    val text = body.trim()
-    if (text.equals("ok", ignoreCase = true)) return true
-    val result = runCatching { Json.parseToJsonElement(text).obj() }.getOrNull() ?: return false
-    return result.size == 1 && (
-      result.string("success", "ok") == "true" || result.string("status").equals("ok", ignoreCase = true)
-    )
   }
 
   private fun submitForm(

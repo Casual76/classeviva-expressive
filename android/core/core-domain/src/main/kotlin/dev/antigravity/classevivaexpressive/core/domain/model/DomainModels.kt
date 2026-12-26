@@ -663,6 +663,7 @@ data class AbsenceRecord(
   val justificationReason: String? = null,
   val justifyUrl: String? = null,
   val detailUrl: String? = null,
+  @Transient val explicit: Boolean = true,
 )
 
 /** Quante sono da giustificare, dall'app o sul sito: un conto solo per Home, «Altro», widget, orologio e assistente. */
@@ -799,6 +800,7 @@ data class CommunicationDetail(
   val joinUrl: String? = null,
   val fileUploadUrl: String? = null,
   val actions: List<NoticeboardAction> = emptyList(),
+  @Transient val replyChecked: Boolean = false,
   @kotlinx.serialization.Transient val signatureChecked: Boolean = false,
   @kotlinx.serialization.Transient val sourceStudentId: String? = null,
   @kotlinx.serialization.Transient val sourceSchoolYearId: String? = null,

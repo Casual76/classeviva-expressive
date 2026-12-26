@@ -304,6 +304,7 @@ class ClassevivaRestClient @Inject constructor(
     runCatching {
       readCommunicationDetail(session, base)
     }.getOrElse { firstError ->
+      if (firstError is ClassevivaUnrecognizedPayloadException) throw firstError
       val refreshed = findCommunication(base.pubId, base.evtCode)
       if (refreshed == null || refreshed.id == base.id) throw firstError
       // L'elenco non porta le risposte: quelle note all'app (un «no» dato qui) restano.

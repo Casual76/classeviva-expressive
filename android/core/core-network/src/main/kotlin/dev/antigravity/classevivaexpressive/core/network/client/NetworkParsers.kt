@@ -391,11 +391,15 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     obj.string("title", "description", "evtText", "notes"),
     obj["tipo"].obj().string("desc"),
   ).joinToString(" ").lowercase()
-  val type = when {
-    // ABA0 assenza, ABR0 ritardo, ABR1 ritardo breve, ABU0 uscita; gli altri codici sono un ripiego.
-    evtCode.startsWith("ABR") || evtCode == "RTD" -> AbsenceType.LATE
-    evtCode.startsWith("ABU") || evtCode in setOf("UXC", "USC") -> AbsenceType.EXIT
-    evtCode.startsWith("ABA") || evtCode == "AB0" -> AbsenceType.ABSENCE
+  fun codeType(code: String): AbsenceType? = when {
+    code.startsWith("ABR") || code in setOf("RTD", "LATE", "RITARDO") -> AbsenceType.LATE
+    code.startsWith("ABU") || code in setOf("UXC", "USC", "EXIT", "USCITA") -> AbsenceType.EXIT
+    code.startsWith("ABA") || code in setOf("AB0", "ABSENCE", "ASSENZA") -> AbsenceType.ABSENCE
+    else -> null
+  }
+  val types = listOf("evtCode", "code", "eventCode", "type", "tipo", "eventType")
+    .mapNotNull { obj.string(it)?.uppercase()?.let(::codeType) }
+  val type = types.firstOrNull() ?: when {
     typeSource.contains("ritard") || typeSource.contains("late") || typeSource.contains("ingresso post") -> AbsenceType.LATE
     typeSource.contains("uscita") || typeSource.contains("exit") || typeSource.contains("permesso") -> AbsenceType.EXIT
     else -> AbsenceType.ABSENCE
@@ -405,16 +409,20 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
     normalizeUrlCandidate(obj.string("detailUrl", "detailLink", "detailHref"))
       ?: findActionUrl(data, "detail", "event", "scheda", "notice")
     )
-  val rawDate = normalizeDate(obj.string("evtDate", "data", "date"))
-  val rawId = obj.string("id", "evtId", "absenceId")?.takeIf(String::isNotBlank)
-    ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}"
+  val dates = listOf("evtDate", "data", "date").mapNotNull { obj.string(it)?.let(::normalizeDate) }
+  val ids = listOf("id", "evtId", "absenceId").mapNotNull { obj.string(it) }
+  val answers = listOf("isJustified", "giustificata", "justified").mapNotNull { obj.bool(it) }
+  val rawDate = dates.firstOrNull() ?: normalizeDate(null)
+  val explicit = ids.distinct().size == 1 && dates.distinct().size == 1 && types.distinct().size == 1 &&
+    answers.distinct().size == 1 && runCatching { LocalDate.parse(rawDate) }.isSuccess && !declaresError(obj)
   return AbsenceRecord(
-    id = rawId,
+    id = ids.firstOrNull() ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}",
     date = rawDate,
     type = type,
     hours = absenceHours(obj, type, evtCode),
-    justified = obj.bool("isJustified", "giustificata", "justified") ?: false,
-    canJustify = justifyUrl != null,
+    justified = answers.firstOrNull() ?: false,
+    canJustify = explicit && justifyUrl != null,
+    explicit = explicit,
     justificationDate = normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")),
     justificationReason = sanitizeRegisterText(obj.string("justifReasonDesc", "motivoGiustificazione", "justificationReason")),
     justifyUrl = justifyUrl,
@@ -493,6 +501,11 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
 internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
+  if (listOf(root, item, reply).any {
+      declaresError(it) || it.bool("success") == false || it.string("pubId")?.let { id -> id != base.pubId } == true ||
+        it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
+    }) throw ClassevivaUnrecognizedPayloadException()
+  val written = listOf("replText", "replyText", "text").firstNotNullOfOrNull { key -> reply[key] as? JsonPrimitive }
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link")
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
   val replyUrl = findActionUrl(root, "reply", "response", "risposta")
@@ -541,7 +554,8 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   return CommunicationDetail(
     communication = communication,
     content = detailText ?: base.contentPreview,
-    replyText = sanitizeRegisterText(reply.string("text", "replyText", "description")),
+    replyText = written?.takeIf { it.isString }?.content?.trim()?.takeIf(String::isNotEmpty),
+    replyChecked = written is JsonNull || written?.isString == true,
     portalDetailUrl = portalDetailUrl,
     acknowledgeUrl = acknowledgeUrl,
     replyUrl = replyUrl,
