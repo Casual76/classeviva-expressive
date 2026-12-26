@@ -509,6 +509,13 @@ class PortalClientNetworkTest {
   }
 
   @Test
+  fun aReplyFormWithAnUnrelatedFieldCannotSubmitAnEmptyReply() = runBlocking {
+    val page = actionPage("<form action='/rispondi'><textarea name='note_interne'></textarea></form>")
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente") }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
   fun noticeboardActionsStillSendTheirDedicatedFields() = runBlocking {
     val page = actionPage("<button class='rispondi_testo' relazione_id='12'></button>", """{"success":true}""")
     portalClient.replyNoticeboard(page, "Presente")

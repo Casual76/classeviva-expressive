@@ -674,6 +674,17 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun aDifferentRegisteredReplyIsNeverOverwrittenByTheDraft() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "No")
+    val result = coordinator.replyToCommunication(detail, "Sì")
+    assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
+    coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
+  }
+
+  @Test
   fun oldScopeCannotSubmitAReplyOrFile() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
