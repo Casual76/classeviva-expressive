@@ -17,7 +17,7 @@ import javax.inject.Singleton
 
 /**
  * Wiring Hilt per Solo Aria via PampAI:
- * - il catalogo dei 47 tool del registro esposti via `RegistroToolHostProvider`;
+ * - il catalogo dei 48 strumenti del registro esposti via `RegistroToolHostProvider`;
  * - il cliente `AiAssistClient`, la facciata `AriaBridgeGateway` e il registro `AiAssistFileChats`.
  * Nessun motore/chiave/orchestratore BYOK locale.
  */
