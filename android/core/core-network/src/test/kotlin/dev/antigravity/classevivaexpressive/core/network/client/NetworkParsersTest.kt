@@ -222,6 +222,18 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun nestedFormsSkipDownloadsEvenWhenTheSameAddressIsRepeated() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"files":[{"url":"/vecchio.pdf"}],"reply":{"replFile":{"url":"/inviato.pdf"}},
+       "replyAction":[{"href":"/inviato.pdf"},{"form":{"href":"/rispondi"}}],
+       "uploadAction":[{"href":"/vecchio.pdf"},{"form":{"href":"/carica"}}]}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/rispondi", detail.replyUrl)
+    assertEquals("https://web.spaggiari.eu/carica", detail.fileUploadUrl)
+  }
+
+  @Test
   fun nestedActionsRetainTheHistoricalReplyAndDetailLinks() {
     val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
     val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
@@ -232,14 +244,14 @@ class NetworkParsersTest {
   }
 
   @Test
-  fun twoRelationsInTheDetailNeedThePublicationToChoose() {
+  fun theFirstActionIsStillTheOneOpened() {
     val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
     val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
       {"item":{"text":"Gita"},"replyAction":[{"url":"/a?relazione_id=7"},{"url":"/b?relazione_id=8"}],
        "uploadAction":[{"url":"/c?pubId=3"},{"url":"/d?pubId=2"}]}
     """).obj(), base)
-    assertNull(detail.replyUrl)
-    assertEquals("https://web.spaggiari.eu/d?pubId=2", detail.fileUploadUrl)
+    assertEquals("https://web.spaggiari.eu/a?relazione_id=7", detail.replyUrl)
+    assertEquals("https://web.spaggiari.eu/c?pubId=3", detail.fileUploadUrl)
   }
 
   @Test

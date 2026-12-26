@@ -525,6 +525,17 @@ class PortalClientNetworkTest {
   }
 
   @Test
+  fun portalDiscoveryKeepsTheFirstActionOfEachKind() = runBlocking {
+    val page = actionPage("""
+      <a href="/r1">Rispondi</a><a href="/r2">Rispondi</a>
+      <a href="/f1">Carica</a><a href="/f2">Carica</a>
+    """)
+    val detail = checkNotNull(portalClient.getNoticeboardDetail(page))
+    assertEquals(server.url("/r1").toString(), detail.replyUrl)
+    assertEquals(server.url("/f1").toString(), detail.fileUploadUrl)
+  }
+
+  @Test
   fun aLinkIsNotAJustificationPost() = runBlocking {
     enqueuePortalLogin()
     server.enqueue(MockResponse().setBody("<a href='/modulo'>Giustifica</a>"))
