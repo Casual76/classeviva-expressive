@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal const val ReplyTextLimit = 4_000
-internal const val ReplyVerificationMessage = "Invio da verificare. Controlla il registro prima di riprovare."
 private const val MaxSavedDrafts = 8
 private const val DraftsKey = "board.replies"
 

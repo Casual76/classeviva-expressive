@@ -11,6 +11,9 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
+import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
+import dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
+import dev.antigravity.classevivaexpressive.core.domain.model.MissingSubmission
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
@@ -471,7 +474,7 @@ class CommunicationsViewModel @Inject constructor(
   internal fun updateReplyDraft(communicationId: String, text: String) {
     if (text.length > ReplyTextLimit || hasRegisteredReply(communicationId)) return
     val current = replyDrafts.current.value[communicationId]
-    replyDrafts.put(communicationId, ReplyDraft(text, started = current?.started == true))
+    if (current?.started != true) replyDrafts.put(communicationId, ReplyDraft(text))
   }
 
   private fun hasRegisteredReply(id: String): Boolean {
@@ -486,7 +489,14 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   private fun acceptRegisteredReply(detail: CommunicationDetail) {
-    if (detail.replyText != null && detail.matchesOwner()) replyDrafts.put(detail.communication.id, null)
+    if (!detail.matchesOwner()) return
+    val id = detail.communication.id
+    val draft = replyDrafts.current.value[id]
+    if (detail.replyText != null) replyDrafts.put(id, null)
+    else if (draft?.started == true && detail.replyChecked && !detail.verifyReply && submission.value?.answer?.communicationId != id) {
+      replyDrafts.put(id, draft.copy(started = false))
+      lastMessage.value = CommunicationsMessage(MissingSubmission, CommunicationsMessageKind.Info)
+    }
   }
 
   // ─── Aggiungi all'agenda ──────────────────────────────────────────────────
@@ -557,6 +567,7 @@ class CommunicationsViewModel @Inject constructor(
 
   internal fun reply(detail: CommunicationDetail, text: String, onSent: (String) -> Unit) {
     val id = detail.communication.id
+    if (detail.verifyReply || replyDrafts.current.value[id]?.started == true) return
     if (detail.replyText != null || hasRegisteredReply(id) || !detail.matchesOwner() || text.length > ReplyTextLimit) return
     runCommunicationAction(
       answer = PendingAnswer(id, NoticeboardActionType.REPLY),
@@ -677,6 +688,8 @@ class CommunicationsViewModel @Inject constructor(
             communicationsRepository.acknowledgeCommunication(detail).rethrowCancellation()
               .onSuccess {
                 currentCoroutineContext().ensureActive()
+                if (owner != replyDrafts.owner) return@launch
+                acceptRegisteredReply(it)
                 onSent("Firma inviata.")
                 lastMessage.value = CommunicationsMessage(
                   text = "Firma inviata.",
@@ -797,33 +810,29 @@ class CommunicationsViewModel @Inject constructor(
         val result = block().rethrowCancellation()
         currentCoroutineContext().ensureActive()
         if (owner != null && owner != replyDrafts.owner) return@launch
-        result
-          .onSuccess {
-            acceptRegisteredReply(it)
-            // The server action still completes when the user leaves. Its response must not reopen
-            // the old notice or replace the notice selected while the action was in flight.
-            if (requestVersion == detailRequestVersion &&
-              selectedCommunication.value?.communication?.id == answer.communicationId
-            ) {
-              selectedCommunication.value = it
+        val error = result.exceptionOrNull()
+        val id = answer.communicationId
+        val updated = result.getOrNull() ?: (error as? SubmissionUncertain)?.registered
+        updated?.let(::acceptRegisteredReply)
+        if (requestVersion == detailRequestVersion && selectedCommunication.value?.communication?.id == id) {
+          selectedCommunication.value = updated ?: selectedCommunication.value?.let {
+            when {
+              error is CompleteOnSite -> it.copy(completeOnSite = error.url)
+              error is SubmissionUncertain && answer.type == NoticeboardActionType.UPLOAD -> it.copy(verifyFile = true)
+              else -> it
             }
-            onSent(successMessage)
-            lastMessage.value = CommunicationsMessage(
-              text = successMessage,
-              kind = CommunicationsMessageKind.Success,
-            )
           }
-          .onFailure {
-            // Il portale segnala anche l'esito incerto in un Result fallito. In quel caso resta il segno.
-            if (answer.type == NoticeboardActionType.REPLY && it.message != ReplyVerificationMessage) {
-              val id = answer.communicationId
-              replyDrafts.current.value[id]?.let { draft -> replyDrafts.put(id, draft.copy(started = false)) }
-            }
-            lastMessage.value = CommunicationsMessage(
-              text = it.message ?: errorMessage,
-              kind = CommunicationsMessageKind.Error,
-            )
-          }
+        }
+        if (error == null) onSent(successMessage)
+        else if (answer.type == NoticeboardActionType.REPLY && error !is SubmissionUncertain) {
+          replyDrafts.current.value[id]?.let { replyDrafts.put(id, it.copy(started = false)) }
+        }
+        val kind = when (error) {
+          null -> CommunicationsMessageKind.Success
+          is CompleteOnSite, is SubmissionUncertain -> CommunicationsMessageKind.Info
+          else -> CommunicationsMessageKind.Error
+        }
+        lastMessage.value = CommunicationsMessage(if (error == null) successMessage else error.message ?: errorMessage, kind)
       } finally {
         if (submission.value === active) submission.value = null
       }

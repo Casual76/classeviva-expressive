@@ -823,7 +823,7 @@ class SchoolSyncCoordinatorTest {
     assertTrue(coordinator.replyToCommunication(detail, "Forse").isFailure)
     coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
     coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
-    coVerify(exactly = 3) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 2) { portalClient.replyNoticeboard(any(), any(), any()) }
   }
 
   @Test

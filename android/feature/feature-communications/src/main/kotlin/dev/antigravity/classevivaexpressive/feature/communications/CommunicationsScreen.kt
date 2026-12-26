@@ -79,6 +79,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetai
 import dev.antigravity.classevivaexpressive.core.domain.model.Note
 import dev.antigravity.classevivaexpressive.core.domain.model.NoteDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionType
+import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import dev.antigravity.classevivaexpressive.core.domain.model.signPending
 import dev.antigravity.classevivaexpressive.core.domain.model.RemoteAttachment
@@ -1045,11 +1046,11 @@ private fun CommunicationDetailContent(
   val allowLeaving = LocalAllowAppLeaving.current
   val attachments = remember(communication) { communication.allAttachments() }
   val canReply = shouldShowReplyComposer(detail)
-  val verifyReply = !replying && detail.replyText == null && communication.id in state.repliesToVerify
+  val verifyReply = !replying && detail.replyText == null && (detail.verifyReply || communication.id in state.repliesToVerify)
   val showSign = shouldShowAcknowledgeAction(detail)
   val showJoin = shouldShowJoinAction(detail)
   val showUpload = shouldShowUploadAction(detail)
-  val portalUrl = remember(detail) { portalAnswerUrl(detail) }
+  val portalUrl = detail.completeOnSite ?: remember(detail) { portalAnswerUrl(detail) }
   val awaitingReply = canReply && detail.replyText == null
   val bannerLabel = detailActionLabel(detail)
 
@@ -1094,7 +1095,7 @@ private fun CommunicationDetailContent(
 
     if (portalUrl != null) {
       FluidButton(
-        text = "Apri nel registro",
+        text = if (detail.completeOnSite != null) "Completa sul sito" else "Apri nel registro",
         style = FluidButtonStyle.Tinted,
         fillWidth = true,
         onClick = {
@@ -1126,10 +1127,11 @@ private fun CommunicationDetailContent(
 
     CommunicationBody(detail, context)
 
-    if (canReply || replying || replyDraft.isNotEmpty()) {
+    if (verifyReply || canReply || replying || replyDraft.isNotEmpty()) {
       FluidSectionHeader("Risposta")
       if (verifyReply) {
-        FluidInlineMessage(message = ReplyVerificationMessage, tone = FluidTone.Warning)
+        FluidInlineMessage(message = UnknownReply, tone = FluidTone.Warning, action = "Rileggi",
+          onClick = { viewModel.openCommunication(communication.pubId, communication.evtCode) })
       }
       FluidTextField(
         value = replyDraft,
@@ -1142,8 +1144,8 @@ private fun CommunicationDetailContent(
           }
         },
         modifier = Modifier.fillMaxWidth(),
-        label = if (detail.replyText != null) "Risposta inviata" else "Scrivi una risposta",
-        readOnly = detail.replyText != null,
+        label = if (detail.replyText != null) "Risposta sul registro" else "Scrivi una risposta",
+        readOnly = detail.replyText != null || verifyReply,
         enabled = !isSubmittingAction,
         singleLine = false,
         minLines = 3,
@@ -1156,7 +1158,7 @@ private fun CommunicationDetailContent(
         FluidInputErrorPill(message = replyError)
       }
       FluidDropletActionButton(
-        label = if (detail.replyText != null) "Risposta già inviata" else "Invia risposta",
+        label = if (detail.replyText != null) "Risposta sul registro" else "Invia risposta",
         pendingLabel = "Invio…",
         state = if (replying) {
           FluidActionState.Working()
@@ -1171,7 +1173,7 @@ private fun CommunicationDetailContent(
           }
         },
         icon = FluidIcons.Send,
-        enabled = replying || (canReply && detail.replyText == null && !state.isLoadingDetail && !isSubmittingAction),
+        enabled = replying || (canReply && !verifyReply && detail.completeOnSite == null && detail.replyText == null && !state.isLoadingDetail && !isSubmittingAction),
         modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
         style = FluidGlassButtonStyle.Filled(
           MaterialTheme.colorScheme.secondaryContainer,
