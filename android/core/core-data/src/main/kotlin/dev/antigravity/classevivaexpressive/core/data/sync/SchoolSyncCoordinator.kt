@@ -747,7 +747,7 @@ class SchoolSyncCoordinator @Inject constructor(
   private suspend fun sendToBoard(
     detail: CommunicationDetail, text: String?, file: AttachmentPayload?,
   ): Result<CommunicationDetail> = sessionResult { operation ->
-    syncMutex.withLock {
+    withSchoolPost(operation) {
       val year = schoolYearStore.observeSelectedSchoolYear().first()
       val student = operation.session.studentId
       ensureCommunicationScope(detail, student, year)
@@ -767,7 +767,7 @@ class SchoolSyncCoordinator @Inject constructor(
         if (file != null) {
           portalClient.uploadNoticeboard(url, file, form)
           boardPosts[key] = BoardAttempt(SentFile)
-          return@withLock current()
+          return@withSchoolPost current()
         }
         if (detail.replyText != null) throw ClassevivaNetworkException("Sul registro risulta già una risposta.")
         val written = checkNotNull(text)
@@ -962,7 +962,7 @@ class SchoolSyncCoordinator @Inject constructor(
       return rows
     }
     checkAttempt()
-    syncMutex.withLock {
+    withSchoolPost(operation) {
       checkAttempt()
       attempts.value += key to sending
       var next: AbsenceCheck? = null
@@ -970,9 +970,6 @@ class SchoolSyncCoordinator @Inject constructor(
       var reading = false
       try {
         var local = current()
-        activeRequestPause(operation)?.let {
-          throw JustificationPausedException(checkNotNull(ClassevivaRateLimitedException(it.payload.toLong() - requestPauseClock()).message))
-        }
         portalClient.justifyAbsence(record.justifyUrl, record.detailUrl, request.reasonText ?: reason, request.attachment,
           SchoolForm(student, year.id, absenceId = record.id) {
             local = current()
@@ -1001,14 +998,11 @@ class SchoolSyncCoordinator @Inject constructor(
       } catch (done: AlreadyJustified) {
         done.rows
       } catch (error: Exception) {
-        val limit = (error as? ClassevivaRateLimitedException) ?: (error.cause as? ClassevivaRateLimitedException)
         if (next == null && (reading || error is PortalSubmissionUnconfirmedException || started && error is CancellationException)) {
           next = AbsenceCheck.UNKNOWN
         }
         if (error is CancellationException) throw error
-        if (limit != null) runSyncCatching { recordRequestPause(operation, limit) }
         if (next != null) throw SubmissionUncertain(next.message, error)
-        if (limit != null) throw JustificationPausedException(checkNotNull(limit.message), limit)
         throw error
       } finally {
         attempts.value = if (next == null) attempts.value - key else attempts.value + (key to sending.copy(state = next))
@@ -1301,13 +1295,13 @@ class SchoolSyncCoordinator @Inject constructor(
     }
     recordSyncResults(operation, selectedYear, selectedSections, readSections, errors, completedAt)
     val stoppedBy = requestsStoppedBy()
-    // Senza rete non si sa se ClasseViva frena ancora: la pausa la chiude solo un giro che ha letto qualcosa.
+    // Una lettura manuale riuscita riapre il sottofondo. Gli invii aspettano tutta la pausa.
     if (stoppedBy != null) recordRequestPause(operation, stoppedBy)
     else if (initialPause != null && readSections.isNotEmpty()) {
       // Un 429 della Bacheca arrivato durante questo giro resta valido.
       commitOperation(operation) {
         if (snapshotCacheDao.getByKey(initialPause.cacheKey) == initialPause) {
-          snapshotCacheDao.upsert(initialPause.copy(payload = "0"))
+          snapshotCacheDao.upsert(initialPause.copy(payload = "invii:${initialPause.payload}"))
         }
       }
     }
@@ -1349,30 +1343,51 @@ class SchoolSyncCoordinator @Inject constructor(
     return next
   }
 
-  private suspend fun activeRequestPause(operation: SessionOperation): SnapshotCacheEntity? =
+  // Se il disco è pieno la pausa vale almeno per il processo.
+  private val localPauses = java.util.concurrent.ConcurrentHashMap<String, SnapshotCacheEntity>()
+
+  private suspend fun <T> withSchoolPost(operation: SessionOperation, post: suspend () -> T): T = syncMutex.withLock {
+    activeRequestPause(operation, sending = true)?.let {
+      val wait = ClassevivaRateLimitedException(it.payload.toLong() - requestPauseClock())
+      throw JustificationPausedException(checkNotNull(wait.message))
+    }
+    try {
+      post()
+    } catch (error: Exception) {
+      val limit = generateSequence<Throwable>(error) { it.cause }.take(8).filterIsInstance<ClassevivaRateLimitedException>().firstOrNull()
+      if (limit != null) {
+        withContext(NonCancellable) { runSyncCatching { recordRequestPause(operation, limit) } }
+        if (error !is SubmissionUncertain && error !is CancellationException) throw JustificationPausedException(checkNotNull(limit.message), limit)
+      }
+      throw error
+    }
+  }
+
+  private suspend fun activeRequestPause(operation: SessionOperation, sending: Boolean = false): SnapshotCacheEntity? =
     commitOperation(operation) {
       val key = studentScopedCacheKey(operation.session.studentId, RequestPauseKey)
-      val row = snapshotCacheDao.getByKey(key) ?: return@commitOperation null
-      val until = row.payload.toLongOrNull()?.takeIf { it > 0 } ?: return@commitOperation null
+      val row = localPauses[key] ?: snapshotCacheDao.getByKey(key) ?: return@commitOperation null
+      val until = row.payload.removePrefix("invii:").toLongOrNull() ?: return@commitOperation null
       val now = requestPauseClock()
-      if (now >= row.updatedAtEpochMillis && until - now in 1L..MaxRequestPauseMillis) row
-      else {
-        // Scaduta o orologio riportato a prima del 429. Non farla rivivere al prossimo cambio d'ora.
+      if (until <= 0) return@commitOperation null
+      if (now < row.updatedAtEpochMillis || until - now !in 1L..MaxRequestPauseMillis) {
+        localPauses.remove(key)
         snapshotCacheDao.upsert(row.copy(payload = "0"))
         null
-      }
+      } else if (sending) row.copy(payload = until.toString()) else row.takeUnless { it.payload.startsWith("invii:") }
     }
 
   private suspend fun recordRequestPause(operation: SessionOperation, stoppedBy: ClassevivaRateLimitedException) {
     val key = studentScopedCacheKey(operation.session.studentId, RequestPauseKey)
     commitOperation(operation) {
       val now = requestPauseClock()
-      val until = now + (stoppedBy.retryAfterMillis ?: DefaultRequestPauseMillis)
-        .coerceIn(MinRequestPauseMillis, MaxRequestPauseMillis)
-      val old = snapshotCacheDao.getByKey(key)?.payload?.toLongOrNull()
-      if (old == null || old <= until || old - now > MaxRequestPauseMillis) {
-        snapshotCacheDao.upsert(SnapshotCacheEntity(key, until.toString(), now))
-      }
+      val until = now + (stoppedBy.retryAfterMillis ?: DefaultRequestPauseMillis).coerceIn(MinRequestPauseMillis, MaxRequestPauseMillis)
+      val old = (localPauses[key] ?: snapshotCacheDao.getByKey(key))?.payload?.removePrefix("invii:")?.toLongOrNull()
+      val deadline = old?.takeIf { it > until && it - now <= MaxRequestPauseMillis } ?: until
+      val row = SnapshotCacheEntity(key, deadline.toString(), now)
+      localPauses[key] = row
+      snapshotCacheDao.upsert(row)
+      localPauses.remove(key)
     }
   }
 
