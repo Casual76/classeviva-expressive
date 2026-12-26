@@ -159,7 +159,7 @@ internal fun fullRefreshFreshnessCacheKey(studentId: String, section: String, sc
   yearScopedCacheKey(studentId, "full_refresh::$section", schoolYear)
 
 private class AlreadyJustified(val rows: List<AbsenceRecord>) : Exception()
-internal data class AbsenceAttempt(val date: String, val type: String, val state: AbsenceCheck) {
+data class AbsenceAttempt(val date: String, val type: String, val state: AbsenceCheck) {
   fun matches(row: AbsenceRecord) = row.explicit && row.date == date && row.type.name == type
 }
 
@@ -925,7 +925,7 @@ class SchoolSyncCoordinator @Inject constructor(
   }
 
   // Una sola istanza nel processo. Il motivo e il certificato non entrano nella mappa.
-  internal val attempts = MutableStateFlow<Map<Triple<String, String, String>, AbsenceAttempt>>(emptyMap())
+  val attempts = MutableStateFlow<Map<Triple<String, String, String>, AbsenceAttempt>>(emptyMap())
 
   suspend fun justifyAbsence(
     record: AbsenceRecord,

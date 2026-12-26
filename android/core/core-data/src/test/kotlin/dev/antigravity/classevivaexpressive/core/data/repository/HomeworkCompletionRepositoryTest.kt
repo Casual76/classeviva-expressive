@@ -156,6 +156,7 @@ class HomeworkCompletionRepositoryTest {
     every { overrides.observeByYear(any(), any()) } returns flowOf(emptyList())
     every { sync.syncStatus } returns MutableStateFlow(SyncStatus())
     every { sync.attempts } returns MutableStateFlow(emptyMap())
+    every { templates.observeTemplate(any()) } returns flowOf(TimetableTemplate())
     every { timetable.generateTimetableTemplate(any()) } returns TimetableTemplate()
     every { timetable.getScheduleForDate(any(), any(), any()) } returns emptyList()
   }
