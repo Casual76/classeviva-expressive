@@ -1093,7 +1093,12 @@ class SchoolSyncCoordinator @Inject constructor(
       }
     }
     if (selectedSections.contains(PeriodsSection)) {
-      syncYearScoped(operation, PeriodsSection, selectedYear, errors) { restClient.getPeriods() }
+      // Come per i voti, il registro risponde solo per l'anno della sessione.
+      if (isPastYear) {
+        unavailableForYear += PeriodsSection
+      } else {
+        syncYearScoped(operation, PeriodsSection, selectedYear, errors) { restClient.getPeriods() }
+      }
     }
     if (selectedSections.contains(SubjectsSection)) {
       syncYearScoped(operation, SubjectsSection, selectedYear, errors) { restClient.getSubjects() }
