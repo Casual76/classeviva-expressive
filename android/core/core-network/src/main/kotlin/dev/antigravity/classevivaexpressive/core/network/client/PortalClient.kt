@@ -103,6 +103,7 @@ class SchoolForm(
 ) {
   fun checkIds(fields: List<Pair<String, String>>, vararg urls: String) {
     val ids = mutableMapOf<String, String>()
+    val requestedRelation = urls.first().toHttpUrl().queryParameter("relazione_id")
     fun check(name: String, value: String) {
       val key = when (name.lowercase().replace("_", "").replace("-", "")) {
         "id", "evtid", "absenceid", "idassenza", "assenzaid", "giustificaid", "idgiustifica" -> "id"
@@ -115,6 +116,7 @@ class SchoolForm(
         "id" -> absenceId?.let { it == value } ?: notice?.let { value == it.id || value == it.pubId }
         "pub" -> notice?.let { it.pubId == value }
         "cnt" -> notice?.let { it.id == value }
+        "relation" -> notice?.let { if (requestedRelation != null) value == requestedRelation else value == it.id || value == it.pubId }
         else -> null
       }
       if (value.isBlank() || matches == false || ids.getOrPut(key) { value } != value) unsupportedForm()

@@ -362,6 +362,8 @@ private fun buildState(
     val rows = target.absences.map { old -> absences.singleOrNull { it.sameRow(old) } ?: return@let null }
     if (rows.all { it.justified }) null else target.copy(absences = rows)
   }
+  val verification = justification?.absences?.firstOrNull { it.blocked || it.check == AbsenceCheck.NOT_FOUND }
+    ?.takeUnless { control.isSubmitting }
   return AbsencesUiState(
     absences = absences,
     pending = filterByType(allPending, control.typeFilter),
@@ -380,14 +382,14 @@ private fun buildState(
     detailAbsence = detail,
     missedDay = detail?.let { missedOnDay(it.date, context.lessons, context.homeworks, context.materials) },
     lastMessage = when {
-      justification?.blocked == true && !control.isSubmitting -> UnknownJustification
-      justification?.absences?.any { it.check == AbsenceCheck.NOT_FOUND } == true && control.notice?.justificationErrorAbsenceId != null -> MissingSubmission
+      verification?.blocked == true -> UnknownJustification
+      verification != null -> MissingSubmission
       else -> control.notice?.message
     },
     isSubmitting = control.isSubmitting,
     isRefreshing = control.isRefreshing,
     justificationSent = control.notice?.justificationSent == true,
-    justificationErrorAbsenceId = control.notice?.justificationErrorAbsenceId,
+    justificationErrorAbsenceId = verification?.id ?: control.notice?.justificationErrorAbsenceId,
   )
 }
 
