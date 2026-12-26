@@ -274,9 +274,10 @@ fun AbsencesRoute(
         onRemoveAttachment = viewModel::removeAttachment,
         onDismiss = viewModel::dismissJustification,
         submitModifier = Modifier.fluidSweepOrigin(key = submitButtonKey),
-        onSubmit = { reason ->
+        onReasonChange = viewModel::updateReason,
+        onSubmit = {
           submitOrigin = sweepController?.resolveButtonOrigin(submitButtonKey)
-          viewModel.justify(reason)
+          viewModel.justify()
         },
       )
     }

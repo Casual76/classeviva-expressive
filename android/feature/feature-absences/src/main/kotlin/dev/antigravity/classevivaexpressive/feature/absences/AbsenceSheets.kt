@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,13 +61,12 @@ internal fun JustificationSheetContent(
   onRemoveAttachment: () -> Unit,
   onDismiss: () -> Unit,
   submitModifier: Modifier,
-  onSubmit: (String) -> Unit,
+  onReasonChange: (String) -> Unit,
+  onSubmit: () -> Unit,
 ) {
-  var reason by rememberSaveable(target.ids.joinToString()) {
-    mutableStateOf(target.reason)
-  }
+  val reason = target.reason
   val updateReason: (String) -> Unit = {
-    reason = it
+    onReasonChange(it)
     if (error != null) onClearError()
   }
 
@@ -168,7 +163,7 @@ internal fun JustificationSheetContent(
           else -> FluidActionState.Idle
         },
         enabled = !isReadingAttachment,
-        onClick = { onSubmit(reason) },
+        onClick = onSubmit,
         modifier = submitModifier,
         style = FluidGlassButtonStyle.Prominent,
       )

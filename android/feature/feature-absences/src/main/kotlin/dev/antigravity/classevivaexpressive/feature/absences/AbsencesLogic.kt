@@ -28,9 +28,11 @@ enum class AbsencesViewMode(val label: String) {
 }
 
 /** Le assenze a cui si sta scrivendo la giustificazione: una, o tutte quelle giustificabili insieme. */
-data class JustificationTarget(val absences: List<AbsenceRecord>) {
+data class JustificationTarget(
+  val absences: List<AbsenceRecord>,
+  val reason: String = absences.singleOrNull()?.justificationReason.orEmpty(),
+) {
   val isBatch: Boolean get() = absences.size > 1
-  val reason: String get() = if (isBatch) "" else absences.first().justificationReason.orEmpty()
   val ids: Set<String> get() = absences.mapTo(LinkedHashSet()) { it.id }
 }
 

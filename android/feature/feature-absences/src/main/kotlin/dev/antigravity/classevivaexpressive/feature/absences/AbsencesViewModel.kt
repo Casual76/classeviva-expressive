@@ -204,6 +204,10 @@ class AbsencesViewModel @Inject constructor(
     }
   }
 
+  internal fun updateReason(reason: String) {
+    control.update { if (it.isSubmitting) it else it.copy(justification = it.justification?.copy(reason = reason)) }
+  }
+
   fun dismissJustification() {
     control.update { current ->
       val ids = current.justification?.ids.orEmpty()
@@ -260,15 +264,16 @@ class AbsencesViewModel @Inject constructor(
    * Invia la motivazione a tutte le assenze del foglio, una dopo l'altra: il portale ne accetta una per volta.
    * Quelle non riuscite restano nel foglio, con l'errore, per riprovare solo quelle.
    */
-  fun justify(reason: String) {
+  fun justify(reason: String = control.value.justification?.reason.orEmpty()) {
     val snapshot = control.value
-    val target = snapshot.justification ?: return
+    val target = snapshot.justification?.copy(reason = reason) ?: return
     if (snapshot.isSubmitting || snapshot.attachmentRead != null) return
     val attachment = snapshot.attachment?.toPayload()
     val reasonText = reason.ifBlank { null }
     control.update {
       it.copy(
         isSubmitting = true,
+        justification = target,
         notice = if (it.notice?.justificationErrorAbsenceId?.let { id -> id in target.ids } == true) null else it.notice,
       )
     }
@@ -323,7 +328,7 @@ class AbsencesViewModel @Inject constructor(
       val remaining = outcome.failed.map { it.first }
       copy(
         isSubmitting = false,
-        justification = if (stillShowing) JustificationTarget(remaining) else justification,
+        justification = if (stillShowing) target.copy(absences = remaining) else justification,
         notice = AbsencesNotice(
           message = if (target.isBatch) outcome.summary else outcome.failed.first().second,
           justificationErrorAbsenceId = remaining.first().id,
@@ -360,7 +365,7 @@ private fun buildState(
   // Le assenze del foglio si rileggono dalla lista: dopo un aggiornamento il foglio mostra i dati nuovi.
   val justification = control.justification?.let { target ->
     val byId = absences.associateBy { it.id }
-    JustificationTarget(target.absences.map { byId[it.id] ?: it })
+    target.copy(absences = target.absences.map { byId[it.id] ?: it })
   }
   return AbsencesUiState(
     absences = absences,
