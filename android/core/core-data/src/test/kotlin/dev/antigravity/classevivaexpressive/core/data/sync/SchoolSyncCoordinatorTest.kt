@@ -471,6 +471,20 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun aLaterContradictionBlocksTheEarlierJustificationOnEverySheet() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns
+      listOf(absence.copy(justified = true), b) andThen listOf(absence, b.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    assertTrue(sync.justifyAbsence(b).isSuccess)
+    assertFalse(absenceDao.observeByYear(session.studentId, currentYear.id).first().single { it.id == "a" }.justified)
+    assertTrue(sync.justifyAbsence(absence).exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
   fun immediateNegativeIsNotPermissionToRepeatThePost() = runTest {
     stubLog()
     keepSnapshots()

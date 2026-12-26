@@ -564,7 +564,8 @@ class AbsencesViewModelTest {
     absencesFlow.value = listOf(a, b, c, portal)
     coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
       val posted = firstArg<AbsenceRecord>()
-      Result.success(absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it })
+      absencesFlow.value = absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it }
+      Result.success(absencesFlow.value)
     }
     val vm = buildViewModel()
 
@@ -590,6 +591,29 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun onlyTheLastReadingCountsIfTheGroupContradictsItself() = runTest(testDispatcher) {
+    val rows = listOf(absence("a", "2026-11-03"), absence("b", "2026-11-04"), absence("c", "2026-11-05"))
+    absencesFlow.value = rows
+    val sent = mutableSetOf<String>()
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
+      val posted = firstArg<AbsenceRecord>()
+      sent += posted.id
+      val latest = rows.map { it.copy(justified = it.id == posted.id) }
+      absencesFlow.value = latest.map { if (it.id in sent && !it.justified) it.copy(check = AbsenceCheck.UNKNOWN) else it }
+      Result.success(latest)
+    }
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertEquals("1 giustificata · 2 da ricontrollare", vm.state.value.lastMessage)
+    assertFalse(vm.state.value.justificationSent)
+    assertEquals(setOf("b", "c"), vm.state.value.justification?.ids)
+    vm.justify()
+    coVerify(exactly = 3) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
   fun justifyAll_keepsOnlyTheFailedOnesInTheSheet() = runTest(testDispatcher) {
     val a = absence("a", "2026-11-03")
     val b = absence("b", "2026-11-04")
@@ -597,7 +621,8 @@ class AbsencesViewModelTest {
     absencesFlow.value = listOf(a, b, c)
     coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
       val posted = firstArg<AbsenceRecord>()
-      Result.success(absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it })
+      absencesFlow.value = absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it }
+      Result.success(absencesFlow.value)
     }
     coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.failure(Exception("Errore server"))
     val vm = buildViewModel()
