@@ -39,6 +39,13 @@ class GradesLogicTest {
     assertEquals("Ha alzato la media di +1,00", gradeDetailFacts(ambiguous, listOf(first, ambiguous), emptyList(), null).impact)
     for (page in listOf("T1", "P2")) {
       assertNull(gradeDetailFacts(ambiguous, listOf(first, second, ambiguous), overlapping, page).impact)
+      val six = late.copy(date = "2025-12-10")
+      val ten = second.copy(date = "2026-02-01")
+      fun comparison(other: Grade) = gradeDetailFacts(six, listOf(first, six, other), overlapping, page)
+      assertNull(comparison(ten).impact)
+      assertEquals("Ha alzato la media di +1,00", comparison(ten.copy(periodCode = "P2")).impact)
+      assertEquals("Ha abbassato la media di -0,33", comparison(ten.copy(periodCode = "T1")).impact)
+      assertEquals("Ha alzato la media di +1,00", comparison(ten.copy(weight = 0.0)).impact)
       assertEquals("Ha alzato la media di +1,00", facts(late, page).impact)
       assertEquals("Ha alzato la media di +1,00", facts(late.copy(period = null, date = "2025-12-10"), page).impact)
       assertEquals("Ha abbassato la media di -2,00", facts(late.copy(periodCode = "P2"), page).impact)

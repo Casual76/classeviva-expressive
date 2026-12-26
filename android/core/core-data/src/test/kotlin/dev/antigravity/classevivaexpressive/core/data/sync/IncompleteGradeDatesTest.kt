@@ -103,9 +103,19 @@ class IncompleteGradeDatesTest {
         assertEquals(lastGood, db.snapshotCacheDao().getByKey(key))
         assertTrue(db.changeHistoryDao().getAllByKind("grade").isEmpty())
       }
+      // Il docente sposta a di un giorno e pubblica d nella data lasciata libera.
+      val moved = october.replace("2025-10-10", "2025-10-11")
+      val other = conflict.replace("id\":\"a", "id\":\"d")
+      for (rows in listOf("$other,$moved,$added", "$moved,$other,$added")) {
+        assertTrue(read(rows).isEmpty())
+        val byId = db.gradeDao().getAll().associateBy { it.id }
+        assertEquals(3, byId.size)
+        assertEquals("2025-10-11", byId.getValue("a").date)
+        assertEquals("2025-10-10", byId.getValue("d").date)
+      }
       assertTrue(read("").isEmpty())
       assertTrue(db.gradeDao().getAll().isEmpty())
-      assertEquals(10, server.requestCount)
+      assertEquals(12, server.requestCount)
 
       // Una vecchia risposta non riconosciuta non deve far ripetere l'ultimo tentativo parziale.
       server.enqueue(MockResponse().setBody("{}"))
@@ -113,7 +123,7 @@ class IncompleteGradeDatesTest {
       assertEquals(listOf(GradesSection), read(otherYear))
       server.enqueue(MockResponse().setBody("""{"grades":[]}"""))
       createCoordinator().refreshSections(force = false, sections = setOf(GradesSection))
-      assertEquals(12, server.requestCount)
+      assertEquals(14, server.requestCount)
     } finally {
       server.shutdown()
       db.close()
