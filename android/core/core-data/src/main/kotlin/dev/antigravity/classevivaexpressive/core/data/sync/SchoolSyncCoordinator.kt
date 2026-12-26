@@ -962,7 +962,9 @@ class SchoolSyncCoordinator @Inject constructor(
       try {
         var local = current()
         portalClient.justifyAbsence(record.justifyUrl, record.detailUrl, request.reasonText ?: reason, request.attachment,
-          SchoolForm(student, year.id, absenceId = record.id) {
+          SchoolForm(student, year.id, absenceId = record.id,
+            own = local.none { it.id != record.id && (it.justifyUrl ?: it.detailUrl) == (record.justifyUrl ?: record.detailUrl) },
+            others = local.mapTo(mutableSetOf()) { it.id } - record.id) {
             local = current()
             started = true
           })

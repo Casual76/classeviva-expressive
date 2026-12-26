@@ -402,6 +402,23 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun anAddressSharedByTwoAbsencesIsNotThePageOfOne() = runTest {
+    stubLog()
+    val address = "https://web.spaggiari.eu/libretto"
+    for ((other, own) in listOf(address to false, "$address?id=b" to true)) {
+      every { absenceDao.observeByYear(any(), any()) } returns flowOf(listOf("a" to address, "b" to other).map { (id, url) ->
+        AbsenceEntity(id, session.studentId, currentYear.id, absence.date, "ABSENCE", null, false, true, null, null, null, url)
+      })
+      val shown = absence.copy(detailUrl = address)
+      coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(shown.copy(justified = true))
+      buildCoordinator().justifyAbsence(shown, "Visita")
+      coVerify(exactly = 1) {
+        portalClient.justifyAbsence(any(), address, "Visita", any(), match { it.own == own && it.others == setOf("b") })
+      }
+    }
+  }
+
+  @Test
   fun aVerifiedEmptyYearRemovesTheMissingRowAndItsBlock() = runTest {
     stubLog()
     keepSnapshots()

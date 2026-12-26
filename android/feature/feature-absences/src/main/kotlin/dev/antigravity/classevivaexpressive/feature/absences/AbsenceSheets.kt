@@ -164,7 +164,7 @@ internal fun JustificationSheetContent(
       if (site != null) {
         val context = LocalContext.current
         val allowLeaving = LocalAllowAppLeaving.current
-        FluidButton(text = "Completa sul sito", onClick = {
+        FluidButton(text = "Apri il sito", onClick = {
           allowLeaving()
           runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(site))) }
         })

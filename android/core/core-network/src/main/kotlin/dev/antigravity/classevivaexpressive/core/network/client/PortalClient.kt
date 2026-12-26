@@ -89,18 +89,27 @@ data class PortalNoticeboardDetail(
   val fileUploadUrl: String? = null,
 )
 
-private fun unsupportedForm(): Nothing =
-  throw ClassevivaNetworkException("Non riesco a compilare questo modulo dall'app. Prova sul sito di ClasseViva.")
+private val ReplyWords = listOf("rispondi", "risposta", "reply")
+private val OtherGestures = listOf("annulla", "elimina", "cancella", "revoca", "ritira", "rimuovi", "delete", "cerca", "search", "stampa", "scarica")
 
+/** L'indirizzo aperto e' di un altro studente, di un altro anno o di un'altra voce. */
+private class AnotherRecipientException : Exception()
+
+/**
+ * [own]: il registro ha dato questa pagina solo per questa assenza. Se no, la voce deve essere nominata, o non si manda niente.
+ * [others]: le altre assenze che l'app conosce. Un modulo che ne porta una non e' il nostro.
+ */
 class SchoolForm(
   val student: String, val year: String, val absenceId: String? = null, val notice: Communication? = null,
-  val beforePost: suspend () -> Unit,
+  val own: Boolean = false, val others: Set<String> = emptySet(), val beforePost: suspend () -> Unit,
 )
 
 private data class FormPost(
   val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null,
   /** Il testo sta in un campo che la 8.0.1 non conosceva, o che era gia' pieno. */
   val fallback: Boolean = false,
+  /** Il modulo parla proprio di questo gesto. */
+  val speaks: Boolean = true,
 )
 
 private fun HttpUrl.studentInPath(): String? {
@@ -118,6 +127,8 @@ private fun String.parameters(): List<Pair<String, String>> {
     query += "evtCode" to path[board + 2]
     query += "pubId" to path[board + 3]
   }
+  // Un numero nel percorso, come /giustifica/18, vale quanto id=18.
+  path.filter { it.isNotEmpty() && it.all(Char::isDigit) }.forEach { query += "id" to it }
   return query
 }
 
@@ -127,18 +138,33 @@ private fun Element.isId() = attr("name").endsWith("id", true)
 private fun Element.formValue(): String =
   if (tagName() == "select" && isId()) (selectFirst("option[selected]") ?: selectFirst("option"))?.attr("value").orEmpty() else `val`()
 
-private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String, location: String, route: String?): FormPost {
+/** Quello che il modulo dice di fare: indirizzo, campi, etichette e pulsanti. Il testo sciolto e i menu intorno non contano. */
+private fun Element.speaksOf(words: List<String>): Boolean {
+  val buttons = select("button, input[type=submit], input[type=button], input[type=image]").map { "${it.text()} ${it.attr("value")}".lowercase() }
+  val action = attr("action").lowercase()
+  // «Annulla giustificazione» e «Cerca nelle risposte» usano le stesse parole per fare altro.
+  fun other(text: String) = OtherGestures.any { it in text }
+  if (other(action) || buttons.any { it.isNotBlank() } && buttons.filter { it.isNotBlank() }.all(::other)) return false
+  val fields = select("input, textarea, select, button").map { "${it.attr("name")} ${it.id()} ${it.attr("placeholder")}" }
+  val said = (listOf(action) + buttons + fields + select("label, legend").map { it.text() }).joinToString(" ").lowercase()
+  return words.any { it in said }
+}
+
+/** La richiesta da mandare, o null se non si e' certi che sia per questa voce. Alla scuola va solo quello che si riconosce. */
+private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String, location: String, route: String?): FormPost? {
   val addresses = page.parameters() + location.parameters()
+  val ids = setOfNotNull(absenceId, notice?.id, notice?.pubId)
   val relation = addresses.firstOrNull { it.first.equals("relazione_id", true) && it.second.isNotBlank() }?.second
   // null indica una contraddizione. Un id generico può scegliere, ma non escludere.
   fun identifies(entries: List<Pair<String, String>>): Boolean? {
     var identified = false
     for ((name, value) in entries) {
       if (value.isBlank()) continue
-      val matches = when (name.lowercase().removePrefix("data-").replace("_", "").replace("-", "")) {
+      val matches = when (name.lowercase().removePrefix("data-").removeSuffix("[]").replace("_", "").replace("-", "")) {
         "id" -> if (value == absenceId || value == notice?.id || value == notice?.pubId) true else continue
-        "evtid" -> value == absenceId || value == notice?.id || value == notice?.pubId
+        "evtid", "eventoid", "idevento" -> value == absenceId || value == notice?.id || value == notice?.pubId
         "absenceid", "idassenza", "assenzaid", "giustificaid", "idgiustifica" -> value == absenceId
+        "assenza", "assenze", "circolare" -> if (value.all(Char::isDigit)) value in ids else continue
         "pubid", "idpubblicazione" -> value == notice?.pubId
         "cntid", "commid" -> value == notice?.id
         "relazioneid" -> relation?.let { it == value }
@@ -163,29 +189,37 @@ private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String
     }
     return identified
   }
-  identifies(addresses) ?: unsupportedForm()
+  val ownPage = (identifies(addresses) ?: throw AnotherRecipientException()) || own
+  val known = ids + addresses.map { it.second } + setOfNotNull(student, route, year.take(4), year.takeLast(4))
   val valid = mutableMapOf<FormPost, Boolean>()
   for ((source, post) in posts) {
     val form = source.closest("form")
     if (form?.selectFirst("input[type=checkbox][required]:not([checked])") != null) continue
     // Un pulsante della Bacheca non porta gli id di quello accanto, anche se stanno nello stesso modulo.
-    val controls = form?.select("input, textarea, select")?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]").orEmpty()
+    val controls = form?.select("input, textarea, select")
+      ?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id], [type=checkbox]:not([checked]), [type=radio]:not([checked])").orEmpty()
+    val elements = (listOfNotNull(source, form) + controls).distinct()
+    val sent = elements.map { it.attr("name") to it.formValue() } + post.url.parameters() +
+      (elements + form?.select("[formaction]").orEmpty()).flatMap { element ->
+        listOf("action", "href", "formaction").flatMap { element.absUrl(it).parameters() }
+      }
+    val attributes = elements.flatMap { it.attributes().asList() }.filter { it.key != "id" }.map { it.key to it.value }
+    val identified = identifies(attributes + sent) ?: continue
+    val chosen = controls.filter { it.tagName() == "select" }.map { it to it.selectFirst("option[selected]")?.attr("value").orEmpty() }
+    if (others.any { other -> sent.any { it.second == other } || chosen.any { it.second == other } }) continue
     // L'id scelto in un elenco e' quello che si manda, anche se si chiama solo «id»: se non e' il nostro, e' di un'altra voce.
-    val chosen = controls.filter { it.tagName() == "select" && it.attr("name").equals("id", true) }.map { it.formValue() }
-    if (chosen.any { it.isNotBlank() && it != absenceId && it != notice?.id && it != notice?.pubId }) continue
-    val elements = listOfNotNull(source, form) + controls
-    val ids = elements.distinct().flatMap { element ->
-      element.attributes().asList().map { it.key to it.value } + (element.attr("name") to element.formValue()) +
-        element.absUrl("action").parameters() + element.absUrl("href").parameters()
-    }
-    val identified = identifies(ids + post.url.parameters()) ?: continue
+    if (chosen.any { (list, _) -> list.attr("name").equals("id", true) && list.formValue().let { it.isNotBlank() && it !in ids } }) continue
+    // Senza un segno certo della nostra voce non bastano un id mai visto o un elenco di voci.
+    if (!identified && (sent.any { (name, value) -> name.equals("id", true) && value.isNotBlank() && value !in known } ||
+        form?.select("option, [type=radio], [type=checkbox]").orEmpty().any { it.attr("value") in ids + others })) continue
     valid[post] = identified || valid[post] == true
   }
   // Prima i campi che riconosceva la 8.0.1. Se erano di un'altra voce, il ripiego deve portare l'id della nostra.
   val candidates = valid.filterKeys { !it.fallback }.ifEmpty {
     if (posts.any { !it.second.fallback }) valid.filterValues { it } else valid
   }
-  return candidates.keys.singleOrNull() ?: candidates.filterValues { it }.keys.singleOrNull() ?: unsupportedForm()
+  val post = candidates.keys.singleOrNull() ?: candidates.filterValues { it }.keys.singleOrNull() ?: return null
+  return post.takeIf { valid[it] == true || it.speaks && ownPage }
 }
 
 @Singleton
@@ -1101,24 +1135,14 @@ class PortalClient private constructor(
     }
     val kind = if (fileAttachment != null || target == null) "file" else "testo"
     val buttons = doc.select(".rispondi_$kind[relazione_id]")
-    // Senza testo e senza file «Conferma» puo' essere di altro: prima il modulo che parla di giustificare.
-    val bare = target?.absenceId?.takeIf { textValue == null && fileAttachment == null }
-    val specific = if (bare != null) matchingForms(doc, listOf("giustifica", "justify")) else emptyList()
     val links = doc.select("a[href]").toList().filter { link ->
       formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
     }.mapNotNull { link -> link.absUrl("href").takeIf(String::isNotBlank)?.let { link to FormPost(it, emptyList()) } }
-    // Se questa assenza ha un suo collegamento, un «Conferma» che non la nomina e' di altro.
-    fun names(entries: List<Pair<String, String>>) = bare != null && entries.any { it.second == bare }
-    val ownLink = links.any { (_, post) -> names(post.url.parameters()) }
-    val forms = specific.ifEmpty { matchingForms(doc, formKeywords) }.filter { form ->
-      form in specific || !ownLink ||
-        names(form.absUrl("action").parameters() + form.select("[name]").map { it.attr("name") to it.formValue() })
-    }
 
     // I Compiti conservano la prima scelta del portale, compreso il ripiego sul collegamento.
     if (target == null) {
       val post = buttons.firstOrNull()?.let { noticeboardPost(it, kind, textValue, fileAttachment) }
-        ?: doc.formPosts(forms.take(1), formKeywords, textValue, fileAttachment != null, homework = true).firstOrNull()?.second
+        ?: doc.formPosts(matchingForms(doc, formKeywords).take(1), formKeywords, textValue, fileAttachment != null, homework = true).firstOrNull()?.second
       val url = post?.url ?: links.firstOrNull()?.second?.url
         ?: throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
       val request = portalRequest().url(url).header("User-Agent", PortalUserAgent)
@@ -1127,15 +1151,25 @@ class PortalClient private constructor(
       return@withPortalOperation
     }
 
+    val forms = doc.select("form").toList().filter { it.speaksOf(formKeywords) }
     // Come nella 8.0.1 il pulsante della Bacheca, anche se e' un link, vale piu' dei moduli della pagina.
     val posts = (if (target.absenceId != null) emptyList() else buttons.mapNotNull { button ->
       noticeboardPost(button, kind, textValue, fileAttachment)?.let { button to it }
-    }).ifEmpty { doc.formPosts(forms, formKeywords, textValue, fileAttachment != null) }
-    if (posts.isEmpty() && forms.isEmpty() && links.isNotEmpty()) {
-      val link = target.choose(links, pageUrl, doc.location(), portalStudentId).url
-      if (link.toHttpUrlOrNull()?.let(::isPortalOrigin) == true) throw CompleteOnSite(link)
+    }).ifEmpty {
+      doc.formPosts(forms, formKeywords, textValue, fileAttachment != null).map { (form, post) ->
+        // «Carica» puo' essere la foto del profilo: un file parte solo se il modulo parla della risposta o nomina la circolare.
+        form to post.copy(speaks = target.absenceId != null || fileAttachment == null || form.speaksOf(ReplyWords))
+      }
     }
-    val post = target.choose(posts, pageUrl, doc.location(), portalStudentId)
+    val post = try {
+      target.choose(posts, pageUrl, doc.location(), portalStudentId)
+    } catch (_: AnotherRecipientException) {
+      throw CompleteOnSite(portalLoginUrl)
+    }
+    if (post == null) {
+      val link = if (forms.isEmpty()) target.choose(links, pageUrl, doc.location(), portalStudentId)?.url else null
+      throw CompleteOnSite(listOfNotNull(link, pageUrl).firstOrNull { it.toHttpUrlOrNull()?.let(::isPortalOrigin) == true } ?: portalLoginUrl)
+    }
     val body = post.body(fileAttachment, homework = false)
     target.beforePost()
     submitSchoolForm(post.url, body)
@@ -1150,12 +1184,13 @@ class PortalClient private constructor(
   ) {
     val targetUrl = justifyUrl ?: detailUrl
       ?: throw ClassevivaNetworkException("URL giustificazione assenza non disponibile.")
-    val keywords = listOf("giustifica", "giustificazione", "justify", "conferma")
+    // «Conferma» e «invia» da soli possono essere di qualunque modulo.
+    val keywords = listOf("giustifica", "giustificazione", "justify")
     submitPortalAction(targetUrl, keywords, reasonText, fileAttachment, target)
   }
 
   suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm) =
-    submitPortalAction(replyUrl, listOf("rispondi", "risposta", "reply", "invia"), text, target = target)
+    submitPortalAction(replyUrl, ReplyWords, text, target = target)
 
   suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm) =
     submitPortalAction(uploadUrl, listOf("carica", "upload", "allega", "file"), fileAttachment = attachment, target = target)

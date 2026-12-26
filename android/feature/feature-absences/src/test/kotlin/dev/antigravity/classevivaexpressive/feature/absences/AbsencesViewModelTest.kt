@@ -288,6 +288,25 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun anUnrecognisedFormSaysNothingWasSentAndKeepsTheReason() = runTest(testDispatcher) {
+    val (a, b) = listOf("a", "b").map { absence(it, "2026-03-23") }
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns
+      Result.failure(dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite("https://web.spaggiari.eu/libretto"))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertEquals("https://web.spaggiari.eu/libretto", vm.state.value.justification?.site)
+    assertEquals(listOf("a", "b"), vm.state.value.justification?.absences?.map { it.id })
+    assertEquals("Non ho mandato niente: questo modulo si completa sul sito.", vm.state.value.lastMessage)
+    assertFalse(vm.state.value.justificationSent)
+    vm.justify("Visita")
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
   fun anOpenSheetCannotSendARemovedOrJustifiedRow() = runTest(testDispatcher) {
     val a = absence("a", "2026-03-23")
     absencesFlow.value = listOf(a)

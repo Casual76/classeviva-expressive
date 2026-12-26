@@ -488,7 +488,7 @@ class CommunicationsViewModel @Inject constructor(
   private fun String.oneLine() = trim().replace(Regex("\\s+"), " ")
 
   private fun CommunicationDetail.registers(text: String) =
-    listOfNotNull(replyForComparison, replyText).any { it.oneLine() == text.oneLine() }
+    (replyForComparison ?: replyText)?.oneLine() == text.oneLine()
 
   /** Toglie quello che si era scritto, quando sul registro c'e' un'altra risposta. */
   internal fun discardDraft(communicationId: String) = replyDrafts.put(communicationId, null)

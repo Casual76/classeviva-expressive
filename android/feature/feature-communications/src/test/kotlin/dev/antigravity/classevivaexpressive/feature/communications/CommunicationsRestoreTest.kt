@@ -148,6 +148,26 @@ class CommunicationsRestoreTest {
   }
 
   @Test
+  fun aDraftEqualOnlyToTheShortenedReplyIsNotThrownAway() = runTest(dispatcher) {
+    // A schermo la data e il recapito si tolgono: il testo registrato resta diverso da quello scritto.
+    for ((written, registered) in listOf("ore 15" to "2026-12-20 ore 15", "Contatto Anna" to "Contatto Anna <anna@example.org>")) {
+      saved = SavedStateHandle()
+      coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail)
+      val vm = open()
+      vm.updateReplyDraft("c1", written)
+      coEvery { repository.getCommunicationDetail("c1", "CIR") } returns
+        Result.success(detail.copy(replyChecked = true, replyText = written, replyForComparison = registered))
+      vm.openCommunication("c1", "CIR")
+      assertEquals(written, vm.state.value.replyDrafts["c1"])
+      val again = restore(vm)
+      again.openCommunication("c1", "CIR")
+      again.reply(detail, written)
+      assertEquals(written, again.state.value.replyDrafts["c1"])
+    }
+    coVerify(exactly = 0) { repository.replyToCommunication(any(), any()) }
+  }
+
+  @Test
   fun uncertainPortalResultStaysUncertainUntilTheRegisterAnswers() = runTest(dispatcher) {
     val vm = open()
     coEvery { repository.replyToCommunication(detail, "Sì") } returns

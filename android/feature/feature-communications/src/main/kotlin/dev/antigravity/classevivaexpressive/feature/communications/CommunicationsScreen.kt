@@ -1099,7 +1099,7 @@ private fun CommunicationDetailContent(
     }
 
     detail.fileCheck?.let { FluidInlineMessage(message = it.message, tone = FluidTone.Warning) }
-    detail.siteActions[NoticeboardActionType.UPLOAD]?.let { SiteButton(it, "Completa sul sito") }
+    detail.siteActions[NoticeboardActionType.UPLOAD]?.let { SiteButton(it, "Apri il sito") }
     portalAnswerUrl(detail)?.let { SiteButton(it, "Apri nel registro") }
 
     if (attachments.isNotEmpty()) {
@@ -1130,7 +1130,7 @@ private fun CommunicationDetailContent(
           onClick = { viewModel.openCommunication(communication.pubId, communication.evtCode) })
         SiteButton(registerPage(detail.portalDetailUrl) ?: "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php", "Apri il sito")
       }
-      detail.siteActions[NoticeboardActionType.REPLY]?.let { SiteButton(it, "Completa sul sito") }
+      detail.siteActions[NoticeboardActionType.REPLY]?.let { SiteButton(it, "Apri il sito") }
       FluidTextField(
         value = replyDraft,
         onValueChange = {

@@ -297,12 +297,15 @@ class AbsencesViewModel @Inject constructor(
           latest = result.getOrNull() ?: (error as? SubmissionUncertain)?.absences ?: latest
           when {
             error is CancellationException -> throw error
-            error is CompleteOnSite -> site = error.url
+            error is CompleteOnSite -> {
+              site = error.url
+              stopped = error.message
+            }
             error is SubmissionUncertain || error is JustificationPausedException -> stopped = error.message
             error != null -> failed += absence to (error.message ?: "Non sono riuscito a giustificare l'assenza.")
             !confirmed(absence) -> stopped = UnknownJustification
           }
-          if (site != null || stopped != null) break
+          if (stopped != null) break
         }
       } catch (cancelled: CancellationException) {
         control.update { it.copy(isSubmitting = false) }
@@ -322,7 +325,7 @@ class AbsencesViewModel @Inject constructor(
         else it.copy(
           isSubmitting = false, justification = left?.let { rows -> target.copy(absences = rows, site = site) },
           attachment = if (left == null) null else it.attachment,
-          notice = if (site != null) null else AbsencesNotice(message, left == null, left?.first()?.id),
+          notice = AbsencesNotice(message, left == null, left?.first()?.id),
         )
       }
     }

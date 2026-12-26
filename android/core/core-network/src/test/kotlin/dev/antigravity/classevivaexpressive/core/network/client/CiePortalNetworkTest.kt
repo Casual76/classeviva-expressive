@@ -331,7 +331,7 @@ class CiePortalNetworkTest {
     val pool = Executors.newSingleThreadExecutor()
     try {
       val old = pool.submit<Boolean> { runBlocking {
-        runCatching { portal.replyNoticeboard(server.url("/action-page").toString(), "private-text-A", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {}) }.isFailure
+        runCatching { portal.replyNoticeboard(server.url("/action-page").toString(), "private-text-A", target = SchoolForm("1234567", "2025-2026", absenceId = "1", own = true) {}) }.isFailure
       } }
       assertTrue(entered.await(5, TimeUnit.SECONDS))
       storage.clear()
@@ -377,7 +377,7 @@ class CiePortalNetworkTest {
     try {
       val old = pool.submit<Boolean> { runBlocking {
         runCatching {
-          if (action) portal.replyNoticeboard(server.url("/action-page").toString(), "old-private-text", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {})
+          if (action) portal.replyNoticeboard(server.url("/action-page").toString(), "old-private-text", target = SchoolForm("1234567", "2025-2026", absenceId = "1", own = true) {})
           else portal.getHomeworksIndex("1234567")
         }.isFailure
       } }

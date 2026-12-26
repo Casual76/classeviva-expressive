@@ -426,7 +426,7 @@ class PortalClientNetworkTest {
     }
   }
 
-  private val absenceForm = SchoolForm("55", "2025-2026", absenceId = "18") {}
+  private val absenceForm = SchoolForm("55", "2025-2026", absenceId = "18", own = true, others = setOf("17")) {}
   private val boardForm = SchoolForm("55", "2025-2026", notice =
     dev.antigravity.classevivaexpressive.core.domain.model.Communication("21", "22", "CIR", "Gita", "", "Scuola", "2026-03-20", false)
   ) {}
@@ -435,7 +435,7 @@ class PortalClientNetworkTest {
   @Test fun schoolSubmissions() = runBlocking {
     val cases = checkNotNull(PortalClientNetworkTest::class.java.getResource("/fixtures/invii.tsv")).readText().lines()
       .filter { it.isNotBlank() }.map { it.split('\t') }
-    assertEquals((1..65).toList(), cases.map { it.first().toInt() })
+    assertEquals((1..97).toList(), cases.map { it.first().toInt() })
     for (case in cases) {
       val (number, _, gesture, path, redirect) = case
       val expected = case[5]
@@ -471,7 +471,7 @@ class PortalClientNetworkTest {
       assertEquals(number, calls, requests.map { "${it.method} ${it.path}" })
       if (expected.startsWith('/')) assertEquals(number, expected, requests.single { it.method == "POST" && it.path != PortalLoginApiPath }.submission())
       when {
-        expected == "STOP" -> assertTrue(number, failure is ClassevivaNetworkException)
+        expected == "STOP" -> assertTrue("$number: $failure", failure is dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)
         expected.startsWith("SITO ") -> assertEquals(number, server.url(expected.substringAfter(' ')).toString(),
           (failure as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
         number == "47" -> assertTrue(number, failure is PortalSubmissionUnconfirmedException)
@@ -523,7 +523,7 @@ class PortalClientNetworkTest {
   }
 
   @Test fun theHistoricalFieldIsTheLastResortWhenThereIsNoTextControl() = runBlocking {
-    val page = actionPage("<form action='/reply'><input type=hidden name=risposta_testo value=precedente></form>")
+    val page = actionPage("<form action='/reply'><input type=hidden name=risposta_testo value=precedente></form>") + "?pubId=22"
     portalClient.replyNoticeboard(page, "Presente", boardForm)
     repeat(2) { server.takeRequest() }
     assertEquals("/reply U risposta_testo=Presente", server.takeRequest().submission())
@@ -551,21 +551,25 @@ class PortalClientNetworkTest {
   @Test fun aContradictionLeavesOneValidFormEvenWithoutAnId() = runBlocking {
     val page = actionPage("""
       <form action='/a?pubId=23'><textarea name=reply></textarea></form>
-      <form action='/b?id=14'><textarea name=reply></textarea></form>
-    """)
+      <form action='/b'><textarea name=reply></textarea></form>
+    """) + "?pubId=22"
     portalClient.replyNoticeboard(page, "Sì", boardForm)
     repeat(2) { server.takeRequest() }
-    assertEquals("/b?id=14", server.takeRequest().path)
+    assertEquals("/b", server.takeRequest().path)
   }
 
-  @Test fun searchDoesNotHideTheConfirmationForThisAbsence() = runBlocking {
-    val page = actionPage("""
-      <form action='/salva?evtId=18'><button>Conferma</button></form>
-      <form action='/cerca'><input name=q></form>
-    """)
-    portalClient.justifyAbsence(page, null, null, target = absenceForm)
-    repeat(2) { server.takeRequest() }
-    assertEquals("/salva?evtId=18 U", server.takeRequest().submission())
+  @Test fun aPageSharedByMoreAbsencesNeedsAFormThatNamesThisOne() = runBlocking {
+    val shared = SchoolForm("55", "2025-2026", absenceId = "18") {}
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody("<form action='/giustifica'><textarea name=motivo></textarea></form>"))
+    server.enqueue(MockResponse().setBody("<form action='/giustifica'><input type=hidden name=evtId value=18><textarea name=motivo></textarea></form>"))
+    server.enqueue(MockResponse().setBody("ok"))
+    val page = server.url("/libretto").toString()
+    val refused = runCatching { portalClient.justifyAbsence(page, null, "Visita", target = shared) }.exceptionOrNull()
+    assertEquals(page, (refused as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
+    assertEquals(2, server.requestCount)
+    portalClient.justifyAbsence(page, null, "Visita", target = shared)
+    assertEquals(4, server.requestCount)
   }
 
   @Test fun theLinkOfThisAbsenceWinsOverTheConfirmationOfSomethingElse() = runBlocking {
@@ -580,17 +584,10 @@ class PortalClientNetworkTest {
       (error as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
   }
 
-  @Test fun aMenuLinkDoesNotStopTheConfirmationThatWorkedBefore() = runBlocking {
-    val page = actionPage("<a href='/giustificazioni'>Giustificazioni</a><form action='/salva'><button>Conferma</button></form>")
-    portalClient.justifyAbsence(page, null, null, target = absenceForm)
-    repeat(2) { server.takeRequest() }
-    assertEquals("/salva U", server.takeRequest().submission())
-  }
-
   @Test fun aStyledReplyFieldStillBelongsToItsOwnPublication() = runBlocking {
     val page = actionPage("""
       <form action='/reply'><textarea class=rispondi_testo name=reply data-pub-id=23></textarea></form>
-    """)
+    """) + "?pubId=22"
     assertTrue(runCatching { portalClient.replyNoticeboard(page, "Sì", boardForm) }.isFailure)
     assertEquals(2, server.requestCount)
   }
@@ -607,7 +604,7 @@ class PortalClientNetworkTest {
   }
 
   @Test fun aBlankJustificationPrefersTheSpecificForm() = runBlocking {
-    val page = actionPage("<form action='/altro'>Conferma</form><form action='/g'>Giustifica</form>")
+    val page = actionPage("<form action='/altro'>Conferma</form><form action='/g'><button>Giustifica</button></form>")
     portalClient.justifyAbsence(page, null, null, target = absenceForm)
     repeat(2) { server.takeRequest() }
     assertEquals("/g", server.takeRequest().path)
@@ -652,7 +649,7 @@ class PortalClientNetworkTest {
     val page = actionPage("""
       <form action='/reply?pubId=23'><textarea name=reply></textarea></form>
       <form action='/invia'><input name=message></form>
-    """)
+    """) + "?pubId=22"
     assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente", boardForm) }.isFailure)
     assertEquals(2, server.requestCount)
   }
@@ -671,7 +668,7 @@ class PortalClientNetworkTest {
     val page = actionPage("""
       <form action='/rispondi'><input type=hidden name=reply_code value=x><textarea name=note></textarea>
       <input type=checkbox name=reply_ok value=si checked><input type=submit name=invia value=ok></form>
-    """)
+    """) + "?pubId=22"
     portalClient.replyNoticeboard(page, "Presente", boardForm)
     repeat(2) { server.takeRequest() }
     assertEquals("reply_code=x&note=Presente&reply_ok=si&invia=ok", server.takeRequest().body.readUtf8())
@@ -710,7 +707,7 @@ class PortalClientNetworkTest {
 
   @Test
   fun anUploadLinkDoesNotSubmitAFile() = runBlocking {
-    val page = actionPage("<a href='/modulo'>Carica</a>")
+    val page = actionPage("<a href='/modulo'>Carica</a>") + "?pubId=22"
     assertTrue(runCatching { portalClient.uploadNoticeboard(page, file, target = boardForm) }.isFailure)
     assertEquals(2, server.requestCount)
   }
@@ -773,7 +770,7 @@ class PortalClientNetworkTest {
     val page = actionPage("""
       <form><input type='hidden' name='studentId' value='99'>
       <button class='rispondi_file' relazione_id='31'>Carica</button></form>
-    """)
+    """) + "?pubId=22"
     assertTrue(runCatching { portalClient.uploadNoticeboard(page, file, boardForm) }.isFailure)
     assertEquals(2, server.requestCount)
   }
@@ -786,7 +783,7 @@ class PortalClientNetworkTest {
   }
 
   @Test fun aKnownNoticeboardPathCannotPointToAnotherPublication() = runBlocking {
-    val page = actionPage("<form action='/rest/v1/students/55/noticeboard/reply/CIR/99/101'><textarea name='reply'></textarea></form>")
+    val page = actionPage("<form action='/rest/v1/students/55/noticeboard/reply/CIR/99/101'><textarea name='reply'></textarea></form>") + "?pubId=22"
     assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente", boardForm) }.isFailure)
     assertEquals(2, server.requestCount)
   }
@@ -809,7 +806,8 @@ class PortalClientNetworkTest {
   fun aLinkOnlyOffersCompletionOnTheSite() = runBlocking {
     val page = actionPage("<a href='/modulo'>Giustifica</a>")
     val failure = runCatching { portalClient.justifyAbsence(page, null, null, target = absenceForm) }.exceptionOrNull()
-    assertEquals("Completa sul sito", failure?.message)
+    assertTrue(failure is dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)
+    assertTrue(failure?.message.orEmpty().startsWith("Non ho mandato niente"))
     assertEquals(2, server.requestCount)
   }
 
@@ -817,7 +815,7 @@ class PortalClientNetworkTest {
   fun aCertificateNeedsANamedFileInput() = runBlocking {
     val page = actionPage("<form action='/giustifica'><input name='motivo'><input type='file'></form>")
     val failure = runCatching { portalClient.justifyAbsence(page, null, "Visita", file, target = absenceForm) }.exceptionOrNull()
-    assertTrue(failure is ClassevivaNetworkException)
+    assertEquals(page, (failure as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
     assertEquals(2, server.requestCount)
   }
 
@@ -839,8 +837,8 @@ class PortalClientNetworkTest {
   }
 
   @Test fun aLoginWithOnlyTheFieldNameCannotConfirmAFile() = runBlocking {
-    val page = actionPage("<form action='/upload'><input type='file' name='pdf'></form>",
-      "<form><input name='password'></form>")
+    val page = actionPage("<form action='/risposta/upload'><input type='file' name='pdf'></form>",
+      "<form><input name='password'></form>") + "?pubId=22"
     val failure = runCatching { portalClient.uploadNoticeboard(page, file, boardForm) }.exceptionOrNull()
     assertTrue(failure is PortalSubmissionUnconfirmedException)
     assertEquals(3, server.requestCount)
@@ -877,7 +875,7 @@ class PortalClientNetworkTest {
     server.enqueue(MockResponse().setBody("<form action='/invia'><textarea name='reply'></textarea></form>"))
     server.enqueue(MockResponse().setResponseCode(408))
     server.enqueue(MockResponse().setBody("ok"))
-    val error = runCatching { portalClient.replyNoticeboard(server.url("/pagina").toString(), "Presente", target = boardForm) }.exceptionOrNull()
+    val error = runCatching { portalClient.replyNoticeboard(server.url("/pagina?pubId=22").toString(), "Presente", target = boardForm) }.exceptionOrNull()
     assertTrue(error?.message.orEmpty().contains("da verificare"))
     assertEquals(3, server.requestCount)
   }
@@ -918,12 +916,12 @@ class PortalClientNetworkTest {
     val forms = listOf(
       "<form action='/giustifica'><input name='motivo'></form>",
       "<form action='/rispondi'><textarea name='reply'></textarea></form>",
-      "<form action='/carica'><input type='file' name='file'></form>",
+      "<form action='/risposta/carica'><input type='file' name='file'></form>",
     )
     for ((index, form) in forms.withIndex()) {
       server.enqueue(MockResponse().setBody(form))
       server.enqueue(response())
-      val url = server.url("/pagina").toString()
+      val url = server.url(if (index == 0) "/pagina" else "/pagina?pubId=22").toString()
       val failure = runCatching {
         when (index) {
           0 -> portalClient.justifyAbsence(url, null, "Visita", target = absenceForm)
