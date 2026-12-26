@@ -160,6 +160,19 @@ object Subjects {
     "gre" to "greco",
   )
 
+  /**
+   * Le materie che [query] puo' voler dire, per un gesto che ne cambia una: piu' d'una e' una domanda da fare. Il nome intero
+   * vince su chi gli somiglia, e la stessa materia scritta in due modi e' una sola: vale il primo di [subjects].
+   */
+  internal fun candidates(query: String, subjects: Collection<String>): List<String> {
+    val key = Text.normalize(query)
+    if (key.isEmpty()) return emptyList()
+    val names = subjects.distinctBy(Text::normalize)
+    val wanted = listOfNotNull(key, aliases[key])
+    names.firstOrNull { Text.normalize(it) in wanted }?.let { return listOf(it) }
+    return names.filter { name -> wanted.any { Text.matches(it, name) } }
+  }
+
   fun match(query: String?, subjects: Collection<String>): String? {
     val raw = query?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val distinct = subjects.distinct()

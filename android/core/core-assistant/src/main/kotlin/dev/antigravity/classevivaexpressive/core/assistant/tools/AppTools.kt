@@ -16,6 +16,7 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.LiveTimetabl
 import dev.antigravity.classevivaexpressive.core.data.notifications.NotesChannelId
 import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.ThemeMode
 import dev.antigravity.fluidengine.ai.tools.AiTool
@@ -244,12 +245,15 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
   private suspend inline fun resolve(
     args: JsonObject,
     ctx: AssistantToolContext,
+    goals: List<SubjectGoal>,
     invalid: (String) -> Nothing,
   ): AssistantAction.SaveGoal {
     val target = args.double("obiettivo")?.takeIf { it in 1.0..10.0 } ?: invalid("obiettivo non valido (da 1 a 10)")
     val subjectArg = args.str("materia") ?: invalid("materia mancante")
     val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
-    val subject = Subjects.match(subjectArg, known) ?: invalid("materia \"$subjectArg\" non trovata")
+    val matches = Subjects.candidates(subjectArg, known + goals.map { it.subject })
+    if (matches.size > 1) invalid("Quale materia? Scegli tra ${matches.joinToString()}.")
+    val subject = matches.singleOrNull()?.takeIf { it in known } ?: invalid("materia \"$subjectArg\" non trovata")
     val asked = args.str("periodo")
     val period = ctx.matchPeriod(asked)
     if (asked != null && period == null && !isWholeYear(asked)) {
@@ -259,8 +263,9 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
   }
 
   override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText? {
-    val action = resolve(args, ctx) { return null }
-    val previous = ctx.grades.observeSubjectGoals().first().firstOrNull {
+    val goals = ctx.grades.observeSubjectGoals().first()
+    val action = resolve(args, ctx, goals) { return null }
+    val previous = goals.firstOrNull {
       it.subject == action.subject && it.periodCode == action.periodCode
     }
     val replacement = previous?.let { " Sostituisce l'obiettivo di media ${GradeMath.format(it.targetAverage)}." }.orEmpty()
@@ -269,7 +274,7 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val action = resolve(args, ctx) { return ToolOutput.error(it) }
+    val action = resolve(args, ctx, ctx.grades.observeSubjectGoals().first()) { return ToolOutput.error(it) }
     val result = ctx.actions.perform(action)
     return ToolOutput(result.toolText("Obiettivo salvato per ${action.detail}"))
   }

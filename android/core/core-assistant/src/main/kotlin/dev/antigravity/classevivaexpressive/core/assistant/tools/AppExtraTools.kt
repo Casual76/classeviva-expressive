@@ -130,8 +130,11 @@ class ObiettivoRimuoviTool : AiTool<AssistantToolContext> {
   private suspend fun find(args: JsonObject, ctx: AssistantToolContext): Found {
     val raw = args.str("materia") ?: return Found(null, "", "materia mancante")
     val all = ctx.grades.observeSubjectGoals().first()
-    val subject = (all.firstOrNull { Text.normalize(it.subject) == Text.normalize(raw) } ?: all.firstOrNull { Text.matches(raw, it.subject) })
-      ?.subject ?: return Found(null, "", "nessun obiettivo salvato per quella materia: guarda obiettivi")
+    val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
+    val matches = Subjects.candidates(raw, all.map { it.subject } + known)
+    if (matches.size > 1) return Found(null, "", "Quale materia? Scegli tra ${matches.joinToString()}.")
+    val subject = matches.singleOrNull()?.takeIf { name -> all.any { it.subject == name } }
+      ?: return Found(null, "", "nessun obiettivo salvato per quella materia: guarda obiettivi")
     val periods = ctx.grades.observePeriods().first()
     fun label(goal: SubjectGoal) = goal.periodCode?.let { code -> periods.firstOrNull { it.code == code }?.label ?: code } ?: "tutto l'anno"
     val goals = all.filter { it.subject == subject }
