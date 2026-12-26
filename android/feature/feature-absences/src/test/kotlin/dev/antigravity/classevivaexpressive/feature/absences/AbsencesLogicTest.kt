@@ -1,12 +1,15 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
+import dev.antigravity.classevivaexpressive.core.domain.math.calculateAttendanceBudget
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
 import dev.antigravity.classevivaexpressive.core.domain.model.MaterialItem
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
@@ -374,6 +377,24 @@ class AbsencesLogicTest {
   @Test
   fun budgetHeadline_isMissedOverLimitInHours() {
     assertEquals("42 / 248 ore", budgetHeadline(budget(42.2, 0.04f, warning = false, critical = false)))
+  }
+
+  @Test
+  fun onlyHoursBeyondTheLimitAreOverIt() {
+    val template = TimetableTemplate(slots = (1..4).map { day ->
+      TemplateSlot(dayOfWeek = day, time = "08:00", durationMinutes = 480, subject = "Laboratorio")
+    })
+    val days = List(32) { index ->
+      record("a$index", LocalDate.of(2025, 9, 1).plusDays(index.toLong()).toString(), hours = 8)
+    }
+    fun estimate(last: Int) = calculateAttendanceBudget(days + record("last", "2025-11-10", hours = last), template)
+    assertEquals("Da tenere d'occhio", budgetStatusLabel(estimate(7)))
+    val atLimit = estimate(8)
+    assertEquals("264 / 264 ore", budgetHeadline(atLimit))
+    assertEquals("Raggiunto il 25% stimato", budgetStatusLabel(atLimit))
+    assertEquals(FluidTone.Danger, budgetTone(atLimit))
+    assertTrue(budgetNote(atLimit) != null)
+    assertEquals("Oltre il 25% stimato", budgetStatusLabel(estimate(9)))
   }
 
   @Test
