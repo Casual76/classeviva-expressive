@@ -225,7 +225,12 @@ internal fun GradeTrendChart(grades: List<Grade>, title: String = "Andamento") {
       verticalArrangement = Arrangement.spacedBy(6.dp),
       itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+      Text(
+        text = title,
+        modifier = Modifier.padding(end = 12.dp),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+      )
       Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,

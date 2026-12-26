@@ -1673,7 +1673,11 @@ private fun AssessmentReviewCard(review: AssessmentReview, modifier: Modifier = 
       verticalArrangement = Arrangement.spacedBy(6.dp),
       itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(
+        modifier = Modifier.padding(end = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         FluidIcon(FluidIcons.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Text(
           text = "Ripassa",
