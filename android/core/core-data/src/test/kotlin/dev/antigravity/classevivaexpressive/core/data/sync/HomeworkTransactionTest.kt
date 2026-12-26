@@ -6,6 +6,7 @@ import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkDedicat
 import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.database.database.RoomBackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.SchoolDatabase
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheEntity
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
@@ -56,7 +57,7 @@ class HomeworkTransactionTest {
     absenceDao = db.absenceDao(), communicationDao = db.communicationDao(), materialDao = db.materialDao(),
     documentDao = db.documentDao(), privateAssetStore = mockk(), predictiveTimetableUseCase = mockk(),
     customEventDao = db.customEventDao(), studentScoreDao = db.studentScoreDao(), settingsStore = mockk(),
-  )
+  ).also { it.homeworkTransactions = RoomBackupTransactionRunner(db) }
 
   @Test
   fun interruptedHomeworkWriteLeavesOneDeadlineAfterReopeningOffline() = runBlocking {
