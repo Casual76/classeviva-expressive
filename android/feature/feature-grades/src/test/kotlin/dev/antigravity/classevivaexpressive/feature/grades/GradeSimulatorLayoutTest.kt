@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.feature.grades
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -76,8 +77,9 @@ class GradeSimulatorLayoutTest {
     compose.setContent {
       ClassevivaExpressiveTheme(AppSettings()) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-          // Qui il margine della finestra e' dentro il contenuto.
-          Box(Modifier.verticalScroll(rememberScrollState()).width(window + 48.dp)) {
+          // Qui il margine della finestra e' dentro il contenuto. La finestra non scorre e puo' essere piu' bassa del
+          // contenuto: ai tasti si arriva solo se scorre lui.
+          Box(Modifier.width(window + 48.dp).height(320.dp)) {
             GoalContent(
               subject = "FISICA", grades = emptyList(), initialValue = 8.0, hasGoal = true, periodLabel = "Trimestre",
               actionState = FluidActionState.Idle, onEdit = {}, onDismiss = {}, onClear = {}, onSave = {},
