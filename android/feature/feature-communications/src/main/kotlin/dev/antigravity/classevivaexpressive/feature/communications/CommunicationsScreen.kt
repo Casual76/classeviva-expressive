@@ -158,6 +158,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selectButton
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
 import dev.antigravity.fluidengine.ui.theme.FluidCard
+import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -1038,12 +1039,13 @@ private fun CommunicationDetailContent(
   val isSubmittingAction = state.isSubmittingAction
   // La bozza vive nel ViewModel, per circolare: il passaggio fra pop-up e pannello non la perde piu'.
   val replyDraft = detail.replyText ?: state.replyDrafts[communication.id].orEmpty()
-  var replyError by remember(communication.id) { mutableStateOf<String?>(null) }
+  var replyError by remember(communication.id, detail.replyText) { mutableStateOf<String?>(null) }
   val pendingAnswer = state.pendingAnswerFor(communication.id)
   val replying = pendingAnswer?.type == NoticeboardActionType.REPLY
   val allowLeaving = LocalAllowAppLeaving.current
   val attachments = remember(communication) { communication.allAttachments() }
-  val canReply = replying || shouldShowReplyComposer(detail)
+  val canReply = shouldShowReplyComposer(detail)
+  val verifyReply = !replying && detail.replyText == null && communication.id in state.repliesToVerify
   val showSign = shouldShowAcknowledgeAction(detail)
   val showJoin = shouldShowJoinAction(detail)
   val showUpload = shouldShowUploadAction(detail)
@@ -1124,13 +1126,20 @@ private fun CommunicationDetailContent(
 
     CommunicationBody(detail, context)
 
-    if (canReply) {
+    if (canReply || replying || replyDraft.isNotEmpty()) {
       FluidSectionHeader("Risposta")
+      if (verifyReply) {
+        FluidInlineMessage(message = ReplyVerificationMessage, tone = FluidTone.Warning)
+      }
       FluidTextField(
         value = replyDraft,
         onValueChange = {
-          viewModel.updateReplyDraft(communication.id, it)
-          replyError = null
+          if (it.length > ReplyTextLimit) {
+            replyError = "Puoi scrivere fino a 4.000 caratteri."
+          } else {
+            viewModel.updateReplyDraft(detail, it)
+            replyError = null
+          }
         },
         modifier = Modifier.fillMaxWidth(),
         label = if (detail.replyText != null) "Risposta inviata" else "Scrivi una risposta",
@@ -1162,7 +1171,7 @@ private fun CommunicationDetailContent(
           }
         },
         icon = FluidIcons.Send,
-        enabled = replying || (detail.replyText == null && !isSubmittingAction),
+        enabled = replying || (canReply && detail.replyText == null && !state.isLoadingDetail && !isSubmittingAction),
         modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
         style = FluidGlassButtonStyle.Filled(
           MaterialTheme.colorScheme.secondaryContainer,

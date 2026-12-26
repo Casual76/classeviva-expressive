@@ -5,23 +5,40 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.lifecycle.SavedStateHandle
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.AuthRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationDetail
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
+import dev.antigravity.classevivaexpressive.core.domain.model.StudentProfile
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
+import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsRoute
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+internal fun boardViewModel(repository: CommunicationsRepository, dashboard: DashboardRepository): CommunicationsViewModel {
+  val auth = mockk<AuthRepository>()
+  every { auth.session } returns MutableStateFlow(UserSession("", "studente", "", StudentProfile()))
+  every { auth.observeDataEpoch() } returns flowOf(1L)
+  every { auth.authenticationEpoch() } returns 1L
+  val years = mockk<SchoolYearRepository>()
+  every { years.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2026, 2027))
+  return CommunicationsViewModel(repository, dashboard, mockk<AgendaRepository>(relaxed = true), SavedStateHandle(), auth, years)
+}
 
 class BoardUploadUiTest : PageTest() {
   private fun detail(id: String) = CommunicationDetail(
@@ -29,7 +46,7 @@ class BoardUploadUiTest : PageTest() {
     content = "Testo",
     fileUploadUrl = "https://scuola.test/$id",
     sourceStudentId = "studente",
-    sourceSchoolYearId = "2026",
+    sourceSchoolYearId = "2026-2027",
   )
 
   @Test
@@ -47,7 +64,7 @@ class BoardUploadUiTest : PageTest() {
     val dashboard = mockk<DashboardRepository>(relaxed = true)
     every { dashboard.observeSyncStatus() } returns flowOf(SyncStatus())
     every { dashboard.latestDashboard() } returns null
-    val vm = CommunicationsViewModel(repository, dashboard, mockk<AgendaRepository>(relaxed = true))
+    val vm = boardViewModel(repository, dashboard)
     val visible = mutableStateOf(true)
     show {
       val saved = rememberSaveableStateHolder()
@@ -69,7 +86,7 @@ class BoardUploadUiTest : PageTest() {
     advance(1_500)
     val uri = Uri.parse("content://scuola.test/modulo.pdf")
     val bytes = byteArrayOf(1, 2, 3)
-    shadowOf(compose.activity.contentResolver).registerInputStreamSupplier(uri) { bytes.inputStream() }
+    shadowOf(compose.activity.applicationContext.contentResolver).registerInputStreamSupplier(uri) { bytes.inputStream() }
     compose.runOnUiThread {
       shadowOf(compose.activity).receiveResult(picker.intent, Activity.RESULT_OK, Intent().setData(uri))
     }

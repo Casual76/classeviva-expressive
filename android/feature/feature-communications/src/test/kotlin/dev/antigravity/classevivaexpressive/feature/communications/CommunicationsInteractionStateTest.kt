@@ -70,7 +70,7 @@ class CommunicationsInteractionStateTest {
 
   /** Tiene vivo lo stato (WhileSubscribed) come farebbe la schermata. */
   private fun TestScope.subscribed(): CommunicationsViewModel {
-    val vm = CommunicationsViewModel(communications, dashboard, agenda)
+    val vm = boardViewModel(communications, dashboard, agenda)
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
     return vm
   }

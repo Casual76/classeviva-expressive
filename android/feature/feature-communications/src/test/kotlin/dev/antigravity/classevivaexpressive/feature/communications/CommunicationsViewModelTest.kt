@@ -57,7 +57,7 @@ class CommunicationsViewModelTest {
   }
   @After fun tearDown() { Dispatchers.resetMain() }
 
-  private fun buildViewModel() = CommunicationsViewModel(communicationsRepository, dashboardRepository, agendaRepository)
+  private fun buildViewModel() = boardViewModel(communicationsRepository, dashboardRepository, agendaRepository)
 
   @Test
   fun aPageThatOpensStartsFromTheLastKnownSync() {
