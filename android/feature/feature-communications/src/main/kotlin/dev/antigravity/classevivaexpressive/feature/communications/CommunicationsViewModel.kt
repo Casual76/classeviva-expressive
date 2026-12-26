@@ -179,6 +179,7 @@ class CommunicationsViewModel @Inject constructor(
   private val attachmentTransfers = MutableStateFlow<Map<String, AttachmentTransfer>>(emptyMap())
   private val replyDrafts = MutableStateFlow<Map<String, String>>(emptyMap())
   private val agendaShortcuts = MutableStateFlow<Map<String, AgendaShortcutState>>(emptyMap())
+  private var pendingUploadDetail: CommunicationDetail? = null
   private var detailRequest: Job? = null
   private var detailRequestVersion = 0L
   private var listDetailVersion: Long? = null
@@ -529,13 +530,43 @@ class CommunicationsViewModel @Inject constructor(
     }
   }
 
-  fun upload(detail: CommunicationDetail, fileName: String, mimeType: String?, bytes: ByteArray) {
+  internal fun beginUpload(detail: CommunicationDetail): Boolean {
+    if (pendingUploadDetail != null || submission.value != null) return false
+    pendingUploadDetail = detail
+    return true
+  }
+
+  internal fun cancelUpload(launchFailed: Boolean = false) {
+    pendingUploadDetail = null
+    if (launchFailed) {
+      lastMessage.value = CommunicationsMessage("Non riesco ad aprire i file.", CommunicationsMessageKind.Error)
+    }
+  }
+
+  internal fun upload(read: suspend () -> PickedDocument?) {
+    // Il risultato appartiene a chi ha aperto il selettore, anche se ora si legge un'altra circolare.
+    val detail = pendingUploadDetail
+    pendingUploadDetail = null
+    if (detail == null || submission.value != null) {
+      lastMessage.value = CommunicationsMessage("Riapri la circolare e scegli di nuovo il file.", CommunicationsMessageKind.Error)
+      return
+    }
     runCommunicationAction(
       answer = PendingAnswer(detail.communication.id, NoticeboardActionType.UPLOAD),
       successMessage = "File inviato alla comunicazione.",
       errorMessage = "Non sono riuscito a caricare il file richiesto.",
     ) {
-      communicationsRepository.uploadCommunicationFile(detail, fileName, mimeType, bytes)
+      val file = try {
+        read()
+      } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+      }
+      if (file == null) {
+        Result.failure(IllegalStateException("Non riesco a leggere il file scelto."))
+      } else {
+        communicationsRepository.uploadCommunicationFile(detail, file.fileName, file.mimeType, file.bytes)
+      }
     }
   }
 

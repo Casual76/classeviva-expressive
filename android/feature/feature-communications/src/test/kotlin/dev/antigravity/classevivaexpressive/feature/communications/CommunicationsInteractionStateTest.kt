@@ -195,6 +195,46 @@ class CommunicationsInteractionStateTest {
   // ─── Allegati senza dialogo bloccante ──────────────────────────────────────
 
   @Test
+  fun upload_consumesItsTargetBeforeReadingAndNeverUsesTheCurrentNotice() = runTest(dispatcher) {
+    val first = detail("c1")
+    val file = CompletableDeferred<PickedDocument>()
+    coEvery { communications.getCommunicationDetail("c2", "CIR") } returns Result.success(detail("c2"))
+    coEvery { communications.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(first)
+    val vm = subscribed()
+
+    assertTrue(vm.beginUpload(first))
+    assertFalse(vm.beginUpload(detail("c2")))
+    vm.openCommunication("c2", "CIR")
+    vm.upload { file.await() }
+    assertTrue(vm.state.value.isSubmittingAction)
+    file.complete(PickedDocument("modulo.pdf", null, byteArrayOf(1)))
+    vm.upload { error("Non deve rileggere il file") }
+
+    coVerify(exactly = 1) { communications.uploadCommunicationFile(first, "modulo.pdf", null, any()) }
+    coVerify(exactly = 1) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
+    assertEquals("c2", vm.state.value.selectedCommunication?.communication?.id)
+    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+  }
+
+  @Test
+  fun upload_reportsMissingTargetAndUnreadableFilesButNotCancellation() = runTest(dispatcher) {
+    val vm = subscribed()
+    vm.beginUpload(detail("c1"))
+    vm.cancelUpload()
+    assertNull(vm.state.value.lastMessage)
+    vm.upload { error("Nessuna circolare") }
+    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+    for (providerThrows in listOf(true, false)) {
+      vm.clearMessage()
+      assertTrue(vm.beginUpload(detail("c1")))
+      vm.upload { if (providerThrows) throw SecurityException() else null }
+      assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
+      assertFalse(vm.state.value.isSubmittingAction)
+    }
+    coVerify(exactly = 0) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
+  }
+
+  @Test
   fun attachmentFailure_isShownOnTheAttachment_withoutBlockingActions() = runTest(dispatcher) {
     val attachment = RemoteAttachment(id = "att1", name = "modulo.pdf", url = "https://x.test/att1")
     coEvery { communications.resolveAttachmentLocalPath(attachment) } returns Result.failure(Exception("Rete assente"))
