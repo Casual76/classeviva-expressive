@@ -488,6 +488,7 @@ class NetworkParsersTest {
       """{"item":{"pubId":"99"},"reply":{"replText":"Sì"}}""",
       """{"item":{"commId":"99"},"reply":{"replText":"Sì"}}""",
       """{"item":{"id":"99"},"reply":{"replText":"Sì"}}""",
+      """{"item":{"code":"ALTRO"},"reply":{"replText":"Sì"}}""",
       """{}""",
     )) {
       assertFalse(normalizeCommunicationDetail(Json.parseToJsonElement(payload).obj(), base).replyChecked)

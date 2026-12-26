@@ -1,115 +1,131 @@
-01	801	G	/p	-	/giustifica U token=18&giustifica=Visita	<form action='/giustifica'><input name=token value=18><input name=giustifica></form>
-02	801	G	/p	-	/p U giustificazione=Visita	<form><textarea name=giustificazione></textarea></form>
-03	801	G	/p	-	/p U motivo_giustifica=Visita	<form><input name=motivo_giustifica></form>
+01	801	G	/p	-	/giustifica?evtId=18 U token=18&giustifica=Visita	<form action='/giustifica?evtId=18'><input name=token value=18><input name=giustifica></form>
+02	801	G	/p?evtId=18	-	/p?evtId=18 U giustificazione=Visita	<form><textarea name=giustificazione></textarea></form>
+03	801	G	/p?evtId=18	-	/p?evtId=18 U motivo_giustifica=Visita	<form><input name=motivo_giustifica></form>
 04	801	T	/p?pubId=22	-	/p?pubId=22 U risposta_testo=S%C3%AC%2BA	<form><input name=risposta_testo></form>
-05	801	GC	/p	-	/p M nota=Visita, pdf=@prova.pdf(application/pdf)=prova	<form><textarea name=nota placeholder=Giustificazione></textarea><input type=file name=pdf></form>
-06	802	G	/p	-	/giustifica U giustifica=Visita	<form action='/giustifica'><input name=giustifica><input type=checkbox name=opzione value=si></form>
+05	801	GC	/p?evtId=18	-	/p?evtId=18 M nota=Visita, pdf=@prova.pdf(application/pdf)=prova	<form><textarea name=nota placeholder=Giustificazione></textarea><input type=file name=pdf></form>
+06	802	G	/p	-	/giustifica?evtId=18 U giustifica=Visita	<form action='/giustifica?evtId=18'><input name=giustifica><input type=checkbox name=opzione value=si></form>
 07	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button>
-08	801	T	/p?pubId=22	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea></form><form action='/invia'><input name=cerca></form>
-09	801	F	/p?pubId=22	-	/altra M pdf=@prova.pdf(application/pdf)=prova	<form action='/altra'><label>Carica la risposta<input type=file name=pdf></label></form>
+08	801	T	/p?pubId=22	-	/reply?pubId=22 U reply=S%C3%AC%2BA	<form action='/reply?pubId=22'><textarea name=reply></textarea></form><form action='/invia?pubId=22'><input name=cerca></form>
+09	801	F	/p?pubId=22	-	/altra?pubId=22 M pdf=@prova.pdf(application/pdf)=prova	<form action='/altra?pubId=22'><label>Carica la risposta<input type=file name=pdf></label></form>
 10	801	F	/p?pubId=22	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<button class=rispondi_file relazione_id=31 ></button>
-11	802	G	/p	-	STOP	<form action='/g'><input name=giustifica><input type=checkbox name=opzione value=si checked></form>
-12	802	G	/p	-	STOP	<form action='/g'><input name=giustifica><input type=radio name=tipo value=a checked><input type=radio name=tipo value=b></form>
-13	802	G	/p	-	STOP	<form action='/g'><input name=giustifica><input type=checkbox name=ok required></form>
-14	801	G	/p	-	/g U giustifica=Visita	<form action='/g'><input name=giustifica><button>Invia</button><button>Annulla</button></form>
-15	802	T	/p?pubId=22	-	STOP	<form action='/reply'><textarea name=reply></textarea><button formaction=/annulla name=op value=no>Annulla</button></form>
-16	802	G	/p	-	STOP	<form action='/g'><input name=giustifica><input type=submit name=annulla value=no><button formaction="/ok?id=18" name=op value=si>Giustifica</button></form>
-17	802	G	/p	-	STOP	<form action='/g'><input name=giustifica><button formaction="/ok?id=17">Giustifica</button></form>
+11	802	G	/p	-	STOP	<form action='/g?evtId=18'><input name=giustifica><input type=checkbox name=opzione value=si checked></form>
+12	802	G	/p	-	STOP	<form action='/g?evtId=18'><input name=giustifica><input type=radio name=tipo value=a checked><input type=radio name=tipo value=b></form>
+13	802	G	/p	-	STOP	<form action='/g?evtId=18'><input name=giustifica><input type=checkbox name=ok required></form>
+14	801	G	/p	-	/g?evtId=18 U giustifica=Visita	<form action='/g?evtId=18'><input name=giustifica><button>Invia</button><button>Annulla</button></form>
+15	802	T	/p?pubId=22	-	STOP	<form action='/reply?pubId=22'><textarea name=reply></textarea><button formaction=/annulla name=op value=no>Annulla</button></form>
+16	802	G	/p	-	STOP	<form action='/g?evtId=18'><input name=giustifica><input type=submit name=annulla value=no><button formaction="/ok?id=18" name=op value=si>Giustifica</button></form>
+17	802	G	/p	-	STOP	<form action='/g?evtId=18'><input name=giustifica><button formaction="/ok?id=17">Giustifica</button></form>
 18	802	G	/p	-	/g?id=18 U giustifica=Visita	<form action='/g?id=17'><input name=giustifica></form><form action='/g?id=18'><input name=giustifica></form>
-19	802	T	/p?pubId=22	-	STOP	<form action='/a'><textarea name=reply></textarea></form><form action='/b'><textarea name=reply></textarea></form>
+19	802	T	/p?pubId=22	-	STOP	<form action='/a?pubId=22'><textarea name=reply></textarea></form><form action='/b?pubId=22'><textarea name=reply></textarea></form>
 20	802	T	/p?relazione_id=32	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=32&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><button class=rispondi_testo relazione_id=32 ></button>
 21	802	T	/p?pubId=22	-	STOP	<button class=rispondi_testo relazione_id=31 ></button><button class=rispondi_testo relazione_id=32 ></button>
 22	802	F	/p?pubId=22	-	STOP	<button class=rispondi_file relazione_id=31 data-pub-id=23></button>
-23	802	T	/p?pubId=22	-	STOP	<form action='/reply'><input name=studentId type=hidden value=56><textarea name=reply></textarea></form>
-24	802	F	/p?pubId=22	-	STOP	<form action='/risposta/upload?year=2024-2025'><input type=file name=pdf></form>
+23	802	T	/p?pubId=22	-	STOP	<form action='/reply?pubId=22'><input name=studentId type=hidden value=56><textarea name=reply></textarea></form>
+24	802	F	/p?pubId=22	-	STOP	<form action='/risposta/upload?year=2024-2025&pubId=22'><input type=file name=pdf></form>
 25	802	T	/p?pubId=22	-	SITO /rispondi	<a href=/rispondi>Rispondi</a>
-26	802	F	/p?pubId=22	-	STOP	<form action='/upload'>Carica</form>
-27	802	GC	/p	-	STOP	<form action='/giustifica'><input type=file name=pdf></form>
-28	802	G	/p	-	STOP	<form action='/ok'>Conferma<input name=motivo value=altro></form>
-29	801	T	/p?pubId=22	-	/reply U risposta_testo=S%C3%AC%2BA	<form action='/reply'><input type=search name=risposta_testo></form>
-30	801	T	/p?pubId=22	-	/reply U risposta_testo=S%C3%AC%2BA	<form action='/reply'><input type=hidden name=risposta_testo></form>
-31	802	G	/p	-	STOP	<form action='/g'><input name=giustifica><input name=sede value=2 disabled></form>
-32	801	G	/p	-	/g U giustifica=Visita&pdf=	<form action='/g'><input name=giustifica><input type=file name=pdf></form>
-33	802	T	/p?pubId=22	-	STOP	<form action='/invia'><input type=hidden name=reply_id value=17><textarea name=reply></textarea></form>
-34	802	GC	/p	-	/g M giustifica=Visita, pdf=@prova.pdf(application/pdf)=prova	<button class=rispondi_file relazione_id=31 ></button><form action='/g'><input name=giustifica><input type=file name=pdf></form>
+26	802	F	/p?pubId=22	-	STOP	<form action='/upload?pubId=22'>Carica</form>
+27	802	GC	/p	-	STOP	<form action='/giustifica?evtId=18'><input type=file name=pdf></form>
+28	802	G	/p	-	STOP	<form action='/ok?evtId=18'>Conferma<input name=motivo value=altro></form>
+29	801	T	/p?pubId=22	-	/reply?pubId=22 U risposta_testo=S%C3%AC%2BA	<form action='/reply?pubId=22'><input type=search name=risposta_testo></form>
+30	801	T	/p?pubId=22	-	/reply?pubId=22 U risposta_testo=S%C3%AC%2BA	<form action='/reply?pubId=22'><input type=hidden name=risposta_testo></form>
+31	802	G	/p	-	STOP	<form action='/g?evtId=18'><input name=giustifica><input name=sede value=2 disabled></form>
+32	801	G	/p	-	/g?evtId=18 U giustifica=Visita&pdf=	<form action='/g?evtId=18'><input name=giustifica><input type=file name=pdf></form>
+33	802	T	/p?pubId=22	-	STOP	<form action='/invia?pubId=22'><input type=hidden name=reply_id value=17><textarea name=reply></textarea></form>
+34	802	GC	/p	-	/g?evtId=18 M giustifica=Visita, pdf=@prova.pdf(application/pdf)=prova	<button class=rispondi_file relazione_id=31 ></button><form action='/g?evtId=18'><input name=giustifica><input type=file name=pdf></form>
 35	802	G	/p	-	STOP	<button class=rispondi_testo relazione_id=31 ></button>
-36	801	T	/p?pubId=22	/dest	/ok U reply=S%C3%AC%2BA	<form action='/ok'><textarea name=reply></textarea></form>
+36	801	T	/p?pubId=22	/dest	/ok?pubId=22 U reply=S%C3%AC%2BA	<form action='/ok?pubId=22'><textarea name=reply></textarea></form>
 37	802	F	/p?pubId=22	/dest?relazione_id=32	STOP	<button class=rispondi_file relazione_id=31 ></button>
 38	802	F	/p?pubId=22	-	STOP	<button class=rispondi_file relazione_id=31 name=pubId value=23></button>
-39	802	F	/p?pubId=22	-	STOP	<form action='/carica'><input type=hidden data-pub-id=23 name=x value=1><button class=rispondi_file relazione_id=31 ></button></form>
-40	801	T	/p?pubId=22	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea><button>Invia</button><button>Invia</button></form>
-41	801	T	/p?pubId=22	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea></form><form action='/invia'><input name=message></form>
-42	802	G	/p	/dest?id=17	STOP	<form action='/giustifica'><input name=giustifica></form>
-43	802	F	/p?pubId=22	-	STOP	<form action='/risposta/upload'><input type=reset name=reset value=no><input type=file name=pdf></form>
-44	801	T	/p?pubId=22	-	/rispondi U reply=S%C3%AC%2BA&reply=S%C3%AC%2BA	<form action='/rispondi'><textarea name=reply></textarea><textarea name=reply></textarea></form>
-45	802	G0	/p	-	STOP	<form action='/g'>Conferma iscrizione<button formaction=/iscrivi>Conferma</button></form>
+39	802	F	/p?pubId=22	-	STOP	<form action='/carica?pubId=22'><input type=hidden data-pub-id=23 name=x value=1><button class=rispondi_file relazione_id=31 ></button></form>
+40	801	T	/p?pubId=22	-	/reply?pubId=22 U reply=S%C3%AC%2BA	<form action='/reply?pubId=22'><textarea name=reply></textarea><button>Invia</button><button>Invia</button></form>
+41	801	T	/p?pubId=22	-	/reply?pubId=22 U reply=S%C3%AC%2BA	<form action='/reply?pubId=22'><textarea name=reply></textarea></form><form action='/invia?pubId=22'><input name=message></form>
+42	802	G	/p	/dest?id=17	STOP	<form action='/giustifica?evtId=18'><input name=giustifica></form>
+43	802	F	/p?pubId=22	-	STOP	<form action='/risposta/upload?pubId=22'><input type=reset name=reset value=no><input type=file name=pdf></form>
+44	801	T	/p?pubId=22	-	/rispondi?pubId=22 U reply=S%C3%AC%2BA&reply=S%C3%AC%2BA	<form action='/rispondi?pubId=22'><textarea name=reply></textarea><textarea name=reply></textarea></form>
+45	802	G0	/p	-	STOP	<form action='/g?evtId=18'>Conferma iscrizione<button formaction=/iscrivi>Conferma</button></form>
 46	802	T	/p?pubId=22	-	STOP	<form action='/reply?pubId=23'><textarea name=reply></textarea></form>
-47	801	F	/p?pubId=22	-	/risposta/upload M pdf=@prova.pdf(application/pdf)=prova	<form action='/risposta/upload'><input type=file name=pdf></form>
-48	802	G	/p	-	/g U giustifica=Visita&conferma=ok	<form action='/g'><input name=giustifica><input type=submit name=conferma value=ok></form>
+47	801	F	/p?pubId=22	-	/risposta/upload?pubId=22 M pdf=@prova.pdf(application/pdf)=prova	<form action='/risposta/upload?pubId=22'><input type=file name=pdf></form>
+48	802	G	/p	-	/g?evtId=18 U giustifica=Visita&conferma=ok	<form action='/g?evtId=18'><input name=giustifica><input type=submit name=conferma value=ok></form>
 49	802	T	/p?pubId=22	-	STOP	<a class=rispondi_testo relazione_id=31 href='/reply?pubId=23'>Rispondi</a>
-50	802	G	/p	-	STOP	<form action='/g'><input name=giustifica_id value=17><input name=giustifica></form>
-51	802	T	/p?pubId=22	-	/salva U testo=S%C3%AC%2BA	<form action='/salva'><label>Rispondi<textarea name=testo></textarea></label></form>
+50	802	G	/p	-	STOP	<form action='/g?evtId=18'><input name=giustifica_id value=17><input name=giustifica></form>
+51	802	T	/p?pubId=22	-	/salva?pubId=22 U testo=S%C3%AC%2BA	<form action='/salva?pubId=22'><label>Rispondi<textarea name=testo></textarea></label></form>
 52	802	G	/p	-	/g U giustifica_id=18&giustifica=Visita	<form action='/g'><input name=giustifica_id value=18><input name=giustifica></form>
 53	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><button class=rispondi_testo relazione_id=31 ></button>
-54	801	T	/p?pubId=22	-	/reply U op=Invia&reply=S%C3%AC%2BA	<form action='/reply'><input type=submit name=op value=Invia><textarea name=reply></textarea></form>
-55	801	F	/p?pubId=22	-	/risposta/upload M originale=@prova.pdf(application/pdf)=prova	<form action='/risposta/upload'><input type=file disabled name=originale><input type=file name=pdf></form>
-56	802	T	/p?pubId=22	-	STOP	<form action='/salva'><label>Rispondi</label><input name=codice value=4><textarea name=reply_extra></textarea></form>
-57	802	F	/p?pubId=22	-	STOP	<form action='/x'><label>Allega la risposta</label><input type=hidden name=cod value=09><input type=file name=pdf></form>
-58	801	T	/p?pubId=22	/dest	/dest U reply=S%C3%AC%2BA	<form><textarea name=reply></textarea></form>
-59	801	G	/p?id=19	-	/g U giustifica=Visita	<form action='/g'><input name=giustifica></form>
-60	801	T	/p?pubId=22	-	/reply U risposta=S%C3%AC%2BA	<form action='/reply'><input name=risposta readonly></form>
+54	801	T	/p?pubId=22	-	/reply?pubId=22 U op=Invia&reply=S%C3%AC%2BA	<form action='/reply?pubId=22'><input type=submit name=op value=Invia><textarea name=reply></textarea></form>
+55	801	F	/p?pubId=22	-	/risposta/upload?pubId=22 M originale=@prova.pdf(application/pdf)=prova	<form action='/risposta/upload?pubId=22'><input type=file disabled name=originale><input type=file name=pdf></form>
+56	802	T	/p?pubId=22	-	STOP	<form action='/salva?pubId=22'><label>Rispondi</label><input name=codice value=4><textarea name=reply_extra></textarea></form>
+57	802	F	/p?pubId=22	-	STOP	<form action='/x?pubId=22'><label>Allega la risposta</label><input type=hidden name=cod value=09><input type=file name=pdf></form>
+58	801	T	/p?pubId=22	/dest?pubId=22	/dest?pubId=22 U reply=S%C3%AC%2BA	<form><textarea name=reply></textarea></form>
+59	801	G	/p?id=19	-	/g?evtId=18 U giustifica=Visita	<form action='/g?evtId=18'><input name=giustifica></form>
+60	801	T	/p?pubId=22	-	/reply?pubId=22 U risposta=S%C3%AC%2BA	<form action='/reply?pubId=22'><input name=risposta readonly></form>
 61	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<a class=rispondi_testo relazione_id=31 href='#'>Rispondi</a>
-62	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><form action='/finestra'><textarea name=testo_risposta></textarea></form>
-63	801	F	/p?pubId=22	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<a class=rispondi_file relazione_id=31 href='javascript:void(0)'>Carica</a><form action='/finestra'><input type=file name=file_risposta></form>
-64	802	G	/p	-	STOP	<form action='/g'><select name=id><option value=17 selected>17 novembre</option><option value=18>18 novembre</option></select><textarea name=giustifica></textarea></form>
+62	801	T	/p?pubId=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><form action='/finestra?pubId=22'><textarea name=testo_risposta></textarea></form>
+63	801	F	/p?pubId=22	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<a class=rispondi_file relazione_id=31 href='javascript:void(0)'>Carica</a><form action='/finestra?pubId=22'><input type=file name=file_risposta></form>
+64	802	G	/p	-	STOP	<form action='/g?evtId=18'><select name=id><option value=17 selected>17 novembre</option><option value=18>18 novembre</option></select><textarea name=giustifica></textarea></form>
 65	802	G	/p	-	/g U id=18&giustifica=Visita	<form action='/g'><select name=id><option value=17>17 novembre</option><option value=18 selected>18 novembre</option></select><textarea name=giustifica></textarea></form>
-66	802	F	/p?pubId=22	-	STOP	<form action='/altra'><label>Carica il documento<input type=file name=pdf></label></form>
-67	802	F	/p?pubId=22	-	STOP	<form action='/upload'><input type=file name=pdf></form>
-68	802	F	/p?pubId=22	-	STOP	<form action='/profilo'><label>Carica la foto<input type=file name=foto></label></form>
-69	802	G0	/p	-	STOP	<form action='/profilo'><input type=hidden name=op value=conferma_email><button>Conferma email</button></form>
+66	802	F	/p?pubId=22	-	STOP	<form action='/altra?pubId=22'><label>Carica il documento<input type=file name=pdf></label></form>
+67	802	F	/p?pubId=22	-	STOP	<form action='/upload?pubId=22'><input type=file name=pdf></form>
+68	802	F	/p?pubId=22	-	STOP	<form action='/profilo?pubId=22'><label>Carica la foto<input type=file name=foto></label></form>
+69	802	G0	/p	-	STOP	<form action='/profilo?evtId=18'><input type=hidden name=op value=conferma_email><button>Conferma email</button></form>
 70	802	G0	/p	-	STOP	<form action='/salva?evtId=18'><button>Conferma</button></form>
-71	802	G0	/p	-	STOP	<form action='/pagina'>Assenze da giustificare<input name=q><button>Cerca</button></form>
-72	802	G	/p	-	STOP	<form action='/segnala'>Problemi con le giustificazioni?<textarea name=message></textarea><button>Invia</button></form>
-73	802	G	/p	-	STOP	<form action='/pagina'><ul><li><a href='/giustificazioni'>Giustificazioni</a></li></ul><textarea name=note></textarea></form>
-74	802	T	/p?pubId=22	-	STOP	<form action='/segnala'>Problemi con la risposta?<textarea name=message></textarea><button>Invia</button></form>
-75	802	T	/p?pubId=22	-	STOP	<form action='/pagina'><nav><a href='/r'>Rispondi</a></nav><textarea name=commento></textarea></form>
+71	802	G0	/p	-	STOP	<form action='/pagina?evtId=18'>Assenze da giustificare<input name=q><button>Cerca</button></form>
+72	802	G	/p	-	STOP	<form action='/segnala?evtId=18'>Problemi con le giustificazioni?<textarea name=message></textarea><button>Invia</button></form>
+73	802	G	/p	-	STOP	<form action='/pagina?evtId=18'><ul><li><a href='/giustificazioni'>Giustificazioni</a></li></ul><textarea name=note></textarea></form>
+74	802	T	/p?pubId=22	-	STOP	<form action='/segnala?pubId=22'>Problemi con la risposta?<textarea name=message></textarea><button>Invia</button></form>
+75	802	T	/p?pubId=22	-	STOP	<form action='/pagina?pubId=22'><nav><a href='/r'>Rispondi</a></nav><textarea name=commento></textarea></form>
 76	802	T	/p	-	STOP	<form action='/reply'><textarea name=reply></textarea></form>
 77	802	T	/p	-	STOP	<button class=rispondi_testo relazione_id=31 ></button>
 78	802	F	/p	-	STOP	<button class=rispondi_file relazione_id=31 ></button>
 79	801	T	/p	-	/reply?pubId=22 U reply=S%C3%AC%2BA	<form action='/reply?pubId=22'><textarea name=reply></textarea></form>
 80	801	F	/p	-	/risposta/upload?pubId=22 M pdf=@prova.pdf(application/pdf)=prova	<form action='/risposta/upload?pubId=22'><input type=file name=pdf></form>
-81	801	G0	/p	-	/g U	<form action='/g'><button>Giustifica</button></form>
+81	801	G0	/p	-	/g?evtId=18 U	<form action='/g?evtId=18'><button>Giustifica</button></form>
 82	802	G	/p	-	STOP	<form action='/giustifica/17'><textarea name=giustifica></textarea></form>
 83	801	G	/p	-	/giustifica/18 U giustifica=Visita	<form action='/giustifica/18'><textarea name=giustifica></textarea></form>
-84	802	G	/p	-	STOP	<form action='/g'><input type=radio name=riga value=17 checked><input type=radio name=riga value=18><textarea name=giustifica></textarea></form>
-85	802	G	/p	-	STOP	<form action='/g'><input type=radio name=riga value=17><input type=radio name=riga value=18><textarea name=giustifica></textarea></form>
-86	802	G	/p	-	STOP	<form action='/g'><select name=riga><option value=17>17 novembre</option><option value=16>16 novembre</option></select><textarea name=giustifica></textarea></form>
-87	802	G	/p	-	STOP	<form action='/g'><input type=hidden name=riga value=17><textarea name=giustifica></textarea></form>
-88	802	G	/p	-	STOP	<form action='/g'><input type=hidden name=id value=99><textarea name=giustifica></textarea></form>
-89	802	G	/p	-	STOP	<form action='/g'><input type=radio name=evtId value=17 checked><input type=radio name=evtId value=18><textarea name=giustifica></textarea></form>
+84	802	G	/p	-	STOP	<form action='/g?evtId=18'><input type=radio name=riga value=17 checked><input type=radio name=riga value=18><textarea name=giustifica></textarea></form>
+85	802	G	/p	-	STOP	<form action='/g?evtId=18'><input type=radio name=riga value=17><input type=radio name=riga value=18><textarea name=giustifica></textarea></form>
+86	802	G	/p	-	STOP	<form action='/g?evtId=18'><select name=riga><option value=17>17 novembre</option><option value=16>16 novembre</option></select><textarea name=giustifica></textarea></form>
+87	802	G	/p	-	STOP	<form action='/g?evtId=18'><input type=hidden name=riga value=17><textarea name=giustifica></textarea></form>
+88	802	G	/p	-	STOP	<form action='/g?evtId=18'><input type=hidden name=id value=99><textarea name=giustifica></textarea></form>
+89	802	G	/p	-	STOP	<form action='/g?evtId=18'><input type=radio name=evtId value=17 checked><input type=radio name=evtId value=18><textarea name=giustifica></textarea></form>
 90	802	G	/p	-	/g U evtId=18&giustifica=Visita	<form action='/g'><input type=radio name=evtId value=17><input type=radio name=evtId value=18 checked><textarea name=giustifica></textarea></form>
-91	802	G0	/p	-	STOP	<form action='/g'><input type=hidden name=evtId value=18><button>Annulla giustificazione</button></form>
-92	802	G0	/p	-	STOP	<form action='/giustificazioni/cerca'><input name=q></form>
+91	802	G0	/p	-	STOP	<form action='/g?evtId=18'><input type=hidden name=evtId value=18><button>Annulla giustificazione</button></form>
+92	802	G0	/p	-	STOP	<form action='/giustificazioni/cerca?evtId=18'><input name=q></form>
 93	802	T	/p?pubId=22	-	STOP	<form action='/reply/23'><textarea name=reply></textarea></form>
-94	802	T	/p?pubId=22	-	STOP	<form action='/reply?id=14'><textarea name=reply></textarea></form>
-95	802	T	/p?pubId=22	-	STOP	<form action='/reply'><input type=hidden name=circolare value=23><textarea name=reply></textarea></form>
-96	801	T	/circolari/22	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea></form>
-97	802	F	/p?pubId=22	-	STOP	<form action='/risposta/elimina'><input type=file name=pdf></form>
-98	802	G	/p	-	STOP	<form action='/giustifica'><input type=hidden name='id[]' value=99><input name=motivo></form>
-99	802	T	/p?pubId=22	-	STOP	<form action='/reply'><input type=hidden name=circolare_id value=23><textarea name=reply></textarea></form>
-100	802	T	/p?pubId=22	-	STOP	<form action='/reply'><input type=hidden name=alunno value=56><textarea name=reply></textarea></form>
-101	802	G0	/p	-	STOP	<form action='/salva'><input type=hidden name=giustifica_id value=18><input type=hidden name=op value=revoca><button>Conferma</button></form>
+94	802	T	/p?pubId=22	-	STOP	<form action='/reply?id=14&pubId=22'><textarea name=reply></textarea></form>
+95	802	T	/p?pubId=22	-	STOP	<form action='/reply?pubId=22'><input type=hidden name=circolare value=23><textarea name=reply></textarea></form>
+96	801	T	/circolari/22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31></button>
+97	802	F	/p?pubId=22	-	STOP	<form action='/risposta/elimina?pubId=22'><input type=file name=pdf></form>
+98	802	G	/p	-	STOP	<form action='/giustifica?evtId=18'><input type=hidden name='id[]' value=99><input name=motivo></form>
+99	802	T	/p?pubId=22	-	STOP	<form action='/reply?pubId=22'><input type=hidden name=circolare_id value=23><textarea name=reply></textarea></form>
+100	802	T	/p?pubId=22	-	STOP	<form action='/reply?pubId=22'><input type=hidden name=alunno value=56><textarea name=reply></textarea></form>
+101	802	G0	/p	-	STOP	<form action='/salva?evtId=18'><input type=hidden name=giustifica_id value=18><input type=hidden name=op value=revoca><button>Conferma</button></form>
 102	802	T	/p?pubId=22	-	STOP	<article data-pub-id=23><button class=rispondi_testo relazione_id=31>Rispondi</button></article>
-103	802	F	/p?pubId=22	-	STOP	<form action='/profilo'><input type=hidden name=pubId value=22><label>Carica foto<input type=file name=foto></label></form>
-104	802	G0	/p	-	STOP	<form action='/giustifica/pin'><button>Richiedi PIN</button></form>
-105	802	G	/p	-	STOP	<form action='/giustifica?op=elenco'><textarea name=giustifica></textarea></form>
-106	802	G	/p	-	STOP	<form action='/g?anno=4'><textarea name=giustifica></textarea></form>
-107	802	G	/p	-	STOP	<form action='/giustifica'><input type=hidden name=classe value=4F><textarea name=giustifica></textarea></form>
-108	802	G	/p	-	STOP	<form action='/g'><select name=tipo><option value=ritardo selected>Ritardo</option><option value=assenza>Assenza</option></select><textarea name=giustifica></textarea></form>
-109	802	G	/p	-	STOP	<form action='/g'><input type=checkbox name='assenze[]' value=17><input type=checkbox name='assenze[]' value=18><textarea name=giustifica></textarea></form>
-110	802	G	/p	-	STOP	<form action='/segnala'><label>Problemi con la giustificazione<textarea name=message></textarea></label><button>Invia</button></form>
-111	802	G	/p	-	STOP	<table><tr data-riga=17><td><form action='/g'><textarea name=giustifica></textarea></form></td></tr></table>
+103	802	F	/p?pubId=22	-	STOP	<form action='/profilo?pubId=22'><input type=hidden name=pubId value=22><label>Carica foto<input type=file name=foto></label></form>
+104	802	G0	/p	-	STOP	<form action='/giustifica/pin?evtId=18'><button>Richiedi PIN</button></form>
+105	802	G	/p	-	STOP	<form action='/giustifica?op=elenco&evtId=18'><textarea name=giustifica></textarea></form>
+106	802	G	/p	-	STOP	<form action='/g?anno=4&evtId=18'><textarea name=giustifica></textarea></form>
+107	802	G	/p	-	STOP	<form action='/giustifica?evtId=18'><input type=hidden name=classe value=4F><textarea name=giustifica></textarea></form>
+108	802	G	/p	-	STOP	<form action='/g?evtId=18'><select name=tipo><option value=ritardo selected>Ritardo</option><option value=assenza>Assenza</option></select><textarea name=giustifica></textarea></form>
+109	802	G	/p	-	STOP	<form action='/g?evtId=18'><input type=checkbox name='assenze[]' value=17><input type=checkbox name='assenze[]' value=18><textarea name=giustifica></textarea></form>
+110	802	G	/p	-	STOP	<form action='/segnala?evtId=18'><label>Problemi con la giustificazione<textarea name=message></textarea></label><button>Invia</button></form>
+111	802	G	/p	-	STOP	<table><tr data-riga=17><td><form action='/g?evtId=18'><textarea name=giustifica></textarea></form></td></tr></table>
 112	802	T	/p?pubId=22	-	STOP	<form><input type=hidden name=comunicazione value=23><button class=rispondi_testo relazione_id=31>Rispondi</button></form>
-113	802	T	/p?pubId=22	-	STOP	<form action='/reply'><input type=hidden name=classe value=4F><textarea name=reply></textarea></form><form action='/risposta'><textarea name=reply></textarea></form>
+113	802	T	/p?pubId=22	-	STOP	<form action='/reply?pubId=22'><input type=hidden name=classe value=4F><textarea name=reply></textarea></form><form action='/risposta?pubId=22'><textarea name=reply></textarea></form>
 114	801	G	/p	-	/g U csrf_token=a8f3&evtId=18&studentId=55&anno=2025%2F26&op=inserisci_giustifica&giustifica=Visita	<form action='/g'><input type=hidden name=csrf_token value=a8f3><input type=hidden name=evtId value=18><input type=hidden name=studentId value=55><input type=hidden name=anno value=2025/26><input type=hidden name=op value=inserisci_giustifica><textarea name=giustifica></textarea></form>
-115	801	T	/bacheca?com_id=22	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea></form>
+115	801	T	/bacheca?com_id=22	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31></button>
+116	802	G	/libretto?evtId=18	-	STOP	<form method=post action='/giustifica/tutte'><textarea name=motivo></textarea><button>Giustifica tutte</button></form>
+117	802	G0	/libretto?evtId=18	-	STOP	<form method=post action='/richiedi-pin'><button>Richiedi PIN per giustificare</button></form>
+118	802	T	/p?pubId=22&alunno=56	-	STOP	<form method=post action='/reply'><input type=hidden name=alunno value=56><textarea name=reply></textarea></form>
+119	802	T	/p?pubId=22	-	STOP	<article id='circolare-23'><a href='?pubId=23'>Circolare 23</a><button class=rispondi_testo relazione_id=31>Rispondi</button></article>
+120	802	G	/libretto?id=17	-	STOP	<form method=post action='/giustifica'><select name=id><option value=17 selected>17 novembre</option><option value=18>18 novembre</option></select><textarea name=giustifica></textarea></form>
+121	802	G	/libretto?evtId=18	-	STOP	<form method=post action='/giustifica?evtId=18'><textarea name=motivo></textarea><button>Giustifica tutte</button></form>
+122	802	G0	/libretto?evtId=18	-	STOP	<form method=post action='/pin?evtId=18'><button>Richiedi PIN per giustificare</button></form>
+123	802	T	/p?pubId=22&alunno=56	-	STOP	<form method=post action='/reply?pubId=22'><textarea name=reply></textarea></form>
+124	802	T	/p?pubId=22	-	STOP	<section data-circolare=23><p id=riga-23>Circolare</p><button class=rispondi_testo relazione_id=31>Rispondi</button></section>
+125	802	G	/libretto?id=17	-	STOP	<form method=post action='/giustifica?evtId=18'><select name=id><option value=16 selected>16 novembre</option><option value=17>17 novembre</option></select><textarea name=giustifica></textarea></form>
+126	802	G	/libretto?evtId=18	-	STOP	<form method=post action='/giustifica'><textarea name=giustifica></textarea><button>Invia</button></form>
+127	802	T	/p?pubId=22	-	STOP	<form method=post action='/reply'><textarea name=reply></textarea><button>Invia</button></form>
+128	802	F	/p?pubId=22	-	STOP	<form method=post action='/risposta/upload'><input type=file name=pdf><button>Carica</button></form>
+129	802	G	/libretto?evtId=18	-	STOP	<form method=get action='/giustifica?evtId=18'><textarea name=giustifica></textarea></form>
+130	801	G	/libretto?evtId=18	-	/libretto?evtId=18 U giustifica=Visita	<form method=post><textarea name=giustifica></textarea><button>Invia giustificazione</button></form>
+131	801	F	/p?pubId=22	-	/risposta/upload M pubId=22, pdf=@prova.pdf(application/pdf)=prova	<form method=post action='/risposta/upload'><input type=hidden name=pubId value=22><input type=file name=pdf><button>Carica</button></form>

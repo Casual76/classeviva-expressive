@@ -961,11 +961,8 @@ class SchoolSyncCoordinator @Inject constructor(
       var reading = false
       try {
         var local = current()
-        // La parte dopo «#» non arriva alla scuola: due indirizzi che cambiano solo li' sono la stessa pagina.
-        fun page(row: AbsenceRecord) = (row.justifyUrl ?: row.detailUrl)?.substringBefore('#')
         portalClient.justifyAbsence(record.justifyUrl, record.detailUrl, request.reasonText ?: reason, request.attachment,
-          SchoolForm(student, year.id, absenceId = record.id,
-            own = local.none { it.id != record.id && page(it) == page(record) }) {
+          SchoolForm(student, year.id, absenceId = record.id) {
             local = current()
             started = true
           })

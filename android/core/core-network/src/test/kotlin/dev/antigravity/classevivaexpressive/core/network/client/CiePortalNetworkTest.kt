@@ -323,7 +323,7 @@ class CiePortalNetworkTest {
       override fun dispatch(request: RecordedRequest): MockResponse {
         if (request.path == "/action-page") {
           entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
-          return MockResponse().setBody("<form action='/submit'><textarea name='reply'></textarea></form>")
+          return MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='reply'></textarea></form>")
         }
         return whoami("S7654321X")
       }
@@ -331,7 +331,7 @@ class CiePortalNetworkTest {
     val pool = Executors.newSingleThreadExecutor()
     try {
       val old = pool.submit<Boolean> { runBlocking {
-        runCatching { portal.replyNoticeboard(server.url("/action-page").toString(), "private-text-A", target = SchoolForm("1234567", "2025-2026", absenceId = "1", own = true) {}) }.isFailure
+        runCatching { portal.replyNoticeboard(server.url("/action-page").toString(), "private-text-A", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {}) }.isFailure
       } }
       assertTrue(entered.await(5, TimeUnit.SECONDS))
       storage.clear()
@@ -367,7 +367,7 @@ class CiePortalNetworkTest {
         if (request.getHeader("Cookie") == "PHPSESSID=session-A") {
           entered.countDown()
           check(release.await(5, TimeUnit.SECONDS))
-          return if (action) MockResponse().setBody("<form action='/submit'><textarea name='reply'></textarea></form>")
+          return if (action) MockResponse().setBody("<form action='/submit?evtId=1'><textarea name='reply'></textarea></form>")
             else MockResponse().setResponseCode(401)
         }
         return whoami()
@@ -377,7 +377,7 @@ class CiePortalNetworkTest {
     try {
       val old = pool.submit<Boolean> { runBlocking {
         runCatching {
-          if (action) portal.replyNoticeboard(server.url("/action-page").toString(), "old-private-text", target = SchoolForm("1234567", "2025-2026", absenceId = "1", own = true) {})
+          if (action) portal.replyNoticeboard(server.url("/action-page").toString(), "old-private-text", target = SchoolForm("1234567", "2025-2026", absenceId = "1") {})
           else portal.getHomeworksIndex("1234567")
         }.isFailure
       } }

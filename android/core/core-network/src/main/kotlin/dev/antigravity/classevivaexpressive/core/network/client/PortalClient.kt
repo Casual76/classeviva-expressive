@@ -91,25 +91,21 @@ data class PortalNoticeboardDetail(
 
 private val ReplyWords = listOf("rispondi", "risposta", "reply")
 private val GestureWords = ReplyWords + listOf("giustific", "justify")
-private val OtherGestures = listOf("annulla", "elimina", "cancella", "revoca", "ritira", "rimuovi", "rifiut", "delete", "cerca", "search", "stampa", "scarica",
-  "segnala", "problem", "assistenza")
+private val OtherGestures = listOf("annulla", "elimina", "cancella", "revoca", "ritira", "rimuovi", "rifiut", "delete", "cerca", "search",
+  "stampa", "scarica", "segnala", "problem", "assistenza", "tutt")
 private val SendLabels = setOf("invia", "conferma", "salva", "carica", "allega", "ok", "submit", "send")
+private val SendButton = Regex("invia|conferma|salva|carica|allega|ok|submit|send|reply|rispondi|" +
+  "giustifica( (l'assenza|assenza|il ritardo|ritardo|l'uscita|uscita))?|" +
+  "((invia|conferma|salva) )?(la )?(giustificazione|giustifica|risposta)|(carica|allega) (il |la |l')?(file|allegato|risposta)", RegexOption.IGNORE_CASE)
 private val SessionFields = listOf("token", "csrf", "nonce", "viewstate")
 
-/** L'indirizzo aperto e' di un altro studente, di un altro anno o di un'altra voce. */
-private class AnotherRecipientException : Exception()
-
-/** [own]: il registro ha dato questa pagina solo per questa assenza. Se no, la voce deve essere nominata, o non si manda niente. */
+/** A chi e' destinato un invio: una sola assenza, o una sola circolare. */
 class SchoolForm(
   val student: String, val year: String, val absenceId: String? = null, val notice: Communication? = null,
-  val own: Boolean = false, val beforePost: suspend () -> Unit,
+  val beforePost: suspend () -> Unit,
 )
 
-private data class FormPost(
-  val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null,
-  /** Il testo sta in un campo che la 8.0.1 non conosceva, o che era gia' pieno. */
-  val fallback: Boolean = false,
-)
+private data class FormPost(val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null)
 
 private fun HttpUrl.studentInPath(): String? {
   val index = pathSegments.indexOf("students")
@@ -138,75 +134,91 @@ private fun Element.formValue(): String =
   if (tagName() == "select" && isId()) (selectFirst("option[selected]") ?: selectFirst("option"))?.attr("value").orEmpty() else `val`()
 
 private fun String.isOtherGesture() = OtherGestures.any { contains(it, true) }
+private fun String.isNumber() = isNotEmpty() && all(Char::isDigit)
 
 /**
  * Il modulo parla di questo gesto nei comandi: indirizzo, campi che si vedono, etichette e pulsanti. Testo sciolto e menu non contano.
- * Senza niente di scritto o allegato ([bare]) resta solo il pulsante a dire che cosa fa.
+ * Il pulsante deve dire proprio quello: «Giustifica tutte» o «Richiedi il PIN» sono altro.
+ * Senza niente di scritto o allegato ([bare]) resta solo lui a dire che cosa fa il modulo.
  */
 private fun Element.speaksOf(words: List<String>, bare: Boolean): Boolean {
-  val buttons = select("button, input[type=submit], input[type=button], input[type=image]").map { "${it.text()} ${it.attr("value")}" }.filter { it.isNotBlank() }
+  if (attr("method").equals("get", true)) return false
   val labels = select("label, legend").map { it.text() }
-  // «Annulla giustificazione» e «Cerca nelle risposte» usano le stesse parole per fare altro.
-  if ((labels + attr("action")).any { it.isOtherGesture() } || buttons.isNotEmpty() && buttons.all { it.isOtherGesture() }) return false
+  if ((labels + attr("action")).any { it.isOtherGesture() }) return false
+  val all = select("button, input[type=submit], input[type=button], input[type=image]").map { it.text().ifBlank { it.attr("value") }.trim() }
+    .filter { it.isNotEmpty() }
+  val buttons = all.filterNot { it.isOtherGesture() }
+  if (all.isNotEmpty() && buttons.isEmpty() || buttons.any { !SendButton.matches(it) }) return false
   val fields = select("input:not([type=hidden]), textarea, select").map { "${it.attr("name")} ${it.id()} ${it.attr("placeholder")}" }
-  val said = if (bare) buttons.filterNot { it.isOtherGesture() } else buttons + fields + labels + attr("action")
-  return said.any { text -> words.any { text.contains(it, true) } }
+  return (if (bare) buttons else buttons + fields + labels + attr("action")).any { text -> words.any { text.contains(it, true) } }
 }
 
-/** La richiesta da mandare, o null se non si e' certi che sia per questa voce. Alla scuola va solo quello che si riconosce. */
-private fun SchoolForm.choose(
-  posts: List<Pair<Element, FormPost>>, page: String, location: String, route: String?, written: String? = null,
-): FormPost? {
-  val addresses = page.parameters() + location.parameters()
-  val ids = setOfNotNull(absenceId, notice?.id, notice?.pubId)
-  val years = setOf(year, year.take(4), year.takeLast(4), year.dropLast(4) + year.takeLast(2))
-  val relation = addresses.firstOrNull { it.first.equals("relazione_id", true) && it.second.isNotBlank() }?.second
-  // null indica una contraddizione. Un id generico può scegliere, ma non escludere.
-  fun identifies(entries: List<Pair<String, String>>): Boolean? {
+/**
+ * Riconosce che cosa e' di questa voce. Alla scuola va solo una richiesta che ne porta scritto l'id, e di cui si conosce ogni valore:
+ * meglio un modulo buono rifiutato che uno sbagliato mandato. [page] e' l'indirizzo dato dal registro, [location] dove si e' arrivati.
+ */
+private class Recipient(
+  private val item: SchoolForm, page: String, location: String, private val route: String?, private val written: String?,
+) {
+  private val address = page.parameters()
+  private val ids = setOfNotNull(item.absenceId, item.notice?.id, item.notice?.pubId)
+  private val known = ids + setOfNotNull(item.student, route, item.notice?.evtCode)
+  private val years = item.year.let { setOf(it, it.take(4), it.takeLast(4), it.dropLast(4) + it.takeLast(2)) }
+  private val relation = address.firstOrNull { it.first.equals("relazione_id", true) && it.second.isNotBlank() }?.second
+
+  /** L'indirizzo e' di un altro studente, anno o voce. Un rinvio che porta un numero nuovo puo' essere finito su un'altra riga. */
+  val elsewhere = location.parameters().let { arrived ->
+    identifies(address + arrived) == null || arrived.any { it !in address && it.second.isNumber() && it.second !in known }
+  }
+
+  /** Vero se nominano la nostra voce, null se ne nominano un'altra. Un id generico può scegliere, ma non escludere. */
+  private fun identifies(entries: List<Pair<String, String>>): Boolean? {
+    val notice = item.notice
     var identified = false
     for ((name, value) in entries) {
       if (value.isBlank()) continue
       val matches = when (name.lowercase().removePrefix("data-").removeSuffix("[]").replace("_", "").replace("-", "")) {
-        "id" -> if (value == absenceId || value == notice?.id || value == notice?.pubId) true else continue
-        "evtid", "eventoid", "idevento" -> value == absenceId || value == notice?.id || value == notice?.pubId
-        "absenceid", "idassenza", "assenzaid", "giustificaid", "idgiustifica" -> value == absenceId
-        "assenza", "assenze", "circolare" -> if (value.all(Char::isDigit)) value in ids else continue
-        "pubid", "idpubblicazione" -> value == notice?.pubId
+        "id" -> if (value in ids) true else continue
+        "evtid", "eventoid", "idevento", "comid", "comunicazioneid", "idcomunicazione", "circolareid", "idcircolare" -> value in ids
+        "absenceid", "idassenza", "assenzaid", "giustificaid", "idgiustifica" -> value == item.absenceId
+        "assenza", "assenze", "circolare", "comunicazione" -> if (value.isNumber()) value in ids else continue
+        "pubid", "idpubblicazione", "pubblicazioneid" -> value == notice?.pubId
         "cntid", "commid" -> value == notice?.id
-        "relazioneid" -> relation?.let { it == value }
-        "evtcode", "eventcode" -> {
-          if (notice != null && notice.evtCode != value) return null
-          continue
-        }
-        "studentid", "idstudente", "studenteid", "alunnoid", "idalunno" -> {
-          if (value != student && value != route && normalizeStudentId(value) != student) return null
-          continue
-        }
+        "relazioneid" -> if (relation == null) continue else relation == value
+        "evtcode", "eventcode" -> if (notice == null || notice.evtCode == value) continue else false
+        "studentid", "idstudente", "studenteid", "alunnoid", "idalunno", "alunno", "studente" ->
+          if (value == item.student || value == route || normalizeStudentId(value) == item.student) continue else false
         "year", "schoolyear", "schoolyearid", "annoscolastico", "anno" -> {
           val date = value.replace('/', '-')
-          if (Regex("""\d{4}(-\d{2}(\d{2})?)?""").matches(date) && date !in years) return null
-          continue
+          if (date in years || !Regex("""\d{4}(-\d{2}(\d{2})?)?""").matches(date)) continue else false
         }
         else -> continue
       }
-      if (matches == false) return null
-      if (matches == true) identified = true
+      if (!matches) return null
+      identified = true
     }
     return identified
   }
-  val known = ids + years + page.parameters().map { it.second } + setOfNotNull(student, route, notice?.evtCode)
-  fun String.isNumber() = isNotEmpty() && all(Char::isDigit)
-  val named = identifies(addresses) ?: throw AnotherRecipientException()
-  // Un rinvio che porta un numero nuovo puo' essere finito su un'altra voce.
-  if (location.parameters().any { it.second.isNumber() && it.second !in known }) throw AnotherRecipientException()
-  val ownPage = own || named || addresses.any { it.second in ids }
 
-  // Di ogni valore che parte senza che l'abbia scritto la persona si deve sapere che cos'e'. Se no, il modulo puo' essere di altro.
-  fun understood(name: String, value: String): Boolean = value.isBlank() || value == written || value in known ||
-    value.replace('/', '-') in years || normalizeStudentId(value) == student || SessionFields.any { name.contains(it, true) } ||
+  /** Che cos'e' un valore che parte senza che l'abbia scritto la persona. Se non si sa, il modulo puo' essere di altro. */
+  private fun understood(name: String, value: String) = value.isBlank() || value == written || value in known || name to value in address ||
+    value.replace('/', '-') in years || normalizeStudentId(value) == item.student || SessionFields.any { name.contains(it, true) } ||
     value.trim().lowercase() in SendLabels || GestureWords.any { value.contains(it, true) } && !value.isOtherGesture()
-  fun allUnderstood(form: Element, post: FormPost): Boolean =
-    post.fields.all { (name, value) -> understood(name, value) } &&
+
+  private fun Element.names() = attributes().asList().filter { it.key != "id" }.map { it.key to it.value } +
+    absUrl("action").parameters() + absUrl("href").parameters()
+
+  /** Le righe e i riquadri intorno non portano numeri che non conosciamo. */
+  private fun surroundings(source: Element) = (listOf(source) + source.parents()).all { element ->
+    Regex("\\d+").findAll(element.id()).all { it.value in known } &&
+      element.attributes().asList().none { it.key.startsWith("data-") && it.value.isNumber() && it.value !in known }
+  }
+
+  private fun form(form: Element, post: FormPost): Boolean {
+    val sent = post.url.parameters() + post.fields
+    val around = (listOf(form) + form.parents() + form.select("input, textarea, select")
+      .not("[type=checkbox]:not([checked]), [type=radio]:not([checked])")).flatMap { it.names() }
+    return identifies(sent) == true && identifies(around) != null && surroundings(form) && sent.all { (name, value) -> understood(name, value) } &&
       // Un elenco parte vuoto se l'app non sa leggerlo: allora non e' la scelta che si vede sul sito.
       form.select("select[name]").all { list ->
         val shown = (list.selectFirst("option[selected]") ?: list.selectFirst("option"))?.attr("value").orEmpty()
@@ -214,35 +226,29 @@ private fun SchoolForm.choose(
       } &&
       form.select("[type=radio][name]").toList().groupBy { it.attr("name") }.values.all { group -> group.any { it.hasAttr("checked") } } &&
       form.select("[type=checkbox]:not([checked])").none { it.hasAttr("required") || it.attr("value").isNumber() } &&
-      form.select("[formaction]").none { !"${it.text()} ${it.attr("value")}".isOtherGesture() }
+      form.select("[formaction]").none { !it.text().ifBlank { it.attr("value") }.isOtherGesture() }
+  }
 
-  var doubt = false
-  val valid = mutableMapOf<FormPost, Boolean>()
-  for ((source, post) in posts) {
-    val form = source.closest("form")
-    // Un pulsante della Bacheca non porta gli id di quello accanto, anche se stanno nello stesso modulo.
-    val controls = form?.select("input, textarea, select")
-      ?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id], [type=checkbox]:not([checked]), [type=radio]:not([checked])").orEmpty()
-    val elements = (listOf(source) + source.parents() + controls).distinct()
-    val attributes = elements.flatMap { it.attributes().asList() }.filter { it.key != "id" }.map { it.key to it.value }
-    val sent = elements.map { it.attr("name") to it.formValue() } + post.url.parameters() +
-      elements.flatMap { it.absUrl("action").parameters() + it.absUrl("href").parameters() }
-    val identified = identifies(attributes + sent) ?: continue
-    if (attributes.any { (name, value) -> name.startsWith("data-") && value.isNumber() && value !in known } ||
-      sent.any { (name, value) -> value.isNumber() && !name.equals("relazione_id", true) && !understood(name, value) } ||
-      post.url.parameters().any { (name, value) -> !understood(name, value) } || source === form && !allUnderstood(form, post)
-    ) {
-      doubt = true
-      continue
-    }
-    valid[post] = identified || valid[post] == true
+  /** Il pulsante della Bacheca manda solo la relazione: o lui nomina la circolare, o la nomina la pagina e nessun'altra ci compare. */
+  private fun button(button: Element): Boolean {
+    // Un pulsante non porta gli id di quello accanto, anche se stanno nello stesso modulo.
+    val controls = button.closest("form")?.select("input, textarea, select")
+      ?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]").orEmpty().map { it.attr("name") to it.formValue() }
+    val near = identifies((listOf(button) + button.parents()).flatMap { it.names() } + (button.attr("name") to button.`val`()) + controls) ?: return false
+    if (!surroundings(button) || controls.any { (name, value) -> value.isNumber() && !understood(name, value) }) return false
+    return near || identifies(address) == true && identifies(button.ownerDocument()?.allElements.orEmpty().flatMap { it.names() }) != null
   }
-  // Prima i campi che riconosceva la 8.0.1. Se erano di un'altra voce, il ripiego deve portare l'id della nostra.
-  val candidates = valid.filterKeys { !it.fallback }.ifEmpty {
-    if (posts.any { !it.second.fallback }) valid.filterValues { it } else valid
+
+  /** L'unica richiesta che si riconosce, o null. */
+  fun choose(posts: List<Pair<Element, FormPost>>): FormPost? =
+    posts.filter { (source, post) -> if (source.tagName() == "form") form(source, post) else button(source) }
+      .map { it.second }.distinct().singleOrNull()
+
+  /** Il collegamento da aprire sul sito: quello di questa voce, o l'unico che non e' di un'altra. */
+  fun link(links: List<String>): String? {
+    val ours = links.distinct().associateWith { identifies(it.parameters()) }.filterValues { it != null }
+    return ours.filterValues { it == true }.keys.singleOrNull() ?: ours.keys.singleOrNull()
   }
-  val post = candidates.keys.singleOrNull() ?: candidates.filterValues { it }.keys.singleOrNull() ?: return null
-  return post.takeIf { valid[it] == true || ownPage && !doubt }
 }
 
 @Singleton
@@ -1160,13 +1166,13 @@ class PortalClient private constructor(
     val buttons = doc.select(".rispondi_$kind[relazione_id]")
     val links = doc.select("a[href]").toList().filter { link ->
       formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
-    }.mapNotNull { link -> link.absUrl("href").takeIf(String::isNotBlank)?.let { link to FormPost(it, emptyList()) } }
+    }.map { it.absUrl("href") }.filter { it.isNotBlank() }
 
     // I Compiti conservano la prima scelta del portale, compreso il ripiego sul collegamento.
     if (target == null) {
       val post = buttons.firstOrNull()?.let { noticeboardPost(it, kind, textValue, fileAttachment) }
         ?: doc.formPosts(matchingForms(doc, formKeywords).take(1), formKeywords, textValue, fileAttachment != null, homework = true).firstOrNull()?.second
-      val url = post?.url ?: links.firstOrNull()?.second?.url
+      val url = post?.url ?: links.firstOrNull()
         ?: throw ClassevivaNetworkException("Dall'app non è riuscito: prova sul sito di ClasseViva.")
       val request = portalRequest().url(url).header("User-Agent", PortalUserAgent)
       if (post != null) request.post(post.body(fileAttachment, homework = true))
@@ -1184,15 +1190,11 @@ class PortalClient private constructor(
     val posts = (if (target.absenceId != null) emptyList() else buttons.mapNotNull { button ->
       noticeboardPost(button, kind, textValue, fileAttachment)?.let { button to it }
     }).ifEmpty { doc.formPosts(forms, formKeywords, textValue, fileAttachment != null) }
-    val post = try {
-      target.choose(posts, pageUrl, doc.location(), portalStudentId, textValue)
-    } catch (_: AnotherRecipientException) {
-      throw CompleteOnSite(portalLoginUrl)
-    }
-    if (post == null) {
-      val link = if (forms.isEmpty()) target.choose(links, pageUrl, doc.location(), portalStudentId)?.url else null
-      throw CompleteOnSite(listOfNotNull(link, pageUrl).firstOrNull { it.toHttpUrlOrNull()?.let(::isPortalOrigin) == true } ?: portalLoginUrl)
-    }
+    val recipient = Recipient(target, pageUrl, doc.location(), portalStudentId, textValue)
+    if (recipient.elsewhere) throw CompleteOnSite(portalLoginUrl)
+    val post = recipient.choose(posts)
+      ?: throw CompleteOnSite(listOfNotNull(if (forms.isEmpty()) recipient.link(links) else null, pageUrl)
+        .firstOrNull { it.toHttpUrlOrNull()?.let(::isPortalOrigin) == true } ?: portalLoginUrl)
     val body = post.body(fileAttachment, homework = false)
     target.beforePost()
     submitSchoolForm(post.url, body)
@@ -1348,7 +1350,7 @@ class PortalClient private constructor(
       }
       if (!homework && text != null && recipients.isEmpty()) return@mapNotNull null
       val values = fields.map { it.attr("name") to if (text != null && it in recipients) text else if (homework) it.`val`() else it.formValue() }
-      form to FormPost(form.absUrl("action").ifBlank { location() }, values, fileName, fallback = !homework && text != null && preferred.isEmpty())
+      form to FormPost(form.absUrl("action").ifBlank { location() }, values, fileName)
     }
   }
 

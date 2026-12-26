@@ -82,7 +82,6 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnreco
 import dev.antigravity.classevivaexpressive.core.network.client.NetworkDocumentStream
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmissionUnconfirmedException
-import dev.antigravity.classevivaexpressive.core.network.client.SchoolForm
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import io.mockk.coEvery
@@ -92,7 +91,6 @@ import dev.antigravity.classevivaexpressive.core.network.client.NoticeboardServe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
-import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
 import kotlinx.coroutines.CompletableDeferred
@@ -401,23 +399,6 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
     assertTrue(coordinator.justifyAbsence(absence, "Visita").isSuccess)
     coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
-  }
-
-  @Test
-  fun anAddressSharedByTwoAbsencesIsNotThePageOfOne() = runTest {
-    stubLog()
-    val address = "https://web.spaggiari.eu/libretto"
-    for ((other, own) in listOf(address to false, "$address#b" to false, "$address?id=b" to true)) {
-      every { absenceDao.observeByYear(any(), any()) } returns flowOf(listOf("a" to address, "b" to other).map { (id, url) ->
-        AbsenceEntity(id, session.studentId, currentYear.id, absence.date, "ABSENCE", null, false, true, null, null, null, url)
-      })
-      val shown = absence.copy(detailUrl = address)
-      coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(shown.copy(justified = true))
-      val form = slot<SchoolForm>()
-      coEvery { portalClient.justifyAbsence(any(), address, "Visita", any(), capture(form)) } returns Unit
-      buildCoordinator().justifyAbsence(shown, "Visita")
-      assertEquals(other, own, form.captured.own)
-    }
   }
 
   @Test

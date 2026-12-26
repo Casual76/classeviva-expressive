@@ -426,7 +426,7 @@ class PortalClientNetworkTest {
     }
   }
 
-  private val absenceForm = SchoolForm("55", "2025-2026", absenceId = "18", own = true) {}
+  private val absenceForm = SchoolForm("55", "2025-2026", absenceId = "18") {}
   private val boardForm = SchoolForm("55", "2025-2026", notice =
     dev.antigravity.classevivaexpressive.core.domain.model.Communication("21", "22", "CIR", "Gita", "", "Scuola", "2026-03-20", false)
   ) {}
@@ -435,7 +435,7 @@ class PortalClientNetworkTest {
   @Test fun schoolSubmissions() = runBlocking {
     val cases = checkNotNull(PortalClientNetworkTest::class.java.getResource("/fixtures/invii.tsv")).readText().lines()
       .filter { it.isNotBlank() }.map { it.split('\t') }
-    assertEquals((1..115).toList(), cases.map { it.first().toInt() })
+    assertEquals((1..131).toList(), cases.map { it.first().toInt() })
     for (case in cases) {
       val (number, _, gesture, path, redirect) = case
       val expected = case[5]
@@ -523,10 +523,10 @@ class PortalClientNetworkTest {
   }
 
   @Test fun theHistoricalFieldIsTheLastResortWhenThereIsNoTextControl() = runBlocking {
-    val page = actionPage("<form action='/reply'><input type=hidden name=risposta_testo value=precedente></form>") + "?pubId=22"
+    val page = actionPage("<form action='/reply?pubId=22'><input type=hidden name=risposta_testo value=precedente></form>") + "?pubId=22"
     portalClient.replyNoticeboard(page, "Presente", boardForm)
     repeat(2) { server.takeRequest() }
-    assertEquals("/reply U risposta_testo=Presente", server.takeRequest().submission())
+    assertEquals("/reply?pubId=22 U risposta_testo=Presente", server.takeRequest().submission())
   }
 
   @Test fun aRedirectToAnotherStudentCannotReachThePost() = runBlocking {
@@ -541,34 +541,33 @@ class PortalClientNetworkTest {
   @Test fun onlyAnExplicitDifferentSchoolYearStopsTheAction() = runBlocking {
     enqueuePortalLogin()
     for (year in listOf("2025", "2026", "2025/26", "2025-2026")) {
-      server.enqueue(MockResponse().setBody("<form action='/g?anno=$year'><input name=giustifica></form>"))
+      server.enqueue(MockResponse().setBody("<form action='/g?evtId=18&anno=$year'><input name=giustifica></form>"))
       server.enqueue(MockResponse().setBody("ok"))
       portalClient.justifyAbsence(server.url("/p").toString(), null, "Visita", target = absenceForm)
     }
     assertEquals(9, server.requestCount)
   }
 
-  @Test fun aContradictionLeavesOneValidFormEvenWithoutAnId() = runBlocking {
+  @Test fun aFormOfAnotherPublicationLeavesTheOneOfThis() = runBlocking {
     val page = actionPage("""
       <form action='/a?pubId=23'><textarea name=reply></textarea></form>
-      <form action='/b'><textarea name=reply></textarea></form>
+      <form action='/b?pubId=22'><textarea name=reply></textarea></form>
     """) + "?pubId=22"
     portalClient.replyNoticeboard(page, "Sì", boardForm)
     repeat(2) { server.takeRequest() }
-    assertEquals("/b", server.takeRequest().path)
+    assertEquals("/b?pubId=22", server.takeRequest().path)
   }
 
-  @Test fun aPageSharedByMoreAbsencesNeedsAFormThatNamesThisOne() = runBlocking {
-    val shared = SchoolForm("55", "2025-2026", absenceId = "18") {}
+  @Test fun theRequestItselfMustNameThisAbsence() = runBlocking {
     enqueuePortalLogin()
     server.enqueue(MockResponse().setBody("<form action='/giustifica'><textarea name=motivo></textarea></form>"))
     server.enqueue(MockResponse().setBody("<form action='/giustifica'><input type=hidden name=evtId value=18><textarea name=motivo></textarea></form>"))
     server.enqueue(MockResponse().setBody("ok"))
     val page = server.url("/libretto").toString()
-    val refused = runCatching { portalClient.justifyAbsence(page, null, "Visita", target = shared) }.exceptionOrNull()
+    val refused = runCatching { portalClient.justifyAbsence(page, null, "Visita", target = absenceForm) }.exceptionOrNull()
     assertEquals(page, (refused as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
     assertEquals(2, server.requestCount)
-    portalClient.justifyAbsence(page, null, "Visita", target = shared)
+    portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)
     assertEquals(4, server.requestCount)
   }
 
@@ -586,7 +585,7 @@ class PortalClientNetworkTest {
 
   @Test fun aStyledReplyFieldStillBelongsToItsOwnPublication() = runBlocking {
     val page = actionPage("""
-      <form action='/reply'><textarea class=rispondi_testo name=reply data-pub-id=23></textarea></form>
+      <form action='/reply?pubId=22'><textarea class=rispondi_testo name=reply data-pub-id=23></textarea></form>
     """) + "?pubId=22"
     assertTrue(runCatching { portalClient.replyNoticeboard(page, "Sì", boardForm) }.isFailure)
     assertEquals(2, server.requestCount)
@@ -604,20 +603,20 @@ class PortalClientNetworkTest {
   }
 
   @Test fun aBlankJustificationPrefersTheSpecificForm() = runBlocking {
-    val page = actionPage("<form action='/altro'>Conferma</form><form action='/g'><button>Giustifica</button></form>")
+    val page = actionPage("<form action='/altro'>Conferma</form><form action='/g?evtId=18'><button>Giustifica</button></form>")
     portalClient.justifyAbsence(page, null, null, target = absenceForm)
     repeat(2) { server.takeRequest() }
-    assertEquals("/g", server.takeRequest().path)
+    assertEquals("/g?evtId=18", server.takeRequest().path)
   }
 
   @Test fun theChosenReasonDoesNotEndUpInTheNotesInsteadOfTheList() = runBlocking {
     val page = actionPage("""
-      <form action='/g'><select name=giustificazione><option value=Malattia selected>Malattia</option>
+      <form action='/g?evtId=18'><select name=giustificazione><option value=Malattia selected>Malattia</option>
       <option value=Visita>Visita</option></select><textarea name=note></textarea></form>
     """)
     portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)
     repeat(2) { server.takeRequest() }
-    assertEquals("/g U giustificazione=Visita&note=", server.takeRequest().submission())
+    assertEquals("/g?evtId=18 U giustificazione=Visita&note=", server.takeRequest().submission())
   }
 
   @Test fun aSelectedAbsenceIdCannotReceiveTheReason() = runBlocking {
@@ -666,7 +665,7 @@ class PortalClientNetworkTest {
 
   @Test fun theOnlyTextareaTakesPrecedenceOverTechnicalValues() = runBlocking {
     val page = actionPage("""
-      <form action='/rispondi'><input type=hidden name=reply_token value=x><textarea name=note></textarea>
+      <form action='/rispondi?pubId=22'><input type=hidden name=reply_token value=x><textarea name=note></textarea>
       <input type=submit name=invia value=ok></form>
     """) + "?pubId=22"
     portalClient.replyNoticeboard(page, "Presente", boardForm)
@@ -726,14 +725,14 @@ class PortalClientNetworkTest {
   fun aDifferentIdOrAnUncheckedConfirmationStopsThePost() = runBlocking {
     enqueuePortalLogin()
     val forms = listOf(
-      "<form action='/giustifica' data-absence-id='17'><input name='motivo'></form>",
-      "<form action='/giustifica' studentId='56'><input name='motivo'></form>",
-      "<form action='/giustifica'><input name='motivo'><input type='hidden' name='schoolYearId' value='2024-2025'></form>",
-      "<form action='/giustifica'><input name='motivo'><input type='checkbox' required></form>",
-      "<form action='/giustifica'><input name='evtId' type='hidden' value='17'><input name='motivo'></form>",
-      "<form action='/giustifica'><input name='codice'></form>",
-      "<form action='/giustifica'><input name='motivo'><input name='reason'></form>",
-      "<form action='/giustifica'><input name='motivo'><input type='checkbox' name='conferma' required></form>",
+      "<form action='/giustifica?evtId=18' data-absence-id='17'><input name='motivo'></form>",
+      "<form action='/giustifica?evtId=18' studentId='56'><input name='motivo'></form>",
+      "<form action='/giustifica?evtId=18'><input name='motivo'><input type='hidden' name='schoolYearId' value='2024-2025'></form>",
+      "<form action='/giustifica?evtId=18'><input name='motivo'><input type='checkbox' required></form>",
+      "<form action='/giustifica?evtId=18'><input name='evtId' type='hidden' value='17'><input name='motivo'></form>",
+      "<form action='/giustifica?evtId=18'><input name='codice'></form>",
+      "<form action='/giustifica?evtId=18'><input name='motivo'><input name='reason'></form>",
+      "<form action='/giustifica?evtId=18'><input name='motivo'><input type='checkbox' name='conferma' required></form>",
     )
     forms.forEach { server.enqueue(MockResponse().setBody(it)) }
     server.enqueue(MockResponse().setBody("ok"))
@@ -813,7 +812,7 @@ class PortalClientNetworkTest {
 
   @Test
   fun aCertificateNeedsANamedFileInput() = runBlocking {
-    val page = actionPage("<form action='/giustifica'><input name='motivo'><input type='file'></form>")
+    val page = actionPage("<form action='/giustifica?evtId=18'><input name='motivo'><input type='file'></form>")
     val failure = runCatching { portalClient.justifyAbsence(page, null, "Visita", file, target = absenceForm) }.exceptionOrNull()
     assertEquals(page, (failure as? dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)?.url)
     assertEquals(2, server.requestCount)
@@ -837,7 +836,7 @@ class PortalClientNetworkTest {
   }
 
   @Test fun aLoginWithOnlyTheFieldNameCannotConfirmAFile() = runBlocking {
-    val page = actionPage("<form action='/risposta/upload'><input type='file' name='pdf'></form>",
+    val page = actionPage("<form action='/risposta/upload?pubId=22'><input type='file' name='pdf'></form>",
       "<form><input name='password'></form>") + "?pubId=22"
     val failure = runCatching { portalClient.uploadNoticeboard(page, file, boardForm) }.exceptionOrNull()
     assertTrue(failure is PortalSubmissionUnconfirmedException)
@@ -846,7 +845,7 @@ class PortalClientNetworkTest {
 
   @Test
   fun loginHtmlUnderAnOrdinaryAddressCannotConfirmThePost() = runBlocking {
-    val page = actionPage("<form action='/giustifica'><input name='motivo'></form>",
+    val page = actionPage("<form action='/giustifica?evtId=18'><input name='motivo'></form>",
       "<form><input type='password'></form>")
     assertTrue(runCatching { portalClient.justifyAbsence(page, null, "Visita", target = absenceForm) }.exceptionOrNull() is PortalSubmissionUnconfirmedException)
     assertEquals(3, server.requestCount)
@@ -859,7 +858,7 @@ class PortalClientNetworkTest {
         if (request.path == PortalLoginApiPath) return MockResponse()
           .addHeader("Set-Cookie", "PHPSESSID=session-demo; Path=/; HttpOnly")
           .setBody("""{"data":{"auth":{"loggedIn":true}}}""")
-        if (request.method == "GET") return MockResponse().setBody("<form action='/giustifica'><input name='motivo'></form>")
+        if (request.method == "GET") return MockResponse().setBody("<form action='/giustifica?evtId=18'><input name='motivo'></form>")
         portalClient.clearSession()
         return MockResponse().setBody("ok")
       }
@@ -872,7 +871,7 @@ class PortalClientNetworkTest {
   @Test
   fun aTimeoutResponseCannotReplayASchoolForm() = runBlocking {
     enqueuePortalLogin()
-    server.enqueue(MockResponse().setBody("<form action='/invia'><textarea name='reply'></textarea></form>"))
+    server.enqueue(MockResponse().setBody("<form action='/invia?pubId=22'><textarea name='reply'></textarea></form>"))
     server.enqueue(MockResponse().setResponseCode(408))
     server.enqueue(MockResponse().setBody("ok"))
     val error = runCatching { portalClient.replyNoticeboard(server.url("/pagina?pubId=22").toString(), "Presente", target = boardForm) }.exceptionOrNull()
@@ -883,7 +882,7 @@ class PortalClientNetworkTest {
   @Test
   fun justificationKeepsThePortalWaitEvenOutsideASyncRound() = runBlocking {
     enqueuePortalLogin()
-    server.enqueue(MockResponse().setBody("<form action='/giustifica'><input name='motivo'></form>"))
+    server.enqueue(MockResponse().setBody("<form action='/giustifica?evtId=18'><input name='motivo'></form>"))
     server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "600"))
     val page = server.url("/pagina").toString()
     val failure = runCatching { portalClient.justifyAbsence(page, null, "Visita", target = absenceForm) }.exceptionOrNull()
@@ -895,7 +894,7 @@ class PortalClientNetworkTest {
   fun a429OnThePageCannotSubmitItsForm() = runBlocking {
     enqueuePortalLogin()
     server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120")
-      .setBody("<form action='/giustifica'><input name='motivo'></form>"))
+      .setBody("<form action='/giustifica?evtId=18'><input name='motivo'></form>"))
     server.enqueue(MockResponse().setBody("ok"))
     val failure = runCatching { portalClient.justifyAbsence(server.url("/pagina").toString(), null, "Visita", target = absenceForm) }.exceptionOrNull()
     assertEquals(120_000L, (failure as? ClassevivaRateLimitedException)?.retryAfterMillis)
@@ -914,9 +913,9 @@ class PortalClientNetworkTest {
   private fun schoolForms(response: () -> MockResponse, check: (Throwable?) -> Unit) = runBlocking {
     enqueuePortalLogin()
     val forms = listOf(
-      "<form action='/giustifica'><input name='motivo'></form>",
-      "<form action='/rispondi'><textarea name='reply'></textarea></form>",
-      "<form action='/risposta/carica'><input type='file' name='file'></form>",
+      "<form action='/giustifica?evtId=18'><input name='motivo'></form>",
+      "<form action='/rispondi?pubId=22'><textarea name='reply'></textarea></form>",
+      "<form action='/risposta/carica?pubId=22'><input type='file' name='file'></form>",
     )
     for ((index, form) in forms.withIndex()) {
       server.enqueue(MockResponse().setBody(form))
