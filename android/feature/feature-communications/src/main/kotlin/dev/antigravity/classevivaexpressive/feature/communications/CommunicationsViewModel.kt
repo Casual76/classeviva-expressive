@@ -324,34 +324,25 @@ class CommunicationsViewModel @Inject constructor(
 
   private suspend fun loadCommunication(pubId: String, evtCode: String, requestVersion: Long) {
     val cached = state.value.communications.firstOrNull { it.pubId == pubId && it.evtCode == evtCode }
-    if (cached != null) {
-      selectedNote.value = null
-      selectedCommunication.value = CommunicationDetail(
-        communication = cached,
-        content = cached.contentPreview.ifBlank { "Caricamento contenuto..." },
-        actions = cached.actions,
-      )
+    selectedCommunication.value = cached?.let {
+      CommunicationDetail(it, it.contentPreview.ifBlank { "Caricamento contenuto..." }, actions = it.actions)
     }
     val result = communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
     currentCoroutineContext().ensureActive()
     if (requestVersion != detailRequestVersion) return
-    result
-      .onSuccess {
-        acceptRegisteredReply(it)
-        selectedNote.value = null
-        selectedCommunication.value = it
-      }
-      .onFailure { error ->
-        if (cached != null && cached.contentPreview.isBlank()) {
-          selectedCommunication.value = selectedCommunication.value?.copy(
-            content = "Contenuto completo non disponibile. Riprova ad aprire la comunicazione.",
-          )
-        }
-        lastMessage.value = CommunicationsMessage(
-          text = error.message ?: "Impossibile caricare il contenuto completo della comunicazione.",
-          kind = CommunicationsMessageKind.Error,
+    result.onSuccess {
+      acceptRegisteredReply(it)
+      selectedCommunication.value = it
+    }.onFailure { error ->
+      if (cached != null && cached.contentPreview.isBlank()) {
+        selectedCommunication.value = selectedCommunication.value?.copy(
+          content = "Contenuto completo non disponibile. Riprova ad aprire la comunicazione.",
         )
       }
+      lastMessage.value = CommunicationsMessage(
+        error.message ?: "Impossibile caricare il contenuto completo della comunicazione.", CommunicationsMessageKind.Error,
+      )
+    }
   }
 
   fun openNote(id: String, categoryCode: String) {
@@ -621,27 +612,20 @@ class CommunicationsViewModel @Inject constructor(
       successMessage = SentFile,
       errorMessage = "Non sono riuscito a caricare il file richiesto.",
     ) {
-      val file = try {
-        read()
-      } catch (error: java.io.IOException) {
-        return@runCommunicationAction Result.failure(error)
-      } catch (_: Exception) {
+      val file = runCatching { read() }.rethrowCancellation().getOrElse {
         currentCoroutineContext().ensureActive()
+        if (it is java.io.IOException) return@runCommunicationAction Result.failure(it)
         null
-      }
+      } ?: return@runCommunicationAction Result.failure(IllegalStateException("Non riesco a leggere il file scelto."))
       if (owner != replyDrafts.owner) throw CancellationException()
-      if (file == null) {
-        Result.failure(IllegalStateException("Non riesco a leggere il file scelto."))
-      } else {
-        val notice = detail.communication.id
-        replyDrafts.markFile(notice, true)
-        val result = communicationsRepository.uploadCommunicationFile(detail, file.fileName, file.mimeType, file.bytes)
-        currentCoroutineContext().ensureActive()
-        if (owner == replyDrafts.owner && result.isFailure && !detail.verifyFile && result.exceptionOrNull() !is SubmissionUncertain) {
-          replyDrafts.markFile(notice, false)
-        }
-        result
+      val notice = detail.communication.id
+      replyDrafts.markFile(notice, true)
+      val result = communicationsRepository.uploadCommunicationFile(detail, file.fileName, file.mimeType, file.bytes)
+      currentCoroutineContext().ensureActive()
+      if (owner == replyDrafts.owner && result.isFailure && !detail.verifyFile && result.exceptionOrNull() !is SubmissionUncertain) {
+        replyDrafts.markFile(notice, false)
       }
+      result
     }
   }
 
@@ -674,47 +658,31 @@ class CommunicationsViewModel @Inject constructor(
     val owner = replyDrafts.owner
     viewModelScope.launch {
       try {
-        communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
-          .onSuccess { detail ->
-            currentCoroutineContext().ensureActive()
-            if (owner != null && owner != replyDrafts.owner) return@launch
-            acceptRegisteredReply(detail)
-            val communication = detail.communication
-            if (!detail.canSignFromList) {
-              if (listDetailVersion == detailRequestVersion) {
-                beginDetailRequest()
-                selectedNote.value = null
-                selectedCommunication.value = detail
-              }
-              return@launch
-            }
-            submission.value = Submission(
-              PendingAnswer(communication.id, NoticeboardActionType.ACKNOWLEDGE, true, communication.signReply),
-            )
-            communicationsRepository.acknowledgeCommunication(detail).rethrowCancellation()
-              .onSuccess {
-                currentCoroutineContext().ensureActive()
-                if (owner != replyDrafts.owner) return@launch
-                acceptRegisteredReply(it)
-                onSent("Firma inviata.")
-                lastMessage.value = CommunicationsMessage(
-                  text = "Firma inviata.",
-                  kind = CommunicationsMessageKind.Success,
-                )
-              }
-              .onFailure {
-                lastMessage.value = CommunicationsMessage(
-                  text = it.message ?: "Non sono riuscito a firmare la circolare.",
-                  kind = CommunicationsMessageKind.Error,
-                )
-              }
+        fun failed(error: Throwable) {
+          lastMessage.value = CommunicationsMessage(error.message ?: "Non sono riuscito a firmare la circolare.", CommunicationsMessageKind.Error)
+        }
+        val detail = communicationsRepository.getCommunicationDetail(pubId, evtCode).rethrowCancellation()
+          .getOrElse { return@launch failed(it) }
+        currentCoroutineContext().ensureActive()
+        if (owner != null && owner != replyDrafts.owner) return@launch
+        acceptRegisteredReply(detail)
+        if (!detail.canSignFromList) {
+          if (listDetailVersion == detailRequestVersion) {
+            beginDetailRequest()
+            selectedNote.value = null
+            selectedCommunication.value = detail
           }
-          .onFailure {
-            lastMessage.value = CommunicationsMessage(
-              text = it.message ?: "Non sono riuscito a firmare la circolare.",
-              kind = CommunicationsMessageKind.Error,
-            )
-          }
+          return@launch
+        }
+        val communication = detail.communication
+        submission.value = Submission(PendingAnswer(communication.id, NoticeboardActionType.ACKNOWLEDGE, true, communication.signReply))
+        val signed = communicationsRepository.acknowledgeCommunication(detail).rethrowCancellation()
+          .getOrElse { return@launch failed(it) }
+        currentCoroutineContext().ensureActive()
+        if (owner != replyDrafts.owner) return@launch
+        acceptRegisteredReply(signed)
+        onSent("Firma inviata.")
+        lastMessage.value = CommunicationsMessage("Firma inviata.", CommunicationsMessageKind.Success)
       } finally {
         listDetailVersion = null
         submission.value = null

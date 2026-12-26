@@ -558,19 +558,10 @@ class SchoolSyncCoordinator @Inject constructor(
     val pending = boardPosts[key]
     val entity = communicationDao.getByPubIdAndEvtCode(studentId, year.id, pubId, evtCode)
     val base = entity?.toCommunication(json)
-    val restDetail = if (base != null) {
-      runSyncCatching { restClient.getCommunicationDetail(base) }
-        .getOrElse {
-          // API rejected the read (e.g. 400 for already-acknowledged or 404) —
-          // serve the cached version so the sheet still opens with the stored content.
-          CommunicationDetail(
-            communication = base,
-            content = base.contentPreview.ifBlank { base.title },
-            actions = base.actions,
-          )
-        }
-    } else {
-      restClient.getCommunicationDetail(pubId, evtCode)
+    val restDetail = if (base == null) restClient.getCommunicationDetail(pubId, evtCode)
+    else runSyncCatching { restClient.getCommunicationDetail(base) }.getOrElse {
+      // L'anteprima locale non contiene una risposta verificata.
+      CommunicationDetail(base, base.contentPreview.ifBlank { base.title }, actions = base.actions)
     }
     if (restDetail.communication.pubId != pubId || restDetail.communication.evtCode != evtCode) throw ClassevivaUnrecognizedPayloadException()
     val detail = enrichCommunicationDetailFromPortalIfNeeded(restDetail)

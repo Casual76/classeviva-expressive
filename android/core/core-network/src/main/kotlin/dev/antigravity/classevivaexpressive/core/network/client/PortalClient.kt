@@ -1108,27 +1108,15 @@ class PortalClient private constructor(
   ) {
     val targetUrl = justifyUrl ?: detailUrl
       ?: throw ClassevivaNetworkException("URL giustificazione assenza non disponibile.")
-    submitPortalAction(
-      pageUrl = targetUrl, target = target,
-      formKeywords = listOf("giustifica", "giustificazione", "justify", "conferma"),
-      textValue = reasonText,
-      fileAttachment = fileAttachment,
-    )
+    val keywords = listOf("giustifica", "giustificazione", "justify", "conferma")
+    submitPortalAction(targetUrl, keywords, reasonText, fileAttachment, target)
   }
 
   suspend fun replyNoticeboard(replyUrl: String, text: String, target: SchoolForm) =
-    submitPortalAction(
-      pageUrl = replyUrl, target = target,
-      formKeywords = listOf("rispondi", "risposta", "reply", "invia"),
-      textValue = text,
-    )
+    submitPortalAction(replyUrl, listOf("rispondi", "risposta", "reply", "invia"), text, target = target)
 
   suspend fun uploadNoticeboard(uploadUrl: String, attachment: AttachmentPayload, target: SchoolForm) =
-    submitPortalAction(
-      pageUrl = uploadUrl, target = target,
-      formKeywords = listOf("carica", "upload", "allega", "file"),
-      fileAttachment = attachment,
-    )
+    submitPortalAction(uploadUrl, listOf("carica", "upload", "allega", "file"), fileAttachment = attachment, target = target)
 
   suspend fun submitHomework(submitUrl: String, text: String?, attachment: AttachmentPayload?) =
     submitPortalAction(
