@@ -541,6 +541,25 @@ class NetworkParsersTest {
     assertEquals("24510451", communication.pubId)
   }
 
+  @Test fun additionalChecksCannotBreakAnOtherwiseReadablePayload() = kotlinx.coroutines.runBlocking {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    withStrictSchoolRead {
+      val row = normalizeAbsence(Json.parseToJsonElement(
+        """{"evtId":"a","evtDate":"2026-03-25","evtCode":"ABA0","data":{},"justified":true}""",
+      ))
+      assertEquals("2026-03-25", row.date)
+      val payload = Json.parseToJsonElement("""{"item":{"text":"Gita"},"reply":{"replText":{}}}""").obj()
+      val detail = normalizeCommunicationDetail(payload, base)
+      assertEquals("Gita", detail.content)
+      assertFalse(detail.replyChecked)
+    }
+  }
+
+  @Test(expected = java.time.format.DateTimeParseException::class)
+  fun anInvalidMainDateStillFailsLikeTheOriginalReading() {
+    normalizeAbsence(Json.parseToJsonElement("""{"evtId":"a","evtDate":"20261340"}"""))
+  }
+
   @Test
   fun aReadStatusIsDisplayedAsBeforeButCannotConfirmAJustification() {
     for (value in listOf("-1", "2", "\"read\"", "\"unread\"", "\"done\"", "true,\"giustificata\":false")) {
