@@ -132,6 +132,16 @@ class MoreHubToolbarTest : PageTest() {
   fun theSameRefreshButtonStaysFromHomeToThePagesOfAltro() = assertRefreshNeverLeaves()
 
   @Test
+  fun aFirstLogin429IsVisibleWithoutOpeningSyncDetails() {
+    syncStatus = SyncStatus(
+      state = SyncState.ERROR, tooManyRequests = true, message = "I dati aggiornati non sono ancora arrivati.",
+    )
+    show { More() }
+    assertShown("I dati aggiornati non sono ancora arrivati.")
+    assertEquals(0, refreshed)
+  }
+
+  @Test
   fun altroRefreshesFromItsButton() {
     show { More() }
     tap("Aggiorna")
