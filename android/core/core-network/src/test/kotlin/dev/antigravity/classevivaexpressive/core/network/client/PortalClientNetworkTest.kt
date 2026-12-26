@@ -534,6 +534,26 @@ class PortalClientNetworkTest {
   }
 
   @Test
+  fun aRelationMustBelongToTheRequestedNotice() = runBlocking {
+    val notice = dev.antigravity.classevivaexpressive.core.domain.model.Communication(
+      "12", "13", "CIR", "Gita", "", "Scuola", "2026-03-20", false,
+    )
+    val page = actionPage("<button class='rispondi_testo' relazione_id='14'></button>")
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Sì", SchoolForm(notice = notice)) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aRelationExplicitlyRequestedByTheLinkCanHaveItsOwnId() = runBlocking {
+    val notice = dev.antigravity.classevivaexpressive.core.domain.model.Communication(
+      "12", "13", "CIR", "Gita", "", "Scuola", "2026-03-20", false,
+    )
+    val page = actionPage("<button class='rispondi_testo' relazione_id='14'></button>") + "?relazione_id=14"
+    portalClient.replyNoticeboard(page, "Sì", SchoolForm(notice = notice))
+    assertEquals(3, server.requestCount)
+  }
+
+  @Test
   fun aLinkOnlyOffersCompletionOnTheSite() = runBlocking {
     val page = actionPage("<a href='/modulo'>Giustifica</a>")
     val failure = runCatching { portalClient.justifyAbsence(page, null, null) }.exceptionOrNull()

@@ -372,6 +372,23 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun verificationBelongsToTheRowEvenWhenTheSheetMessageWasDismissed() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23")
+    absencesFlow.value = listOf(a)
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    vm.updateReason("Visita")
+    absencesFlow.value = listOf(a.copy(check = AbsenceCheck.UNKNOWN))
+    vm.clearMessage()
+    assertEquals(a.id, vm.state.value.justificationErrorAbsenceId)
+    assertEquals(UnknownJustification, vm.state.value.lastMessage)
+    absencesFlow.value = listOf(a.copy(check = AbsenceCheck.NOT_FOUND))
+    assertEquals("L'ultimo invio non risulta ancora sul registro.", vm.state.value.lastMessage)
+    assertEquals("Visita", vm.state.value.justification?.reason)
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
   fun repeatedSubmitSendsOnceAndDoesNotCloseAnotherSelectedAbsence() = runTest(testDispatcher) {
     val first = absence("a1", "2026-11-17")
     val second = first.copy(id = "a2")
