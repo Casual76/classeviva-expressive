@@ -326,6 +326,17 @@ class CommunicationsRestoreTest {
   }
 
   @Test
+  fun theFileNoticeNeverClaimsReceiptAfterA2xx() = runTest(dispatcher) {
+    val vm = open()
+    coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(detail)
+    assertTrue(vm.beginUpload(detail))
+    vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("a.pdf", null, byteArrayOf(1)) }
+    assertEquals("File mandato. ClasseViva non dà conferma: controlla sul sito che ci sia.", vm.state.value.lastMessage?.text)
+    assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
+    assertFalse(vm.beginUpload(detail))
+  }
+
+  @Test
   fun ordinaryDraftsCannotEvictAnUnconfirmedReply() = runTest(dispatcher) {
     val vm = open()
     coEvery { repository.replyToCommunication(detail, "Sì") } returns Result.failure(SubmissionUncertain(UnknownReply))

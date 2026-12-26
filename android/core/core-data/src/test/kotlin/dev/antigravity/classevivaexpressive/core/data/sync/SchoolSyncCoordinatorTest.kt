@@ -903,13 +903,30 @@ class SchoolSyncCoordinatorTest {
     coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException(canReadBack = true)
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
     assertEquals("Sì", coordinator.replyToCommunication(detail, "Sì").getOrThrow().replyText)
-    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
-    assertTrue(coordinator.replyToCommunication(detail, "No").isFailure)
+    assertTrue(coordinator.replyToCommunication(detail, "Sì").isFailure)
+    val other = detail.copy(communication = detail.communication.copy(id = "2", pubId = "3"))
+    coEvery { restClient.getCommunicationDetail(other.communication) } returns other
+    assertTrue(coordinator.replyToCommunication(other, "No").isFailure)
     coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
-    assertTrue(coordinator.replyToCommunication(detail, "Forse").isFailure)
-    coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
+    assertTrue(coordinator.replyToCommunication(other, "Forse").isFailure)
+    coVerify(exactly = 2) { restClient.getCommunicationDetail(any<Communication>()) }
     coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
     coVerify(exactly = 2) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun aStalePageCannotReplyAgainAfterAnotherPageFindsTheText() = runTest {
+    val sync = buildCoordinator()
+    val stale = answerableDetail().copy(replyUrl = "/pagina")
+    val comm = stale.communication
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
+    assertTrue(sync.replyToCommunication(stale, "Sì").isFailure)
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } returns
+      stale.copy(replyChecked = true, replyText = "Sì")
+    assertEquals("Sì", sync.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow().replyText)
+    assertTrue(sync.replyToCommunication(stale, "Sì").isFailure)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
   }
 
   @Test
@@ -961,6 +978,54 @@ class SchoolSyncCoordinatorTest {
       assertTrue(coordinator.replyToCommunication(reread, "Sì").isFailure)
     }
     coVerify(exactly = 2) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun aPortalOkWithoutTheTextDoesNotConfirmOrAllowAnotherReply() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    repeat(2) { assertTrue(sync.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain) }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun anImmediateEmptyReplyIsNotPermissionToSendAgain() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true)
+    val result = sync.replyToCommunication(detail, "Sì")
+    assertEquals("Risposta mandata, ma sul registro non risulta ancora. Ricontrolla più tardi.", result.exceptionOrNull()?.message)
+    assertTrue(sync.replyToCommunication(detail, "Sì").isFailure)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun fileConsentBelongsToOneAttemptEvenWithTwoPages() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(fileUploadUrl = "/pagina")
+    val comm = detail.communication
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } returns detail
+    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
+    suspend fun send(page: CommunicationDetail) = sync.uploadCommunicationFile(page, "a.pdf", null, byteArrayOf(1))
+    assertTrue(send(detail).isFailure)
+    val first = sync.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow().copy(fileConfirmed = true)
+    val second = sync.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow().copy(fileConfirmed = true)
+    assertTrue(send(first).isFailure)
+    assertTrue(send(second).isFailure)
+    coVerify(exactly = 2) { portalClient.uploadNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun fileWithA2xxRequiresANewChoiceWithoutAnotherRead() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(fileUploadUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    assertTrue(sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).getOrThrow().verifyFile)
+    assertTrue(sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).isFailure)
+    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 0) { restClient.getCommunicationDetail(any<Communication>()) }
   }
 
   @Test

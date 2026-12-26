@@ -890,6 +890,10 @@ class PortalClientNetworkTest {
     assertEquals(null, it)
   }
 
+  @Test fun htmlAfterAPostMeansOnlyThatTheFormWasSent() = schoolForms({
+    MockResponse().setBody("<main>Ricevuto</main>")
+  }) { assertEquals(null, it) }
+
   @Test fun negative200IsNotAReceiptForAnyForm() = schoolForms({
     MockResponse().setBody("""{"success":false,"message":"Rifiutato"}""")
   }) { assertTrue(it is ClassevivaNetworkException && it !is PortalSubmissionUnconfirmedException) }
