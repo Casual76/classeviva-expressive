@@ -1,5 +1,8 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationUnconfirmedException
+import dev.antigravity.classevivaexpressive.core.data.sync.PendingJustification
+import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
@@ -80,8 +83,8 @@ class AbsencesViewModelTest {
   }
 
   /** Lo stato si legge da `state.value`: un collettore in background tiene viva la condivisione. */
-  private fun TestScope.buildViewModel(): AbsencesViewModel {
-    val vm = AbsencesViewModel(absencesRepository, lessonsRepository, homeworkRepository, materialsRepository)
+  private fun TestScope.buildViewModel(coordinator: SchoolSyncCoordinator? = null): AbsencesViewModel {
+    val vm = AbsencesViewModel(absencesRepository, lessonsRepository, homeworkRepository, materialsRepository, coordinator)
     backgroundScope.launch(testDispatcher) { vm.state.collect {} }
     advanceUntilIdle()
     return vm
@@ -307,6 +310,39 @@ class AbsencesViewModelTest {
     assertNull(vm.state.value.selectedAbsence)
     assertNull(vm.state.value.lastMessage)
     assertNull(vm.state.value.justificationErrorAbsenceId)
+  }
+
+  @Test
+  fun unconfirmedIsNeitherSuccessNorRetryEvenAfterReopening() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    val b = absence("b", "2026-11-18")
+    val draft = PendingJustification("55", "2026-2027", a.id, a.type, a.date, "Visita")
+    val pending = MutableStateFlow(emptyList<PendingJustification>())
+    val coordinator = mockk<SchoolSyncCoordinator>()
+    every { coordinator.observePendingJustifications() } returns pending
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } coAnswers {
+      pending.value = listOf(draft)
+      Result.failure(JustificationUnconfirmedException())
+    }
+    val vm = buildViewModel(coordinator)
+    vm.requestJustification(a)
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertFalse(vm.state.value.justificationSent)
+    assertNull(vm.state.value.justification)
+    assertEquals("Visita", vm.state.value.toVerify.single().reason)
+    vm.justify()
+    val reopened = buildViewModel(coordinator)
+    reopened.requestJustification(a)
+    reopened.requestBatchJustification()
+    reopened.justify()
+    assertNull(reopened.state.value.justification)
+    absencesFlow.value = listOf(a.copy(justified = true), b)
+    pending.value = emptyList()
+    advanceUntilIdle()
+    assertTrue(reopened.state.value.toVerify.isEmpty())
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(any(), any(), any()) }
   }
 
   @Test

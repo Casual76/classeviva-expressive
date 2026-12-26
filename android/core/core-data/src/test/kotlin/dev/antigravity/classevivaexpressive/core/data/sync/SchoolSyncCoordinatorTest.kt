@@ -88,6 +88,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
@@ -302,7 +303,6 @@ class SchoolSyncCoordinatorTest {
     assertEquals(SyncState.PARTIAL, coordinator.syncStatus.value.state)
   }
 
-  /** Assenze appena aggiornate non si richiedono: quello che torna e' lo stato dell'app, che puo' parlare di altro. */
   private val absence = AbsenceRecord("a", "2025-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
 
   private fun keepSnapshots(): Map<String, SnapshotCacheEntity> {
@@ -339,6 +339,27 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun discardingAPendingJustificationIsLocalAndScopedToTheYear() = runTest {
+    val cache = keepSnapshots()
+    every { snapshotCacheDao.observeByKey(any()) } answers { flowOf(cache[firstArg()]) }
+    val year = MutableStateFlow(currentYear)
+    val coordinator = buildCoordinator(year)
+    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence)
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure)
+    val draft = coordinator.observePendingJustifications().first().single()
+    assertEquals("Visita", draft.reason)
+    year.value = SchoolYearRef(2024, 2025)
+    assertTrue(coordinator.observePendingJustifications().first().isEmpty())
+    coordinator.discardJustification(draft).getOrThrow()
+    year.value = currentYear
+    assertEquals(draft, coordinator.observePendingJustifications().first().single())
+    coordinator.discardJustification(draft).getOrThrow()
+    assertTrue(coordinator.observePendingJustifications().first().isEmpty())
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
   fun onlyTheSameJustifiedAbsenceIsAReceipt() = runTest {
     val coordinator = buildCoordinator()
     keepSnapshots()
@@ -364,6 +385,7 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
   }
 
+  /** Assenze appena aggiornate non si richiedono: quello che torna e' lo stato dell'app, che puo' parlare di altro. */
   @Test
   fun refreshAbsences_doesNotReportTheFailureOfAnotherSection() = runTest {
     stubLog()

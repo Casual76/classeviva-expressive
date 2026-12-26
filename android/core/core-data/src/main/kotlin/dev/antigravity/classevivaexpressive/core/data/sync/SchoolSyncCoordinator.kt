@@ -60,6 +60,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.AuthenticationStat
 import dev.antigravity.classevivaexpressive.core.domain.model.AuthMethod
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
@@ -100,6 +101,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestCl
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.LoginResult
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmissionUnconfirmedException
 import dev.antigravity.classevivaexpressive.core.network.client.isServerRefusal
 import dev.antigravity.classevivaexpressive.core.network.client.requestsStoppedBy
 import dev.antigravity.classevivaexpressive.core.network.client.withExpectedAccount
@@ -114,7 +116,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -124,6 +131,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -146,6 +154,25 @@ private const val MaxRequestPauseMillis = 6L * 60L * 60L * 1000L
 /** Separate from content and from successful background reads of a limited date window. */
 internal fun fullRefreshFreshnessCacheKey(studentId: String, section: String, schoolYear: SchoolYearRef): String =
   yearScopedCacheKey(studentId, "full_refresh::$section", schoolYear)
+
+private const val PendingJustificationsKey = "pending_justifications"
+
+@Serializable
+data class PendingJustification(
+  val studentId: String,
+  val schoolYearId: String,
+  val absenceId: String,
+  val type: AbsenceType,
+  val date: String,
+  val reason: String?,
+) {
+  internal fun confirmedBy(rows: List<AbsenceRecord>): Boolean =
+    rows.singleOrNull { it.id == absenceId }?.let { it.justified && it.date.take(10) == date.take(10) } == true
+}
+
+const val JustificationUnconfirmedMessage = "Giustificazione da verificare. Controlla il registro prima di riprovare."
+
+class JustificationUnconfirmedException(cause: Throwable? = null) : Exception(JustificationUnconfirmedMessage, cause)
 
 @Singleton
 class SchoolSyncCoordinator @Inject constructor(
@@ -905,6 +932,36 @@ class SchoolSyncCoordinator @Inject constructor(
     }
   }
 
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  fun observePendingJustifications(): Flow<List<PendingJustification>> =
+    combine(sessionStore.session, schoolYearStore.observeSelectedSchoolYear()) { session, year ->
+      session?.let { yearScopedCacheKey(it.studentId, PendingJustificationsKey, year) }
+    }.flatMapLatest { key ->
+      if (key == null) flowOf(emptyList())
+      else snapshotCacheDao.observeByKey(key).map { row ->
+        runCatching { pendingJustifications(row) }.getOrDefault(emptyList())
+      }
+    }
+
+  private fun pendingJustifications(row: SnapshotCacheEntity?): List<PendingJustification> =
+    if (row == null || row.payload.isBlank()) emptyList() else json.decodeFromString<List<PendingJustification>>(row.payload)
+
+  private suspend fun updatePendingJustifications(
+    operation: SessionOperation,
+    year: SchoolYearRef,
+    update: (List<PendingJustification>) -> List<PendingJustification>,
+  ) = commitOperation(operation) {
+    val key = yearScopedCacheKey(operation.session.studentId, PendingJustificationsKey, year)
+    val previous = pendingJustifications(snapshotCacheDao.getByKey(key))
+    val next = update(previous)
+    if (next != previous) snapshotCacheDao.upsert(SnapshotCacheEntity(key, json.encodeToString(next), System.currentTimeMillis()))
+  }
+
+  suspend fun discardJustification(draft: PendingJustification): Result<Unit> = sessionResult(allowOffline = true) { operation ->
+    val year = schoolYearStore.observeSelectedSchoolYear().first()
+    updatePendingJustifications(operation, year) { it - draft }
+  }
+
   suspend fun justifyAbsence(
     record: AbsenceRecord,
     reason: String? = null,
@@ -922,19 +979,36 @@ class SchoolSyncCoordinator @Inject constructor(
       justifyUrl = request.justifyUrl ?: record.justifyUrl,
       detailUrl = request.detailUrl ?: record.detailUrl,
     )
-    val session = operation.session
-    portalClient.justifyAbsence(
-      justifyUrl = effectiveRequest.justifyUrl,
-      detailUrl = effectiveRequest.detailUrl,
-      reasonText = effectiveRequest.reasonText,
-      fileAttachment = effectiveRequest.attachment,
+    val draft = PendingJustification(
+      operation.session.studentId, selectedYear.id, record.id, record.type, record.date, effectiveRequest.reasonText,
     )
-    val updated = restClient.getAbsences(
-      schoolYearStart(selectedYear).toString(),
-      schoolYearEnd(selectedYear).toString(),
-    )
-    syncAbsences(selectedYear, SyncErrors(), operation) { updated }
+    // Prima di inviare, sotto la stessa guardia: anche riaprendo la pagina non si può mandare due volte.
+    updatePendingJustifications(operation, selectedYear) { pending ->
+      if (pending.any { it.absenceId == record.id }) throw JustificationUnconfirmedException()
+      pending + draft
+    }
+    try {
+      portalClient.justifyAbsence(
+        justifyUrl = effectiveRequest.justifyUrl,
+        detailUrl = effectiveRequest.detailUrl,
+        reasonText = effectiveRequest.reasonText,
+        fileAttachment = effectiveRequest.attachment,
+      )
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (unknown: PortalSubmissionUnconfirmedException) {
+      throw JustificationUnconfirmedException(unknown)
+    } catch (error: Exception) {
+      updatePendingJustifications(operation, selectedYear) { it - draft }
+      throw error
+    }
+    val updated = runSyncCatching {
+      restClient.getAbsences(schoolYearStart(selectedYear).toString(), schoolYearEnd(selectedYear).toString())
+    }.getOrElse { throw JustificationUnconfirmedException(it) }
+    val errors = SyncErrors()
+    syncAbsences(selectedYear, errors, operation) { updated }
     ensureSessionUnchanged(operation)
+    if (!errors.isEmpty() || !draft.confirmedBy(updated)) throw JustificationUnconfirmedException()
     updated
   }
 
@@ -1850,6 +1924,9 @@ class SchoolSyncCoordinator @Inject constructor(
       ensureSessionUnchanged(operation)
       commitOperation(operation) { absenceDao.replaceByYear(session.studentId, schoolYear.id, entities) }
       storeYearScopedValue(operation, AbsencesSection, schoolYear, absences)
+      if (absences.any { it.justified }) {
+        updatePendingJustifications(operation, schoolYear) { drafts -> drafts.filterNot { it.confirmedBy(absences) } }
+      }
     }.onFailure { cause ->
       errors.record(AbsencesSection, cause)
     }

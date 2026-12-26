@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationUnconfirmedMessage
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
@@ -166,6 +167,28 @@ fun AbsencesRoute(
           )
         }
       }
+      if (!state.isSubmitting) state.toVerify.forEach { draft ->
+        item(key = "absences:verify:${draft.absenceId}") {
+          var expanded by remember(draft) { mutableStateOf(false) }
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FluidInlineMessage(
+              title = "${absenceLabel(draft.type)} · ${draft.date.toRowDate()}",
+              message = JustificationUnconfirmedMessage,
+              tone = FluidTone.Warning,
+              action = if (expanded) "Chiudi" else "Dettagli",
+              onClick = { expanded = !expanded },
+            )
+            if (expanded) {
+              draft.reason?.let { Text(it) }
+              FluidButton(
+                text = "Scarta giustificazione",
+                style = FluidButtonStyle.Plain,
+                onClick = { viewModel.discardJustification(draft) },
+              )
+            }
+          }
+        }
+      }
       stuckSince?.let { since ->
         item(key = "absences:stuck") { FluidSectionFootnote(stuckSectionNote("Assenze aggiornate", since)) }
       }
@@ -291,7 +314,7 @@ fun AbsencesRoute(
       AbsenceDetailContent(
         absence = absence,
         missed = state.missedDay?.takeIf { it.date == absence.date.take(10) },
-        onJustify = if (!absence.justified && absence.canJustify) {
+        onJustify = if (!absence.justified && absence.canJustify && state.toVerify.none { it.absenceId == absence.id }) {
           { viewModel.requestJustification(absence) }
         } else {
           null

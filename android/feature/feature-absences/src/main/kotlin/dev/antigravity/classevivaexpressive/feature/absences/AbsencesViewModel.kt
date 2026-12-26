@@ -3,6 +3,9 @@ package dev.antigravity.classevivaexpressive.feature.absences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationUnconfirmedException
+import dev.antigravity.classevivaexpressive.core.data.sync.PendingJustification
+import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.math.calculateAttendanceBudget
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
@@ -40,6 +43,7 @@ import kotlinx.coroutines.launch
 
 data class AbsencesUiState(
   val absences: List<AbsenceRecord> = emptyList(),
+  val toVerify: List<PendingJustification> = emptyList(),
   /** Da giustificare dall'app, gia' filtrate per tipo. */
   val pending: List<AbsenceRecord> = emptyList(),
   /** Lo storico senza le [pending], filtrato per tipo. */
@@ -112,6 +116,7 @@ class AbsencesViewModel @Inject constructor(
   lessonsRepository: LessonsRepository,
   homeworkRepository: HomeworkRepository,
   materialsRepository: MaterialsRepository,
+  private val coordinator: SchoolSyncCoordinator? = null,
 ) : ViewModel() {
   /**
    * Solo le assenze, senza «Cosa ho perso» ne' monte ore: per chi costruisce il ViewModel a mano (i test strumentali
@@ -140,8 +145,9 @@ class AbsencesViewModel @Inject constructor(
     absencesRepository.observeAbsences(),
     schoolContext,
     control,
-  ) { absences, context, control ->
-    buildState(absences, context, control)
+    coordinator?.observePendingJustifications() ?: flowOf(emptyList()),
+  ) { absences, context, control, toVerify ->
+    buildState(absences, context, control, toVerify)
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AbsencesUiState())
 
   internal val stuckSince = absencesRepository.observeAbsencesStuckSince()
@@ -181,7 +187,17 @@ class AbsencesViewModel @Inject constructor(
 
   // ─── Giustificazione ─────────────────────────────────────────────────────
 
+  internal fun discardJustification(draft: PendingJustification) {
+    if (control.value.isSubmitting) return
+    viewModelScope.launch {
+      coordinator?.discardJustification(draft)?.onFailure {
+        control.update { it.copy(notice = AbsencesNotice("Non riesco a scartare la giustificazione.")) }
+      }
+    }
+  }
+
   fun requestJustification(absence: AbsenceRecord) {
+    if (state.value.toVerify.any { it.absenceId == absence.id }) return
     openJustification(listOf(absence))
   }
 
@@ -280,6 +296,7 @@ class AbsencesViewModel @Inject constructor(
     viewModelScope.launch {
       val succeeded = mutableListOf<AbsenceRecord>()
       val failed = mutableListOf<Pair<AbsenceRecord, String>>()
+      val unknown = mutableSetOf<String>()
       try {
         for (absence in target.absences) {
           val result = absencesRepository.justifyAbsence(
@@ -291,7 +308,8 @@ class AbsencesViewModel @Inject constructor(
           result
             .onSuccess { succeeded += absence }
             .onFailure { error ->
-              failed += absence to (error.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza.")
+              if (error is JustificationUnconfirmedException) unknown += absence.id
+              else failed += absence to (error.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza.")
             }
         }
       } catch (cancelled: CancellationException) {
@@ -301,25 +319,26 @@ class AbsencesViewModel @Inject constructor(
         // Un errore che non e' passato dal Result: le assenze non ancora tentate contano come non riuscite.
         val message = failure.message?.takeIf(String::isNotBlank) ?: "Non sono riuscito a giustificare l'assenza."
         val tried = (succeeded + failed.map { it.first }).mapTo(HashSet()) { it.id }
-        target.absences.filterNot { it.id in tried }.forEach { failed += it to message }
+        target.absences.filterNot { it.id in tried || it.id in unknown }.forEach { failed += it to message }
       }
       val outcome = BatchJustificationOutcome(succeeded, failed)
-      control.update { current -> current.afterJustification(target, outcome) }
+      control.update { current -> current.afterJustification(target, outcome, unknown.isNotEmpty()) }
     }
   }
 
   private fun AbsencesControl.afterJustification(
     target: JustificationTarget,
     outcome: BatchJustificationOutcome,
+    hasUnconfirmed: Boolean,
   ): AbsencesControl {
     // Il foglio si chiude o si restringe solo se mostra ancora quello che e' stato inviato.
     val stillShowing = justification?.ids == target.ids
-    return if (outcome.allSucceeded) {
+    return if (outcome.failed.isEmpty()) {
       copy(
         isSubmitting = false,
         justification = if (stillShowing) null else justification,
         attachment = if (stillShowing) null else attachment,
-        notice = AbsencesNotice(
+        notice = if (hasUnconfirmed) null else AbsencesNotice(
           message = if (target.isBatch) outcome.summary else "Giustificazione inviata.",
           justificationSent = true,
         ),
@@ -330,7 +349,7 @@ class AbsencesViewModel @Inject constructor(
         isSubmitting = false,
         justification = if (stillShowing) target.copy(absences = remaining) else justification,
         notice = AbsencesNotice(
-          message = if (target.isBatch) outcome.summary else outcome.failed.first().second,
+          message = if (target.isBatch && !hasUnconfirmed) outcome.summary else outcome.failed.first().second,
           justificationErrorAbsenceId = remaining.first().id,
         ),
       )
@@ -357,9 +376,11 @@ private fun buildState(
   absences: List<AbsenceRecord>,
   context: SchoolContext,
   control: AbsencesControl,
+  toVerify: List<PendingJustification>,
 ): AbsencesUiState {
-  val allPending = pendingAbsences(absences)
-  val allHistory = absenceHistory(absences, allPending)
+  val available = absences.filterNot { row -> toVerify.any { it.absenceId == row.id } }
+  val allPending = pendingAbsences(available)
+  val allHistory = absenceHistory(available, allPending)
   val history = filterByType(allHistory, control.typeFilter)
   val detail = control.detailAbsenceId?.let { id -> absences.firstOrNull { it.id == id } }
   // Le assenze del foglio si rileggono dalla lista: dopo un aggiornamento il foglio mostra i dati nuovi.
@@ -369,6 +390,7 @@ private fun buildState(
   }
   return AbsencesUiState(
     absences = absences,
+    toVerify = toVerify,
     pending = filterByType(allPending, control.typeFilter),
     history = history,
     typeCounts = typeCounts(absences),
