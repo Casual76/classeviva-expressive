@@ -71,6 +71,7 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaSchool
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.NetworkDocumentStream
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmissionUnconfirmedException
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import io.mockk.coEvery
@@ -682,6 +683,22 @@ class SchoolSyncCoordinatorTest {
     assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
     coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
     coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
+  }
+
+  @Test
+  fun ambiguousPortalReplyNeedsTheSameTextInTheExistingDetailRead() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { portalClient.replyNoticeboard(any(), any()) } throws PortalSubmissionUnconfirmedException(canReadBack = true)
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
+    assertEquals("Sì", coordinator.replyToCommunication(detail, "Sì").getOrThrow().replyText)
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    assertTrue(coordinator.replyToCommunication(detail, "No").isFailure)
+    coEvery { portalClient.replyNoticeboard(any(), any()) } throws PortalSubmissionUnconfirmedException()
+    assertTrue(coordinator.replyToCommunication(detail, "Forse").isFailure)
+    coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
+    coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
+    coVerify(exactly = 3) { portalClient.replyNoticeboard(any(), any()) }
   }
 
   @Test

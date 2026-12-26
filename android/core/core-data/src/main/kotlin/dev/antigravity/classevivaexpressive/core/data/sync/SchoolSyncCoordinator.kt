@@ -745,8 +745,20 @@ class SchoolSyncCoordinator @Inject constructor(
         "Questa comunicazione non espone un canale di risposta gestito dal registro.",
       )
     }
-    portalClient.replyNoticeboard(replyUrl = replyUrl, text = text)
-    afterPortalReply(detail, operation, selectedYear).copy(replyText = text)
+    val updated = try {
+      portalClient.replyNoticeboard(replyUrl = replyUrl, text = text)
+      afterPortalReply(detail, operation, selectedYear)
+    } catch (unknown: PortalSubmissionUnconfirmedException) {
+      // Solo dopo un 2xx: il dettaglio era già previsto. Non segnare letta una risposta incerta.
+      if (!unknown.canReadBack) throw unknown
+      val remote = runSyncCatching { restClient.getCommunicationDetail(detail.communication) }.getOrElse { throw unknown }
+      if (remote.replyText?.trim() != text.trim()) throw unknown
+      remote.copy(sourceStudentId = operation.session.studentId, sourceSchoolYearId = selectedYear.id)
+    }
+    if (updated.communication.pubId != detail.communication.pubId || updated.communication.evtCode != detail.communication.evtCode ||
+      updated.replyText?.let { it.trim() != text.trim() } == true
+    ) throw PortalSubmissionUnconfirmedException()
+    updated.copy(replyText = updated.replyText ?: text)
   }
 
   suspend fun uploadCommunicationFile(

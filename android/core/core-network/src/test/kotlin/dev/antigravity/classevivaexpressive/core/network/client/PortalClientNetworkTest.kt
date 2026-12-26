@@ -503,6 +503,7 @@ class PortalClientNetworkTest {
     val page = actionPage(form, form)
     val error = runCatching { portalClient.replyNoticeboard(page, "Presente") }.exceptionOrNull()
     assertTrue(error?.message.orEmpty().contains("da verificare"))
+    assertTrue((error as? PortalSubmissionUnconfirmedException)?.canReadBack == true)
     assertEquals(3, server.requestCount)
     repeat(2) { server.takeRequest() }
     assertEquals("reply_id=17&reply=Presente", server.takeRequest().body.readUtf8())

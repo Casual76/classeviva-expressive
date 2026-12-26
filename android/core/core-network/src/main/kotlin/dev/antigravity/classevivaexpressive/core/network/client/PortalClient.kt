@@ -59,8 +59,10 @@ private const val RefusedPasswordPauseMillis = 6L * 60L * 60L * 1000L
 
 private class PortalPasswordRefusedException : ClassevivaNetworkException("Il portale ha rifiutato l'accesso.")
 
-class PortalSubmissionUnconfirmedException(cause: Throwable? = null) :
-  ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
+class PortalSubmissionUnconfirmedException(
+  cause: Throwable? = null,
+  val canReadBack: Boolean = false,
+) : ClassevivaNetworkException("Invio da verificare. Controlla il registro prima di riprovare.", cause)
 
 /** Il portale non dà una chiave per distinguere una ripetizione da un secondo invio. */
 private class SingleSubmission(private val body: RequestBody) : RequestBody() {
@@ -1271,7 +1273,7 @@ class PortalClient private constructor(
     file: AttachmentPayload?,
     justification: Boolean,
   ): RequestBody {
-    val fields = form.select("input[name], textarea[name], select[name]").filter {
+    val fields = form.select("input[name], textarea[name], select[name]").toList().filter {
       it.attr("name").isNotBlank() && !it.hasAttr("disabled") && it.closest("fieldset[disabled]") == null
     }
     val hints = keywords + if (justification) listOf("motivo", "motivazione", "reason") else listOf("testo", "message")
@@ -1313,10 +1315,13 @@ class PortalClient private constructor(
           throw PortalSubmissionUnconfirmedException()
         }
         // Per le assenze la ricevuta è la rilettura del registro, già prevista dopo il POST.
-        if (!justification && (response.request.method != "POST" || response.code !in listOf(200, 201, 204) ||
-            (response.code != 204 && !noticeboardReceipt(response.body?.string().orEmpty())))) {
-          throw PortalSubmissionUnconfirmedException()
+        if (justification) return
+        val confirmed = response.request.method == "POST" && when (response.code) {
+          204 -> true
+          200, 201 -> noticeboardReceipt(response.body?.string().orEmpty())
+          else -> false
         }
+        if (!confirmed) throw PortalSubmissionUnconfirmedException(canReadBack = true)
       }
     } catch (error: ClassevivaNetworkException) {
       throw error
