@@ -69,6 +69,7 @@ class CieLoginBootstrapTest {
     assertEquals(result, store.readCurrentSession())
     assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
     coVerify(exactly = 0) { rest.getProfile() }
+    assertTrue(sync.syncStatus.value.tooManyRequests)
     coVerify(exactly = 0) { sync.refreshAll(force = true) }
   }
 

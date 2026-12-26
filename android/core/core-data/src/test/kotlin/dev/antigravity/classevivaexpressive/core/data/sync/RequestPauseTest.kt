@@ -40,6 +40,8 @@ import io.mockk.unmockkStatic
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -97,13 +99,34 @@ class RequestPauseTest {
   @Test fun theFirstProfile429KeepsLoginAndSkipsTheAutomaticRound() = runBlocking {
     val session = checkNotNull(store.session.value)
     store.writeSession(session.copy(studentId = "123", profile = session.profile.copy(id = "123")))
+    val started = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
     server.dispatcher = object : Dispatcher() {
-      override fun dispatch(request: RecordedRequest): MockResponse =
-        if (request.path == "/rest/v1/auth/login") MockResponse().setBody("""{"token":"fresh","ident":"S123X"}""")
-        else tooMany("600")
+      override fun dispatch(request: RecordedRequest): MockResponse {
+        if (request.path == "/rest/v1/auth/login") return MockResponse().setBody("""{"token":"fresh","ident":"S123X"}""")
+        if (started.complete(Unit)) runBlocking { release.await() }
+        return tooMany("600")
+      }
     }
 
-    val result = coordinator().login("student", "demo")
+    val sync = coordinator()
+    val login = async { sync.login("student", "demo") }
+    started.await()
+    try {
+      sync.refreshSections(force = false, sections = sections, refreshProfile = true)
+      assertEquals(2, server.requestCount)
+    } finally {
+      release.complete(Unit)
+    }
+    val result = login.await()
+    assertTrue(sync.syncStatus.value.message.orEmpty().contains("non sono ancora arrivati"))
+    assertEquals(SyncState.ERROR, sync.syncStatus.value.state)
+    assertTrue(sync.syncStatus.value.tooManyRequests)
+    assertNull(sync.syncStatus.value.lastSuccessfulSyncEpochMillis)
+    val reopened = coordinator()
+    reopened.refreshSections(force = false, sections = sections)
+    assertEquals(SyncState.ERROR, reopened.syncStatus.value.state)
+    assertTrue(reopened.syncStatus.value.tooManyRequests)
     assertEquals("fresh", result.token)
     assertEquals(result, store.readCurrentSession())
     assertEquals(RestAuthenticationState.READY, store.authenticationState.value.rest)
