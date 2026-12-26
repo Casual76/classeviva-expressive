@@ -544,7 +544,12 @@ class NetworkParsersTest {
     val complete = Json.parseToJsonElement("""{"reply":{"replText":"Contatto Anna &lt;anna@example.org&gt;"}}""").obj()
     assertTrue(isSameReply(normalizeCommunicationDetail(complete, base), "Contatto Anna <anna@example.org>"))
     val asWritten = Json.parseToJsonElement("""{"reply":{"replText":"Contatto Anna <anna@example.org>"}}""").obj()
-    assertTrue(isSameReply(normalizeCommunicationDetail(asWritten, base), "Contatto Anna <anna@example.org>"))
+    val full = normalizeCommunicationDetail(asWritten, base)
+    assertTrue(full.replyChecked)
+    assertTrue(isSameReply(full, "Contatto Anna <anna@example.org>"))
+    assertFalse(isSameReply(full, "Contatto Anna"))
+    val conflict = Json.parseToJsonElement("""{"reply":{"text":"Contatto Anna","replText":"Contatto Anna <anna@example.org>"}}""").obj()
+    assertFalse(normalizeCommunicationDetail(conflict, base).replyChecked)
   }
 
   @Test fun changingTheDateChangesTheReply() {

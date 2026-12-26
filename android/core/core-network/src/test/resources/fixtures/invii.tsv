@@ -61,3 +61,5 @@
 61	801	T	/p	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<a class=rispondi_testo relazione_id=31 href='#'>Rispondi</a>
 62	801	T	/p	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><form action='/finestra'><textarea name=testo_risposta></textarea></form>
 63	801	F	/p	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<a class=rispondi_file relazione_id=31 href='javascript:void(0)'>Carica</a><form action='/finestra'><input type=file name=file_risposta></form>
+64	802	G	/p	-	STOP	<form action='/g'><select name=id><option value=17 selected>17 novembre</option><option value=18>18 novembre</option></select><textarea name=giustifica></textarea></form>
+65	802	G	/p	-	/g U id=18&giustifica=Visita	<form action='/g'><select name=id><option value=17>17 novembre</option><option value=18 selected>18 novembre</option></select><textarea name=giustifica></textarea></form>

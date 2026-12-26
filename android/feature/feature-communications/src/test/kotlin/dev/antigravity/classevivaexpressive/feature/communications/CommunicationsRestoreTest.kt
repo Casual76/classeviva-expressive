@@ -133,7 +133,7 @@ class CommunicationsRestoreTest {
   }
 
   @Test
-  fun registeredReplyRemovesTheLocalDraftEvenIfTheNextReadingIsIncomplete() = runTest(dispatcher) {
+  fun aDifferentRegisteredReplyStopsTheDraftWithoutThrowingItAway() = runTest(dispatcher) {
     val vm = open()
     vm.updateReplyDraft("c1", "Sì")
     coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "No"))
@@ -142,8 +142,8 @@ class CommunicationsRestoreTest {
     vm.updateReplyDraft(detail, "Bozza tardiva")
     vm.reply(detail, "Sì")
     coVerify(exactly = 0) { repository.replyToCommunication(any(), any()) }
-    assertNull(vm.state.value.replyDrafts["c1"])
-    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail)
+    assertEquals("Sì", vm.state.value.replyDrafts["c1"])
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "Sì"))
     assertNull(restore(vm).state.value.replyDrafts["c1"])
   }
 
@@ -163,7 +163,12 @@ class CommunicationsRestoreTest {
     coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true, replyText = "No"))
     restored.openCommunication("c1", "CIR")
     assertTrue(restored.state.value.repliesToVerify.isEmpty())
-    assertTrue(restored.state.value.replyDrafts.isEmpty())
+    // Il registro ha un'altra risposta: quella che si era scritta resta leggibile finche' non la si toglie.
+    assertEquals("Sì", restored.state.value.replyDrafts["c1"])
+    val again = restore(restored)
+    assertEquals("Sì", again.state.value.replyDrafts["c1"])
+    again.discardDraft("c1")
+    assertTrue(again.state.value.replyDrafts.isEmpty())
     assertTrue(saved.keys().isEmpty())
     coVerify(exactly = 1) { repository.replyToCommunication(any(), any()) }
   }
@@ -195,7 +200,7 @@ class CommunicationsRestoreTest {
     )
     vm.reply(detail, "Sì") { error("Non è stata confermata") }
     assertEquals("No", vm.state.value.selectedCommunication?.replyText)
-    assertTrue(vm.state.value.replyDrafts.isEmpty())
+    assertEquals("Sì", vm.state.value.replyDrafts["c1"])
     assertTrue(vm.state.value.repliesToVerify.isEmpty())
   }
 

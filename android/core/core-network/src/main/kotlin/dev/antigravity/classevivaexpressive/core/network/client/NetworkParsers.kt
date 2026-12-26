@@ -49,6 +49,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 
 private val IsoDateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 private const val PortalBaseUrl = "https://web.spaggiari.eu"
@@ -1403,7 +1404,12 @@ internal fun preview(value: String, fallback: String): String {
 }
 
 private fun String.replySpacing() = replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
-private fun String.plainReply() = Jsoup.parse(this).text().replySpacing()
+private fun String.plainReply(): String {
+  val doc = Jsoup.parse(this)
+  // «Anna <anna@example.org>» non e' HTML: un elemento sconosciuto e' testo, e toglierlo cambierebbe la risposta.
+  val html = doc.body().allElements.all { it.tag().isKnownTag }
+  return (if (html) doc.text() else Parser.unescapeEntities(this, false)).replySpacing()
+}
 
 /** A capo e spazi non contano. Date e «<…>» si': possono essere la risposta, anche se a schermo si tolgono. */
 fun isSameReply(detail: CommunicationDetail, written: String): Boolean =

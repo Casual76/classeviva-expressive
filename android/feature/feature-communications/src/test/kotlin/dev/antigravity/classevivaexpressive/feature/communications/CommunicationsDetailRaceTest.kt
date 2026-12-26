@@ -298,7 +298,7 @@ class CommunicationsDetailRaceTest {
         replyChecked = true,
       )
       sending.complete(Result.success(signed))
-      assertNull(vm.state.value.replyDrafts["a"])
+      assertEquals("Bozza", vm.state.value.replyDrafts["a"])
       coVerify(exactly = 1) { communications.getCommunicationDetail("a", "CIR") }
       coVerify(exactly = 1) { communications.acknowledgeCommunication(any()) }
       assertNull(vm.state.value.selectedCommunication)

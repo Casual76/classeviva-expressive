@@ -170,6 +170,9 @@ private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String
     if (form?.selectFirst("input[type=checkbox][required]:not([checked])") != null) continue
     // Un pulsante della Bacheca non porta gli id di quello accanto, anche se stanno nello stesso modulo.
     val controls = form?.select("input, textarea, select")?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]").orEmpty()
+    // L'id scelto in un elenco e' quello che si manda, anche se si chiama solo «id»: se non e' il nostro, e' di un'altra voce.
+    val chosen = controls.filter { it.tagName() == "select" && it.attr("name").equals("id", true) }.map { it.formValue() }
+    if (chosen.any { it.isNotBlank() && it != absenceId && it != notice?.id && it != notice?.pubId }) continue
     val elements = listOfNotNull(source, form) + controls
     val ids = elements.distinct().flatMap { element ->
       element.attributes().asList().map { it.key to it.value } + (element.attr("name") to element.formValue()) +
