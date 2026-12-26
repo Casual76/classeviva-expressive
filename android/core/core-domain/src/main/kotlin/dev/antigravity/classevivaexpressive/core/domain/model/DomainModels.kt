@@ -807,7 +807,7 @@ data class CommunicationDetail(
   @Transient val replyCheck: BoardAttempt? = null,
   @Transient val fileCheck: BoardAttempt? = null,
   @Transient val fileConfirmed: Boolean = false,
-  @Transient val completeOnSite: String? = null,
+  @Transient val siteActions: Map<NoticeboardActionType, String> = emptyMap(),
   @kotlinx.serialization.Transient val signatureChecked: Boolean = false,
   @kotlinx.serialization.Transient val sourceStudentId: String? = null,
   @kotlinx.serialization.Transient val sourceSchoolYearId: String? = null,

@@ -290,7 +290,7 @@ class CommunicationsInteractionStateTest {
     assertEquals("2026-12-16", saved.captured.date)
     assertEquals("15:30", saved.captured.time)
     assertEquals(
-      AgendaShortcutState.Added(LocalDate.of(2026, 12, 16), foundInText = true),
+      AgendaShortcutState.Added(LocalDate.of(2026, 12, 16)),
       vm.state.value.agendaShortcuts["c1"],
     )
     assertEquals(CommunicationsMessageKind.Success, vm.state.value.lastMessage?.kind)
@@ -304,7 +304,7 @@ class CommunicationsInteractionStateTest {
 
     vm.addToAgenda(detail("c1", "Colloqui il 16/12."), LocalDate.of(2026, 12, 8))
 
-    assertEquals(AgendaShortcutState.Added(LocalDate.of(2027, 1, 8), false), vm.state.value.agendaShortcuts["c1"])
+    assertEquals(AgendaShortcutState.Added(LocalDate.of(2027, 1, 8)), vm.state.value.agendaShortcuts["c1"])
     assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
     assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains("8 gennaio 2027"))
   }
@@ -319,7 +319,7 @@ class CommunicationsInteractionStateTest {
 
     assertEquals("2026-12-09", saved.captured.date)
     assertEquals(
-      AgendaShortcutState.Added(LocalDate.of(2026, 12, 9), foundInText = false),
+      AgendaShortcutState.Added(LocalDate.of(2026, 12, 9)),
       vm.state.value.agendaShortcuts["c1"],
     )
   }

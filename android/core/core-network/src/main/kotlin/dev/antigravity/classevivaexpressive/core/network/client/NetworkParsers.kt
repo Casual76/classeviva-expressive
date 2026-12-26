@@ -523,11 +523,14 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
     }
   }.distinct()
   if (texts.size > 1) throw ClassevivaUnrecognizedPayloadException()
-  val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link")
+  // Una risposta già scritta o un allegato da scaricare non è un indirizzo di invio.
+  val channels = JsonObject(root.filterKeys { it !in setOf("attachments", "allegati") && (it != "reply" || reply.isEmpty()) })
+  val portalDetailUrl = findActionUrl(channels, "detail", "notice", "view") ?: normalizeUrlCandidate(channels.string("href", "link"))
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
-  val replyUrl = findActionUrl(root, "reply", "response", "risposta")
+  val replyUrl = findActionUrl(channels, "reply", "response", "risposta")
+    ?: normalizeUrlCandidate(reply.string("url", "href", "link", "action", "path"))
   val joinUrl = findActionUrl(root, "join", "ades", "particip")
-  val fileUploadUrl = findActionUrl(root, "upload", "file", "attach", "alleg")
+  val fileUploadUrl = findActionUrl(channels, "upload", "file", "attach", "alleg")
   val detailText = noticeboardText(item) ?: noticeboardText(root)
   val needsAck = item.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") ?: base.needsAck
   val needsReply = base.needsReply || item.bool("needReply", "needsReply", "cntValidInReply", "cntValidReply") == true

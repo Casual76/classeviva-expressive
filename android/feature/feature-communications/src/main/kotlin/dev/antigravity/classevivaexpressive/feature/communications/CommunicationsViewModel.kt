@@ -84,7 +84,7 @@ enum class AttachmentTransfer {
 /** Lo stato del tasto «Aggiungi all'agenda» di una circolare. */
 sealed interface AgendaShortcutState {
   data object Saving : AgendaShortcutState
-  data class Added(val date: LocalDate, val foundInText: Boolean) : AgendaShortcutState
+  data class Added(val date: LocalDate) : AgendaShortcutState
 }
 
 data class PendingAnswer(
@@ -523,7 +523,7 @@ class CommunicationsViewModel @Inject constructor(
       try {
         val existing = agendaRepository.addCustomEvent(buildAgendaEvent(detail, suggestion))
         val date = existing?.let { LocalDate.parse(it.date) } ?: suggestion.date
-        agendaShortcuts.update { it + (id to AgendaShortcutState.Added(date, existing == null && suggestion.foundInText)) }
+        agendaShortcuts.update { it + (id to AgendaShortcutState.Added(date)) }
         if (existing != null) {
           val day = date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", italianLocale))
           lastMessage.value = CommunicationsMessage("Già in agenda per il $day.", CommunicationsMessageKind.Info)
@@ -573,7 +573,7 @@ class CommunicationsViewModel @Inject constructor(
 
   internal fun reply(detail: CommunicationDetail, text: String, onSent: (String) -> Unit) {
     val id = detail.communication.id
-    if (detail.verifyReply || replyDrafts.current.value[id]?.started == true) return
+    if (NoticeboardActionType.REPLY in detail.siteActions || detail.verifyReply || replyDrafts.current.value[id]?.started == true) return
     if (detail.replyText != null || hasRegisteredReply(id) || !detail.matchesOwner() || text.isBlank()) return
     runCommunicationAction(
       answer = PendingAnswer(id, NoticeboardActionType.REPLY),
@@ -605,7 +605,7 @@ class CommunicationsViewModel @Inject constructor(
   }
 
   internal fun beginUpload(detail: CommunicationDetail): Boolean {
-    if (uploadChoice.value != null || submission.value != null || !detail.matchesOwner()) return false
+    if (uploadChoice.value != null || submission.value != null || !detail.matchesOwner() || NoticeboardActionType.UPLOAD in detail.siteActions) return false
     if (!detail.fileConfirmed && (detail.verifyFile || replyDrafts.current.value[detail.communication.id]?.filePending == true)) return false
     uploadChoice.value = java.util.UUID.randomUUID().toString() to detail
     return true
@@ -821,9 +821,10 @@ class CommunicationsViewModel @Inject constructor(
         val updated = result.getOrNull() ?: (error as? SubmissionUncertain)?.registered
         updated?.let(::acceptRegisteredReply)
         if (requestVersion == detailRequestVersion && selectedCommunication.value?.communication?.id == id) {
-          selectedCommunication.value = updated ?: selectedCommunication.value?.let {
+          selectedCommunication.value = selectedCommunication.value?.let {
             when {
-              error is CompleteOnSite -> it.copy(completeOnSite = error.url)
+              updated != null -> updated.copy(siteActions = it.siteActions)
+              error is CompleteOnSite -> it.copy(siteActions = it.siteActions + (answer.type to error.url))
               error is SubmissionUncertain && answer.type == NoticeboardActionType.UPLOAD -> it.copy(fileCheck = it.fileCheck ?: BoardAttempt(UnknownFile))
               else -> it
             }

@@ -1048,7 +1048,13 @@ private fun CommunicationDetailContent(
   val showSign = shouldShowAcknowledgeAction(detail)
   val showJoin = shouldShowJoinAction(detail)
   val showUpload = shouldShowUploadAction(detail)
-  val portalUrl = detail.completeOnSite ?: remember(detail) { portalAnswerUrl(detail) }
+  @Composable fun SiteButton(url: String, label: String) {
+    FluidButton(text = label, style = FluidButtonStyle.Tinted, fillWidth = true, onClick = {
+      allowLeaving()
+      runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme())) }
+        .onFailure { viewModel.reportPortalOpenFailure() }
+    })
+  }
   val awaitingReply = canReply && detail.replyText == null
   val bannerLabel = detailActionLabel(detail)
 
@@ -1092,18 +1098,8 @@ private fun CommunicationDetailContent(
     }
 
     detail.fileCheck?.let { FluidInlineMessage(message = it.message, tone = FluidTone.Warning) }
-    if (portalUrl != null) {
-      FluidButton(
-        text = if (detail.completeOnSite != null) "Completa sul sito" else "Apri nel registro",
-        style = FluidButtonStyle.Tinted,
-        fillWidth = true,
-        onClick = {
-          allowLeaving()
-          runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(portalUrl).normalizeScheme())) }
-            .onFailure { viewModel.reportPortalOpenFailure() }
-        },
-      )
-    }
+    detail.siteActions[NoticeboardActionType.UPLOAD]?.let { SiteButton(it, "Completa sul sito") }
+    portalAnswerUrl(detail)?.let { SiteButton(it, "Apri nel registro") }
 
     if (attachments.isNotEmpty()) {
       CommunicationAttachmentStrip(
@@ -1131,7 +1127,9 @@ private fun CommunicationDetailContent(
       if (verifyReply) {
         FluidInlineMessage(message = detail.replyCheck?.message ?: UnknownReply, tone = FluidTone.Warning, action = "Rileggi",
           onClick = { viewModel.openCommunication(communication.pubId, communication.evtCode) })
+        SiteButton(registerPage(detail.portalDetailUrl) ?: "https://web.spaggiari.eu/sif/app/default/bacheca_personale.php", "Apri il sito")
       }
+      detail.siteActions[NoticeboardActionType.REPLY]?.let { SiteButton(it, "Completa sul sito") }
       FluidTextField(
         value = replyDraft,
         onValueChange = {
@@ -1168,7 +1166,7 @@ private fun CommunicationDetailContent(
           }
         },
         icon = FluidIcons.Send,
-        enabled = replying || (canReply && !verifyReply && detail.completeOnSite == null && detail.replyText == null && !state.isLoadingDetail && !isSubmittingAction),
+        enabled = replying || (canReply && !verifyReply && detail.replyText == null && !state.isLoadingDetail && !isSubmittingAction),
         modifier = Modifier.fillMaxWidth().fluidSweepOrigin(),
         style = FluidGlassButtonStyle.Filled(
           MaterialTheme.colorScheme.secondaryContainer,
@@ -1657,6 +1655,7 @@ internal fun shouldShowAcknowledgeAction(detail: CommunicationDetail): Boolean =
   detail.communication.needsAck
 
 internal fun shouldShowReplyComposer(detail: CommunicationDetail): Boolean {
+  if (NoticeboardActionType.REPLY in detail.siteActions) return false
   if (detail.replyText != null) return true
   if (!detail.replyUrl.isNullOrBlank()) return true
   return !detail.portalDetailUrl.isNullOrBlank() && (
@@ -1671,14 +1670,16 @@ internal fun shouldShowJoinAction(detail: CommunicationDetail): Boolean = detail
 private val registerHosts = setOf("web.spaggiari.eu", "classeviva.it", "www.classeviva.it")
 private val signatureHint = Regex("""\b(?:firma(?:re)?|presa (?:di )?visione)\b""")
 
-internal fun portalAnswerUrl(detail: CommunicationDetail): String? {
-  val url = detail.portalDetailUrl ?: return null
+internal fun portalAnswerUrl(detail: CommunicationDetail) = registerPage(detail.portalDetailUrl)?.takeIf { hasPortalAnswerHint(detail) }
+
+private fun registerPage(url: String?): String? {
+  if (url == null) return null
   val uri = runCatching { URI(url) }.getOrNull() ?: return null
   val host = uri.host?.lowercase() ?: return null
   if (!uri.scheme.equals("https", ignoreCase = true) || host !in registerHosts ||
     uri.rawUserInfo != null || (uri.port != -1 && uri.port != 443) || uri.path.isNullOrBlank() || uri.path == "/"
   ) return null
-  return url.takeIf { hasPortalAnswerHint(detail) }
+  return url
 }
 
 private fun hasPortalAnswerHint(detail: CommunicationDetail): Boolean {
@@ -1693,6 +1694,7 @@ private fun hasPortalAnswerHint(detail: CommunicationDetail): Boolean {
 }
 
 internal fun shouldShowUploadAction(detail: CommunicationDetail): Boolean {
+  if (NoticeboardActionType.UPLOAD in detail.siteActions) return false
   if (!detail.fileUploadUrl.isNullOrBlank()) return true
   return !detail.portalDetailUrl.isNullOrBlank() && (
     detail.actions.any { it.type == NoticeboardActionType.UPLOAD } ||
