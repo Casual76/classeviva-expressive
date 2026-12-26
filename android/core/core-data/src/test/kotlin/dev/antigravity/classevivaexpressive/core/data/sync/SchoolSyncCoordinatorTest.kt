@@ -938,6 +938,14 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun aReplyOnTwoLinesIsTheSameReplyWhenTheRegisterCleansItUp() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "Va bene. Grazie")
+    assertTrue(coordinator.replyToCommunication(detail, "Va bene.\nGrazie ").isSuccess)
+  }
+
+  @Test
   fun ambiguousPortalReplyNeedsTheSameTextInTheExistingDetailRead() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(replyUrl = "/rispondi")

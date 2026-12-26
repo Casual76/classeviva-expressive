@@ -473,6 +473,10 @@ class NetworkParsersTest {
     val written = Json.parseToJsonElement("""{"reply":{"replText":"No"}}""").obj()
     assertEquals("No", normalizeCommunicationDetail(written, base).replyText)
     assertTrue(normalizeCommunicationDetail(written, base).replyChecked)
+    // A capo e date iniziali spariscono dal testo mostrato: non e' una risposta diversa.
+    val long = Json.parseToJsonElement("""{"reply":{"replText":"2026-12-20 va bene\nGrazie &amp; saluti"}}""").obj()
+    assertTrue(normalizeCommunicationDetail(long, base).replyChecked)
+    assertFalse(normalizeCommunicationDetail(Json.parseToJsonElement("""{"reply":{"replText":"-"}}""").obj(), base).replyChecked)
     val old = Json.parseToJsonElement("""{"reply":{"description":"<b>Sì</b>"}}""").obj()
     assertEquals("Sì", normalizeCommunicationDetail(old, base).replyText)
     val conflict = Json.parseToJsonElement("""{"item":{"text":"Gita"},"reply":{"text":"No","replText":"Sì"}}""").obj()
