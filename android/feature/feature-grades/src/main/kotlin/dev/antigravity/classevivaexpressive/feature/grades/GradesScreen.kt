@@ -344,17 +344,24 @@ internal fun gradeDetailFacts(
   grade: Grade,
   allGrades: List<Grade>,
   periods: List<Period>,
-  fallbackPeriodCode: String?,
+  @Suppress("UNUSED_PARAMETER") fallbackPeriodCode: String?,
 ): GradeDetailFacts {
-  val periodCode = grade.periodCode?.takeIf { code -> periods.any { it.code == code } } ?: fallbackPeriodCode
-  val subjectGrades = filterGradesByPeriod(allGrades.filter { it.subject == grade.subject }, periods, periodCode)
-    .let { if (it.any { g -> g.id == grade.id }) it else it + grade }
-  val periodLabel = periods.firstOrNull { it.code == grade.periodCode }?.let { it.label.ifBlank { it.description } }
+  // La pagina aperta non può sciogliere un dubbio fra due periodi.
+  val period = periods.singleOrNull { period ->
+    period.code.isNotBlank() && filterGradesByPeriod(listOf(grade), periods, period.code).isNotEmpty()
+  }
+  val own = allGrades.filter { it.subject == grade.subject }
+  val subjectGrades = when {
+    period != null -> filterGradesByPeriod(own, periods, period.code)
+    periods.isEmpty() && own.all { it.period.isNullOrBlank() && it.periodCode.isNullOrBlank() } -> own
+    else -> emptyList()
+  }
+  val periodLabel = period?.let { it.label.ifBlank { it.description } }
     ?: grade.period?.takeIf(String::isNotBlank)
   return GradeDetailFacts(
     weight = gradeWeightLabel(grade),
     period = periodLabel,
-    impact = gradeImpactLabel(GradeMath.gradeImpact(subjectGrades, grade)),
+    impact = if (subjectGrades.any { it.id == grade.id }) gradeImpactLabel(GradeMath.gradeImpact(subjectGrades, grade)) else null,
   )
 }
 
