@@ -1,5 +1,6 @@
 package dev.antigravity.classevivaexpressive.core.assistant.actions
 
+import dev.antigravity.classevivaexpressive.core.assistant.math.GradeMath
 import dev.antigravity.classevivaexpressive.core.domain.model.AccentMode
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
@@ -57,7 +58,7 @@ enum class RefreshSection(val id: String) {
   ;
 
   companion object {
-    fun fromId(id: String?): RefreshSection = entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: TUTTO
+    fun fromId(id: String?): RefreshSection? = entries.firstOrNull { it.id == id?.trim()?.lowercase() }
   }
 }
 
@@ -118,8 +119,8 @@ sealed interface AssistantAction {
     override val detail: String? get() = null
   }
 
-  data object MarkAllRead : AssistantAction {
-    override val needsConfirmation = false
+  data class MarkAllRead(val ids: Set<String>) : AssistantAction {
+    override val needsConfirmation = true
     override val title = "Segna tutte le comunicazioni come lette"
     override val detail: String? = null
   }
@@ -151,7 +152,7 @@ sealed interface AssistantAction {
   data class SaveGoal(val subject: String, val periodCode: String?, val periodLabel: String?, val target: Double) : AssistantAction {
     override val needsConfirmation = true
     override val title get() = "Salvare l'obiettivo?"
-    override val detail get() = "$subject: media $target" + (periodLabel?.let { " nel $it" } ?: "")
+    override val detail get() = "$subject, ${periodLabel ?: "tutto l'anno"} · media ${GradeMath.format(target)}."
   }
 
   /** Adesione a una comunicazione che la chiede (una gita, un'uscita): un atto verso la scuola. */

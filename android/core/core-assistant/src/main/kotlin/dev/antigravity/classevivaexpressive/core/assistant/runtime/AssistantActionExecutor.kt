@@ -104,7 +104,7 @@ class AssistantActionExecutor @Inject constructor(
       settings.setPeriodicSyncEnabled(action.enabled)
       done(action)
     }
-    AssistantAction.MarkAllRead -> communications.markAllAsRead().fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
+    is AssistantAction.MarkAllRead -> communications.markCommunicationsRead(action.ids).fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
     is AssistantAction.MarkRead -> communications.markCommunicationRead(action.communicationId).fold({ ActionResult(ActionOutcome.DONE) }, { ActionResult(ActionOutcome.FAILED, it.message) })
     is AssistantAction.Acknowledge -> {
       val detail = communications.getCommunicationDetail(action.pubId, action.evtCode).getOrElse { return ActionResult(ActionOutcome.FAILED, it.message) }

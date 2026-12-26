@@ -67,7 +67,7 @@ enum class RegistroToolGroup(
     "app",
     "app",
     "azioni nell'app: aprire una pagina o un dettaglio, cambiare impostazioni (tema, colori, notifiche, sincronizzazione), " +
-      "segnare lette le comunicazioni, prendere visione di una comunicazione, aggiungere un evento personale, salvare un obiettivo, aggiornare i dati",
+      "segnare come letta una circolare o tutte con conferma, prendere visione di una comunicazione, aggiungere un evento personale, salvare o togliere un obiettivo, aggiornare i dati",
     awaitsConfirmation = true,
   ),
   ;

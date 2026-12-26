@@ -3,7 +3,7 @@ package dev.antigravity.classevivaexpressive.core.assistant.tools
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.ToolRegistry
 
-/** Il catalogo del registro: quarantasei strumenti piu' `registro_dati` in nove gruppi, ognuno tracciato. */
+/** Il catalogo del registro: 48 strumenti in nove gruppi, ognuno tracciato. */
 object AllTools {
   private val scopedSections = mapOf(
     "voti_elenco" to "grades",
@@ -37,7 +37,7 @@ object AllTools {
       // giornata
       GiornataScuolaTool(), SettimanaScuolaTool(), MediaSimulaTool(),
       // app
-      ApriTool(), ImpostazioneTool(), BachecaSegnaLetteTool(), BachecaPresaVisioneTool(), ComunicazioneAdesioneTool(), AgendaAggiungiEventoTool(), ObiettivoSalvaTool(),
+      ApriTool(), ImpostazioneTool(), BachecaSegnaLetteTool(), BachecaSegnaTutteLetteTool(), BachecaPresaVisioneTool(), ComunicazioneAdesioneTool(), AgendaAggiungiEventoTool(), ObiettivoSalvaTool(),
       AggiornaDatiTool(), StatoSyncTool(), AnnoScolasticoTool(), VotoSegnaVistoTool(), EventoRimuoviTool(), ObiettivoRimuoviTool(), OrarioModificaTool(), FunzioniDisponibiliTool(),
     ),
     groups = RegistroToolGroup.entries,

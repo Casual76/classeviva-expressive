@@ -22,6 +22,7 @@ import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Args.double
 import dev.antigravity.fluidengine.ai.tools.Args.str
+import dev.antigravity.fluidengine.ai.tools.ConfirmationText
 import dev.antigravity.fluidengine.ai.tools.Schema
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
 import dev.antigravity.fluidengine.ai.tools.ToolText
@@ -118,23 +119,71 @@ class ImpostazioneTool : AiTool<AssistantToolContext> {
 class BachecaSegnaLetteTool : AiTool<AssistantToolContext> {
   override val name = "bacheca_segna_lette"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Segna come lette le comunicazioni in bacheca: tutte, o una sola dato il suo id"
+  override val description = "Segna come letta una sola circolare in Bacheca. Se manca l'id, chiedi quale circolare."
   override val isAction = true
-  override val parameters = Schema.obj(mapOf("id" to Schema.str("l'id di una comunicazione; vuoto per segnarle tutte")))
+  override val parameters = Schema.obj(mapOf("id" to Schema.str("l'id della circolare")), required = listOf("id"))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val ref = args.str("id")
-    if (ref == null) {
-      val unread = ctx.communications.observeCommunications().first().count { !it.read }
-      if (unread == 0) return ToolOutput("non c'erano comunicazioni da leggere")
-      val result = ctx.actions.perform(AssistantAction.MarkAllRead)
-      return ToolOutput(result.toolText("fatto: $unread comunicazioni segnate come lette"))
-    }
-    val communication = ctx.findCommunication(ref) ?: return ToolOutput.error("comunicazione non trovata")
+    val ref = args.str("id") ?: return ToolOutput.error("Quale circolare vuoi segnare come letta? Indica l'id.")
+    val all = ctx.communications.observeCommunications().first()
+    val matches = all.filter { it.id == ref || it.pubId == ref }.ifEmpty { all.filter { Text.matches(ref, it.title) } }
+    if (matches.isEmpty()) return ToolOutput.error("Circolare non trovata.")
+    val communication = matches.singleOrNull()
+      ?: return ToolOutput.error("Ho trovato più circolari. Quale circolare vuoi segnare come letta? Indica l'id.")
     if (communication.read) return ToolOutput("\"${communication.title}\" era già letta")
     val result = ctx.actions.perform(AssistantAction.MarkRead(communication.id, communication.title))
     return ToolOutput(result.toolText("fatto: \"${communication.title}\" segnata come letta"))
+  }
+}
+
+class BachecaSegnaTutteLetteTool : AiTool<AssistantToolContext> {
+  override val name = "bacheca_segna_tutte_lette"
+  override val group: AiToolGroup = RegistroToolGroup.APP
+  override val description = "Segna come lette tutte le circolari da leggere in Bacheca. Usalo solo se la persona chiede esplicitamente di segnarle tutte."
+  override val isAction = true
+  override val needsConfirmation = true
+  override val parameters = Schema.obj(emptyMap())
+
+  private data class Selection(val epoch: Long?, val year: String, val ids: Set<String>)
+
+  // Il ponte cambia contesto fra descrizione ed esecuzione. Non sostituire una selezione in attesa con un'altra.
+  private var pending: Selection? = null
+
+  private suspend fun selection(ctx: AssistantToolContext): Selection {
+    val epoch = ctx.auth?.dataEpoch()
+    val year = ctx.schoolYear.observeSelectedSchoolYear().first().id
+    val ids = ctx.communications.observeCommunications().first().filterNot { it.read }.mapTo(mutableSetOf()) { it.id }
+    return Selection(epoch, year, ids)
+  }
+
+  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText {
+    val current = selection(ctx)
+    synchronized(this) {
+      if (pending != null && pending != current) {
+        pending = null
+        return ConfirmationText("La Bacheca è cambiata.", "Chiedi di nuovo di segnare tutte le circolari come lette.")
+      }
+      pending = current
+    }
+    val count = current.ids.size
+    return when (count) {
+      0 -> ConfirmationText("Non ci sono circolari da leggere.", null)
+      1 -> ConfirmationText("Segnare come letta 1 circolare?", "L’app proverà a registrare la lettura anche su ClasseViva.")
+      else -> ConfirmationText("Segnare come lette tutte le $count circolari?", "L’app proverà a registrare la lettura anche su ClasseViva.")
+    }
+  }
+
+  override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
+    val expected = synchronized(this) { pending.also { pending = null } }
+    if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
+    if (expected == null || expected != selection(ctx)) {
+      return ToolOutput.error("La Bacheca è cambiata o manca la conferma. Chiedi di nuovo di segnare tutte le circolari come lette.")
+    }
+    if (expected.ids.isEmpty()) return ToolOutput("Non ci sono circolari da leggere.")
+    val action = AssistantAction.MarkAllRead(expected.ids)
+    val result = ctx.actions.perform(action)
+    return ToolOutput(result.toolText("Le circolari confermate risultano lette."))
   }
 }
 
@@ -242,38 +291,55 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
   override val needsConfirmation = true
   override val isAction = true
 
-  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): dev.antigravity.fluidengine.ai.tools.ConfirmationText? {
-    val target = args.double("obiettivo") ?: return null
-    return dev.antigravity.fluidengine.ai.tools.ConfirmationText("Salvare l'obiettivo?", "${args.str("materia")}: media ${GradeMath.format(target)}")
+  private suspend inline fun resolve(
+    args: JsonObject,
+    ctx: AssistantToolContext,
+    invalid: (String) -> Nothing,
+  ): AssistantAction.SaveGoal {
+    val target = args.double("obiettivo")?.takeIf { it in 1.0..10.0 } ?: invalid("obiettivo non valido (da 1 a 10)")
+    val subjectArg = args.str("materia") ?: invalid("materia mancante")
+    val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
+    val subject = Subjects.match(subjectArg, known) ?: invalid("materia \"$subjectArg\" non trovata")
+    val asked = args.str("periodo")
+    val period = ctx.matchPeriod(asked)
+    if (asked != null && period == null && !isWholeYear(asked)) {
+      invalid("Periodo assente o ambiguo. Indica il codice del periodo.")
+    }
+    return AssistantAction.SaveGoal(subject, period?.code, period?.let { it.name.ifBlank { it.code } }, target)
+  }
+
+  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText? {
+    val action = resolve(args, ctx) { return null }
+    val previous = ctx.grades.observeSubjectGoals().first().firstOrNull {
+      it.subject == action.subject && it.periodCode == action.periodCode
+    }
+    val replacement = previous?.let { " Sostituisce l'obiettivo di media ${GradeMath.format(it.targetAverage)}." }.orEmpty()
+    return ConfirmationText(action.title, action.detail + replacement)
   }
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val target = args.double("obiettivo")?.takeIf { it in 1.0..10.0 } ?: return ToolOutput.error("obiettivo non valido (da 1 a 10)")
-    val subjectArg = args.str("materia") ?: return ToolOutput.error("materia mancante")
-    val known = ctx.grades.observeSubjects().first().map { it.description } + ctx.grades.observeGrades().first().map { it.subject }
-    val subject = Subjects.match(subjectArg, known) ?: return ToolOutput.error("materia \"$subjectArg\" non trovata")
-    val asked = args.str("periodo")
-    val period = ctx.matchPeriod(asked)
-    if (asked != null && period == null && !isWholeYear(asked)) {
-      return ToolOutput.error("Periodo assente o ambiguo. Indica il codice del periodo.")
-    }
-    val result = ctx.actions.perform(AssistantAction.SaveGoal(subject, period?.code, period?.label, target))
-    return ToolOutput(result.toolText("fatto: obiettivo ${GradeMath.format(target)} salvato per $subject${period?.let { " (${it.label})" } ?: ""}"))
+    val action = resolve(args, ctx) { return ToolOutput.error(it) }
+    val result = ctx.actions.perform(action)
+    return ToolOutput(result.toolText("Obiettivo salvato per ${action.detail}"))
   }
 }
 
 class AggiornaDatiTool : AiTool<AssistantToolContext> {
   override val name = "aggiorna_dati"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Scarica dal registro i dati aggiornati (serve la rete): tutto o una sezione. Usalo se l'utente chiede dati freschi o se i dati sembrano vecchi"
+  override val description = "Aggiorna dal registro la sezione richiesta. Chiedi quale se manca. Usa tutto solo su richiesta esplicita."
   override val isAction = true
   override val longRunning = true
-  override val parameters = Schema.obj(mapOf("sezione" to Schema.str("cosa aggiornare", RefreshSection.entries.map { it.id })))
+  private val sections = RefreshSection.entries.joinToString { it.id }
+  // Il validatore del ponte fermerebbe la chiamata prima della domanda o dell'elenco in italiano.
+  override val parameters = Schema.obj(mapOf("sezione" to Schema.str("Sezione obbligatoria. Scegli tra $sections.")))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val section = RefreshSection.fromId(args.str("sezione"))
+    val requested = args.str("sezione") ?: return ToolOutput.error("Quale sezione vuoi aggiornare? Scegli tra $sections.")
+    val section = RefreshSection.fromId(requested)
+      ?: return ToolOutput.error("Sezione sconosciuta. Scegli tra $sections.")
     val result = ctx.actions.perform(AssistantAction.Refresh(section))
     return ToolOutput(result.toolText("fatto: dati aggiornati (${section.id})"))
   }

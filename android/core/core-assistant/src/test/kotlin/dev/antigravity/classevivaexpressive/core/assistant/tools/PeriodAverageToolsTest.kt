@@ -179,6 +179,26 @@ class PeriodAverageToolsTest {
     assertEquals(listOf("Q2", null, "Q1"), removed.map { (it as AssistantAction.RemoveGoal).periodCode })
   }
 
+  @Test fun savingNamesTheResolvedPeriodAndOnlyTheGoalItReplaces() = runTest {
+    val tool = AllTools.registry().find("obiettivo_salva")!!
+    val ctx = context(goals = listOf(
+      SubjectGoal("me", "Matematica", "", 5.0),
+      SubjectGoal("me", "Matematica", "Q1", 6.5),
+      SubjectGoal("me", "Matematica", null, 8.0),
+      SubjectGoal("me", "Storia", "Q2", 9.0),
+    ))
+    suspend fun detail(period: String? = null): String? {
+      val args = mutableMapOf("materia" to JsonPrimitive("mate"), "obiettivo" to JsonPrimitive("7"))
+      if (period != null) args["periodo"] = JsonPrimitive(period)
+      return tool.describe(JsonObject(args), ctx)?.detail
+    }
+    assertEquals("Matematica, tutto l'anno · media 7. Sostituisce l'obiettivo di media 8.", detail())
+    assertEquals(detail(), detail("annuale"))
+    assertEquals("Matematica, 1° QUADRIMESTRE · media 7. Sostituisce l'obiettivo di media 6.5.", detail("primo"))
+    assertEquals("Matematica, 2° QUADRIMESTRE · media 7.", detail("corrente"))
+    assertEquals(null, detail("quadrimestre"))
+  }
+
   @Test fun anAmbiguousOrUnusablePeriodDoesNotSelectTheFirstOrTheYear() = runTest {
     val ctx = context()
     assertEquals(null, ctx.matchPeriod("quadrimestre"))
