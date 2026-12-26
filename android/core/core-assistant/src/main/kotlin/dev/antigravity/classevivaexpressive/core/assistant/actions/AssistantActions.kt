@@ -57,7 +57,7 @@ enum class RefreshSection(val id: String) {
   ;
 
   companion object {
-    fun fromId(id: String?): RefreshSection = entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: TUTTO
+    fun fromId(id: String?): RefreshSection? = entries.firstOrNull { it.id == id?.trim()?.lowercase() }
   }
 }
 

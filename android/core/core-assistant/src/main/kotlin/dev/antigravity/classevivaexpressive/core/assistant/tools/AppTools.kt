@@ -315,14 +315,18 @@ class ObiettivoSalvaTool : AiTool<AssistantToolContext> {
 class AggiornaDatiTool : AiTool<AssistantToolContext> {
   override val name = "aggiorna_dati"
   override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Scarica dal registro i dati aggiornati (serve la rete): tutto o una sezione. Usalo se l'utente chiede dati freschi o se i dati sembrano vecchi"
+  override val description = "Aggiorna dal registro la sezione richiesta. Chiedi quale se manca. Usa tutto solo su richiesta esplicita."
   override val isAction = true
   override val longRunning = true
-  override val parameters = Schema.obj(mapOf("sezione" to Schema.str("cosa aggiornare", RefreshSection.entries.map { it.id })))
+  private val sections = RefreshSection.entries.joinToString { it.id }
+  // Il validatore del ponte fermerebbe la chiamata prima della domanda o dell'elenco in italiano.
+  override val parameters = Schema.obj(mapOf("sezione" to Schema.str("Sezione obbligatoria. Scegli tra $sections.")))
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
     if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    val section = RefreshSection.fromId(args.str("sezione"))
+    val requested = args.str("sezione") ?: return ToolOutput.error("Quale sezione vuoi aggiornare? Scegli tra $sections.")
+    val section = RefreshSection.fromId(requested)
+      ?: return ToolOutput.error("Sezione sconosciuta. Scegli tra $sections.")
     val result = ctx.actions.perform(AssistantAction.Refresh(section))
     return ToolOutput(result.toolText("fatto: dati aggiornati (${section.id})"))
   }
