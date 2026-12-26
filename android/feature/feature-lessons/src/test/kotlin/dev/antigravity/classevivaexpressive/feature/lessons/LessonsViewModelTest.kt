@@ -11,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -131,6 +132,27 @@ class LessonsViewModelTest {
 
       coVerify(exactly = 1) { lessonsRepository.saveSlotOverride(originalKey, edited) }
       coVerify(exactly = 1) { lessonsRepository.deleteSlotOverride(originalKey) }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun theEditorKeepsTheOriginalReferenceWhenTheTimetableChanges() = runTest {
+    val moved = TemplateSlot(dayOfWeek = 1, time = "09:00", durationMinutes = 60, subject = "Arte")
+    val first = TimetableTemplate(slots = listOf(moved), manualOverrides = mapOf("1:08:00" to moved))
+    val shown = MutableStateFlow(first)
+    every { lessonsRepository.observeLessons() } returns flowOf(emptyList())
+    every { lessonsRepository.observeTimetableTemplate() } returns shown
+    val vm = buildViewModel()
+    vm.state.test {
+      while (awaitItem().timetableTemplate != first) Unit
+      vm.openSlot(moved)
+      vm.startEditing(moved)
+      shown.value = TimetableTemplate(slots = listOf(moved))
+      while (awaitItem().timetableTemplate != shown.value) Unit
+      val edited = moved.copy(room = "A1")
+      vm.saveSlotOverride(moved, edited)
+      coVerify(exactly = 1) { lessonsRepository.saveSlotOverride("1:08:00", edited) }
       cancelAndIgnoreRemainingEvents()
     }
   }
