@@ -335,7 +335,7 @@ class CommunicationsRestoreTest {
     coEvery { repository.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(detail)
     assertTrue(vm.beginUpload(detail))
     vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("a.pdf", null, byteArrayOf(1)) }
-    assertEquals("File mandato. ClasseViva non dà conferma: controlla sul sito che ci sia.", vm.state.value.lastMessage?.text)
+    assertEquals("File mandato. Controlla sul sito che ci sia.", vm.state.value.lastMessage?.text)
     assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
     assertFalse(vm.beginUpload(detail))
   }
