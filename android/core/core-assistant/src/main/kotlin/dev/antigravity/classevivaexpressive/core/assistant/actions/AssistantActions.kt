@@ -119,12 +119,6 @@ sealed interface AssistantAction {
     override val detail: String? get() = null
   }
 
-  data class MarkAllRead(val ids: Set<String>) : AssistantAction {
-    override val needsConfirmation = true
-    override val title = "Segna tutte le comunicazioni come lette"
-    override val detail: String? = null
-  }
-
   data class MarkRead(val communicationId: String, val communicationTitle: String) : AssistantAction {
     override val needsConfirmation = false
     override val title get() = "Segna come letta"

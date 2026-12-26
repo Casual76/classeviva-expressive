@@ -5,13 +5,11 @@ import dev.antigravity.classevivaexpressive.core.assistant.actions.ActionResult
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantAction
 import dev.antigravity.classevivaexpressive.core.assistant.actions.AssistantActionSink
 import dev.antigravity.classevivaexpressive.core.assistant.actions.RefreshSection
-import dev.antigravity.classevivaexpressive.core.assistant.runtime.AssistantActionExecutor
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.fluidengine.ai.tools.ToolOutcome
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +19,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,41 +68,8 @@ class AriaActionsTest {
     assertEquals(AssistantAction.MarkRead("a", trip.title), actions.single())
   }
 
-  @Test fun onlyConfirmedNoticesReachTheRegister() = runTest {
-    val tool = AllTools.registry().find("bacheca_segna_tutte_lette")!!
-    assertEquals(RegistroToolGroup.APP, tool.group)
-    assertTrue(tool.isAction && tool.needsConfirmation)
-    val prompt = tool.describe(empty, context())!!
-    assertTrue("${prompt.title} ${prompt.detail}".contains("2 circolari"))
-    tool.run(empty, context())
-    val action = actions.single()
-    assertTrue(action.needsConfirmation)
-    val executor = AssistantActionExecutor(mockk(), communications, mockk(), mockk(), mockk(), mockk(), mockk())
-    assertEquals(ActionOutcome.UNAVAILABLE, executor.perform(action).outcome)
-    board.value += trip.copy(id = "d", pubId = "40")
-    coEvery { communications.markCommunicationsRead(setOf("a", "b")) } returns Result.success(Unit)
-    assertEquals(ActionOutcome.DONE, executor.performPreConfirmed(action).outcome)
-    coVerify(exactly = 1) { communications.markCommunicationsRead(setOf("a", "b")) }
-    coVerify(exactly = 0) { communications.markAllAsRead() }
-    tool.run(empty, context())
-    assertEquals(1, actions.size)
-  }
-
-  @Test fun aChangedBoardRequiresAnotherConfirmationEvenAtEqualCount() = runTest {
-    val tool = AllTools.registry().find("bacheca_segna_tutte_lette")!!
-    val incoming = trip.copy(id = "d", pubId = "40")
-    for (after in listOf(listOf(trip, meeting, incoming), listOf(trip, incoming))) {
-      board.value = listOf(trip, meeting)
-      tool.describe(empty, context())
-      board.value = after
-      val answer = tool.run(empty, context())
-      assertTrue(answer.text.contains("Bacheca è cambiata"))
-      assertTrue(actions.isEmpty())
-    }
-    board.value = emptyList()
-    assertFalse(tool.describe(empty, context())!!.title.endsWith("?"))
-    tool.run(empty, context())
-    assertTrue(actions.isEmpty())
+  @Test fun bulkReadingIsUnavailableUntilTheBridgeBindsTheConfirmation() {
+    assertEquals(null, AllTools.registry().find("bacheca_segna_tutte_lette"))
   }
 
   @Test fun refreshingEverythingRequiresAnExplicitChoice() = runTest {

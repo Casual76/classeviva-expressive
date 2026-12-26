@@ -137,56 +137,6 @@ class BachecaSegnaLetteTool : AiTool<AssistantToolContext> {
   }
 }
 
-class BachecaSegnaTutteLetteTool : AiTool<AssistantToolContext> {
-  override val name = "bacheca_segna_tutte_lette"
-  override val group: AiToolGroup = RegistroToolGroup.APP
-  override val description = "Segna come lette tutte le circolari da leggere in Bacheca. Usalo solo se la persona chiede esplicitamente di segnarle tutte."
-  override val isAction = true
-  override val needsConfirmation = true
-  override val parameters = Schema.obj(emptyMap())
-
-  private data class Selection(val epoch: Long?, val year: String, val ids: Set<String>)
-
-  // Il ponte cambia contesto fra descrizione ed esecuzione. Non sostituire una selezione in attesa con un'altra.
-  private var pending: Selection? = null
-
-  private suspend fun selection(ctx: AssistantToolContext): Selection {
-    val epoch = ctx.auth?.dataEpoch()
-    val year = ctx.schoolYear.observeSelectedSchoolYear().first().id
-    val ids = ctx.communications.observeCommunications().first().filterNot { it.read }.mapTo(mutableSetOf()) { it.id }
-    return Selection(epoch, year, ids)
-  }
-
-  override suspend fun describe(args: JsonObject, ctx: AssistantToolContext): ConfirmationText {
-    val current = selection(ctx)
-    synchronized(this) {
-      if (pending != null && pending != current) {
-        pending = null
-        return ConfirmationText("La Bacheca è cambiata.", "Chiedi di nuovo di segnare tutte le circolari come lette.")
-      }
-      pending = current
-    }
-    val count = current.ids.size
-    return when (count) {
-      0 -> ConfirmationText("Non ci sono circolari da leggere.", null)
-      1 -> ConfirmationText("Segnare come letta 1 circolare?", "L’app proverà a registrare la lettura anche su ClasseViva.")
-      else -> ConfirmationText("Segnare come lette tutte le $count circolari?", "L’app proverà a registrare la lettura anche su ClasseViva.")
-    }
-  }
-
-  override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput {
-    val expected = synchronized(this) { pending.also { pending = null } }
-    if (!ctx.actionsEnabled) return ToolOutput(ACTIONS_OFF)
-    if (expected == null || expected != selection(ctx)) {
-      return ToolOutput.error("La Bacheca è cambiata o manca la conferma. Chiedi di nuovo di segnare tutte le circolari come lette.")
-    }
-    if (expected.ids.isEmpty()) return ToolOutput("Non ci sono circolari da leggere.")
-    val action = AssistantAction.MarkAllRead(expected.ids)
-    val result = ctx.actions.perform(action)
-    return ToolOutput(result.toolText("Le circolari confermate risultano lette."))
-  }
-}
-
 class BachecaPresaVisioneTool : AiTool<AssistantToolContext> {
   override val name = "bacheca_presa_visione"
   override val group: AiToolGroup = RegistroToolGroup.APP
