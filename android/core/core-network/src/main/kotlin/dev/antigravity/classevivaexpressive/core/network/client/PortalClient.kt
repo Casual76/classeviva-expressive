@@ -1233,7 +1233,10 @@ class PortalClient private constructor(
     val inputs = fields.filter { !it.hasAttr("readonly") && it.`is`("textarea, input:not([type]), input[type=text]") }
     // Come nella 8.0.1, con certificato conta anche il suggerimento del campo. Gli id restano intatti.
     val recipients = inputs.filter { relevant(it.attr("name")) || file && relevant(it.attr("placeholder")) }
-      .ifEmpty { listOfNotNull(inputs.singleOrNull { it.attr("name").lowercase() in setOf("motivo", "motivazione", "reason", "testo", "message", "response") }) }
+      .ifEmpty {
+        val names = if ("giustifica" in keywords) setOf("motivo", "motivazione", "reason") else setOf("testo", "message", "response")
+        listOfNotNull(inputs.singleOrNull { it.attr("name").lowercase() in names })
+      }
     if (text != null && recipients.isEmpty()) return emptyList()
     val values = fields.filterNot { it.`is`("[type=file]") }.map {
       it.attr("name") to if (text != null && it in recipients) text else it.`val`()

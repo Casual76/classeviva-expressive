@@ -970,15 +970,23 @@ class SchoolSyncCoordinator @Inject constructor(
         val rows = restClient.getAbsences(schoolYearStart(year).toString(), schoolYearEnd(year).toString(), requireResponse = true)
         val byId = rows.groupBy { it.id }
         // La verifica può aggiornare altre righe, ma non cancellare quelle che mancano.
-        val updated = local.map { old ->
-          val fresh = byId[old.id]?.singleOrNull()?.takeIf { it.explicit && it.type == old.type && it.date == old.date }
+        fun stale(old: AbsenceRecord) {
           val other = Triple(student, year.id, old.id)
-          if (fresh == null && !old.justified && old.canJustify && attempts.value[other]?.state.let { it == null || it == AbsenceCheck.NOT_FOUND }) {
+          if (!old.justified && old.canJustify && attempts.value[other]?.state.let { it == null || it == AbsenceCheck.NOT_FOUND }) {
             attempts.value += other to AbsenceAttempt(old.date, old.type.name, AbsenceCheck.STALE)
           }
+        }
+        val updated = local.map { old ->
+          val fresh = byId[old.id]?.singleOrNull()?.takeIf { it.explicit && it.type == old.type && it.date == old.date }
+          if (fresh == null) stale(old)
           if (fresh == null || old.justified && !fresh.justified) old else fresh
         }
-        if (updated != local) saveAbsences(operation, year, updated)
+        if (updated != local) try {
+          saveAbsences(operation, year, updated)
+        } catch (error: Exception) {
+          local.forEachIndexed { index, old -> if (updated[index] != old) stale(old) }
+          throw error
+        }
         reconcileAttempts(student, year, rows, null)
         val checked = byId[record.id]?.singleOrNull()?.takeIf(sending::matches) ?: throw SubmissionUncertain(UnknownJustification)
         if (!checked.justified) {
