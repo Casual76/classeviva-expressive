@@ -266,16 +266,49 @@ class CommunicationsRestoreTest {
   }
 
   @Test
-  fun savedTextAndNumberOfDraftsAreBounded() = runTest(dispatcher) {
+  fun ordinaryDraftsCannotEvictAnUnconfirmedReply() = runTest(dispatcher) {
     val vm = open()
-    for (i in 1..10) vm.updateReplyDraft("c$i", "Testo $i")
-    val limit = "à".repeat(4_000)
-    vm.updateReplyDraft("c1", limit)
-    vm.updateReplyDraft("c1", "x".repeat(100_000))
+    coEvery { repository.replyToCommunication(detail, "Sì") } returns Result.failure(SubmissionUncertain(UnknownReply))
+    vm.reply(detail, "Sì")
+    for (i in 2..12) vm.updateReplyDraft("c$i", "Testo $i")
     val restored = restore(vm)
-    assertEquals(limit, restored.state.value.replyDrafts["c1"])
+    assertEquals(setOf("c1"), restored.state.value.repliesToVerify)
+    assertEquals("Sì", restored.state.value.replyDrafts["c1"])
+    assertEquals("Testo 12", restored.state.value.replyDrafts["c12"])
     assertEquals(8, restored.state.value.replyDrafts.size)
-    assertNull(restored.state.value.replyDrafts["c2"])
-    assertEquals("Testo 10", restored.state.value.replyDrafts["c10"])
+    coVerify(exactly = 1) { repository.replyToCommunication(any(), any()) }
+  }
+
+  @Test
+  fun unrestrictedWritingNeverRestoresHalfOfADraft() = runTest(dispatcher) {
+    val vm = open()
+    val limit = "à".repeat(15_999)
+    vm.updateReplyDraft("c1", limit)
+    assertEquals(limit, restore(vm).state.value.replyDrafts["c1"])
+    val next = open()
+    next.updateReplyDraft("c1", "x".repeat(16_000))
+    assertEquals(16_000, next.state.value.replyDrafts["c1"]?.length)
+    assertNull(restore(next).state.value.replyDrafts["c1"])
+  }
+
+  @Test
+  fun theBudgetIncludesIdsAndNeverTruncatesText() = runTest(dispatcher) {
+    val vm = open()
+    val text = "à".repeat(8_000)
+    for (i in 1..8) vm.updateReplyDraft("$i" + "k".repeat(200), text)
+    val values = checkNotNull(saved.get<ArrayList<String>>("board.replies"))
+    assertTrue(values.sumOf { it.length * 2 + 12 } < 64_000)
+    val restored = restore(vm).state.value.replyDrafts
+    assertTrue(restored.isNotEmpty())
+    assertTrue(restored.values.all { it == text })
+  }
+
+  @Test
+  fun aNewLoginCannotRecoverASnapshotTakenBeforeLogout() = runTest(dispatcher) {
+    val vm = open()
+    vm.updateReplyDraft("c1", "Prima dell'uscita")
+    vm.viewModelScope.cancel()
+    epoch.value++
+    assertTrue(restore(vm).state.value.replyDrafts.isEmpty())
   }
 }
