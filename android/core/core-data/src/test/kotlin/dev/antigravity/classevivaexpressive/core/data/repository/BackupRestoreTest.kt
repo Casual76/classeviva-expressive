@@ -182,12 +182,15 @@ class BackupRestoreTest {
   fun aRestoreNeverCountsAsAnUpdateFromTheRegister() = runBlocking {
     val exportedAt = 1_773_660_000_000L
     val gradesKey = yearScopedCacheKey("student-1", GradesSection, SchoolYearRef(2025, 2026))
+    val periodsKey = yearScopedCacheKey("student-1", PeriodsSection, SchoolYearRef(2025, 2026))
     val root = Json.parseToJsonElement(file).jsonObject - "gradeMetadata"
     fun dated(time: Long) = JsonObject(root + ("exportedAtEpochMillis" to JsonPrimitive(time))).toString()
     suspend fun lastUpdate(name: String, readAt: Long?, backup: String): Long? {
       val phone = Phone(folder.newFolder(), name)
       try {
-        if (readAt != null) phone.db.snapshotCacheDao().upsert(SnapshotCacheEntity(gradesKey, "[]", readAt))
+        if (readAt != null) for (key in listOf(gradesKey, periodsKey)) {
+          phone.db.snapshotCacheDao().upsert(SnapshotCacheEntity(key, "[]", readAt))
+        }
         phone.repo.importBackup(backup).getOrThrow()
         assertTrue("g1" in phone.db.snapshotCacheDao().getByKey(gradesKey)!!.payload)
         return observePersistedSyncStatus(phone.db.snapshotCacheDao(), "student-1", SchoolYearRef(2025, 2026)).first()
@@ -202,10 +205,11 @@ class BackupRestoreTest {
     val ahead = lastUpdate("avanti.db", null, dated(before + 86_400_000L))!!
     assertTrue("un orologio avanti non porta nel futuro", ahead <= System.currentTimeMillis())
     assertEquals("dopo un file senza ora vale quella del successivo", exportedAt, lastUpdate("due-file.db", 0L, dated(exportedAt)))
-    val periods = GradeMetadataBackupEntry("student-1", year, PeriodsSection, "[]", before + 86_400_000L)
-    val withPeriods = JsonObject(root + ("gradeMetadata" to Json.encodeToJsonElement(listOf(periods))))
-    val fromPeriods = lastUpdate("periodi-avanti.db", 5_000L, withPeriods.toString())!!
-    assertTrue("nemmeno coi periodi", fromPeriods <= System.currentTimeMillis())
+    for (time in listOf(0L, exportedAt, before + 86_400_000L)) {
+      val periods = GradeMetadataBackupEntry("student-1", year, PeriodsSection, "[]", time)
+      val withPeriods = JsonObject(root + ("gradeMetadata" to Json.encodeToJsonElement(listOf(periods))))
+      assertEquals("anche per i periodi resta la lettura vera", 5_000L, lastUpdate("periodi-$time.db", 5_000L, withPeriods.toString()))
+    }
   }
 
   @Test

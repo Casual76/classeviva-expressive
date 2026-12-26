@@ -512,7 +512,10 @@ class DefaultAppBackupRepository @Inject constructor(
       changeHistoryDao.upsertAll(backup.agendaHistory.map { it.toEntity(HistoryKindAgenda) })
       changeHistoryDao.upsertAll(backup.homeworkHistory.map { it.toEntity(HistoryKindHomework) })
       homeworkCompletionDao.upsertAll(backup.homeworkCompletions.map(HomeworkCompletionBackupEntry::toEntity))
-      backup.gradeMetadata.forEach { metadata -> snapshotCacheDao.upsert(metadata.toEntity()) }
+      backup.gradeMetadata.forEach { metadata ->
+        val row = metadata.toEntity()
+        snapshotCacheDao.upsert(row.copy(updatedAtEpochMillis = lastReadAt(row.cacheKey, metadata.updatedAtEpochMillis)))
+      }
       rebuildGradesSnapshot(gradeEntities, backup.exportedAtEpochMillis)
     }
   }
@@ -600,6 +603,10 @@ class DefaultAppBackupRepository @Inject constructor(
     }
   }
 
+  /** Un ripristino non è una lettura dal registro: resta l'ora dell'ultima o, se non c'è, quella del file. */
+  private suspend fun lastReadAt(cacheKey: String, inFile: Long): Long =
+    snapshotCacheDao.getByKey(cacheKey)?.updatedAtEpochMillis?.takeIf { it > 0L } ?: minOf(inFile, System.currentTimeMillis())
+
   private suspend fun rebuildGradesSnapshot(grades: List<GradeEntity>, exportedAtEpochMillis: Long) {
     val now = System.currentTimeMillis()
     grades.groupBy { NotificationScope(it.studentId, it.schoolYearId) }.forEach { (scope, restored) ->
@@ -608,10 +615,7 @@ class DefaultAppBackupRepository @Inject constructor(
       val all = gradeDao.getByYearOnce(scope.studentId, scope.schoolYearId).map { it.toGrade() }
       val payload = json.encodeToString(all)
       val gradesKey = yearScopedCacheKey(scope.studentId, GradesSection, year)
-      // Un ripristino non è una lettura dal registro: resta l'ora dell'ultima o, se non c'è, quella del file.
-      val readAt = snapshotCacheDao.getByKey(gradesKey)?.updatedAtEpochMillis?.takeIf { it > 0L }
-        ?: minOf(exportedAtEpochMillis, now)
-      snapshotCacheDao.upsert(SnapshotCacheEntity(gradesKey, payload, readAt))
+      snapshotCacheDao.upsert(SnapshotCacheEntity(gradesKey, payload, lastReadAt(gradesKey, exportedAtEpochMillis)))
 
       val key = notificationCheckpointCacheKey(scope)
       val checkpoint = decodeNotificationCheckpoint(snapshotCacheDao.getByKey(key)?.payload)
@@ -631,7 +635,7 @@ class DefaultAppBackupRepository @Inject constructor(
     return SnapshotCacheEntity(
       cacheKey = key,
       payload = payload,
-      updatedAtEpochMillis = minOf(updatedAtEpochMillis, System.currentTimeMillis()),
+      updatedAtEpochMillis = updatedAtEpochMillis,
     )
   }
 
