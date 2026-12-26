@@ -4,6 +4,11 @@ import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionT
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import android.util.Log
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.data.testTimetableStore
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import dev.antigravity.classevivaexpressive.core.data.repository.AbsencesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.AgendaSection
 import dev.antigravity.classevivaexpressive.core.data.repository.CommunicationsSection
@@ -100,6 +105,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 class SchoolSyncCoordinatorTest {
+  @get:Rule val folder = TemporaryFolder()
 
   private val restClient = mockk<ClassevivaRestClient>(relaxed = true).also { client ->
     // Without this a relaxed mock answers the token route with an empty section.
@@ -146,6 +152,7 @@ class SchoolSyncCoordinatorTest {
     selectedYears: Flow<SchoolYearRef> = flowOf(currentYear),
     calendarCurrentYear: SchoolYearRef = currentYear,
     restClient: ClassevivaRestClient = this.restClient,
+    templates: TimetableTemplateStore = timetableTemplateStore,
   ): SchoolSyncCoordinator {
     sessionStore.writeSession(session)
     every { schoolYearStore.observeSelectedSchoolYear() } returns selectedYears
@@ -159,7 +166,7 @@ class SchoolSyncCoordinatorTest {
       portalClient = portalClient,
       sessionStore = sessionStore,
       schoolYearStore = schoolYearStore,
-      timetableTemplateStore = timetableTemplateStore,
+      timetableTemplateStore = templates,
       snapshotCacheDao = snapshotCacheDao,
       syncMetadataDao = syncMetadataDao,
       gradeDao = gradeDao,
@@ -374,6 +381,30 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 1) { restClient.getNotes() }
     assertEquals(1L, cache.getValue(key).updatedAtEpochMillis)
     assertTrue(metadata.getValue(NotesSection).lastSuccessAtEpochMillis != null)
+  }
+
+  @Test
+  fun recalculationKeepsTheCorrectionSavedWhileReadingAgenda() = runBlocking<Unit> {
+    homeworkTestCache()
+    val before = folder.newFolder()
+    val store = testTimetableStore(before)
+    val coordinator = buildCoordinator(templates = store)
+    val learned = TemplateSlot(dayOfWeek = 1, time = "08:00", durationMinutes = 60, subject = "Arte")
+    val edited = learned.copy(room = "A1")
+    every { predictiveTimetableUseCase.generateTimetableTemplate(any()) } returns TimetableTemplate(slots = listOf(learned))
+    coEvery { restClient.getLessons(any(), any()) } returns emptyList()
+    coEvery { agendaDao.getByYearOnce(session.studentId, currentYear.id) } coAnswers {
+      store.writeOverride(currentYear.id, "1:08:00", edited)
+      emptyList()
+    }
+
+    coordinator.refreshSections(force = true, sections = setOf(LessonsSection))
+
+    val after = folder.newFolder()
+    before.copyRecursively(after)
+    val saved = testTimetableStore(after).readAllTemplates().getValue(currentYear.id)
+    assertEquals(listOf(learned), saved.slots)
+    assertEquals(mapOf("1:08:00" to edited), saved.manualOverrides)
   }
 
   @Test
