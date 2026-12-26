@@ -535,6 +535,37 @@ class PortalClientNetworkTest {
     assertEquals(3, server.requestCount)
   }
 
+  @Test
+  fun justificationKeepsThePortalWaitEvenOutsideASyncRound() = runBlocking {
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody("<form action='/giustifica'><input name='motivo'></form>"))
+    server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "600"))
+    val page = server.url("/pagina").toString()
+    val failure = runCatching { portalClient.justifyAbsence(page, null, "Visita") }.exceptionOrNull()
+    assertEquals(600_000L, (failure as? ClassevivaRateLimitedException)?.retryAfterMillis)
+    assertEquals(3, server.requestCount)
+  }
+
+  @Test
+  fun a429OnThePageCannotSubmitItsForm() = runBlocking {
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120")
+      .setBody("<form action='/giustifica'><input name='motivo'></form>"))
+    server.enqueue(MockResponse().setBody("ok"))
+    val failure = runCatching { portalClient.justifyAbsence(server.url("/pagina").toString(), null, "Visita") }.exceptionOrNull()
+    assertEquals(120_000L, (failure as? ClassevivaRateLimitedException)?.retryAfterMillis)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun a429WhileOpeningThePortalStopsBeforeTheFallbackLogin() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120"))
+    server.enqueue(MockResponse().setResponseCode(503))
+    val failure = runCatching { portalClient.justifyAbsence(server.url("/pagina").toString(), null, "Visita") }.exceptionOrNull()
+    assertEquals(120_000L, (failure as? ClassevivaRateLimitedException)?.retryAfterMillis)
+    assertEquals(1, server.requestCount)
+  }
+
   private fun jsonResponse(body: String): MockResponse =
     MockResponse()
       .setResponseCode(200)

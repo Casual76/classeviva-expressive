@@ -17,6 +17,8 @@ import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataD
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncState
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
@@ -24,6 +26,7 @@ import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimeta
 import dev.antigravity.classevivaexpressive.core.network.client.ApiSessionManager
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaApiService
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaAuthService
+import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRestClient
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
 import io.mockk.coEvery
@@ -197,6 +200,35 @@ class RequestPauseTest {
     assertTrue(background(coordinator()).tooManyRequests)
     now += TimeUnit.MINUTES.toMillis(2)
     assertFalse(background(coordinator()).tooManyRequests)
+  }
+
+  @Test fun justificationWaitSurvivesReopeningAndDoesNotCountAsSent() = runBlocking {
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
+    coEvery { portal.justifyAbsence(any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
+    assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
+    now += 599_000L
+    assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any()) }
+    assertTrue(background(coordinator()).tooManyRequests)
+    assertEquals(0, server.requestCount)
+    assertFalse(cache.values.any { "Visita" in it.payload })
+    now += 2_000L
+    assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
+    coVerify(exactly = 2) { portal.justifyAbsence(any(), any(), any(), any()) }
+  }
+
+  @Test fun a429WhileCheckingAnAcceptedFormPausesAndKeepsTheDraft() = runBlocking {
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse = tooMany("600")
+    }
+    val failure = coordinator().justifyAbsence(a, "Visita").exceptionOrNull()
+    assertTrue(failure is JustificationUnconfirmedException)
+    assertTrue(cache.values.any { "Visita" in it.payload })
+    assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
+    assertTrue(background(coordinator()).tooManyRequests)
+    coVerify(exactly = 1) { portal.justifyAbsence(any(), any(), any(), any()) }
+    assertEquals(1, server.requestCount)
   }
 
   @Test fun aTyped422DoesNotStartANewRoundAfter429() = runBlocking {
