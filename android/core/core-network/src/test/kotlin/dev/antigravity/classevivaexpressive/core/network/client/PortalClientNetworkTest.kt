@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.core.network.client
 
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStorage
 import dev.antigravity.classevivaexpressive.core.datastore.StoredCredentials
+import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import kotlinx.coroutines.runBlocking
 import okhttp3.logging.HttpLoggingInterceptor
@@ -421,6 +422,117 @@ class PortalClientNetworkTest {
     } catch (exception: ClassevivaNetworkException) {
       assertEquals(3, server.requestCount)
     }
+  }
+
+  private val file = AttachmentPayload("prova.pdf", "application/pdf", "cHJvdmE=")
+
+  private fun actionPage(html: String, answer: String = "ok"): String {
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody(html))
+    server.enqueue(MockResponse().setBody(answer))
+    return server.url("/pagina").toString()
+  }
+
+  @Test
+  fun aJustificationLinkDoesNotSubmitEvenWithoutAReason() = runBlocking {
+    val page = actionPage("<a href='/modulo'>Giustifica</a>", "<form></form>")
+    assertTrue(runCatching { portalClient.justifyAbsence(page, null, null) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aReplyLinkDoesNotSubmitText() = runBlocking {
+    val page = actionPage("<a href='/modulo'>Rispondi</a>")
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente") }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun anUploadLinkDoesNotSubmitAFile() = runBlocking {
+    val page = actionPage("<a href='/modulo'>Carica</a>")
+    assertTrue(runCatching { portalClient.uploadNoticeboard(page, file) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun hiddenAndDisabledFieldsCannotReceiveAReply() = runBlocking {
+    val page = actionPage("""
+      <form action='/rispondi'><input type='hidden' name='reply_id' value='17'>
+      <textarea disabled name='risposta'></textarea><input type='submit' name='invia'></form>
+    """)
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente") }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aCertificateNeedsANamedFileInput() = runBlocking {
+    val page = actionPage("<form action='/giustifica'><input name='motivo'><input type='file'></form>")
+    val failure = runCatching { portalClient.justifyAbsence(page, null, "Visita", file) }.exceptionOrNull()
+    assertTrue(failure is ClassevivaNetworkException)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aCertificateAloneCannotReplaceTheReason() = runBlocking {
+    val page = actionPage("<form action='/giustifica'><input type='file' name='cert'></form>")
+    val failure = runCatching { portalClient.justifyAbsence(page, null, "Visita", file) }.exceptionOrNull()
+    assertTrue(failure is ClassevivaNetworkException)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aJustificationSendsReasonAndCertificateInTheSameForm() = runBlocking {
+    val page = actionPage("""
+      <form action='/giustifica'><input type='hidden' name='giustifica_id' value='17'>
+      <textarea name='motivo'></textarea><input type='file' name='cert'></form>
+    """)
+    portalClient.justifyAbsence(page, null, "Visita", file)
+    assertEquals(3, server.requestCount)
+    repeat(2) { server.takeRequest() }
+    val request = server.takeRequest()
+    assertEquals("POST", request.method)
+    val body = request.body.readUtf8()
+    assertTrue(body.contains("name=\"giustifica_id\"") && body.contains("17"))
+    assertTrue(body.contains("name=\"motivo\"") && body.contains("Visita"))
+    assertTrue(body.contains("name=\"cert\"") && body.contains("prova.pdf") && body.contains("\r\nprova\r\n"))
+  }
+
+  @Test
+  fun replyRequiresAReceiptAndKeepsTheOriginalFields() = runBlocking {
+    val form = "<form action='/invia'><input type='hidden' name='reply_id' value='17'><textarea name='reply'></textarea></form>"
+    val page = actionPage(form, form)
+    val error = runCatching { portalClient.replyNoticeboard(page, "Presente") }.exceptionOrNull()
+    assertTrue(error?.message.orEmpty().contains("da verificare"))
+    assertEquals(3, server.requestCount)
+    repeat(2) { server.takeRequest() }
+    assertEquals("reply_id=17&reply=Presente", server.takeRequest().body.readUtf8())
+  }
+
+  @Test
+  fun noticeboardActionsStillSendTheirDedicatedFields() = runBlocking {
+    val page = actionPage("<button class='rispondi_testo' relazione_id='12'></button>", """{"success":true}""")
+    portalClient.replyNoticeboard(page, "Presente")
+    repeat(2) { server.takeRequest() }
+    val reply = server.takeRequest()
+    assertEquals("/sif/app/default/bacheca_personale.php", reply.path)
+    assertEquals("action=insert_risposta_testo&relazione_id=12&testo_risposta=Presente", reply.body.readUtf8())
+    server.enqueue(MockResponse().setBody("<button class='rispondi_file' relazione_id='13'></button>"))
+    server.enqueue(MockResponse().setBody("ok"))
+    portalClient.uploadNoticeboard(page, file)
+    server.takeRequest()
+    val body = server.takeRequest().body.readUtf8()
+    assertTrue(body.contains("insert_risposta_file") && body.contains("file_risposta") && body.contains("prova.pdf"))
+  }
+
+  @Test
+  fun aTimeoutResponseCannotReplayASchoolForm() = runBlocking {
+    enqueuePortalLogin()
+    server.enqueue(MockResponse().setBody("<form action='/invia'><textarea name='reply'></textarea></form>"))
+    server.enqueue(MockResponse().setResponseCode(408))
+    server.enqueue(MockResponse().setBody("ok"))
+    val error = runCatching { portalClient.replyNoticeboard(server.url("/pagina").toString(), "Presente") }.exceptionOrNull()
+    assertTrue(error?.message.orEmpty().contains("da verificare"))
+    assertEquals(3, server.requestCount)
   }
 
   private fun jsonResponse(body: String): MockResponse =
