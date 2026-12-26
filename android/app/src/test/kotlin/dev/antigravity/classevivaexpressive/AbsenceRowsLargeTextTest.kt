@@ -2,9 +2,7 @@ package dev.antigravity.classevivaexpressive
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
@@ -20,7 +18,8 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 
 /** Su un telefono stretto col testo al 200% la pillola lasciava alla data una colonna di due lettere. */
-@Config(qualifiers = "en-rUS-w360dp-h640dp-xhdpi")
+// Stretto come un telefono e alto quanto tutta la pagina: con l'orologio fermo delle prove non si puo' scorrere.
+@Config(qualifiers = "en-rUS-w360dp-h2600dp-xhdpi")
 class AbsenceRowsLargeTextTest : PageTest() {
   private val exit = AbsenceRecord("sito", "2026-11-20", AbsenceType.EXIT, hours = 4, justified = false)
 
@@ -33,11 +32,6 @@ class AbsenceRowsLargeTextTest : PageTest() {
     val viewModel = AbsencesViewModel(repository)
     show(fontScale = 2f) { AbsencesRoute(viewModel = viewModel) }
     return viewModel
-  }
-
-  private fun scrollTo(value: String) {
-    compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(value, substring = true))
-    advance(600)
   }
 
   /** L'ultima, dall'alto: nel calendario la stessa riga sta anche sopra, sotto «Da giustificare». */
@@ -54,7 +48,6 @@ class AbsenceRowsLargeTextTest : PageTest() {
   @Test
   fun theDateAndTheKindKeepTheRowInTheList() {
     open()
-    scrollTo("Ven 20 nov 2026")
     assertReadable("Ven 20 nov 2026")
     assertReadable("Uscita · 4ª ora")
   }
@@ -65,8 +58,6 @@ class AbsenceRowsLargeTextTest : PageTest() {
     viewModel.setViewMode(AbsencesViewMode.Calendar)
     viewModel.selectCalendarDate(exit.date)
     advance(1_500)
-    // La legenda, che sta solo nel calendario.
-    scrollTo("Ritardo")
     assertReadable("Ven 20 nov 2026")
     val date = text("Ven 20 nov 2026")
     val label = text("Da giustificare")
