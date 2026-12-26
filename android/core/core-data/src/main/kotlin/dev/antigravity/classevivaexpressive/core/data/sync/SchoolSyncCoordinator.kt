@@ -376,21 +376,15 @@ class SchoolSyncCoordinator @Inject constructor(
     sessionStore.accountGuard.withCurrentAccount(committed.lease) { attachSession(sessionStore.readCurrentSession()) }
       ?: throw ClassevivaNetworkException("L'accesso è cambiato. Ripeti l'operazione.")
     return withExpectedAccount(committed.lease) {
-    if (provisional.authMethod == AuthMethod.CIE && portalCookieHeader.isNotBlank()) {
-      try {
-        portalClient.importCieCookies(portalCookieHeader, checkNotNull(provisional.ident))
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
-        // REST authentication is complete; portal availability is independent.
+    // L'accesso è già valido. Anche la verifica facoltativa del portale può chiedere una pausa.
+    val (profile, limit) = withRequestBrake {
+      if (provisional.authMethod == AuthMethod.CIE && portalCookieHeader.isNotBlank()) {
+        val portal = runSyncCatching { portalClient.importCieCookies(portalCookieHeader, checkNotNull(provisional.ident)) }
+        val stopped = requestsStoppedBy() ?: (portal.exceptionOrNull() as? ClassevivaRateLimitedException)
+        if (stopped != null) return@withRequestBrake null to stopped
       }
-    }
-    val profile = try {
-      restClient.getProfile()
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (_: Exception) {
-      null
+      val card = runSyncCatching { restClient.getProfile() }
+      card.getOrNull() to (requestsStoppedBy() ?: (card.exceptionOrNull() as? ClassevivaRateLimitedException))
     }
     if (profile != null && (profile.id.isBlank() || profile.id == provisional.studentId)) {
       val current = sessionStore.readAuthSnapshot()
@@ -407,12 +401,11 @@ class SchoolSyncCoordinator @Inject constructor(
     }
     sessionStore.accountGuard.withCurrentAccount(committed.lease) { attachSession(sessionStore.readCurrentSession()) }
       ?: throw ClassevivaNetworkException("L'accesso è cambiato. Ripeti l'operazione.")
-    try {
-      refreshAll(force = true)
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (_: Exception) {
-      // A section being unavailable does not undo a durably stored login.
+    if (limit != null) {
+      val operation = SessionOperation(provisional, committed.lease, requireReady = true)
+      runSyncCatching { recordRequestPause(operation, limit) }
+    } else {
+      runSyncCatching { refreshAll(force = true) }
     }
     sessionStore.accountGuard.withCurrentAccount(committed.lease, requireReady = false) {
       sessionStore.readCurrentSession()
