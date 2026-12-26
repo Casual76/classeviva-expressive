@@ -479,7 +479,10 @@ private fun JsonElement.downloadUrls(): Set<String> = buildSet {
     when (value) {
       is JsonArray -> value.forEach { visit(it, file) }
       is JsonObject -> value.forEach { (key, child) ->
-        visit(child, file || key.lowercase() in setOf("attachments", "allegati", "files", "replfile"))
+        // Il contenitore può avere sia l'elenco dei file sia le azioni accanto.
+        val name = key.lowercase()
+        val action = name.startsWith("upload") || name.startsWith("reply") || name.startsWith("risposta")
+        visit(child, (file && !action) || name in setOf("attachments", "allegati", "files", "replfile"))
       }
       is JsonPrimitive -> if (file) normalizeUrlCandidate(value.contentOrNull)?.let { add(it) }
     }
@@ -540,11 +543,13 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
 internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication, student: String? = null): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
-  val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description") ?: reply.scalar("replText"))
+  val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description") ?: (reply["replText"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
   val texts = listOf("text", "replyText", "replText").mapNotNull { reply[it] }
+  val comparison = (texts.firstOrNull() as? JsonPrimitive)?.contentOrNull?.plainReply()
   val replyChecked = texts.isNotEmpty() && (texts + listOfNotNull(reply["description"])).all {
     val text = (it as? JsonPrimitive)?.contentOrNull
-    (it is JsonNull || it is JsonPrimitive && it.isString) && sanitizeRegisterText(text) == replyText && text.isNullOrBlank() == (replyText == null)
+    (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
+      (text.isNullOrBlank() || text.plainReply() == comparison)
   } && listOf(root, item, reply).none {
     it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
       it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true
@@ -599,6 +604,7 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
     communication = communication,
     content = detailText ?: base.contentPreview,
     replyText = replyText,
+    replyForComparison = comparison,
     replyChecked = replyChecked,
     downloadUrls = downloads,
     portalDetailUrl = portalDetailUrl,
@@ -1396,8 +1402,11 @@ internal fun preview(value: String, fallback: String): String {
   return if (source.length > 150) "${source.take(147)}..." else source
 }
 
-/** Il testo del registro arriva ripulito: a capo, spazi doppi e date iniziali non fanno una risposta diversa. */
-fun isSameReply(registered: String?, written: String): Boolean = registered != null && registered == sanitizeRegisterText(written)
+private fun String.plainReply() = Jsoup.parse(this).text().replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+
+/** A capo e spazi non contano. Una data si': puo' essere la risposta, anche se a schermo si toglie. */
+fun isSameReply(detail: CommunicationDetail, written: String): Boolean =
+  (detail.replyForComparison ?: detail.replyText) == written.plainReply()
 
 internal fun sanitizeRegisterText(value: String?): String? {
   val raw = value?.trim()?.takeIf { it.isNotBlank() } ?: return null

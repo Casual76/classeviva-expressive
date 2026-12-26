@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.stuckSectionNote
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.FeatureIdentity
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalFluidConfirmationState
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.openClassevivaSite
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.ambient
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
@@ -159,6 +162,14 @@ fun AbsencesRoute(
       }
       state.absences.mapNotNull { it.check }.distinct().filterNot { it == AbsenceCheck.SENDING }.forEach { check ->
         item { FluidInlineMessage(message = check.message, tone = FluidTone.Warning, action = "Aggiorna", onClick = viewModel::refresh) }
+      }
+      // Se il registro non dice mai com'e' andata, aggiornare non basta: si guarda sul sito.
+      if (state.absences.any { it.check == AbsenceCheck.UNKNOWN || it.check == AbsenceCheck.WAITING }) {
+        item(key = "absences:site") {
+          val context = LocalContext.current
+          val allowLeaving = LocalAllowAppLeaving.current
+          FluidButton(text = "Apri il sito", onClick = { context.openClassevivaSite(allowLeaving) }, style = FluidButtonStyle.Tinted)
+        }
       }
       stuckSince?.let { since ->
         item(key = "absences:stuck") { FluidSectionFootnote(stuckSectionNote("Assenze aggiornate", since)) }

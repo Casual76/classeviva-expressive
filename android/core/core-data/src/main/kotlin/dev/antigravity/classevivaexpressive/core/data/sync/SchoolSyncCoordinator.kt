@@ -774,7 +774,7 @@ class SchoolSyncCoordinator @Inject constructor(
         }
         val updated = remote.copy(sourceStudentId = student, sourceSchoolYearId = year.id, fileCheck = boardPosts[publication + "file"])
           .keepingPortalDetailsOf(detail)
-        if (!isSameReply(remote.replyText, written)) throw SubmissionUncertain("Sul registro risulta una risposta diversa.", registered = updated)
+        if (!isSameReply(remote, written)) throw SubmissionUncertain("Sul registro risulta una risposta diversa.", registered = updated)
         runSyncCatching { commitOperation(operation) { communicationDao.markRead(student, year.id, notice.id) } }
         updated
       } catch (error: PortalSubmissionUnconfirmedException) {
@@ -977,8 +977,10 @@ class SchoolSyncCoordinator @Inject constructor(
           }
         }
         val updated = local.map { old ->
-          val fresh = byId[old.id]?.singleOrNull()?.takeIf { it.explicit && it.type == old.type && it.date == old.date }
-          if (fresh == null) stale(old)
+          val found = byId[old.id]?.singleOrNull()?.takeIf { it.type == old.type && it.date == old.date }
+          val fresh = found?.takeIf { it.explicit }
+          // Una scuola puo' non scrivere mai lo stato: se la riga e' uguale, il primo invio vale come nella 8.0.1.
+          if (fresh == null && (found == null || found.justified || found.justifyUrl != old.justifyUrl)) stale(old)
           if (old.justified && fresh?.justified == false) {
             attempts.value += Triple(student, year.id, old.id) to AbsenceAttempt(old.date, old.type.name, AbsenceCheck.UNKNOWN)
           }
@@ -1933,11 +1935,12 @@ class SchoolSyncCoordinator @Inject constructor(
       val rows = recognizedOrUnused({ hasSavedRows(operation, AbsencesSection, year) }) {
         restClient.getAbsences(window.start.toString(), window.end.toString(), requireResponse = checking.isNotEmpty())
       } ?: return@runSyncCatching errors.skip(AbsencesSection)
-      val uncertain = checking.filterValues { it.state != AbsenceCheck.NOT_FOUND }
+      // STALE e' di voci mai mandate: basta una lettura nuova.
+      val uncertain = checking.filterValues { it.state != AbsenceCheck.NOT_FOUND && it.state != AbsenceCheck.STALE }
       val unsafe = uncertain.filter { (key, attempt) ->
         val same = rows.filter { it.id == key.third }
         if (same.isEmpty()) rows.any { !it.explicit }
-        else same.singleOrNull()?.let { it.explicit && (attempt.state == AbsenceCheck.STALE || attempt.matches(it)) } != true
+        else same.singleOrNull()?.let(attempt::matches) != true
       }.keys.mapTo(mutableSetOf()) { it.third }
       val safe = if (unsafe.isEmpty()) rows else rows.filterNot { it.id in unsafe } +
         absenceDao.observeByYear(student, year.id).first().filter { it.id in unsafe }.map { it.toAbsenceRecord() }

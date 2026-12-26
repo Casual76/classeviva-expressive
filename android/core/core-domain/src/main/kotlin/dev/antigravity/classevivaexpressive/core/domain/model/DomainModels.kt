@@ -804,6 +804,7 @@ data class CommunicationDetail(
   val fileUploadUrl: String? = null,
   val actions: List<NoticeboardAction> = emptyList(),
   @Transient val downloadUrls: Set<String> = emptySet(),
+  @Transient val replyForComparison: String? = null,
   @Transient val replyChecked: Boolean = false,
   @Transient val replyCheck: BoardAttempt? = null,
   @Transient val fileCheck: BoardAttempt? = null,

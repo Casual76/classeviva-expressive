@@ -97,7 +97,11 @@ class SchoolForm(
   val beforePost: suspend () -> Unit,
 )
 
-private data class FormPost(val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null)
+private data class FormPost(
+  val url: String, val fields: List<Pair<String, String>>, val fileName: String? = null,
+  /** Il testo sta in un campo che la 8.0.1 non conosceva, o che era gia' pieno. */
+  val fallback: Boolean = false,
+)
 
 private fun HttpUrl.studentInPath(): String? {
   val index = pathSegments.indexOf("students")
@@ -158,7 +162,9 @@ private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String
   for ((source, post) in posts) {
     val form = source.closest("form")
     if (form?.selectFirst("input[type=checkbox][required]:not([checked])") != null) continue
-    val elements = listOfNotNull(source, form) + form?.select("input, textarea, select").orEmpty()
+    // Un pulsante della Bacheca non porta gli id di quello accanto, anche se stanno nello stesso modulo.
+    val controls = form?.select("input, textarea, select")?.not(".rispondi_testo, .rispondi_file").orEmpty()
+    val elements = listOfNotNull(source, form) + controls
     val ids = elements.distinct().flatMap { element ->
       element.attributes().asList().map { it.key to it.value } + (element.attr("name") to element.`val`()) +
         element.absUrl("action").parameters() + element.absUrl("href").parameters()
@@ -166,7 +172,11 @@ private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String
     val identified = identifies(ids + post.url.parameters()) ?: continue
     valid[post] = identified || valid[post] == true
   }
-  return valid.keys.singleOrNull() ?: valid.filterValues { it }.keys.singleOrNull() ?: unsupportedForm()
+  // Prima i campi che riconosceva la 8.0.1. Se erano di un'altra voce, il ripiego deve portare l'id della nostra.
+  val candidates = valid.filterKeys { !it.fallback }.ifEmpty {
+    if (posts.any { !it.second.fallback }) valid.filterValues { it } else valid
+  }
+  return candidates.keys.singleOrNull() ?: candidates.filterValues { it }.keys.singleOrNull() ?: unsupportedForm()
 }
 
 @Singleton
@@ -1082,8 +1092,9 @@ class PortalClient private constructor(
     }
     val kind = if (fileAttachment != null || target == null) "file" else "testo"
     val buttons = doc.select(".rispondi_$kind[relazione_id]")
-    val specific = target?.absenceId != null && textValue == null && fileAttachment == null && doc.select("form").size > 1
-    val forms = matchingForms(doc, if (specific) listOf("giustifica", "justify") else formKeywords)
+    // Senza testo e senza file «Conferma» puo' essere di altro: prima il modulo che parla di giustificare.
+    val specific = if (target?.absenceId != null && textValue == null && fileAttachment == null) matchingForms(doc, listOf("giustifica", "justify")) else emptyList()
+    val forms = specific.ifEmpty { matchingForms(doc, formKeywords) }
     val links = doc.select("a[href]").toList().filter { link ->
       formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
     }.mapNotNull { link -> link.absUrl("href").takeIf(String::isNotBlank)?.let { link to FormPost(it, emptyList()) } }
@@ -1239,12 +1250,12 @@ class PortalClient private constructor(
     fun historical(field: Element) = keywords.any {
       field.attr("name").lowercase().contains(it) || file && field.attr("placeholder").lowercase().contains(it)
     }
-    fun writable(field: Element) = !(field.attr("name").endsWith("id", true) && field.`val`().isNotBlank()) &&
-      (field.`is`("textarea, input:not([type]), input[type=text], input[type=search]") ||
+    fun filledId(field: Element) = field.attr("name").endsWith("id", true) && field.`val`().isNotBlank()
+    fun writable(field: Element) = !filledId(field) &&
+      (field.`is`("textarea, select, input:not([type]), input[type=text], input[type=search]") ||
         field.`is`("input[type=hidden]") && field.`val`().isEmpty())
-    // Un nome nuovo non fa concorrenza a un campo storico di un altro modulo.
-    val preferred = if (homework || text == null) emptyList() else controls.values.flatten().filter { historical(it) && writable(it) }
     return controls.mapNotNull { (form, fields) ->
+      val preferred = if (homework || text == null) emptyList() else fields.filter { historical(it) && writable(it) }
       val fileName = if (!file) null else {
         form.selectFirst("input[type=file][name]")?.attr("name")?.takeIf(String::isNotBlank)
           ?: if (homework) "file" else return@mapNotNull null
@@ -1252,18 +1263,18 @@ class PortalClient private constructor(
       val recipients = when {
         text == null -> emptyList()
         homework -> fields.filter(::historical)
-        preferred.isNotEmpty() -> fields.filter { it in preferred }
+        preferred.isNotEmpty() -> preferred
         else -> {
-          val inputs = fields.filter { writable(it) && !it.`is`("[type=hidden]") }
+          val inputs = fields.filter { writable(it) && !it.`is`("select, [type=hidden]") }
           val only = inputs.singleOrNull { it.tagName() == "textarea" } ?: inputs.singleOrNull {
             it.attr("name").lowercase() in setOf("motivo", "motivazione", "reason", "testo", "message", "response")
           }
-          if (only != null) listOf(only) else fields.filter(::historical)
+          if (only != null) listOf(only) else fields.filter { historical(it) && !filledId(it) }
         }
       }
       if (!homework && text != null && recipients.isEmpty()) return@mapNotNull null
       val values = fields.map { it.attr("name") to if (text != null && it in recipients) text else it.`val`() }
-      form to FormPost(form.absUrl("action").ifBlank { location() }, values, fileName)
+      form to FormPost(form.absUrl("action").ifBlank { location() }, values, fileName, fallback = !homework && text != null && preferred.isEmpty())
     }
   }
 
