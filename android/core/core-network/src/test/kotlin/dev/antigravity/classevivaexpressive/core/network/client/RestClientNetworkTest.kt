@@ -481,10 +481,28 @@ class RestClientNetworkTest {
     server.enqueue(jsonResponse("{}"))
     server.enqueue(MockResponse().setResponseCode(429))
     server.enqueue(jsonResponse("""{"items":[]}"""))
-    assertTrue(runCatching { restClient.getCommunicationDetail(answerableCommunication()) }.isFailure)
+    val detail = restClient.getCommunicationDetail(answerableCommunication())
+    assertEquals("Preview", detail.content)
+    assertTrue(!detail.replyChecked)
     assertEquals(1, server.requestCount)
     assertTrue(runCatching { restClient.getCommunicationDetail(answerableCommunication()) }.isFailure)
     assertEquals(2, server.requestCount)
+  }
+
+  @Test
+  fun aDifferentStudentInTheReadingCannotConfirmAnAction() = runBlocking {
+    setActiveSession(token = "token-notice", studentId = "312345")
+    server.enqueue(jsonResponse("""{"item":{"text":"Gita","studentId":"56"},"reply":{"replText":"Sì"}}"""))
+    val detail = restClient.getCommunicationDetail(answerableCommunication())
+    assertEquals("Gita", detail.content)
+    assertEquals("Sì", detail.replyText)
+    assertTrue(!detail.replyChecked)
+    val row = """"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":true"""
+    for (body in listOf("""{"studentId":56,"events":[{$row}]}""", """{"events":[{"studentId":56,$row}]}""")) {
+      server.enqueue(jsonResponse(body))
+      val absence = restClient.getAbsences().single()
+      assertTrue(absence.justified && !absence.explicit)
+    }
   }
 
   @Test
