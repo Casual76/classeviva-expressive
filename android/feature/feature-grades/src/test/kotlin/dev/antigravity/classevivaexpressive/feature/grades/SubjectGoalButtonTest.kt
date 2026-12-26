@@ -60,6 +60,12 @@ class SubjectGoalButtonTest {
   }
 
   @Test
+  fun theGoalChipKeepsTheQuarter() {
+    show(goal = subjectGoalHint(emptyList(), 7.25))
+    compose.onNode(hasText("Obiettivo 7,25") and hasClickAction()).assertIsDisplayed()
+  }
+
+  @Test
   fun withAGoalItShowsTheGoalAndOpensItAgain() {
     show(goal = SubjectGoalHint(target = 8.0, progress = 0.5f, label = "Ti manca 1,0", reached = false))
     compose.onNode(hasText("Obiettivo 8,0") and hasClickAction()).assertIsDisplayed().performClick()

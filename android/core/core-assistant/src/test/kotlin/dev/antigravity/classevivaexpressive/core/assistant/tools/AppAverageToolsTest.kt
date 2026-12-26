@@ -77,6 +77,13 @@ class AppAverageToolsTest {
     assertSays(ObiettiviTool().run(JsonObject(emptyMap()), ctx), "media 6.4, raggiunto")
   }
 
+  @Test fun bothToolsOfferTheFirstSufficientTenth() = runTest {
+    every { ctx.grades.observeGrades() } returns flowOf(listOf(grade("m1", "Matematica", 6.75, 50.0)))
+    val args = buildJsonObject { put("materia", "Matematica"); put("obiettivo", "7") }
+    assertSays(VotiServeTool().run(args, ctx), "voto necessario al prossimo (peso 1): 7.2")
+    assertSays(MediaSimulaTool().run(args, ctx), "per arrivare a 7 con un voto solo: 7.2")
+  }
+
   @Test fun theNeededGradeStartsFromTheAverageOfTheApp() = runTest {
     fun args(target: String, weight: String? = null) = buildJsonObject {
       put("materia", "Matematica"); put("obiettivo", target); weight?.let { put("peso", it) }

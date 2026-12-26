@@ -120,6 +120,29 @@ class GradesWave2Test {
   }
 
   @Test
+  fun recommendedMinimumReallyReachesTheGoal() {
+    val grades = listOf(grade("a", 6.75, weight = 50.0))
+    val label = subjectGoalHint(grades, 7.0).label
+    val offered = label.substringAfterLast(' ').replace(',', '.').toDouble()
+    assertEquals(true, simulateSubject(grades, listOf(HypotheticalGrade(offered)), 7.0).targetReached)
+    assertEquals(false, simulateSubject(grades, listOf(HypotheticalGrade(7.1)), 7.0).targetReached)
+    assertEquals("→ serve 7,2", label)
+    assertEquals("Serve un 7,2", goalNeededLabel(grades, 7.0))
+    assertEquals("Serve almeno 7,2", calculateRequiredGradeMessage(grades, 7.0))
+    assertEquals("→ serve 7,1", subjectGoalHint(listOf(grade("b", 6.9)), 7.0).label)
+    assertEquals("→ serve 7,3", subjectGoalHint(emptyList(), 7.25).label)
+  }
+
+  @Test
+  fun simulationKeepsTheSavedQuarter() {
+    val grades = listOf(grade("a", 7.0))
+    val saved = SubjectGoal(studentId = "s", subject = "Matematica", targetAverage = 7.25)
+    val target = buildSubjectRows(grades, listOf(saved), null).single().goal!!.target
+    assertEquals("Obiettivo 7,25 raggiunto ✓", simulateSubject(grades, listOf(HypotheticalGrade(7.5)), target).targetLabel)
+    assertEquals("Mancano 0,25 all'obiettivo 7,25", simulateSubject(grades, emptyList(), target).targetLabel)
+  }
+
+  @Test
   fun goalHint_saysWhenTheGoalIsReachedOrOutOfReach() {
     val reached = subjectGoalHint(listOf(grade("1", 7.0), grade("2", 8.0)), 7.5)
     assertTrue(reached.reached)
