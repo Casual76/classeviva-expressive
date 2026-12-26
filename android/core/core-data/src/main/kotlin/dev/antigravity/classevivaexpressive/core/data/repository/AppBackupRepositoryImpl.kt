@@ -513,7 +513,7 @@ class DefaultAppBackupRepository @Inject constructor(
       changeHistoryDao.upsertAll(backup.homeworkHistory.map { it.toEntity(HistoryKindHomework) })
       homeworkCompletionDao.upsertAll(backup.homeworkCompletions.map(HomeworkCompletionBackupEntry::toEntity))
       backup.gradeMetadata.forEach { metadata -> snapshotCacheDao.upsert(metadata.toEntity()) }
-      rebuildGradesSnapshot(gradeEntities)
+      rebuildGradesSnapshot(gradeEntities, backup.exportedAtEpochMillis)
     }
   }
 
@@ -600,16 +600,17 @@ class DefaultAppBackupRepository @Inject constructor(
     }
   }
 
-  private suspend fun rebuildGradesSnapshot(grades: List<GradeEntity>) {
+  private suspend fun rebuildGradesSnapshot(grades: List<GradeEntity>, exportedAtEpochMillis: Long) {
     val now = System.currentTimeMillis()
     grades.groupBy { NotificationScope(it.studentId, it.schoolYearId) }.forEach { (scope, restored) ->
       val year = requireNotNull(scope.schoolYearId.toSchoolYearRefOrNull())
       // Il worker usa la copia completa se non ha ancora un riferimento separato per le notifiche.
       val all = gradeDao.getByYearOnce(scope.studentId, scope.schoolYearId).map { it.toGrade() }
       val payload = json.encodeToString(all)
-      snapshotCacheDao.upsert(
-        SnapshotCacheEntity(yearScopedCacheKey(scope.studentId, GradesSection, year), payload, now),
-      )
+      val gradesKey = yearScopedCacheKey(scope.studentId, GradesSection, year)
+      // Un ripristino non è una lettura dal registro: resta l'ora dell'ultima o, se non c'è, quella del file.
+      val readAt = snapshotCacheDao.getByKey(gradesKey)?.updatedAtEpochMillis ?: minOf(exportedAtEpochMillis, now)
+      snapshotCacheDao.upsert(SnapshotCacheEntity(gradesKey, payload, readAt))
 
       val key = notificationCheckpointCacheKey(scope)
       val checkpoint = decodeNotificationCheckpoint(snapshotCacheDao.getByKey(key)?.payload)

@@ -78,7 +78,8 @@ internal fun observePersistedSyncStatus(
   }
   return combine(flows) { copies ->
     DashboardSync(
-      SyncStatus(lastSuccessfulSyncEpochMillis = copies.mapNotNull { it.first }.maxOrNull()),
+      // Zero: voti da un backup che non dice quando è stato fatto.
+      SyncStatus(lastSuccessfulSyncEpochMillis = copies.mapNotNull { it.first }.filter { it > 0L }.maxOrNull()),
       copies.mapNotNullTo(mutableSetOf()) { it.second },
     )
   }

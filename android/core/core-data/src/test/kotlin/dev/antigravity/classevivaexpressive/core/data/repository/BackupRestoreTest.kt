@@ -7,6 +7,7 @@ import dev.antigravity.classevivaexpressive.core.data.notifications.Notification
 import dev.antigravity.classevivaexpressive.core.data.notifications.SyncSnapshotPayloads
 import dev.antigravity.classevivaexpressive.core.data.notifications.encodeNotificationCheckpoint
 import dev.antigravity.classevivaexpressive.core.data.notifications.notificationCheckpointCacheKey
+import dev.antigravity.classevivaexpressive.core.data.sync.observePersistedSyncStatus
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.CustomEventEntity
 import dev.antigravity.classevivaexpressive.core.database.database.RoomBackupTransactionRunner
@@ -17,11 +18,13 @@ import dev.antigravity.classevivaexpressive.core.datastore.SettingsStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.AppSettings
 import dev.antigravity.classevivaexpressive.core.domain.model.CustomEvent
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.ThemeMode
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -171,6 +174,32 @@ class BackupRestoreTest {
     phone.repo.importBackup(file).getOrThrow()
     phone.repo.importBackup("""{"version":1,"settings":{"themeMode":"DARK","networkConfig":{}},"seenGrades":[],"timetableTemplates":{}}""").getOrThrow()
     reopen(phone, name) { checkImported() }
+  }
+
+  /** Con le ore del ripristino la pagina diceva «Aggiornato adesso» accanto a un aggiornamento non riuscito. */
+  @Test
+  fun aRestoreNeverCountsAsAnUpdateFromTheRegister() = runBlocking {
+    val exportedAt = 1_773_660_000_000L
+    val gradesKey = yearScopedCacheKey("student-1", GradesSection, SchoolYearRef(2025, 2026))
+    val root = Json.parseToJsonElement(file).jsonObject - "gradeMetadata"
+    fun dated(time: Long) = JsonObject(root + ("exportedAtEpochMillis" to JsonPrimitive(time))).toString()
+    suspend fun lastUpdate(name: String, readAt: Long?, backup: String): Long? {
+      val phone = Phone(folder.newFolder(), name)
+      try {
+        if (readAt != null) phone.db.snapshotCacheDao().upsert(SnapshotCacheEntity(gradesKey, "[]", readAt))
+        phone.repo.importBackup(backup).getOrThrow()
+        assertTrue("g1" in phone.db.snapshotCacheDao().getByKey(gradesKey)!!.payload)
+        return observePersistedSyncStatus(phone.db.snapshotCacheDao(), "student-1", SchoolYearRef(2025, 2026)).first()
+          .status.lastSuccessfulSyncEpochMillis
+      } finally { phone.db.close() }
+    }
+
+    assertEquals("telefono vuoto: l'ora del file", exportedAt, lastUpdate("vuoto.db", null, dated(exportedAt)))
+    assertEquals("resta l'ultima lettura vera", 5_000L, lastUpdate("letto.db", 5_000L, dated(exportedAt)))
+    assertEquals("un file senza ora non ne inventa una", null, lastUpdate("senza-ora.db", null, dated(0L)))
+    val before = System.currentTimeMillis()
+    val ahead = lastUpdate("avanti.db", null, dated(before + 86_400_000L))!!
+    assertTrue("un orologio avanti non porta nel futuro", ahead <= System.currentTimeMillis())
   }
 
   @Test
