@@ -1,30 +1,32 @@
-<!-- BOZZA. Non pubblicata. Solo per noi: niente su più studenti sullo stesso telefono, niente sulle sospensioni delle lezioni,
-niente sull'account. Testi da confermare da Alessio. -->
+<!-- BOZZA. Non pubblicata. La 8.0.1 non esce: queste note la comprendono. Testi da confermare da Alessio insieme alla pubblicazione.
+Solo per noi: niente su più studenti sullo stesso telefono, niente sulle sospensioni delle lezioni, niente sull'account. La correzione
+dell'orario non ripara chi ha già la 8.0.0, e l'app non può accorgersene: la 7.17.1 lasciava cambiare a mano anche materia, docente e
+aula, quindi un'ora scambiata è uguale a una corretta apposta. Per questo l'avviso sta nelle note. -->
 # Classeviva Expressive 8.0.2
 
-Correzioni. Si aggiorna sopra la 8.0.1, la 8.0.0 e la 7.17.1: accesso, orari, eventi, obiettivi e punteggi restano. **Se arrivi dalla 7.17.1 esporta prima un backup**, da Impostazioni › Dati e backup.
+Correzioni alla 8.0. Si aggiorna sopra la versione che hai: accesso, orari, eventi, obiettivi e punteggi restano.
 
-## Risposte, file e giustificazioni
+**Arrivi dalla 7.17.1?** Esporta prima un backup, da Impostazioni › Dati e backup: dalla 8.0 non si torna indietro senza disinstallare. Trovi anche tutte le novità della 8.0.0: aspetto nuovo, compiti da spuntare, allegati aperti nell'app.
 
-- Si mandano dal sito di ClasseViva: nella circolare e in Assenze trovi «Apri il sito». Prima l'app provava a farlo da sola, senza la certezza di mandare la cosa giusta.
-- Firma e adesione alle circolari restano nell'app.
+## Che cosa si fa sul sito e che cosa nell'app
 
-## Orario
+- **Sul sito:** risposte alle circolari, file e giustificazioni delle assenze. Dove servono trovi «Apri il sito». Prima l'app provava a mandarli da sola, senza la certezza di mandare la cosa giusta.
+- **Nell'app:** firma e adesione alle circolari, e la consegna dei compiti quando il registro la permette.
 
-- Le correzioni fatte guardando un anno passato non toccano più l'orario di quest'anno.
-- Se correggi un'ora mentre l'app aggiorna l'orario, la correzione resta. Resta anche l'aula, se non la cambi.
-- «Altro» non mostra più come di oggi le ore di un anno passato.
+## Controlla l'orario
 
-## Voti e Agenda
+Se nella 7.17.1 avevi corretto l'orario a mano e hai già installato la 8.0.0, guarda la pagina **Orario**: raramente un'ora può aver preso il posto e l'aula di un'altra della stessa materia. Se ne trovi una, toccala e correggila. Chi passa adesso dalla 7.17.1 non ha quasi mai questo problema.
 
-- Materie con nomi simili, come Matematica e Matematica e Complementi, non si mescolano più nella scheda della materia e nel ripasso.
-- Una circolare già messa in agenda si riconosce, e vedi in che giorno.
+## Corretto
 
-## Aria
-
-- Se non è chiaro quale circolare, materia o sezione intendi, chiede.
-- Prima di salvare un obiettivo ti dice quale sostituisce.
-- Per dirti che anno stai guardando non chiede più conferma.
+- **Voti.** Quelli blu, annullati o che non fanno media restano fuori dalla media: la tua può cambiare. Materie con nomi simili, come Matematica e Matematica e Complementi, non si mescolano più. L'obiettivo di tutto l'anno si misura su tutto l'anno.
+- **Orario, Home e widget** seguono le ore che hai corretto a mano. Le correzioni di un anno passato non toccano quest'anno.
+- **Notifica dell'orario.** Se la togli, non torna fino al giorno dopo.
+- **Bacheca.** Se ClasseViva non accetta una circolare segnata come letta, l'app lo dice e la lascia da leggere.
+- **Compiti.** Uno segnato fatto sul registro risulta fatto anche qui. Se lo cambi tu, vale la tua scelta.
+- **Accesso.** Un avviso, una volta sola, quando devi rientrare. Una password rifiutata non viene più rimandata a ripetizione.
+- **Aggiornamenti.** «Aggiornato adesso» si legge solo quando è vero, e una pagina ferma da più di un giorno lo dice.
+- **Aria.** Se non è chiaro quale circolare, materia o obiettivo intendi, chiede.
 
 ---
 
@@ -32,7 +34,7 @@ Correzioni. Si aggiorna sopra la 8.0.1, la 8.0.0 e la 7.17.1: accesso, orari, ev
 
 Correzioni.
 
-- **Risposte, file e giustificazioni:** si mandano dal sito, con «Apri il sito». Firma e adesione restano nell'app.
-- **Orario:** le correzioni di un anno passato non toccano quest'anno, e l'aula resta.
-- **Voti:** le materie con nomi simili non si mescolano.
-- **Aria:** se non è chiaro che cosa intendi, chiede.
+- **Sul sito:** risposte, file e giustificazioni, con «Apri il sito». Firma, adesione e consegna dei compiti restano nell'app.
+- **Voti:** quelli blu, annullati o che non fanno media non contano più. La tua media può cambiare.
+- **Orario:** se con la 7.17.1 l'avevi corretto a mano e hai già la 8.0.0, controllalo: raramente un'ora può essersi scambiata.
+- **Home e widget** seguono l'orario corretto a mano.
