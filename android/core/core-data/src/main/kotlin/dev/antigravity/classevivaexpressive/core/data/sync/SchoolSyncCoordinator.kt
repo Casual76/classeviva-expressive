@@ -129,6 +129,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 
 private const val InteractiveRefreshCooldownMillis = 5L * 60L * 1000L
+private const val IncompleteGrades = "Elenco dei voti incompleto"
 private const val InteractiveRefreshCacheMaxAgeMillis = 5L * 60L * 1000L
 
 /** Ogni quanto la sincronizzazione in sottofondo rilegge la sezione Compiti. */
@@ -1082,7 +1083,7 @@ class SchoolSyncCoordinator @Inject constructor(
     if (selectedSections.contains(GradesSection)) {
       if (!isPastYear) {
         syncGrades(selectedYear, errors, operation) {
-          filterGradesForYear(restClient.getGrades(), selectedYear)
+          restClient.getGrades()
         }
       } else {
         // The REST endpoint takes no year: it always answers for the year the session was opened
@@ -1340,6 +1341,11 @@ class SchoolSyncCoordinator @Inject constructor(
     }
     val saved = snapshotCacheDao.getByKey(cacheKey)
     val metadata = syncMetadataDao.get(operation.session.studentId, schoolYear.id, section)
+    // Anche dopo il riavvio conta l'ultimo tentativo parziale, prima dei vecchi segni di aggiornamento.
+    if (section == GradesSection && metadata?.lastError == IncompleteGrades) {
+      ensureSessionUnchanged(operation)
+      return now - metadata.lastAttemptAtEpochMillis in 0 until InteractiveRefreshCooldownMillis
+    }
     val fullRefresh = snapshotCacheDao.getByKey(fullRefreshFreshnessCacheKey(operation.session.studentId, section, schoolYear))
     ensureSessionUnchanged(operation)
     if (fullRefresh?.payload == "unknown") {
@@ -1440,7 +1446,7 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     runSyncCatching {
       val session = operation.session
-      val grades = recognizedOrUnused(
+      val received = recognizedOrUnused(
         // Un aggiornamento da una versione molto vecchia svuota la cache e lascia i voti nella tabella.
         hasSavedRows = {
           hasSavedRows(operation, GradesSection, schoolYear) ||
@@ -1448,11 +1454,24 @@ class SchoolSyncCoordinator @Inject constructor(
         },
         fetch = fetch,
       ) ?: return@runSyncCatching errors.skip(GradesSection)
+      val year = schoolYearStart(schoolYear)..schoolYearEnd(schoolYear)
+      val undated = mutableSetOf<String>()
+      val grades = received.filter { grade ->
+        val date = runSyncCatching { LocalDate.parse(grade.date) }.getOrNull()
+        if (date == null) undated += grade.id
+        else if (grade.subject.isBlank() || grade.valueLabel.isBlank() || grade.numericValue?.isFinite() == false) {
+          throw ClassevivaNetworkException(IncompleteGrades)
+        }
+        date != null && date in year
+      }
+      if (received.isNotEmpty() && grades.isEmpty()) throw ClassevivaNetworkException(IncompleteGrades)
       val existingGrades = gradeDao.getByYearOnce(session.studentId, schoolYear.id)
       val existingById = existingGrades.associateBy { it.id }
-      val existingByIdentity = uniqueByIdentityKeys(existingGrades) { it.gradeIdentityKeys() }
+      // Non assegnare al voto nuovo l'id di uno già presente nella risposta senza data.
+      val candidates = if (undated.isEmpty()) existingGrades else existingGrades.filterNot { it.id in undated }
+      val existingByIdentity = uniqueByIdentityKeys(candidates) { it.gradeIdentityKeys() }
       val incomingIdentityCounts = identityKeyCounts(grades) { it.gradeIdentityKeys() }
-      val existingByCoreFingerprint = uniqueByCoreFingerprint(existingGrades) { it.gradeCoreFingerprint() }
+      val existingByCoreFingerprint = uniqueByCoreFingerprint(candidates) { it.gradeCoreFingerprint() }
       val incomingCoreFingerprintCounts = coreFingerprintCounts(grades) { it.gradeCoreFingerprint() }
       val now = System.currentTimeMillis()
       val resolvedGrades = grades.map { grade ->
@@ -1474,7 +1493,10 @@ class SchoolSyncCoordinator @Inject constructor(
           localId = existing?.id ?: grade.fallbackLocalId(incomingIdentityCounts),
         )
       }
-      val historyEntries = resolvedGrades.mapNotNull { resolved ->
+      if (resolvedGrades.distinctBy { it.localId }.size != resolvedGrades.size) {
+        throw ClassevivaNetworkException(IncompleteGrades)
+      }
+      val historyEntries = if (undated.isNotEmpty()) emptyList() else resolvedGrades.mapNotNull { resolved ->
         val existing = resolved.existing ?: return@mapNotNull null
         if (!existing.hasMeaningfulChangeComparedTo(resolved.grade, includeOneSidedText = existing.firstSeenAtMs != null)) {
           null
@@ -1512,6 +1534,13 @@ class SchoolSyncCoordinator @Inject constructor(
           color = grade.color,
           firstSeenAtMs = resolved.existing?.firstSeenAtMs ?: now,
         )
+      }
+      if (undated.isNotEmpty()) {
+        // La risposta parziale può solo aggiungere. La copia per gli avvisi aspetta una lettura completa.
+        errors.record(GradesSection, ClassevivaNetworkException(IncompleteGrades))
+        val additions = entities.filterNot { it.id in existingById }
+        if (additions.isNotEmpty()) commitOperation(operation) { gradeDao.insertMissing(additions) }
+        return@runSyncCatching
       }
       if (historyEntries.isNotEmpty()) {
         ensureSessionUnchanged(operation)
@@ -2353,16 +2382,6 @@ class SchoolSyncCoordinator @Inject constructor(
       .lowercase()
       .replace(Regex("\\s+"), " ")
       .trim()
-  }
-
-  private fun filterGradesForYear(grades: List<Grade>, schoolYear: SchoolYearRef): List<Grade> {
-    val start = schoolYearStart(schoolYear)
-    val end = schoolYearEnd(schoolYear)
-    return grades.filter { grade ->
-      runSyncCatching { LocalDate.parse(grade.date) }.getOrNull()?.let { date ->
-        !date.isBefore(start) && !date.isAfter(end)
-      } ?: true
-    }
   }
 
   private data class ResolvedGrade(

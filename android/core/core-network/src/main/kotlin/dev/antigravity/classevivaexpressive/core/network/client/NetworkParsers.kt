@@ -257,7 +257,9 @@ internal fun normalizeGrade(data: JsonElement): Grade {
     },
     numericValue = numeric,
     description = sanitizeRegisterText(obj.string("descrVoto", "description")),
-    date = normalizeDate(obj.string("evtDate", "dataRegistrazione", "date")),
+    date = obj.string("evtDate", "dataRegistrazione", "date")?.let { raw ->
+      runCatching { LocalDate.parse(normalizeDate(raw)).toString() }.getOrNull()
+    }.orEmpty(),
     type = sanitizeRegisterText(
       obj.string("componentDesc", "type", "tipoVoto")
         ?: obj["tipo"].obj().string("desc").orEmpty().ifBlank { "Valutazione" },
