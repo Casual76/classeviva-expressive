@@ -25,6 +25,7 @@ import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCache
 import dev.antigravity.classevivaexpressive.core.data.preview.PrivateAssetStore
 import dev.antigravity.classevivaexpressive.core.data.preview.CachedPrivateAsset
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaItemEntity
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryDao
@@ -39,6 +40,7 @@ import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCache
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
+import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
@@ -314,10 +316,15 @@ class SchoolSyncCoordinatorTest {
     assertEquals(SyncState.PARTIAL, coordinator.syncStatus.value.state)
   }
 
-  private val absence = AbsenceRecord("a", "2025-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
+  private val absence = AbsenceRecord("a", "2025-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = session.studentId to currentYear.id)
 
   private fun keepSnapshots(): Map<String, SnapshotCacheEntity> {
     val cache = mutableMapOf<String, SnapshotCacheEntity>()
+    val local = MutableStateFlow(listOf("a", "b", "c", "ok").map {
+      AbsenceEntity(it, session.studentId, currentYear.id, absence.date, "ABSENCE", null, false, true, null, null, null, null)
+    })
+    every { absenceDao.observeByYear(any(), any()) } returns local
+    coEvery { absenceDao.replaceByYear(any(), any(), any()) } answers { local.value = thirdArg() }
     coEvery { snapshotCacheDao.getByKey(any()) } answers { cache[firstArg()] }
     coEvery { snapshotCacheDao.upsert(any()) } answers {
       firstArg<SnapshotCacheEntity>().let { cache[it.cacheKey] = it }
@@ -335,7 +342,7 @@ class SchoolSyncCoordinatorTest {
       absence.id, "Visita di controllo", AttachmentPayload("cert.pdf", "application/pdf", "Y2VydA=="),
     )
     val first = coordinator.justifyAbsence(absence, request = request)
-    assertTrue(first.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    assertTrue(first.exceptionOrNull() is SubmissionUncertain)
     assertFalse(cache.values.any { "Visita di controllo" in it.payload })
     assertFalse(cache.values.any { "Y2VydA==" in it.payload || "cert.pdf" in it.payload })
     assertTrue(coordinator.justifyAbsence(absence, request = request).isFailure)
@@ -398,7 +405,7 @@ class SchoolSyncCoordinatorTest {
     keepSnapshots()
     every { absenceDao.observeByYear(any(), any()) } returns flowOf(emptyList())
     assertTrue(coordinator.justifyAbsence(absence).isFailure)
-    val row = dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity(
+    val row = AbsenceEntity(
       "a", session.studentId, currentYear.id, absence.date, "ABSENCE", null, true, true, null, null, null, null,
     )
     every { absenceDao.observeByYear(any(), any()) } returns flowOf(listOf(row))
@@ -415,7 +422,8 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getAbsences(any(), any()) } returnsMany replies
     for (id in listOf("a", "b", "c")) {
       val result = coordinator.justifyAbsence(absence.copy(id = id), "Visita")
-      assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+      if (id == "a") assertEquals("L'ultimo invio non risulta ancora sul registro.", result.exceptionOrNull()?.message)
+      else assertTrue(result.exceptionOrNull() is SubmissionUncertain)
     }
     assertTrue(coordinator.justifyAbsence(absence.copy(id = "ok"), "Visita").isSuccess)
     coVerify(exactly = 4) { restClient.getAbsences(any(), any()) }
@@ -427,11 +435,46 @@ class SchoolSyncCoordinatorTest {
     val coordinator = buildCoordinator()
     val cache = keepSnapshots()
     coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
-    assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationUnconfirmedException)
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is SubmissionUncertain)
     assertFalse(cache.values.any { "Visita" in it.payload })
     coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
     coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
+  fun activePostBlocksAnotherSheetEvenIfTheFirstIsCancelled() = runTest {
+    keepSnapshots()
+    val coordinator = buildCoordinator()
+    val started = CompletableDeferred<Unit>()
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } coAnswers {
+      arg<dev.antigravity.classevivaexpressive.core.network.client.SchoolForm>(4).beforePost()
+      started.complete(Unit)
+      awaitCancellation()
+    }
+    val first = async { coordinator.justifyAbsence(absence) }
+    started.await()
+    assertTrue(coordinator.justifyAbsence(absence).isFailure)
+    first.cancelAndJoin()
+    assertTrue(coordinator.justifyAbsence(absence).exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aYearChangedDuringTheFormGetCannotReachThePost() = runTest {
+    keepSnapshots()
+    val year = MutableStateFlow(currentYear)
+    val coordinator = buildCoordinator(year)
+    var posts = 0
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } coAnswers {
+      year.value = SchoolYearRef(2024, 2025)
+      arg<dev.antigravity.classevivaexpressive.core.network.client.SchoolForm>(4).beforePost()
+      posts++
+      Unit
+    }
+    assertTrue(coordinator.justifyAbsence(absence).isFailure)
+    assertEquals(0, posts)
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
   }
 
   @Test

@@ -15,6 +15,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalAllowAppLeaving
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,7 @@ internal fun JustificationSheetContent(
   error: String?,
   isSubmitting: Boolean,
   onClearError: () -> Unit,
+  onRefresh: () -> Unit,
   onPickAttachment: () -> Unit,
   onRemoveAttachment: () -> Unit,
   onDismiss: () -> Unit,
@@ -157,10 +160,20 @@ internal fun JustificationSheetContent(
         style = FluidButtonStyle.Plain,
         enabled = !isSubmitting,
       )
-      FluidDropletActionButton(
+      val site = target.site
+      if (site != null) {
+        val context = LocalContext.current
+        val allowLeaving = LocalAllowAppLeaving.current
+        FluidButton(text = "Completa sul sito", onClick = {
+          allowLeaving()
+          runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(site))) }
+        })
+      } else if (target.blocked && !isSubmitting) {
+        FluidButton(text = "Aggiorna le assenze", onClick = onRefresh)
+      } else FluidDropletActionButton(
         label = if (target.isBatch) "Invia (${target.absences.size})" else "Invia",
         pendingLabel = "Invio…",
-        errorLabel = "Riprova",
+        errorLabel = "Invia",
         icon = FluidIcons.Send,
         state = when {
           isSubmitting -> FluidActionState.Working()

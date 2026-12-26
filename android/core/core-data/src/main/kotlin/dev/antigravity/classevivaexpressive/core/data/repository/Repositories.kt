@@ -1820,8 +1820,10 @@ class SchoolDataRepository @Inject constructor(
       session to schoolYear
     }.flatMapLatest { (session, schoolYear) ->
       val studentId = session?.studentId ?: return@flatMapLatest flowOf(emptyList<AbsenceRecord>())
-      absenceDao.observeByYear(studentId, schoolYear.id).map { entities ->
-        entities.map { it.toAbsenceRecord() }
+      combine(absenceDao.observeByYear(studentId, schoolYear.id), syncCoordinator.attempts) { entities, attempts ->
+        entities.map {
+          it.toAbsenceRecord().copy(source = studentId to schoolYear.id, check = attempts[Triple(studentId, schoolYear.id, it.id)]?.state)
+        }
       }.flowOn(Dispatchers.Default)
     }
   }
@@ -1829,22 +1831,8 @@ class SchoolDataRepository @Inject constructor(
     return syncCoordinator.refreshAbsences(force)
   }
 
-  override suspend fun justifyAbsence(
-    record: AbsenceRecord,
-    reason: String?,
-    request: AbsenceJustificationRequest,
-  ): Result<List<AbsenceRecord>> {
-    return syncCoordinator.justifyAbsence(
-      record = record,
-      reason = reason,
-      request = request.copy(
-        absenceId = record.id,
-        reasonText = request.reasonText ?: reason,
-        justifyUrl = request.justifyUrl ?: record.justifyUrl,
-        detailUrl = request.detailUrl ?: record.detailUrl,
-      ),
-    )
-  }
+  override suspend fun justifyAbsence(record: AbsenceRecord, reason: String?, request: AbsenceJustificationRequest) =
+    syncCoordinator.justifyAbsence(record, reason, request)
 
   override fun observeSelectedSchoolYear(): Flow<SchoolYearRef> = schoolYearStore.observeSelectedSchoolYear()
   override fun observeAvailableSchoolYears(): Flow<List<SchoolYearRef>> = schoolYearStore.observeAvailableSchoolYears()
@@ -2330,7 +2318,7 @@ internal fun CommunicationEntity.toCommunication(json: Json): Communication = Co
   signReply = signReply.toNoticeboardReply(),
 )
 
-private fun AbsenceEntity.toAbsenceRecord(): AbsenceRecord = AbsenceRecord(
+internal fun AbsenceEntity.toAbsenceRecord(): AbsenceRecord = AbsenceRecord(
   id = id,
   date = date,
   type = AbsenceType.valueOf(type),

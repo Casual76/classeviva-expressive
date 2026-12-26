@@ -3,6 +3,7 @@ package dev.antigravity.classevivaexpressive.feature.absences
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceWarningRatio
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
@@ -31,7 +32,9 @@ enum class AbsencesViewMode(val label: String) {
 data class JustificationTarget(
   val absences: List<AbsenceRecord>,
   val reason: String = absences.singleOrNull()?.justificationReason.orEmpty(),
+  val site: String? = null,
 ) {
+  val blocked get() = absences.any { it.blocked }
   val isBatch: Boolean get() = absences.size > 1
   val ids: Set<String> get() = absences.mapTo(LinkedHashSet()) { it.id }
 }
@@ -80,6 +83,10 @@ internal fun attachmentSizeLabel(bytes: Int): String = when {
 }
 
 // ─── Liste ─────────────────────────────────────────────────────────────────
+
+internal val AbsenceRecord.blocked get() = check == AbsenceCheck.UNKNOWN || check == AbsenceCheck.SENDING
+internal fun AbsenceRecord.sameRow(other: AbsenceRecord) =
+  id == other.id && date == other.date && type == other.type && source == other.source
 
 /** Quelle che aspettano una giustificazione dall'app, dalla piu' recente. */
 internal fun pendingAbsences(absences: List<AbsenceRecord>): List<AbsenceRecord> =
@@ -228,7 +235,7 @@ data class BatchJustificationOutcome(
 
 /** Le assenze che «Giustifica tutte» invia: compare solo da due in su. */
 internal fun justifiableInBatch(pending: List<AbsenceRecord>): List<AbsenceRecord> =
-  pending.filter { !it.justified && it.canJustify }.takeIf { it.size >= 2 }.orEmpty()
+  pending.filter { !it.justified && it.canJustify && !it.blocked }.takeIf { it.size >= 2 }.orEmpty()
 
 internal fun justificationTitle(target: JustificationTarget): String =
   if (target.isBatch) {
@@ -282,6 +289,7 @@ internal fun hoursLabel(type: AbsenceType, hour: Int): String = when (type) {
 
 /** Lo stato di una registrazione, detto una volta (nel dettaglio), non su ogni riga. */
 internal fun absenceStatusLabel(absence: AbsenceRecord): String = when {
+  absence.blocked -> "Da verificare"
   absence.justified -> absence.justifiedLabel()
   absence.canJustify -> "Da giustificare"
   else -> "Solo portale"

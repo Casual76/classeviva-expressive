@@ -7,6 +7,8 @@ import dev.antigravity.classevivaexpressive.core.data.repository.HomeworkSection
 import dev.antigravity.classevivaexpressive.core.data.repository.LessonsSection
 import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationEntity
@@ -17,6 +19,7 @@ import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataD
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
+import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.RestAuthenticationState
@@ -250,7 +253,7 @@ class RequestPauseTest {
   }
 
   @Test fun justificationWaitSurvivesReopeningAndDoesNotCountAsSent() = runBlocking {
-    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
     coEvery { portal.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaRateLimitedException(600_000L)
     assertTrue(coordinator().justifyAbsence(a, "Visita").isFailure)
     now += 599_000L
@@ -265,12 +268,12 @@ class RequestPauseTest {
   }
 
   @Test fun a429WhileCheckingAnAcceptedFormPausesWithoutSavingTheReason() = runBlocking {
-    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
+    val a = AbsenceRecord("a", "2026-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = "student-1" to year.id)
     server.dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse = tooMany("600")
     }
     val failure = coordinator().justifyAbsence(a, "Visita").exceptionOrNull()
-    assertTrue(failure is JustificationUnconfirmedException)
+    assertTrue(failure is SubmissionUncertain)
     assertFalse(cache.values.any { "Visita" in it.payload })
     assertTrue(coordinator().justifyAbsence(a.copy(id = "b"), "Visita").isFailure)
     assertTrue(background(coordinator()).tooManyRequests)
@@ -351,8 +354,13 @@ class RequestPauseTest {
     val timetables = mockk<TimetableTemplateStore>(relaxed = true) {
       every { observeTemplate(any()) } returns flowOf(TimetableTemplate())
     }
+    val absences = mockk<AbsenceDao>(relaxed = true) {
+      every { observeByYear(any(), any()) } returns flowOf(listOf("a", "b").map {
+        AbsenceEntity(it, "student-1", year.id, "2026-11-17", "ABSENCE", null, false, true, null, null, null, null)
+      })
+    }
     val parts = listOf(
-      json, portal, store, schoolYearStore, snapshotCacheDao, syncMetadataDao, gradeDao, agendaDao, communicationDao,
+      json, absences, portal, store, schoolYearStore, snapshotCacheDao, syncMetadataDao, gradeDao, agendaDao, communicationDao,
       timetables,
       PredictiveTimetableUseCase(),
       ClassevivaRestClient(json, retrofit.create(ClassevivaApiService::class.java), auth, ApiSessionManager(store, auth)),
