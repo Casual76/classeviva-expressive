@@ -88,5 +88,14 @@ Registro finto, 360 × 640 dp, caratteri al 200%, senza inviare nulla.
 2. Apri una data con sei lezioni, scorri da «Cosa ho perso quel giorno» fino a «Giustifica» e «Chiudi». Verifica che «Giustifica» apra solo quella data, poi chiudi.
 3. Ripeti con TalkBack. Scorri con due dita e raggiungi ogni tasto con il fuoco, senza uscire dal foglio.
 
+## Giro 9: materie simili e invii (8.0.2)
+
+Senza rete e senza account veri. Gli invii si guardano fermi: **non si preme mai «Invia»**.
+
+1. **Materie simili.** Con voti sia in «Matematica» sia in «Matematica e Complementi»: da «Andamento» ogni scheda mostra solo i suoi voti e la sua media. Da «Docenti», se la materia può essere più d'una, la scheda chiede quale e non resta vuota.
+2. **Anno passato.** Cambia anno da Impostazioni: Orario mostra quello di allora, «Altro» non dice «prossima lezione» con le ore di quell'anno, Home nemmeno. Torna all'anno in corso: le correzioni fatte a mano ci sono ancora.
+3. **Scelta del file.** In una circolare che chiede un file, tocca «Carica file», chiudi il selettore, riaprilo, ruota il telefono e scegli: il file torna alla circolare da cui sei partito.
+4. **Aria** (con PampAI): «che anno sto guardando?» risponde senza chiedere conferma; «passa al 2025/26» la chiede.
+
 ## Alla fine
 Cancella la 7.17.1 con il seme e l'emulatore. Consegna la tabella di tutti i giri con le foto prima e dopo.
