@@ -85,7 +85,7 @@ internal fun simulateNextGrade(grades: List<Grade>, value: Double, weight: Doubl
 
 /** Il voto che serve al prossimo per arrivare all'obiettivo, o null se non si sa. */
 internal fun neededForTarget(grades: List<Grade>, target: Double?): Double? =
-  target?.let { GradeMath.neededForWeighted(grades, it) }
+  target?.let { GradeMath.neededForWeighted(grades, it) }?.let(GradeMath::suggestedMinimum)
 
 /** Un voto o un obiettivo com'e' scritto in pagina: «8», «7,5». */
 internal fun gradeText(value: Double): String = GradeMath.format(value).replace('.', ',')

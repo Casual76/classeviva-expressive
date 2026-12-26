@@ -223,8 +223,8 @@ class VotiServeTool : AiTool<AssistantToolContext> {
       line("periodo", period)
       line("media attuale (come nell'app)", GradeMath.format(average))
       line("obiettivo", GradeMath.format(target))
-      line("voto necessario al prossimo (peso ${GradeWeights.format(weight)})", GradeMath.format(needed))
-      if (summary.weightedDiffers) line("con la media semplice, senza pesi", "media ${GradeMath.format(summary.simple)}, voto necessario ${GradeMath.format(GradeMath.neededForSimple(grades, target))}")
+      line("voto necessario al prossimo (peso ${GradeWeights.format(weight)})", GradeMath.formatMinimum(needed))
+      if (summary.weightedDiffers) line("con la media semplice, senza pesi", "media ${GradeMath.format(summary.simple)}, voto necessario ${GradeMath.formatMinimum(GradeMath.neededForSimple(grades, target))}")
       when {
         average >= target - 1e-9 -> line("nota", "la media è già all'obiettivo: basta non scendere")
         needed <= 10.0 + 1e-9 -> line("nota", "ci si arriva con un voto solo")

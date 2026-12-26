@@ -28,6 +28,9 @@ internal fun Double.format1(): String = String.format(italianLocale, "%.1f", thi
 /** Due cifre decimali, con la virgola: «7,25». */
 internal fun Double.format2(): String = String.format(italianLocale, "%.2f", this)
 
+/** Come prima per 7,0 e 7,5, senza perdere i quarti. */
+internal fun Double.formatTarget(): String = format2().removeSuffix("0")
+
 /**
  * Un voto come lo scrive un docente: «7», «7,5», «7,25». Gli zeri in coda non dicono niente e sulla
  * ghiera, che va a quarti, «7,00» sembrerebbe una misura di laboratorio.
@@ -68,7 +71,7 @@ internal fun subjectGoalHint(grades: List<Grade>, target: Double): SubjectGoalHi
   if (average != null && average >= target - 1e-9) {
     return SubjectGoalHint(target, 1f, "Obiettivo raggiunto ✓", reached = true)
   }
-  val needed = GradeMath.neededForWeighted(grades, target) ?: target
+  val needed = GradeMath.suggestedMinimum(GradeMath.neededForWeighted(grades, target) ?: target)
   val label = if (needed > 10.0) "Serve più di un voto" else "→ serve ${needed.coerceAtLeast(1.0).format1()}"
   return SubjectGoalHint(target, progress, label, reached = false)
 }
@@ -189,8 +192,8 @@ internal fun simulateSubject(
   val reached = if (target != null && simulated != null) simulated >= target - 1e-9 else null
   val label = when {
     target == null || simulated == null -> null
-    reached == true -> "Obiettivo ${target.format1()} raggiunto ✓"
-    else -> "Mancano ${(target - simulated).format2()} all'obiettivo ${target.format1()}"
+    reached == true -> "Obiettivo ${target.formatTarget()} raggiunto ✓"
+    else -> "Mancano ${(target - simulated).format2()} all'obiettivo ${target.formatTarget()}"
   }
   return SimulationOutcome(current, simulated, delta, label, reached)
 }
@@ -199,7 +202,7 @@ internal fun simulateSubject(
 internal fun goalNeededLabel(grades: List<Grade>, target: Double): String? {
   val average = GradeMath.weightedAverage(grades) ?: return null
   if (average >= target - 1e-9) return "Ci sei già: media ${average.format2()}"
-  val needed = GradeMath.neededForWeighted(grades, target) ?: return null
+  val needed = GradeMath.neededForWeighted(grades, target)?.let(GradeMath::suggestedMinimum) ?: return null
   return if (needed > 10.0) "Un voto solo non basta: ne serve più di uno" else "Serve un ${needed.coerceAtLeast(1.0).format1()}"
 }
 

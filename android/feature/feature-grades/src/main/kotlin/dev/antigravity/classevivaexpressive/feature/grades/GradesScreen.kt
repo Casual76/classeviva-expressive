@@ -58,7 +58,6 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearReposito
 import dev.antigravity.classevivaexpressive.core.domain.model.SubjectGoal
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.averageValue
-import dev.antigravity.classevivaexpressive.core.domain.model.effectiveWeight
 import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
 import dev.antigravity.classevivaexpressive.core.domain.model.latestSyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
@@ -1070,17 +1069,8 @@ internal fun calculateRequiredGradeMessage(
   grades: List<Grade>,
   targetAverage: Double,
 ): String {
-  val numericGrades = grades.mapNotNull { grade ->
-    val value = grade.numericValue?.takeIf(Double::isFinite) ?: return@mapNotNull null
-    val weight = grade.effectiveWeight().takeIf { it > 0.0 } ?: return@mapNotNull null
-    value to weight
-  }
-  val currentAverage = numericGrades.takeIf { it.isNotEmpty() }?.let { values ->
-    values.sumOf { it.first * it.second } / values.sumOf { it.second }
-  }
-  val currentWeight = numericGrades.sumOf { it.second }
-  val weightedSum = numericGrades.sumOf { it.first * it.second }
-  val required = if (currentWeight == 0.0) targetAverage else (targetAverage * (currentWeight + 1.0)) - weightedSum
+  val currentAverage = GradeMath.weightedAverage(grades)
+  val required = GradeMath.suggestedMinimum(GradeMath.neededForWeighted(grades, targetAverage) ?: targetAverage)
 
   return when {
     required > 10.0 -> "Lontano dall'obiettivo"

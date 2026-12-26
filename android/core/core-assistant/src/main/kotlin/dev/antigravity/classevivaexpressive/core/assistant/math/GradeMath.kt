@@ -45,5 +45,10 @@ object GradeMath {
 
   fun gradeImpact(grades: List<Grade>, targetGrade: Grade): Double? = DomainGradeMath.gradeImpact(grades, targetGrade)
 
+  /** Fuori scala si spiega il calcolo, senza proporre quel voto. */
+  fun formatMinimum(value: Double?): String = format(value?.let {
+    if (it > 10.0 + 1e-9) it else DomainGradeMath.suggestedMinimum(it)
+  })
+
   fun format(value: Double?): String = DomainGradeMath.format(value)
 }

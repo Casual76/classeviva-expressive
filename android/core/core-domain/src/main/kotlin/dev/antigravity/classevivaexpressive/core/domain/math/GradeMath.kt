@@ -92,6 +92,9 @@ object GradeMath {
     return (target * (weights + nextWeight) - sum) / nextWeight
   }
 
+  /** Il primo decimo sufficiente. La tolleranza evita uno scatto in più per il solo errore di calcolo. */
+  fun suggestedMinimum(value: Double): Double = kotlin.math.ceil(value * 10.0 - 1e-9) / 10.0
+
   /** Quanti voti da [value] servono, uno dopo l'altro, per portare la media semplice a [target]; null se non ci si arriva in 20. */
   fun countNeeded(grades: List<Grade>, target: Double, value: Double): Int? {
     val values = grades.mapNotNull { it.averageValue() }

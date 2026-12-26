@@ -185,7 +185,7 @@ class MediaSimulaTool : AiTool<AssistantToolContext> {
       } else if (target != null) {
         // Senza voti che fanno media il prossimo la fa da solo.
         val needed = GradeMath.neededForWeighted(grades, target) ?: target
-        line("per arrivare a ${GradeMath.format(target)} con un voto solo", if (needed > 10.0 + 1e-9) "non basta un voto solo" else GradeMath.format(needed))
+        line("per arrivare a ${GradeMath.format(target)} con un voto solo", if (needed > 10.0 + 1e-9) "non basta un voto solo" else GradeMath.formatMinimum(needed))
         value?.let { v ->
           val count = GradeMath.countNeededWeighted(grades, target, v)
           line("quanti voti da ${GradeMath.format(v)} servono", count?.toString() ?: "non bastano 20 voti")
