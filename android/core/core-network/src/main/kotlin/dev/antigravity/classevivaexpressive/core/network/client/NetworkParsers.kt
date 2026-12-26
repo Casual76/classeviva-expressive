@@ -383,14 +383,16 @@ private fun normalizeHomeworkLinks(data: JsonElement?): List<RemoteAttachment> {
   }
 }
 
+private fun JsonObject.scalar(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+
 internal fun JsonObject.reportsFailure(): Boolean =
   declaresError(this) || listOf("success", "ok", "result").any { bool(it) == false } ||
     listOf("status", "result").any {
-      (this[it] as? JsonPrimitive)?.content?.trim()?.lowercase() in setOf("ko", "error", "errore", "failed", "failure", "false", "rejected")
+      scalar(it)?.lowercase() in setOf("ko", "error", "errore", "failed", "failure", "false", "rejected")
     }
 
 internal fun JsonObject.matchesStudent(student: String?): Boolean {
-  val id = (this["studentId"] as? JsonPrimitive)?.contentOrNull?.trim() ?: return true
+  val id = scalar("studentId") ?: return true
   return student == null || id == student || normalizeStudentId(id) == student
 }
 
@@ -416,6 +418,11 @@ internal fun normalizeAbsence(data: JsonElement, student: String? = null): Absen
     normalizeUrlCandidate(obj.string("detailUrl", "detailLink", "detailHref"))
       ?: findActionUrl(data, "detail", "event", "scheda", "notice")
     )
+  val rawDate = normalizeDate(obj.string("evtDate", "data", "date"))
+  val rawId = obj.string("id", "evtId", "absenceId")?.takeIf(String::isNotBlank)
+    ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}"
+  val justified = obj.bool("isJustified", "giustificata", "justified")
+  // Le altre chiavi servono soltanto a verificare la risposta, mai a scegliere la riga.
   fun codeType(code: String): AbsenceType? = when {
     code.startsWith("ABR") || code in setOf("RTD", "LATE", "RITARDO") -> AbsenceType.LATE
     code.startsWith("ABU") || code in setOf("UXC", "USC", "EXIT", "USCITA") -> AbsenceType.EXIT
@@ -423,22 +430,17 @@ internal fun normalizeAbsence(data: JsonElement, student: String? = null): Absen
     else -> null
   }
   val types = listOf("evtCode", "code", "eventCode", "type", "tipo", "eventType")
-    .mapNotNull { obj.string(it)?.uppercase()?.let(::codeType) }
-  val dates = listOf("evtDate", "data", "date").mapNotNull { obj.string(it)?.let { date -> runCatching { normalizeDate(date) }.getOrDefault(date) } }
-  val ids = listOf("id", "evtId", "absenceId").mapNotNull { obj.string(it) }
-  val answer = listOf("isJustified", "giustificata", "justified").mapNotNull { obj[it] }.map {
-    when ((it as? JsonPrimitive)?.content?.trim()?.lowercase()) {
-      "true", "1", "s", "si", "sì", "yes", "y" -> true
-      "false", "0", "no", "n" -> false
-      else -> null
-    }
-  }.distinct().singleOrNull()
-  val rawDate = dates.firstOrNull() ?: normalizeDate(null)
-  val justified = obj.bool("isJustified", "giustificata", "justified")
-  val explicit = ids.distinct().size == 1 && dates.distinct().size == 1 && types.distinct().singleOrNull() == type &&
-    answer != null && answer == justified && runCatching { LocalDate.parse(rawDate) }.isSuccess && obj.matchesStudent(student) && !obj.reportsFailure()
+    .mapNotNull { obj.scalar(it)?.uppercase()?.let(::codeType) }
+  val dates = listOf("evtDate", "data", "date").mapNotNull(obj::scalar).map { runCatching { normalizeDate(it) }.getOrNull() }
+  val ids = listOf("id", "evtId", "absenceId").mapNotNull(obj::scalar)
+  val states = listOf("isJustified", "giustificata", "justified").filter { it in obj }
+  val explicit = justified != null && states.all {
+    obj.bool(it) == justified && obj.scalar(it)?.lowercase() in setOf("true", "1", "s", "si", "yes", "y", "false", "0", "no", "n")
+  } && ids.distinct().singleOrNull() == rawId && dates.distinct().singleOrNull() == rawDate &&
+    types.distinct().singleOrNull() == type && runCatching { LocalDate.parse(rawDate) }.isSuccess &&
+    obj.matchesStudent(student) && !obj.reportsFailure()
   return AbsenceRecord(
-    id = ids.firstOrNull() ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}",
+    id = rawId,
     date = rawDate,
     type = type,
     hours = absenceHours(obj, type, evtCode),
@@ -538,14 +540,14 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
 internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication, student: String? = null): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
-  val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description", "replText"))
+  val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description") ?: reply.scalar("replText"))
   val texts = listOf("text", "replyText", "replText").mapNotNull { reply[it] }
   val replyChecked = texts.isNotEmpty() && (texts + listOfNotNull(reply["description"])).all {
     if (it is JsonNull) replyText == null
     else it is JsonPrimitive && it.isString && it.content.trim().ifEmpty { null } == replyText
   } && listOf(root, item, reply).none {
-    it.reportsFailure() || !it.matchesStudent(student) || it.string("pubId")?.let { id -> id != base.pubId } == true ||
-      it.string("cntId")?.let { id -> id != base.id } == true || it.string("evtCode")?.let { code -> code != base.evtCode } == true
+    it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
+      it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true
   }
   val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)
