@@ -568,6 +568,14 @@ class PortalClientNetworkTest {
     assertEquals("/salva?evtId=18 U", server.takeRequest().submission())
   }
 
+  @Test fun aStyledReplyFieldStillBelongsToItsOwnPublication() = runBlocking {
+    val page = actionPage("""
+      <form action='/reply'><textarea class=rispondi_testo name=reply data-pub-id=23></textarea></form>
+    """)
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Sì", boardForm) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
   @Test fun siblingActionDoesNotChangeThePublicationOfAnInputButton() = runBlocking {
     val page = actionPage("""
       <form><input type=button class=rispondi_testo data-pub-id=22 relazione_id=31>
@@ -594,6 +602,25 @@ class PortalClientNetworkTest {
     portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)
     repeat(2) { server.takeRequest() }
     assertEquals("/g U giustificazione=Visita&note=", server.takeRequest().submission())
+  }
+
+  @Test fun aSelectedAbsenceIdCannotReceiveTheReason() = runBlocking {
+    val page = actionPage("""
+      <form action='/g'><select name=giustifica_id><option value=17 selected>17 novembre</option>
+      <option value=18>18 novembre</option></select><textarea name=giustifica></textarea></form>
+    """)
+    assertTrue(runCatching { portalClient.justifyAbsence(page, null, "Visita", target = absenceForm) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
+  @Test fun theChosenAbsenceInAListIsSentAsItIs() = runBlocking {
+    val page = actionPage("""
+      <form action='/g'><select name=giustifica_id><option value=17>17 novembre</option>
+      <option value=18 selected>18 novembre</option></select><textarea name=giustifica></textarea></form>
+    """)
+    portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)
+    repeat(2) { server.takeRequest() }
+    assertEquals("/g U giustifica_id=18&giustifica=Visita", server.takeRequest().submission())
   }
 
   @Test fun theReasonMustNotReplaceTheOnlyAbsenceId() = runBlocking {

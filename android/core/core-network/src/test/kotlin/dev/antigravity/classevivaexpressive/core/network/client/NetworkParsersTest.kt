@@ -535,6 +535,18 @@ class NetworkParsersTest {
     assertNull(noReply.signReply)
   }
 
+  @Test fun theWrittenContactAddressIsPlainText() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val registered = Json.parseToJsonElement("""{"reply":{"replText":"Contatto Anna"}}""").obj()
+    val detail = normalizeCommunicationDetail(registered, base)
+    assertTrue(detail.replyChecked)
+    assertFalse(isSameReply(detail, "Contatto Anna <anna@example.org>"))
+    val complete = Json.parseToJsonElement("""{"reply":{"replText":"Contatto Anna &lt;anna@example.org&gt;"}}""").obj()
+    assertTrue(isSameReply(normalizeCommunicationDetail(complete, base), "Contatto Anna <anna@example.org>"))
+    val asWritten = Json.parseToJsonElement("""{"reply":{"replText":"Contatto Anna <anna@example.org>"}}""").obj()
+    assertTrue(isSameReply(normalizeCommunicationDetail(asWritten, base), "Contatto Anna <anna@example.org>"))
+  }
+
   @Test fun changingTheDateChangesTheReply() {
     val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
     val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""

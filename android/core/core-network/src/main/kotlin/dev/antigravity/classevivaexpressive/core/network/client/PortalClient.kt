@@ -121,6 +121,12 @@ private fun String.parameters(): List<Pair<String, String>> {
   return query
 }
 
+private fun Element.isId() = attr("name").endsWith("id", true)
+
+/** Jsoup da' sempre vuoto per un elenco. Per un id serve la voce scelta: e' il destinatario. */
+private fun Element.formValue(): String =
+  if (tagName() == "select" && isId()) (selectFirst("option[selected]") ?: selectFirst("option"))?.attr("value").orEmpty() else `val`()
+
 private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String, location: String, route: String?): FormPost {
   val addresses = page.parameters() + location.parameters()
   val relation = addresses.firstOrNull { it.first.equals("relazione_id", true) && it.second.isNotBlank() }?.second
@@ -163,10 +169,10 @@ private fun SchoolForm.choose(posts: List<Pair<Element, FormPost>>, page: String
     val form = source.closest("form")
     if (form?.selectFirst("input[type=checkbox][required]:not([checked])") != null) continue
     // Un pulsante della Bacheca non porta gli id di quello accanto, anche se stanno nello stesso modulo.
-    val controls = form?.select("input, textarea, select")?.not(".rispondi_testo, .rispondi_file").orEmpty()
+    val controls = form?.select("input, textarea, select")?.not(".rispondi_testo[relazione_id], .rispondi_file[relazione_id]").orEmpty()
     val elements = listOfNotNull(source, form) + controls
     val ids = elements.distinct().flatMap { element ->
-      element.attributes().asList().map { it.key to it.value } + (element.attr("name") to element.`val`()) +
+      element.attributes().asList().map { it.key to it.value } + (element.attr("name") to element.formValue()) +
         element.absUrl("action").parameters() + element.absUrl("href").parameters()
     }
     val identified = identifies(ids + post.url.parameters()) ?: continue
@@ -1250,7 +1256,7 @@ class PortalClient private constructor(
     fun historical(field: Element) = keywords.any {
       field.attr("name").lowercase().contains(it) || file && field.attr("placeholder").lowercase().contains(it)
     }
-    fun filledId(field: Element) = field.attr("name").endsWith("id", true) && field.`val`().isNotBlank()
+    fun filledId(field: Element) = field.isId() && field.formValue().isNotBlank()
     fun writable(field: Element) = !filledId(field) &&
       (field.`is`("textarea, select, input:not([type]), input[type=text], input[type=search]") ||
         field.`is`("input[type=hidden]") && field.`val`().isEmpty())
@@ -1273,7 +1279,7 @@ class PortalClient private constructor(
         }
       }
       if (!homework && text != null && recipients.isEmpty()) return@mapNotNull null
-      val values = fields.map { it.attr("name") to if (text != null && it in recipients) text else it.`val`() }
+      val values = fields.map { it.attr("name") to if (text != null && it in recipients) text else if (homework) it.`val`() else it.formValue() }
       form to FormPost(form.absUrl("action").ifBlank { location() }, values, fileName, fallback = !homework && text != null && preferred.isEmpty())
     }
   }
