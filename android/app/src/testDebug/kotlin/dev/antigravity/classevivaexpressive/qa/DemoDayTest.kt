@@ -60,7 +60,6 @@ class DemoDayTest {
 
     val coordinator = mockk<SchoolSyncCoordinator>(relaxed = true) {
       every { syncStatus } returns MutableStateFlow(SyncStatus())
-      every { attempts } returns MutableStateFlow(emptyMap())
     }
     val home = SchoolDataRepository(
       json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true },

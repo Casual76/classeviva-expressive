@@ -13,7 +13,6 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.util.Base64
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -37,7 +36,6 @@ class StudentScoreRepositoryTest {
   private val db = Room.inMemoryDatabaseBuilder(app, SchoolDatabase::class.java).build()
   private val sync = mockk<SchoolSyncCoordinator> {
     coEvery { refreshSections(any(), any(), any()) } returns SyncStatus()
-    every { attempts } returns MutableStateFlow(emptyMap())
   }
   private val repository = SchoolDataRepository(
     json = Json, snapshotCacheDao = db.snapshotCacheDao(), syncMetadataDao = db.syncMetadataDao(),
