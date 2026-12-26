@@ -33,6 +33,10 @@ import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCache
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
+import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
@@ -299,6 +303,67 @@ class SchoolSyncCoordinatorTest {
   }
 
   /** Assenze appena aggiornate non si richiedono: quello che torna e' lo stato dell'app, che puo' parlare di altro. */
+  private val absence = AbsenceRecord("a", "2025-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true)
+
+  private fun keepSnapshots(): Map<String, SnapshotCacheEntity> {
+    val cache = mutableMapOf<String, SnapshotCacheEntity>()
+    coEvery { snapshotCacheDao.getByKey(any()) } answers { cache[firstArg()] }
+    coEvery { snapshotCacheDao.upsert(any()) } answers {
+      firstArg<SnapshotCacheEntity>().let { cache[it.cacheKey] = it }
+    }
+    return cache
+  }
+
+  @Test
+  fun acceptedJustificationWithFailedReadCannotBePostedAgainBeforeRefresh() = runTest {
+    stubLog()
+    val cache = keepSnapshots()
+    val coordinator = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any()) } throws ClassevivaNetworkException("500")
+    val request = AbsenceJustificationRequest(
+      absence.id, "Visita di controllo", AttachmentPayload("cert.pdf", "application/pdf", "Y2VydA=="),
+    )
+    val first = coordinator.justifyAbsence(absence, request = request)
+    assertTrue(first.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    assertTrue(cache.values.any { "Visita di controllo" in it.payload })
+    assertFalse(cache.values.any { "Y2VydA==" in it.payload || "cert.pdf" in it.payload })
+    assertTrue(coordinator.justifyAbsence(absence, request = request).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+
+    coEvery { restClient.getAbsences(any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(coordinator.refreshAbsences(force = true).getOrThrow().single().justified)
+    assertFalse(cache.values.any { "Visita di controllo" in it.payload })
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+    coVerify(exactly = 2) { restClient.getAbsences(any(), any()) }
+  }
+
+  @Test
+  fun onlyTheSameJustifiedAbsenceIsAReceipt() = runTest {
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    val another = absence.copy(id = "altra", justified = true)
+    val replies = listOf(listOf(absence, another), listOf(another), emptyList(), listOf(absence.copy(id = "ok", justified = true)))
+    coEvery { restClient.getAbsences(any(), any()) } returnsMany replies
+    for (id in listOf("a", "b", "c")) {
+      val result = coordinator.justifyAbsence(absence.copy(id = id), "Visita")
+      assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    }
+    assertTrue(coordinator.justifyAbsence(absence.copy(id = "ok"), "Visita").isSuccess)
+    coVerify(exactly = 4) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 4) { portalClient.justifyAbsence(any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aRejectedFormLeavesTheAbsenceAvailableAndDoesNotReread() = runTest {
+    val coordinator = buildCoordinator()
+    val cache = keepSnapshots()
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any()) } throws ClassevivaNetworkException("Modulo assente")
+    assertEquals("Modulo assente", coordinator.justifyAbsence(absence, "Visita").exceptionOrNull()?.message)
+    assertFalse(cache.values.any { "Visita" in it.payload })
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any()) }
+  }
+
   @Test
   fun refreshAbsences_doesNotReportTheFailureOfAnotherSection() = runTest {
     stubLog()
