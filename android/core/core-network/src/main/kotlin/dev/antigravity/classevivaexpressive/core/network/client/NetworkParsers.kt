@@ -545,11 +545,11 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
   val reply = root["reply"].obj()
   val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description") ?: (reply["replText"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
   val texts = listOf("text", "replyText", "replText").mapNotNull { reply[it] }
-  val comparison = (texts.firstOrNull() as? JsonPrimitive)?.contentOrNull?.plainReply()
+  val registered = (texts.firstOrNull() as? JsonPrimitive)?.contentOrNull
   val replyChecked = texts.isNotEmpty() && (texts + listOfNotNull(reply["description"])).all {
     val text = (it as? JsonPrimitive)?.contentOrNull
     (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
-      (text.isNullOrBlank() || text.plainReply() == comparison)
+      (text.isNullOrBlank() || text.plainReply() == registered?.plainReply())
   } && listOf(root, item, reply).none {
     it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
       it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true
@@ -604,7 +604,7 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
     communication = communication,
     content = detailText ?: base.contentPreview,
     replyText = replyText,
-    replyForComparison = comparison,
+    replyForComparison = registered,
     replyChecked = replyChecked,
     downloadUrls = downloads,
     portalDetailUrl = portalDetailUrl,
@@ -1402,11 +1402,12 @@ internal fun preview(value: String, fallback: String): String {
   return if (source.length > 150) "${source.take(147)}..." else source
 }
 
-private fun String.plainReply() = Jsoup.parse(this).text().replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+private fun String.replySpacing() = replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+private fun String.plainReply() = Jsoup.parse(this).text().replySpacing()
 
-/** A capo e spazi non contano. Una data si': puo' essere la risposta, anche se a schermo si toglie. */
+/** A capo e spazi non contano. Date e «<…>» si': possono essere la risposta, anche se a schermo si tolgono. */
 fun isSameReply(detail: CommunicationDetail, written: String): Boolean =
-  (detail.replyForComparison ?: detail.replyText) == written.plainReply()
+  (detail.replyForComparison ?: detail.replyText)?.let { written.replySpacing() in setOf(it.replySpacing(), it.plainReply()) } == true
 
 internal fun sanitizeRegisterText(value: String?): String? {
   val raw = value?.trim()?.takeIf { it.isNotBlank() } ?: return null

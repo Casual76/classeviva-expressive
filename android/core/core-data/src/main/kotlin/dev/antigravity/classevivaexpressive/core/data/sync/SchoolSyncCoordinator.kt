@@ -980,7 +980,8 @@ class SchoolSyncCoordinator @Inject constructor(
           val found = byId[old.id]?.singleOrNull()?.takeIf { it.type == old.type && it.date == old.date }
           val fresh = found?.takeIf { it.explicit }
           // Una scuola puo' non scrivere mai lo stato: se la riga e' uguale, il primo invio vale come nella 8.0.1.
-          if (fresh == null && (found == null || found.justified || found.justifyUrl != old.justifyUrl)) stale(old)
+          if (fresh == null && (found == null || found.justified || !found.canJustify ||
+              found.justifyUrl != old.justifyUrl || found.detailUrl != old.detailUrl)) stale(old)
           if (old.justified && fresh?.justified == false) {
             attempts.value += Triple(student, year.id, old.id) to AbsenceAttempt(old.date, old.type.name, AbsenceCheck.UNKNOWN)
           }
