@@ -194,6 +194,16 @@ internal data class SubjectHubSnapshot(
     get() = goal?.takeIf { it.periodLabel == null }?.target
 }
 
+/**
+ * Se nella famiglia c'e' un'altra materia, e non solo [name] scritta in un altro modo. Il registro puo' chiamarla
+ * «INGLESE» nei voti e «LINGUA INGLESE» nelle lezioni. Un nome diverso e' un'altra materia se ha voti suoi, o se
+ * [name] sta nello stesso elenco: lo stesso elenco non scrive una materia in due modi.
+ */
+private fun hasSimilarSubject(name: String, grades: List<String>, registry: List<String>, lessons: List<String>): Boolean =
+  grades.any { !it.sameSubjectAs(name) } || listOf(registry, lessons).any { names ->
+    names.any { it.sameSubjectAs(name) } && names.any { !it.sameSubjectAs(name) }
+  }
+
 internal const val SubjectHubTopics = 5
 internal const val SubjectHubMaterials = 6
 
@@ -229,11 +239,16 @@ internal fun buildSubjectHub(
   val title = rawName.trim().lowercase(Locale.ITALIAN).replaceFirstChar { it.uppercase() }
 
   // I docenti: quelli del registro per prima, poi chi firma piu' lezioni, poi chi mette i voti. Solo della materia
-  // aperta: finche' c'e' da scegliere fra materie simili, di tutte.
-  val undecided = family != null && choices.isNotEmpty()
+  // aperta, quando nella famiglia ce n'e' un'altra vera; finche' c'e' da scegliere, di tutte.
+  val ofFamily = (family != null && choices.isNotEmpty()) || !hasSimilarSubject(
+    rawName,
+    grades = grades.map { it.subject }.filter { matchesSubject(it, key) },
+    registry = registrySubjects.map { it.description },
+    lessons = subjectLessons.map { it.subject },
+  )
   val teacherNames = (
-    registrySubjects.filter { undecided || it.description.sameSubjectAs(rawName) }.flatMap { it.teachers } +
-      subjectLessons.filter { undecided || it.subject.sameSubjectAs(rawName) }
+    registrySubjects.filter { ofFamily || it.description.sameSubjectAs(rawName) }.flatMap { it.teachers } +
+      subjectLessons.filter { ofFamily || it.subject.sameSubjectAs(rawName) }
         .mapNotNull { it.teacher?.takeIf(String::isNotBlank) }
         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } +
       subjectGrades.mapNotNull { it.teacher?.takeIf(String::isNotBlank) }

@@ -192,6 +192,26 @@ class SubjectHubLogicTest {
     assertEquals(listOf("ROSSI MARIO", "NERI LUCA", "VERDI ANNA"), both.teacherNames)
   }
 
+  /** Il registro scrive la stessa materia in modi diversi nei voti e nelle lezioni: il docente resta. */
+  @Test
+  fun aSubjectWrittenInTwoWaysKeepsItsTeacherAndMaterials() {
+    for ((marks, taught) in listOf(
+      "INGLESE" to "LINGUA E CULTURA STRANIERA INGLESE",
+      "FISICA" to "FISICA / MATEMATICA",
+      "STORIA DELL'ARTE" to "STORIA DELL’ARTE",
+    )) {
+      fun open(registry: List<Subject>) = buildSubjectHub(
+        SubjectKeys.exactKey(marks), listOf(grade("a", marks, 7.0, "2026-03-01")),
+        listOf(lesson("l1", "2026-03-03", "Argomento", "ROSSI MARIO", taught)), emptyList(), emptyList(),
+        listOf(material("m1", "Rossi Mario", "Dispense", "2026-03-01")), registry, emptyList(), periods, today,
+      )
+      for (registry in listOf(emptyList(), listOf(Subject("1", taught, 1, listOf("ROSSI MARIO"))))) {
+        assertEquals(marks, listOf("ROSSI MARIO"), open(registry).teacherNames)
+        assertEquals(marks, listOf("m1"), open(registry).materials.map { it.id })
+      }
+    }
+  }
+
   @Test
   fun aGoalNeverUsesGradesOfADifferentSubjectInTheSameFamily() {
     val hub = goalHub(goal(7.0, "Q2"), grades = listOf(
