@@ -39,6 +39,25 @@ class SchoolSyncWorkerNotificationTest {
     assertEquals("new-cache", fixture.savedCheckpoint()?.grades)
   }
 
+  @Test fun aRestoreDuringNetworkWaitChangesTheBaselineEvenOnTheFirstRound() = runTest {
+    for (first in listOf(false, true)) {
+      val fixture = Fixture()
+      fixture.cacheGrades("prima")
+      if (!first) fixture.checkpoint("prima")
+      fixture.acknowledge = false
+      coEvery { fixture.coordinator.refreshCurrentSchoolYearForNotifications(any(), any(), any()) } coAnswers {
+        assertEquals("prima", fixture.savedCheckpoint()?.grades)
+        fixture.cacheGrades("ripristinati e nuovi")
+        fixture.checkpoint("ripristinati")
+        SyncStatus(state = SyncState.ERROR)
+      }
+      fixture.run()
+      assertEquals("ripristinati", fixture.dispatches.single().first.grades)
+      assertEquals("ripristinati e nuovi", fixture.dispatches.single().second.grades)
+      assertEquals("ripristinati", fixture.savedCheckpoint()?.grades)
+    }
+  }
+
   @Test fun upgradeWithoutCheckpointUsesPreSyncCacheInsteadOfAnnouncingAllHistoricalRecords() = runTest {
     val fixture = Fixture()
     fixture.cacheGrades("known-cache")

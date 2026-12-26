@@ -45,6 +45,14 @@ class BackupSummaryTest {
   }
 
   @Test
+  fun describe_reportsSkippedGoals() {
+    val text = AppBackupImportSummary(settingsImported = true, skippedGoals = 1).describe()
+    assertTrue(text, text.contains("Un obiettivo non valido è stato saltato."))
+    val two = AppBackupImportSummary(settingsImported = true, skippedGoals = 2).describe()
+    assertTrue(two, two.contains("Sono stati saltati 2 obiettivi non validi."))
+  }
+
+  @Test
   fun describe_saysSoWhenThereWasNothingToRestore() {
     assertEquals(
       "Backup importato, ma non conteneva dati da ripristinare.",

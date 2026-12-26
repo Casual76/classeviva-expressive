@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContentResolver
 import android.net.Uri
 import app.cash.turbine.test
+import dev.antigravity.classevivaexpressive.core.data.repository.BackupSpaceException
+import dev.antigravity.classevivaexpressive.core.data.repository.PartialBackupException
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.AppBackupImportSummary
 import dev.antigravity.classevivaexpressive.core.domain.model.OtherStudentBackupException
@@ -493,10 +495,64 @@ class SettingsViewModelTest {
       vm.exportBackup(uri, 42L)
       assertEquals("Esportazione backup non riuscita.", awaitItem().lastMessage)
       vm.importBackup(uri, 42L)
-      assertEquals("Importazione backup non riuscita.", awaitItem().lastMessage)
+      testDispatcher.scheduler.advanceUntilIdle()
+      assertEquals("Ripristino non riuscito. Non è cambiato nulla.", vm.state.value.lastMessage)
       cancelAndIgnoreRemainingEvents()
     }
     verify(exactly = 0) { context.contentResolver }
+  }
+
+  @Test
+  fun aNewImportClearsThePreviousSuccessEvenIfCancelled() = runTest {
+    val vm = buildViewModel()
+    val uri = mockk<Uri>()
+    vm.state.test {
+      awaitItem()
+      coEvery { appBackupRepository.importBackupFrom(any(), any(), any()) } returns
+        Result.success(AppBackupImportSummary(settingsImported = true))
+      vm.importBackup(uri, 42L)
+      assertTrue(awaitItem().lastMessage.orEmpty().isNotBlank())
+      assertEquals("Backup ripristinato", vm.backupConfirmation.value?.title)
+      coEvery { appBackupRepository.importBackupFrom(any(), any(), any()) } throws kotlinx.coroutines.CancellationException("annullato")
+      vm.importBackup(uri, 42L)
+      assertEquals(null, vm.backupConfirmation.value)
+      assertEquals(null, awaitItem().lastMessage)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun restoreWithTooLittleSpaceDoesNotShowSuccess() = runTest {
+    coEvery { appBackupRepository.importBackupFrom(any(), any(), any()) } returns Result.failure(BackupSpaceException())
+    val vm = buildViewModel()
+    vm.state.test {
+      awaitItem()
+      vm.importBackup(mockk<Uri>(), 42L)
+      assertEquals(
+        "Non c'è abbastanza spazio per il ripristino. Liberane un po' e riprova. Non è cambiato nulla.",
+        awaitItem().lastMessage,
+      )
+      assertEquals(null, vm.backupConfirmation.value)
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun partialRestoreWarnsBeforeRetry() = runTest {
+    val partial = PartialBackupException(listOf("i voti", "le impostazioni"), listOf("l’orario"))
+    coEvery { appBackupRepository.importBackupFrom(any(), any(), any()) } returns Result.failure(partial)
+    val vm = buildViewModel()
+    vm.state.test {
+      awaitItem()
+      vm.importBackup(mockk<Uri>(), 42L)
+      assertEquals(
+        "Ripristino incompleto. Hai già ripristinato i voti e le impostazioni. Resta da ripristinare l’orario. " +
+          "Riprova con lo stesso file per completare il ripristino.",
+        awaitItem().lastMessage,
+      )
+      assertEquals(null, vm.backupConfirmation.value)
+      cancelAndIgnoreRemainingEvents()
+    }
   }
 
   @Test

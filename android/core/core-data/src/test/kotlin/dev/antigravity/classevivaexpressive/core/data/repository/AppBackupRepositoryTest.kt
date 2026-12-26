@@ -1,5 +1,13 @@
 package dev.antigravity.classevivaexpressive.core.data.repository
 
+import android.content.Context
+import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
+import dev.antigravity.classevivaexpressive.core.data.notifications.NotificationScope
+import dev.antigravity.classevivaexpressive.core.data.notifications.SyncSnapshotPayloads
+import dev.antigravity.classevivaexpressive.core.data.notifications.decodeNotificationCheckpoint
+import dev.antigravity.classevivaexpressive.core.data.notifications.encodeNotificationCheckpoint
+import dev.antigravity.classevivaexpressive.core.data.notifications.gradeNotificationChanges
+import dev.antigravity.classevivaexpressive.core.data.notifications.notificationCheckpointCacheKey
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.data.preview.PrivateSessionDataCleaner
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
@@ -32,6 +40,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
@@ -48,11 +57,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.Collections
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -83,18 +97,24 @@ class AppBackupRepositoryTest {
   private class RecordingTransactionRunner : BackupTransactionRunner {
     var started = 0
     var inside = false
+    var afterCommit: suspend () -> Unit = {}
     override suspend fun <T> inTransaction(block: suspend () -> T): T {
       started++
       inside = true
-      try {
-        return block()
+      val result = try {
+        block()
       } finally {
         inside = false
       }
+      afterCommit()
+      return result
     }
   }
 
   private val transactionRunner = RecordingTransactionRunner()
+  private val context = mockk<Context>(relaxed = true)
+  private val widget = mockk<ExternalDashboardInvalidator>(relaxed = true)
+  private val reminders = mockk<SchoolReminderRefresher>(relaxed = true)
 
   private fun repository(sessionStore: SessionStore = testSessionStore()) = DefaultAppBackupRepository(
     json = json,
@@ -111,6 +131,9 @@ class AppBackupRepositoryTest {
     transactionRunner = transactionRunner,
     sessionStore = sessionStore,
     homeworkCompletionDao = homeworkCompletionDao,
+    externalDashboardInvalidators = setOf(widget),
+    context = context,
+    reminderRefresher = reminders,
   )
 
   private fun grade(
@@ -151,6 +174,268 @@ class AppBackupRepositoryTest {
     coEvery { homeworkCompletionDao.getByStudent(any()) } returns emptyList()
   }
 
+  private fun example(version: String): String =
+    requireNotNull(javaClass.getResourceAsStream("/backup/$version.json")).bufferedReader().use { it.readText() }
+
+  private val header = """"settings":${json.encodeToString(AppSettings())},"seenGrades":[]"""
+  private val emptyBackup = """$header,"timetableTemplates":{}"""
+
+  private fun freeSpace(room: Long?, preferences: Long?) {
+    fun volume(bytes: Long?) = object : File("archivio") {
+      override fun getTotalSpace() = 1_000_000_000L
+      override fun getUsableSpace() = bytes ?: throw SecurityException()
+    }
+    every { context.filesDir } returns volume(preferences)
+    every { context.getDatabasePath(any()) } returns object : File("archivio/scuola.db") {
+      override fun getParentFile(): File = volume(room)
+    }
+  }
+
+  @Test
+  fun insufficientSpaceOnEitherVolumeStopsBeforeRoom() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val minimum = 20L * 1024 * 1024
+    val error = "Non c'è abbastanza spazio per il ripristino. Liberane un po' e riprova. Non è cambiato nulla."
+    freeSpace(room = minimum - 1, preferences = minimum)
+    assertTrue(repo.importBackup("{}").exceptionOrNull() is BackupFileException)
+    assertEquals(error, repo.importBackup(example("7.17.1")).exceptionOrNull()?.message)
+    freeSpace(room = null, preferences = 0)
+    assertEquals(error, repo.importBackup(example("8.0.1")).exceptionOrNull()?.message)
+    freeSpace(room = minimum, preferences = minimum)
+    val large = """{"version":3,$emptyBackup,"extra":"${"à".repeat(1_100_000)}"}"""
+    assertEquals(error, repo.importBackup(large).exceptionOrNull()?.message)
+    assertEquals(0, transactionRunner.started)
+    coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
+    coVerify(exactly = 0) { widget.invalidateDashboard() }
+    coVerify(exactly = 0) { reminders.refreshFromCache() }
+  }
+
+  @Test
+  fun exactlyEnoughSpaceAllowsImport() = runTest {
+    stubEmptyStores()
+    val minimum = 20L * 1024 * 1024
+    freeSpace(room = minimum, preferences = minimum)
+    repository().importBackup(example("8.0.1")).getOrThrow()
+    assertEquals(1, transactionRunner.started)
+  }
+
+  @Test
+  fun unreadableFreeSpaceDoesNotBlockImport() = runTest {
+    stubEmptyStores()
+    freeSpace(room = null, preferences = null)
+    repository().importBackup(example("8.0.1")).getOrThrow()
+    assertEquals(1, transactionRunner.started)
+  }
+
+  @Test
+  fun aForeignDocumentCannotResetPreferences() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    listOf(
+      "{}", """{"un'altra app":true}""", """{"version":3}""", """{"settings":{},"timetableTemplates":{}}""",
+      """{"version":3,"settings":{}}""", """{"version":3,"settings":{"other":true}}""",
+      """{"version":"3",$emptyBackup}""", """{"version":3,"timetableTemplates":{}}""",
+      """{"version":3,"settings":{},"selectedSchoolYearId":null}""",
+      """{"version":3,"settings":{},"exportedByStudentId":null}""",
+      """{"version":3,"settings":{},"timetableTemplates":{"2025-2026":{}}}""",
+      """{"version":3,"settings":{},"timetableTemplates":{"2025-2026":{"sampledWeeks":1}}}""",
+      """{"version":3,"settings":{},"seenGrades":[]}""",
+      """{"version":3,"settings":{"networkConfig":{"featureModes":{"GRADES":"DIRECT_REST"}}}}""",
+      """{"version":3,$header,"timetableTemplates":{"2025-2026":{"slots":[]}}}""",
+      """{"version":3,$header,"timetableTemplates":{"2025-2026":{"manualOverrides":{}}}}""",
+      example("8.0.1").dropLast(2),
+    ).forEach { document ->
+      assertTrue(document.take(60), repo.importBackup(document, acceptOtherStudents = true).exceptionOrNull() is BackupFileException)
+    }
+    assertEquals(0, transactionRunner.started)
+    coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
+    coVerify(exactly = 0) { widget.invalidateDashboard() }
+  }
+
+  @Test
+  fun publishedFilesAndFormatTwoCanBeRestoredTwice() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val v2 = """{"version":2,$emptyBackup,"grades":[${legacyGrade("g1", "student-1")}]}"""
+    assertEquals(1, repo.importBackup(v2).getOrThrow().grades)
+    for (version in listOf("7.17.1", "8.0.0", "8.0.1")) {
+      repeat(2) {
+        val summary = repo.importBackup(example(version)).getOrThrow()
+        assertEquals(1, summary.grades)
+        assertEquals(1, summary.gradeHistory)
+        assertEquals(1, summary.timetableTemplates)
+        assertEquals(1, summary.scoreSnapshots)
+        assertEquals(1, summary.customEvents)
+        assertEquals(1, summary.seenGrades)
+        assertEquals(1, summary.subjectGoals)
+      }
+    }
+  }
+
+  @Test
+  fun oldOutOfRangeGoalIsReportedWithoutReplacingTheCurrentOne() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val ok = SubjectGoalEntity("student-1::ARTE::", "student-1", "ARTE", null, 8.0, 1L)
+    val odd = SubjectGoalEntity("student-1::LATINO::", "student-1", "LATINO", null, 37.0, 1L)
+    coEvery { subjectGoalDao.getAll() } returns listOf(ok, odd)
+    val saved = slot<List<SubjectGoalEntity>>()
+    coEvery { subjectGoalDao.upsertAll(capture(saved)) } returns Unit
+    val summary = repo.importBackup(repo.exportBackup().getOrThrow()).getOrThrow()
+    assertEquals(listOf(ok), saved.captured)
+    assertEquals(1, summary.skippedGoals)
+    assertEquals(1, summary.subjectGoals)
+  }
+
+  @Test
+  fun oldRowsWithoutSubjectOrNumericGradeKeepTheirOriginalValues() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val grade = grade("g", year = "2017-2018", numericValue = null).copy(subject = "", date = "2018-01-10")
+    val story = ChangeHistoryEntity("h", "student-1", grade.schoolYearId, HistoryKindGrade, "g", 1L,
+      """{"recordedAtEpochMillis":1,"subject":"","valueLabel":"i","date":"2018-01-10","type":"Orale"}""")
+    coEvery { gradeDao.getAll() } returns listOf(grade, grade.copy(id = "g2", subject = "Arte", valueLabel = ""))
+    coEvery { changeHistoryDao.getAllByKind(HistoryKindGrade) } returns listOf(story)
+    val restored = slot<List<GradeEntity>>()
+    coEvery { gradeDao.upsertAll(capture(restored)) } returns Unit
+    val summary = repo.importBackup(repo.exportBackup().getOrThrow()).getOrThrow()
+    assertEquals(1, summary.gradeHistory)
+    assertEquals(grade, restored.captured.first())
+    assertEquals("", restored.captured.last().valueLabel)
+    val old = """{"version":3,$header,"exportedByStudentId":"student-1","selectedSchoolYearId":"2017-2018",
+      "timetableTemplates":{"2017-2018":{"manualOverrides":{},"slots":[{"dayOfWeek":1,"time":"08:00","durationMinutes":60,"subject":"","teacher":"Rossi"}]}}}"""
+    assertEquals(1, repo.importBackup(old).getOrThrow().timetableTemplates)
+  }
+
+  @Test
+  fun oldDatesTimesAndGradesOutsideTheUsualScaleArePreserved() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val row = grade("g1", numericValue = 15.0).copy(date = "14/03/2025")
+    val oldGrade = """{"recordedAtEpochMillis":1,"subject":"Arte","valueLabel":"12","date":"14/03/2025","type":"Orale"}"""
+    val oldAppointment = """{"recordedAtEpochMillis":1,"title":"Arte","subtitle":"","date":"14.03.2025","time":"prima ora","category":"HOMEWORK"}"""
+    val stories = listOf(HistoryKindGrade, HistoryKindAgenda, HistoryKindHomework).map { kind ->
+      ChangeHistoryEntity("h-$kind", row.studentId, row.schoolYearId, kind, "g1", 1L,
+        if (kind == HistoryKindGrade) oldGrade else oldAppointment)
+    }
+    val periods = """[{"code":"P1","order":1,"description":"Primo","label":"1","isFinal":false,"startDate":"01/09/2024","endDate":"31/01/2025"}]"""
+    val meta = SnapshotCacheEntity("student-1::2024-2025::periods", periods, 2L)
+    coEvery { snapshotCacheDao.getByKeys(any()) } returns listOf(meta)
+    coEvery { gradeDao.getAll() } returns listOf(row)
+    stories.forEach { entry -> coEvery { changeHistoryDao.getAllByKind(entry.itemKind) } returns listOf(entry) }
+    val written = mutableListOf<List<ChangeHistoryEntity>>()
+    coEvery { changeHistoryDao.upsertAll(capture(written)) } returns Unit
+    repo.importBackup(repo.exportBackup().getOrThrow()).getOrThrow()
+    coVerify { gradeDao.upsertAll(listOf(row)) }
+    coVerify { snapshotCacheDao.upsert(meta) }
+    assertEquals(stories, written.flatten())
+  }
+
+  @Test
+  fun oldHoursAndRegisterDatesSurviveWithoutRewritingKeysOrValues() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val written = slot<Map<String, TimetableTemplate>>()
+    coEvery { timetableTemplateStore.importTemplates(capture(written)) } returns Unit
+    val rows = slot<List<GradeEntity>>()
+    coEvery { gradeDao.upsertAll(capture(rows)) } returns Unit
+    for (version in listOf("7.17.1", "8.0.0", "8.0.1")) {
+      val original = json.parseToJsonElement(example(version)).jsonObject
+      val year = "2025-2026"
+      val template = original.getValue("timetableTemplates").jsonObject.getValue(year).jsonObject
+      val lesson = json.decodeFromString<TimetableTemplate>(template.toString()).slots.single()
+      for (hour in listOf("8:00", "٠٨:٠٠")) {
+        val edited = lesson.copy(time = hour, endTime = null, confirmed = true)
+        val timetable = TimetableTemplate(manualOverrides = mapOf("1:$hour" to edited))
+        val document = JsonObject(original + ("timetableTemplates" to json.parseToJsonElement(json.encodeToString(mapOf(year to timetable)))))
+        repo.importBackup(document.toString()).getOrThrow()
+        assertEquals(timetable, written.captured.getValue(year))
+      }
+      val grade = original.getValue("grades").jsonArray.single().jsonObject
+      val old = JsonObject(grade + ("date" to JsonPrimitive("2026-02-30")))
+      repo.importBackup(JsonObject(original + ("grades" to JsonArray(listOf(old)))).toString()).getOrThrow()
+      assertEquals("2026-02-30", rows.captured.single().date)
+    }
+  }
+
+  @Test
+  fun anUnusableGoalStillIdentifiesItsOwnerBeforeBeingSkipped() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val goal = SubjectGoalEntity("id", "student-2", "", null, 8.0, 1L)
+    val file = """{"version":1,$emptyBackup,"subjectGoals":[${json.encodeToString(goal)}]}"""
+    assertTrue(repo.importBackup(file).exceptionOrNull() is OtherStudentBackupException)
+    assertEquals(0, transactionRunner.started)
+    val summary = repo.importBackup(file, acceptOtherStudents = true).getOrThrow()
+    assertEquals(0, summary.subjectGoals)
+    assertEquals(1, summary.skippedGoals)
+    coVerify { subjectGoalDao.upsertAll(emptyList()) }
+  }
+
+  @Test
+  fun aDamagedRowRejectsTheWholeFileBeforeAnyWriteOrQuestion() = runTest {
+    stubEmptyStores()
+    val repo = repository()
+    val root = json.parseToJsonElement(example("8.0.1")).jsonObject
+    fun broken(section: String, key: String, value: JsonPrimitive): String {
+      val row = root.getValue(section).jsonArray.single().jsonObject
+      return JsonObject(root + (section to JsonArray(listOf(JsonObject(row + (key to value)))))).toString()
+    }
+    val unreadable = listOf("customEvents", "scoreSnapshots", "gradeHistory", "agendaHistory", "homeworkHistory", "gradeMetadata")
+      .map { broken(it, "payload", JsonPrimitive("{}")) }
+    val malformed = listOf(
+      broken("customEvents", "id", JsonPrimitive("other")),
+      broken("subjectGoals", "targetAverage", JsonPrimitive("illeggibile")),
+      broken("seenGrades", "gradeId", JsonPrimitive("")),
+      broken("grades", "date", JsonPrimitive("")),
+      broken("grades", "schoolYearId", JsonPrimitive("2025-2027")),
+      broken("gradeMetadata", "section", JsonPrimitive("grades")),
+      broken("homeworkCompletions", "homeworkId", JsonPrimitive(" ")),
+      broken("homeworkCompletions", "studentId", JsonPrimitive("")),
+      JsonObject(root + ("settings" to json.parseToJsonElement("""{"other":true}"""))).toString(),
+      JsonObject(root + ("timetableTemplates" to json.parseToJsonElement("""{"2025-2026":{"other":true}}"""))).toString(),
+      root.toString().replace("\"glassPreference\":null", "\"glassPreference\":4.0"),
+      root.toString().replaceFirst("2025-2026", "errore"),
+      root.toString().replace("\"dayOfWeek\":1", "\"dayOfWeek\":9"),
+      root.toString().replace("1:08:00", "1:08:99"),
+      root.toString().replace("\"durationMinutes\":60", "\"durationMinutes\":0"),
+      JsonObject(root + ("grades" to JsonArray(List(2) { root.getValue("grades").jsonArray.single() }))).toString(),
+    )
+    (unreadable + malformed).forEachIndexed { index, file ->
+      assertEquals("caso $index", "Il file non è un backup valido o è danneggiato.", repo.importBackup(file).exceptionOrNull()?.message)
+    }
+    val foreign = unreadable.first().replace("student-1", "student-2")
+    assertFalse(repo.importBackup(foreign).exceptionOrNull() is OtherStudentBackupException)
+    assertTrue(repo.importBackup(foreign, acceptOtherStudents = true).isFailure)
+    assertEquals(0, transactionRunner.started)
+    coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
+    coVerify(exactly = 0) { customEventDao.upsertAll(any()) }
+    coVerify(exactly = 0) { studentScoreDao.upsertAll(any()) }
+    coVerify(exactly = 0) { widget.invalidateDashboard() }
+  }
+
+  @Test
+  fun backupRedrawsTheWidgetOnceAfterTheTransaction() = runTest {
+    stubEmptyStores()
+    val store = testSessionStore()
+    val repo = repository(store)
+    val epoch = store.accountGuard.authenticationEpoch()
+    var committed = false
+    coEvery { widget.invalidateDashboard() } answers {
+      committed = transactionRunner.started == 1 && !transactionRunner.inside
+    }
+    assertTrue(repo.importBackupFrom(epoch) { """{"version":99}""" }.isFailure)
+    coVerify(exactly = 0) { widget.invalidateDashboard() }
+
+    repo.importBackupFrom(epoch) {
+      """{"version":3,$header,"exportedByStudentId":"student-1","timetableTemplates":{"2026-2027":{"slots":[],"manualOverrides":{}}}}"""
+    }.getOrThrow()
+    coVerify(exactly = 1) { widget.invalidateDashboard() }
+    coVerify(exactly = 1) { reminders.refreshFromCache() }
+    assertTrue(committed)
+  }
+
   @Test
   fun homeworkCompletionsRoundTripThroughExportAndImportInsideTheTransaction() = runTest {
     val completions = listOf(
@@ -182,7 +467,7 @@ class AppBackupRepositoryTest {
       {
         "version": 3,
         "exportedAtEpochMillis": 1700000000000,
-        "settings": {},
+        $emptyBackup,
         "customEvents": [],
         "agendaHistory": [],
         "homeworkHistory": []
@@ -204,10 +489,10 @@ class AppBackupRepositoryTest {
     fun slot(time: String) = """{"dayOfWeek":1,"time":"$time","durationMinutes":60,"subject":"ARTE"}"""
     val templates = """"timetableTemplates":{"2026-2027":{"slots":[${slot("08:00")}],"manualOverrides":{"1:08:00":${slot("09:00")},"1:09:00":${slot("10:00")}}}}"""
     val written = mutableListOf<Map<String, TimetableTemplate>>()
-    coEvery { timetableTemplateStore.writeAllTemplates(capture(written)) } returns Unit
+    coEvery { timetableTemplateStore.importTemplates(capture(written)) } returns Unit
 
-    repository().importBackup("""{"version":3,"settings":{},$templates}""", acceptOtherStudents = true).getOrThrow()
-    repository().importBackup("""{"version":3,"settings":{},$templates,"homeworkCompletions":[]}""", acceptOtherStudents = true).getOrThrow()
+    repository().importBackup("""{"version":3,$header,$templates}""", acceptOtherStudents = true).getOrThrow()
+    repository().importBackup("""{"version":3,$header,$templates,"homeworkCompletions":[]}""", acceptOtherStudents = true).getOrThrow()
 
     val (published, today) = written.map { it.getValue("2026-2027").manualOverrides }
     assertEquals(mapOf("1:08:00" to "10:00"), published.mapValues { it.value.time })
@@ -219,8 +504,9 @@ class AppBackupRepositoryTest {
   fun aFileWithoutTimetablesLeavesTheTimetableAlone() = runTest {
     stubEmptyStores()
 
-    repository().importBackup("""{"version":1,"settings":{}}""").getOrThrow()
+    repository().importBackup("""{"version":1,$emptyBackup}""").getOrThrow()
 
+    coVerify(exactly = 0) { timetableTemplateStore.importTemplates(any()) }
     coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
   }
 
@@ -265,7 +551,7 @@ class AppBackupRepositoryTest {
         itemKind = HistoryKindGrade,
         itemId = "g1",
         recordedAtEpochMillis = 1_700_000_000_000L,
-        payload = """{"valueLabel":"7"}""",
+        payload = """{"valueLabel":"7","recordedAtEpochMillis":1700000000000,"subject":"ARTE","date":"2025-03-14","type":"Orale"}""",
       ),
     )
     stubEmptyStores()
@@ -291,7 +577,7 @@ class AppBackupRepositoryTest {
       itemKind = kind,
       itemId = "item-$id",
       recordedAtEpochMillis = 1_790_000_000_000L,
-      payload = """{"title":"Pag 1371"}""",
+      payload = """{"title":"Pag 1371","recordedAtEpochMillis":1790000000000,"subtitle":"","date":"2026-10-10","category":"HOMEWORK"}""",
     )
     val agenda = listOf(entry("a1", HistoryKindAgenda))
     val homework = listOf(entry("h1", HistoryKindHomework))
@@ -315,7 +601,7 @@ class AppBackupRepositoryTest {
       {
         "version": 1,
         "exportedAtEpochMillis": 1700000000000,
-        "settings": {},
+        "settings": {"themeMode":"SYSTEM","networkConfig":{}},
         "selectedSchoolYearId": "2024-2025",
         "timetableTemplates": {},
         "customEvents": [],
@@ -344,6 +630,7 @@ class AppBackupRepositoryTest {
       """
       {
         "version": 3,
+        "seenGrades": [], "timetableTemplates": {},
         "settings": {
           "themeMode": "DARK",
           "networkConfig": {
@@ -423,6 +710,77 @@ class AppBackupRepositoryTest {
   }
 
   @Test
+  fun restoreAcknowledgesImportedGradesButKeepsUnrelatedNotificationsPending() = runTest {
+    stubEmptyStores()
+    val scope = NotificationScope("student-1", "2025-2026")
+    val key = notificationCheckpointCacheKey(scope)
+    val existing = grade("known", scope.schoolYearId)
+    val pending = grade("pending", scope.schoolYearId)
+    val restored = grade("g1", scope.schoolYearId)
+    val before = SyncSnapshotPayloads(
+      scope = scope, grades = json.encodeToString(listOf(existing.toGrade())), notes = "avviso in sospeso",
+    )
+    val rows = listOf(existing, pending, restored)
+    coEvery { gradeDao.getByYearOnce(scope.studentId, scope.schoolYearId) } returns rows
+    coEvery { gradeDao.getAll() } returns listOf(restored)
+    coEvery { snapshotCacheDao.getByKey(key) } returns SnapshotCacheEntity(key, encodeNotificationCheckpoint(before), 1)
+    val written = mutableListOf<SnapshotCacheEntity>()
+    coEvery { snapshotCacheDao.upsert(capture(written)) } answers { assertTrue(transactionRunner.inside) }
+
+    val repo = repository()
+    repo.importBackup(repo.exportBackup().getOrThrow()).getOrThrow()
+    val checkpoint = requireNotNull(decodeNotificationCheckpoint(written.single { it.cacheKey == key }.payload))
+    assertEquals(before.notes, checkpoint.notes)
+    val changes = gradeNotificationChanges(json.decodeFromString<List<Grade>>(requireNotNull(checkpoint.grades)), rows.map { it.toGrade() })
+    assertEquals(listOf("pending"), changes.newItems.map { it.id })
+    assertTrue(changes.updatedItems.isEmpty())
+  }
+
+  @Test
+  fun aFailurePreparingExternalUpdatesAfterCommitCannotReportARollback() = runTest {
+    stubEmptyStores()
+    coEvery { customEventDao.getAll() } throws java.io.IOException()
+    coEvery { reminders.refreshFromCache() } throws java.io.IOException()
+    val result = repository().importBackup(example("8.0.1"))
+    assertTrue(result.isSuccess)
+    coVerify(exactly = 1) { widget.invalidateDashboard() }
+    coVerify(exactly = 1) { reminders.refreshFromCache() }
+  }
+
+  @Test
+  fun failedPreferencesAfterRoomStillRefreshTheWidgetAndReminders() = runTest {
+    stubEmptyStores()
+    coEvery { settingsStore.writeSettings(any()) } throws java.io.IOException()
+    val failure = repository().importBackup(example("8.0.1")).exceptionOrNull()
+    assertTrue(failure is PartialBackupException)
+    coVerify(exactly = 0) { timetableTemplateStore.importTemplates(any()) }
+    coVerify(exactly = 1) { widget.invalidateDashboard() }
+    coVerify(exactly = 1) { reminders.refreshFromCache() }
+    coVerify(exactly = 0) { schoolYearStore.selectSchoolYear(any()) }
+  }
+
+  @Test
+  fun expiredSchoolYearIsNotAnnouncedAsActiveOnPartialImport() = runTest {
+    stubEmptyStores()
+    every { schoolYearStore.lastSelectedSchoolYear } returns SchoolYearRef(2026, 2027)
+    coEvery { timetableTemplateStore.importTemplates(any()) } throws java.io.IOException()
+    val failure = repository().importBackup(example("8.0.1")).exceptionOrNull()
+    assertTrue(failure is PartialBackupException)
+    assertTrue(failure?.message.orEmpty().contains("ora è attivo un altro anno"))
+  }
+
+  @Test
+  fun failedSettingsWithoutYearOrTimetableOnlyMentionWhatTheFileContains() = runTest {
+    stubEmptyStores()
+    coEvery { settingsStore.writeSettings(any()) } throws java.io.IOException()
+    val result = repository().importBackup("""{"version":1,$emptyBackup}""")
+    assertEquals(
+      "Ripristino incompleto. Restano da ripristinare le impostazioni. Riprova con lo stesso file per completare il ripristino.",
+      result.exceptionOrNull()?.message,
+    )
+  }
+
+  @Test
   fun importRunsEveryRoomWriteInOneTransaction() = runTest {
     stubEmptyStores()
     coEvery { gradeDao.getAll() } returns listOf(grade("g1"))
@@ -468,7 +826,8 @@ class AppBackupRepositoryTest {
     val payload = """
       {
         "version": 3,
-        "settings": { "subjectColors": { "STORIA": -65536 } },
+        "seenGrades": [], "timetableTemplates": {},
+        "settings": { "themeMode":"SYSTEM", "networkConfig":{}, "subjectColors": { "STORIA": -65536 } },
         "exportedByStudentId": "student-2",
         "grades": [${legacyGrade("g1", "student-2")}, ${legacyGrade("g2", "student-2")}],
         "homeworkCompletions": []
@@ -479,7 +838,7 @@ class AppBackupRepositoryTest {
 
     assertFalse((refused as OtherStudentBackupException).includesActiveStudent)
     coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
-    coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+    coVerify(exactly = 0) { timetableTemplateStore.importTemplates(any()) }
     coVerify(exactly = 0) { customEventDao.upsertAll(any()) }
     assertEquals(0, transactionRunner.started)
 
@@ -501,7 +860,7 @@ class AppBackupRepositoryTest {
       repository(store).importBackupFrom(store.accountGuard.authenticationEpoch(), acceptOtherStudents = false) {
         readStarted.complete(Unit)
         releaseRead.await()
-        """{"version":3,"exportedByStudentId":"student-2","settings":{}}"""
+        """{"version":3,"exportedByStudentId":"student-2",$emptyBackup}"""
       }
     }
     readStarted.await()
@@ -512,18 +871,36 @@ class AppBackupRepositoryTest {
     assertTrue("$failure", failure != null && failure !is OtherStudentBackupException)
   }
 
+  @Test
+  fun oldPersonalDataCanBelongToSomeoneElseEvenWithMyGradesAlone() = runTest {
+    stubEmptyStores()
+    val repo = repository().apply { confirmLegacyPersonalData = true }
+    val root = json.parseToJsonElement(example("7.17.1")).jsonObject
+    val onlyGrades = JsonObject(root.filterKeys { it in setOf("version", "grades", "exportedByStudentId", "seenGrades") } +
+      mapOf("settings" to json.parseToJsonElement(json.encodeToString(AppSettings())), "timetableTemplates" to JsonObject(emptyMap())))
+    val mixed = JsonObject(onlyGrades + ("customEvents" to root.getValue("customEvents"))).toString()
+    val question = repo.importBackup(mixed).exceptionOrNull()
+    assertTrue(question is OtherStudentBackupException && question.unknownOwner)
+    assertEquals(0, transactionRunner.started)
+    coVerify(exactly = 0) { customEventDao.upsertAll(any()) }
+    assertEquals(1, repo.importBackup(mixed, acceptOtherStudents = true).getOrThrow().customEvents)
+    assertTrue(repo.importBackup(onlyGrades.toString()).isSuccess)
+    assertTrue(repo.importBackup(example("8.0.0")).isSuccess)
+    assertTrue(repo.importBackup(example("8.0.1")).isSuccess)
+  }
+
   /** Un file della 7.17.1 fatto prima del primo voto non dice di chi e': si chiede. Con un voto di chi importa, no. */
   @Test
   fun personalDataWithoutAnOwnerAreImportedOnlyAfterTheQuestion() = runTest {
     stubEmptyStores()
-    val timetable = """"timetableTemplates":{"2026-2027":{"slots":[{"dayOfWeek":1,"time":"08:00","durationMinutes":60,"subject":"ARTE"}]}}"""
+    val timetable = """"timetableTemplates":{"2026-2027":{"manualOverrides":{},"slots":[{"dayOfWeek":1,"time":"08:00","durationMinutes":60,"subject":"ARTE"}]}}"""
 
-    val question = repository().importBackup("""{"version":3,"settings":{},"grades":[],$timetable}""").exceptionOrNull()
+    val question = repository().importBackup("""{"version":3,$header,"grades":[],$timetable}""").exceptionOrNull()
 
     assertTrue("$question", (question as OtherStudentBackupException).unknownOwner)
-    coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+    coVerify(exactly = 0) { timetableTemplateStore.importTemplates(any()) }
 
-    val mine = """{"version":3,"settings":{},"exportedByStudentId":"student-1","grades":[${legacyGrade("g1", "student-1")}],$timetable}"""
+    val mine = """{"version":3,$header,"exportedByStudentId":"student-1","grades":[${legacyGrade("g1", "student-1")}],$timetable}"""
     assertTrue(repository().importBackup(mine).isSuccess)
   }
 
@@ -536,7 +913,7 @@ class AppBackupRepositoryTest {
     val written = mutableListOf<SnapshotCacheEntity>()
     coEvery { snapshotCacheDao.upsert(capture(written)) } returns Unit
 
-    repository().importBackup("""{"version":3,"settings":{},"exportedByStudentId":"student-1","grades":[${legacyGrade("g1", "student-1")}]}""").getOrThrow()
+    repository().importBackup("""{"version":3,$emptyBackup,"exportedByStudentId":"student-1","grades":[${legacyGrade("g1", "student-1")}]}""").getOrThrow()
 
     val snapshot = json.parseToJsonElement(written.single { it.cacheKey.endsWith("::grades") }.payload).jsonArray
     assertEquals(saved.map { it.id }, snapshot.map { it.jsonObject.getValue("id").jsonPrimitive.content })
@@ -545,7 +922,7 @@ class AppBackupRepositoryTest {
   @Test
   fun aBlankOwnerIsNotAnotherStudent() = runTest {
     stubEmptyStores()
-    assertTrue(repository().importBackup("""{"version":3,"exportedByStudentId":"   ","settings":{}}""").isSuccess)
+    assertTrue(repository().importBackup("""{"version":3,"exportedByStudentId":"   ",$emptyBackup}""").isSuccess)
   }
 
   @Test
@@ -555,7 +932,7 @@ class AppBackupRepositoryTest {
     val payload = """
       {
         "version": 3,
-        "settings": {},
+        $emptyBackup,
         "exportedByStudentId": "student-2",
         "grades": [${legacyGrade("g1", "student-2")}, ${legacyGrade("g2", "student-1")}, ${legacyGrade("g3", "student-1")}]
       }
@@ -577,7 +954,7 @@ class AppBackupRepositoryTest {
     val signedOut = repository(testSessionStore(session = null))
 
     assertTrue(signedOut.exportBackup().isFailure)
-    assertTrue(signedOut.importBackup("""{"version":3,"settings":{}}""").isFailure)
+    assertTrue(signedOut.importBackup("""{"version":3,$emptyBackup}""").isFailure)
 
     coVerify(exactly = 0) { gradeDao.getAll() }
     coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
@@ -591,8 +968,8 @@ class AppBackupRepositoryTest {
     stubEmptyStores()
     coEvery { gradeDao.getAll() } returns listOf(grade("g1"), grade("g2", year = "2025-2026"))
     coEvery { snapshotCacheDao.getByKeys(any()) } returns listOf(
-      SnapshotCacheEntity("student-1::2024-2025::periods", """[{"code":"P2"}]""", 1L),
-      SnapshotCacheEntity("student-1::2025-2026::subjects", """[{"name":"STORIA"}]""", 2L),
+      SnapshotCacheEntity("student-1::2024-2025::periods", """[{"code":"P2","order":2,"description":"Secondo","label":"2","isFinal":false,"startDate":"2025-02-01","endDate":"2025-06-07"}]""", 1L),
+      SnapshotCacheEntity("student-1::2025-2026::subjects", """[{"id":"s","description":"STORIA","order":1}]""", 2L),
     )
 
     val payload = repository().exportBackup().getOrThrow()
@@ -697,7 +1074,7 @@ class AppBackupRepositoryTest {
       repository(sessionStore).importBackupFrom(sessionStore.accountGuard.authenticationEpoch()) {
         readStarted.complete(Unit)
         releaseRead.await()
-        """{"version":3,"settings":{},"selectedSchoolYearId":"2024-2025","timetableTemplates":{"2024-2025":{}}}"""
+        """{"version":3,$header,"selectedSchoolYearId":"2024-2025","timetableTemplates":{"2024-2025":{"slots":[],"manualOverrides":{}}}}"""
       }
     }
     readStarted.await()
@@ -709,7 +1086,7 @@ class AppBackupRepositoryTest {
     assertTrue(pendingImport.await().isFailure)
     coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
     coVerify(exactly = 0) { schoolYearStore.selectSchoolYear(any()) }
-    coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+    coVerify(exactly = 0) { timetableTemplateStore.importTemplates(any()) }
     coVerify(exactly = 0) { customEventDao.upsertAll(any()) }
     coVerify(exactly = 0) { seenGradeDao.upsertAll(any()) }
     coVerify(exactly = 0) { subjectGoalDao.upsertAll(any()) }
@@ -746,7 +1123,7 @@ class AppBackupRepositoryTest {
       repository(store).importBackupFrom(epoch) {
         readStarted.complete(Unit)
         releaseRead.await()
-        """{"version":3,"settings":{}}"""
+        """{"version":3,$emptyBackup}"""
       }
     }
     try {
@@ -756,10 +1133,40 @@ class AppBackupRepositoryTest {
       pending.join()
       assertTrue(pending.isCancelled)
       coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
-      coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+      coVerify(exactly = 0) { timetableTemplateStore.importTemplates(any()) }
       coVerify(exactly = 0) { customEventDao.upsertAll(any()) }
       assertEquals(0, transactionRunner.started)
     } finally { releaseRead.countDown() }
+  }
+
+  @Test
+  fun cancellationAtRoomReturnStillCompletesTheAdmittedRestore() = runTest {
+    stubEmptyStores()
+    val committed = CompletableDeferred<Unit>()
+    val resume = CompletableDeferred<Unit>()
+    transactionRunner.afterCommit = { committed.complete(Unit); resume.await() }
+    val pending = async { repository().importBackup(example("8.0.1")) }
+    try {
+      committed.await()
+      pending.cancel()
+    } finally { resume.complete(Unit) }
+    pending.join()
+    assertTrue(pending.isCancelled)
+    coVerify(exactly = 1) { settingsStore.writeSettings(any()) }
+    coVerify(exactly = 1) { schoolYearStore.selectSchoolYear(any()) }
+    coVerify(exactly = 1) { timetableTemplateStore.importTemplates(any()) }
+    coVerify(exactly = 1) { widget.invalidateDashboard() }
+    coVerify(exactly = 1) { reminders.refreshFromCache() }
+  }
+
+  @Test
+  fun truncatedUtf8IsReportedAsAnInvalidFileBeforeRoom() = runTest {
+    val store = testSessionStore()
+    val result = repository(store).importBackupFrom(store.accountGuard.authenticationEpoch()) {
+      byteArrayOf(0x7b, 0x22, 0xc3.toByte()).decodeToString(throwOnInvalidSequence = true)
+    }
+    assertTrue(result.exceptionOrNull() is BackupFileException)
+    assertEquals(0, transactionRunner.started)
   }
 
   @Test
@@ -770,7 +1177,7 @@ class AppBackupRepositoryTest {
     val exported = repository(store).exportBackupTo(epoch) { throw java.io.IOException("content://private/file personal-data") }
     val imported = repository(store).importBackupFrom(epoch) { "personal-data secret malformed payload" }
     assertEquals("Esportazione backup non riuscita.", exported.exceptionOrNull()?.message)
-    assertEquals("Importazione backup non riuscita.", imported.exceptionOrNull()?.message)
+    assertEquals("Il file non è un backup valido o è danneggiato.", imported.exceptionOrNull()?.message)
     assertEquals(null, exported.exceptionOrNull()?.cause)
     assertEquals(null, imported.exceptionOrNull()?.cause)
   }
@@ -798,7 +1205,7 @@ class AppBackupRepositoryTest {
     val export = repository(sessionStore).exportBackupTo(pickerEpoch) { writerOpened = true }
     val imported = repository(sessionStore).importBackupFrom(pickerEpoch) {
       readerOpened = true
-      """{"version":3,"settings":{}}"""
+      """{"version":3,$emptyBackup}"""
     }
 
     assertTrue(export.isFailure)
@@ -807,7 +1214,7 @@ class AppBackupRepositoryTest {
     assertFalse(writerOpened)
     coVerify(exactly = 0) { gradeDao.getAll() }
     coVerify(exactly = 0) { settingsStore.writeSettings(any()) }
-    coVerify(exactly = 0) { timetableTemplateStore.writeAllTemplates(any()) }
+    coVerify(exactly = 0) { timetableTemplateStore.importTemplates(any()) }
     coVerify(exactly = 0) { customEventDao.upsertAll(any()) }
     assertEquals(replacement, sessionStore.readAuthSnapshot())
   }
@@ -845,7 +1252,7 @@ class AppBackupRepositoryTest {
     withDedicatedMain {
       withBlockedSafWriter { store, epoch, releaseWrite, _ ->
         val secondExport = async(Dispatchers.Main) { repository(store).exportBackupTo(epoch) {} }
-        val imported = async(Dispatchers.Main) { repository(store).importBackupFrom(epoch) { """{"version":3,"settings":{}}""" } }
+        val imported = async(Dispatchers.Main) { repository(store).importBackupFrom(epoch) { """{"version":3,$emptyBackup}""" } }
         val captured = async(Dispatchers.Main) {
           val snapshot = store.captureAuthSnapshot()
           val work = store.captureAccountWork(allowOffline = true)
