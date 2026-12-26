@@ -72,7 +72,7 @@ internal fun observePersistedSyncStatus(
     if (widgetJson == null || read == null) copies else {
       val marker = snapshotCacheDao.observeByKey(fullRefreshFreshnessCacheKey(studentId, section, schoolYear))
       combine(copies, marker) { copy, last ->
-        if (last?.payload == "partial" || last?.payload == "unknown") copy.first to null else copy
+        if (last?.payload == "unknown") copy.first to null else copy
       }
     }
   }

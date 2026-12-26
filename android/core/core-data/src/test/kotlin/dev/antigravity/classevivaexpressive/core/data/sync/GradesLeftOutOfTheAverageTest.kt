@@ -6,6 +6,7 @@ import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.toGrade
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.ChangeHistoryDao
+import dev.antigravity.classevivaexpressive.core.database.database.BackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.GradeDao
 import dev.antigravity.classevivaexpressive.core.database.database.GradeEntity
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
@@ -149,6 +150,11 @@ class GradesLeftOutOfTheAverageTest {
       customEventDao = mockk(relaxed = true),
       studentScoreDao = mockk(relaxed = true),
       settingsStore = mockk(relaxed = true),
-    ).also { it.attachSession(session) }
+    ).also {
+      it.snapshotTransactions = object : BackupTransactionRunner {
+        override suspend fun <T> inTransaction(block: suspend () -> T): T = block()
+      }
+      it.attachSession(session)
+    }
   }
 }

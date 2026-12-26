@@ -11,12 +11,13 @@ import dagger.multibindings.IntoSet
 import dev.antigravity.classevivaexpressive.core.data.external.ExternalDashboardInvalidator
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -44,9 +45,9 @@ class SchoolWidgetInvalidator internal constructor(
   private suspend fun update() {
     try {
       redraw()
-    } catch (cancelled: CancellationException) {
-      throw cancelled
     } catch (_: Exception) {
+      // Un annullamento interno di Glance non deve fermare tutti i ridisegni successivi.
+      currentCoroutineContext().ensureActive()
       runCatching { retry() }
     }
   }

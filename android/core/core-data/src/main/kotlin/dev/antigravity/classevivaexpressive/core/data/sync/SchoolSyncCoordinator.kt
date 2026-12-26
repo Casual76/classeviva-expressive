@@ -1545,21 +1545,15 @@ class SchoolSyncCoordinator @Inject constructor(
         if (additions.isNotEmpty()) commitOperation(operation) { gradeDao.insertMissing(additions) }
         return@runSyncCatching
       }
-      if (historyEntries.isNotEmpty()) {
-        ensureSessionUnchanged(operation)
-        commitOperation(operation) { changeHistoryDao.upsertAll(historyEntries) }
+      val payload = json.encodeToString(resolvedGrades.map { it.grade.copy(id = it.localId) })
+      // Un ripristino non può inserirsi fra la tabella e la copia per gli avvisi.
+      commitOperation(operation) {
+        snapshotTransactions.inTransaction {
+          if (historyEntries.isNotEmpty()) changeHistoryDao.upsertAll(historyEntries)
+          gradeDao.replaceByYear(session.studentId, schoolYear.id, entities)
+          writeSnapshotIfChanged(yearScopedCacheKey(session.studentId, GradesSection, schoolYear), payload)
+        }
       }
-      ensureSessionUnchanged(operation)
-      // Cancellare e reinserire in due transazioni distinte fa due cose brutte: se il secondo
-      // passo salta, l'anno resta senza voti, e chi osserva la tabella vede una lista vuota per
-      // un istante a ogni sincronizzazione.
-      commitOperation(operation) { gradeDao.replaceByYear(session.studentId, schoolYear.id, entities) }
-      storeYearScopedValue(
-        operation,
-        GradesSection,
-        schoolYear,
-        resolvedGrades.map { it.grade.copy(id = it.localId) },
-      )
     }.onFailure { cause ->
       errors.record(GradesSection, cause)
     }
@@ -1612,6 +1606,8 @@ class SchoolSyncCoordinator @Inject constructor(
         else -> fetchDedicatedHomeworks(operation, throttleKey, previousDedicated.isNullOrEmpty(), tryRest).fold(
           onSuccess = { fetched ->
             val inYear = filterHomeworksForYear(fetched, schoolYear)
+            // La pausa riguarda la richiesta riuscita anche se l'Agenda o Room si interrompono.
+            commitOperation(operation) { lastDedicatedHomeworkFetch[throttleKey] = now }
             dedicatedRefreshed = true
             inYear
           },
@@ -1693,16 +1689,24 @@ class SchoolSyncCoordinator @Inject constructor(
         dedicatedHomeworkHistory(student, schoolYear, previousDedicated, dedicated, now)
       } else emptyList()
       val dedicatedPayload = if (dedicatedRefreshed) json.encodeToString(dedicated) else null
+      val previousById = previousMerged.groupBy { it.id }
+      val changedSubjects = merged.groupBy { it.id }.mapNotNull { (id, rows) ->
+        val before = previousById[id]?.singleOrNull()?.subject ?: return@mapNotNull null
+        val after = rows.singleOrNull()?.subject ?: return@mapNotNull null
+        val old = knownSubject(before) ?: return@mapNotNull null
+        val current = knownSubject(after) ?: return@mapNotNull null
+        id.takeIf { it.isNotBlank() && old != current }
+      }
       val mergedPayload = json.encodeToString(merged)
       commitOperation(operation) {
         snapshotTransactions.inTransaction {
           if (history.isNotEmpty()) changeHistoryDao.upsertAll(history)
+          for (id in changedSubjects) agendaDao.deleteCategoryOverride(student, schoolYear.id, "homework-$id")
           if (dedicatedPayload != null) {
             writeSnapshotIfChanged(yearScopedCacheKey(student, HomeworkDedicatedSection, schoolYear), dedicatedPayload)
           }
           writeSnapshotIfChanged(yearScopedCacheKey(student, HomeworkSection, schoolYear), mergedPayload)
         }
-        if (dedicatedRefreshed) lastDedicatedHomeworkFetch[throttleKey] = now
       }
     }.onFailure { cause ->
       errors.record(HomeworkSection, cause)
@@ -1788,7 +1792,7 @@ class SchoolSyncCoordinator @Inject constructor(
       val incomingIdentityCounts = identityKeyCounts(agenda) { it.agendaIdentityKeys() }
       val incomingIds = agenda.mapTo(mutableSetOf(), AgendaItem::id)
       val now = System.currentTimeMillis()
-      val resolvedAgenda = agenda.map { item ->
+      val matches = agenda.map { item ->
         val existing = resolveStableMatch(
           incomingId = item.id,
           incomingKeys = item.agendaIdentityKeys(),
@@ -1801,6 +1805,16 @@ class SchoolSyncCoordinator @Inject constructor(
           existing = existing,
           localId = existing?.id ?: item.fallbackLocalId(),
         )
+      }
+      // Due ripieghi diversi (materia e ora) possono indicare la stessa vecchia riga.
+      val contested = matches.groupBy { it.localId }.filterValues { it.size > 1 }
+      val resolvedAgenda = matches.map { row ->
+        val others = contested[row.localId] ?: return@map row
+        val old = row.existing ?: return@map row
+        if (row.item.id == old.id) return@map row
+        val subject = knownSubject(old.subject)
+        val same = others.singleOrNull { subject != null && knownSubject(it.item.subject) == subject }
+        if (row === same) row else row.copy(existing = null, localId = row.item.fallbackLocalId())
       }
       val historyEntries = resolvedAgenda.mapNotNull { resolved ->
         val existing = resolved.existing ?: return@mapNotNull null
@@ -1846,7 +1860,6 @@ class SchoolSyncCoordinator @Inject constructor(
           createdAt = item.createdAt ?: existing?.createdAt ?: existing?.firstSeenAtMs?.let(::epochMillisToCreatedAt),
         )
       })
-      fun knownSubject(value: String?) = identityPart(value).takeUnless { it.isBlank() || it == "materia non specificata" }
       commitOperation(operation) {
         snapshotTransactions.inTransaction {
           if (historyEntries.isNotEmpty()) changeHistoryDao.upsertAll(historyEntries)
@@ -2626,6 +2639,9 @@ class SchoolSyncCoordinator @Inject constructor(
     val optionalParts = optional.map { identityPart(it).ifBlank { "-" } }
     return (listOf(prefix) + requiredParts + optionalParts).joinToString("|")
   }
+
+  private fun knownSubject(value: String?) =
+    identityPart(value).takeUnless { it.isBlank() || it == "materia non specificata" }
 
   private fun identityPart(value: String?): String {
     return value.orEmpty()

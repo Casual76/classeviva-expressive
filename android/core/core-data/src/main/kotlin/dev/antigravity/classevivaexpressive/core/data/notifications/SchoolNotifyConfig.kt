@@ -1612,7 +1612,6 @@ internal fun reconcileSchoolReminders(
       preferences = preferences,
       now = now,
       dismissedIds = dismissed,
-      maxReminders = DefaultMaxScheduledReminders - retained.size,
       overrides = overrides,
     )
 

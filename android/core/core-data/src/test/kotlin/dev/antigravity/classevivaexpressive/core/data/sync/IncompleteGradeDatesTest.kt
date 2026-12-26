@@ -4,6 +4,7 @@ import androidx.room.Room
 import dev.antigravity.classevivaexpressive.core.data.repository.GradesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCacheKey
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.database.database.RoomBackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.SchoolDatabase
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
@@ -59,7 +60,10 @@ class IncompleteGradeDatesTest {
         absenceDao = db.absenceDao(), communicationDao = db.communicationDao(), materialDao = db.materialDao(),
         documentDao = db.documentDao(), privateAssetStore = mockk(), predictiveTimetableUseCase = mockk(),
         customEventDao = db.customEventDao(), studentScoreDao = db.studentScoreDao(), settingsStore = mockk(),
-      ).also { it.attachSession(session) }
+      ).also {
+        it.snapshotTransactions = RoomBackupTransactionRunner(db)
+        it.attachSession(session)
+      }
       val coordinator = createCoordinator()
       suspend fun read(rows: String): List<String> {
         server.enqueue(MockResponse().setBody("""{"grades":[$rows]}"""))

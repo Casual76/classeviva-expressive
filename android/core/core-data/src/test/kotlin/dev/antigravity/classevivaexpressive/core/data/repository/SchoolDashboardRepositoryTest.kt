@@ -148,7 +148,7 @@ class SchoolDashboardRepositoryTest {
   }
 
   @Test
-  fun aPartialOrUndecodableCopyCannotConfirmAnEmptySection() = runTest {
+  fun anUnknownOrUndecodableCopyCannotConfirmAnEmptySection() = runTest {
     val sections = listOf(AgendaSection, HomeworkSection, GradesSection, CommunicationsSection)
     val copies = mutableMapOf<String, String>()
     every { cache.observeByKey(any()) } answers {
@@ -161,9 +161,8 @@ class SchoolDashboardRepositoryTest {
     for (section in sections) copies[yearScopedCacheKey("student-1", section, currentYear)] = "[]"
     val all = setOf(RegistroFeature.AGENDA, RegistroFeature.HOMEWORKS, RegistroFeature.GRADES, RegistroFeature.NOTICEBOARD)
     assertEquals(all, repo.observeDashboard().first().cachedFeatures)
-    copies[fullRefreshFreshnessCacheKey("student-1", HomeworkSection, currentYear)] = "partial"
     copies[fullRefreshFreshnessCacheKey("student-1", AgendaSection, currentYear)] = "unknown"
-    assertEquals(setOf(RegistroFeature.GRADES, RegistroFeature.NOTICEBOARD), repo.observeDashboard().first().cachedFeatures)
+    assertEquals(all - RegistroFeature.AGENDA, repo.observeDashboard().first().cachedFeatures)
   }
 
   @Test
