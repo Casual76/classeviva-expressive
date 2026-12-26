@@ -10,5 +10,5 @@ plugins {
 }
 
 // Un'unica versione. Il telefono usa il progressivo 01–49, l'orologio 51–99.
-ext.phoneVersionCode = 2026122601
-ext.phoneVersionName = "8.0.1"
+ext.phoneVersionCode = 2026122602
+ext.phoneVersionName = "8.0.2"
