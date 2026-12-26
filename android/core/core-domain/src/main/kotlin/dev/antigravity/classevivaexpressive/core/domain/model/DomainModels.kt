@@ -1335,7 +1335,7 @@ class SubmissionUncertain(
 ) : Exception(message, cause)
 
 /** Non e' partito niente: il modulo non si riconosce con certezza, o e' solo un collegamento. */
-class CompleteOnSite(val url: String) : Exception("Non ho mandato niente: questo modulo si completa sul sito.")
+class CompleteOnSite(val url: String) : Exception("Questo modulo non è partito: si completa sul sito.")
 
 interface AbsencesRepository {
   fun observeAbsences(): Flow<List<AbsenceRecord>>

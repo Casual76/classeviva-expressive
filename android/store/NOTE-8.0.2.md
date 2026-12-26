@@ -8,7 +8,7 @@ Correzioni. Si aggiorna sopra la 8.0.1, la 8.0.0 e la 7.17.1: accesso, orari, ev
 
 - Dopo l'invio l'app rilegge il registro. Dice che la giustificazione o la risposta è arrivata solo se ClasseViva la mostra.
 - Se la connessione cade a metà, ti dice che non sa se è arrivata e controlla prima di fartela rimandare. Non la manda mai due volte da sola.
-- Se un modulo si può compilare solo sul sito, trovi «Completa sul sito».
+- L'app manda solo il modulo di quella assenza o di quella circolare. Se non ne è certa non manda niente, e trovi «Apri il sito».
 - Se l'invio non riesce, il motivo e la risposta che hai scritto restano lì.
 - Il file che scegli resta legato alla sua circolare.
 

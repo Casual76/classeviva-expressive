@@ -553,7 +553,11 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication,
       (text.isNullOrBlank() || text.plainReply() == registered?.plainReply())
   } && listOf(root, item, reply).none {
     it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
-      it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true
+      it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true ||
+      // Gli altri nomi con cui l'elenco legge l'id. Quello dentro «reply» puo' essere della risposta.
+      listOfNotNull("commId", "evento_id", "id".takeIf { _ -> it !== reply }).any { key ->
+        it.scalar(key)?.let { id -> id != base.id && id != base.pubId } == true
+      }
   }
   val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
   val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)

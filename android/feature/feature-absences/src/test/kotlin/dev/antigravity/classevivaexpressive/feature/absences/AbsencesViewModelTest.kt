@@ -299,7 +299,7 @@ class AbsencesViewModelTest {
     advanceUntilIdle()
     assertEquals("https://web.spaggiari.eu/libretto", vm.state.value.justification?.site)
     assertEquals(listOf("a", "b"), vm.state.value.justification?.absences?.map { it.id })
-    assertEquals("Non ho mandato niente: questo modulo si completa sul sito.", vm.state.value.lastMessage)
+    assertEquals("Questo modulo non è partito: si completa sul sito.", vm.state.value.lastMessage)
     assertFalse(vm.state.value.justificationSent)
     vm.justify("Visita")
     advanceUntilIdle()

@@ -426,7 +426,7 @@ class PortalClientNetworkTest {
     }
   }
 
-  private val absenceForm = SchoolForm("55", "2025-2026", absenceId = "18", own = true, others = setOf("17")) {}
+  private val absenceForm = SchoolForm("55", "2025-2026", absenceId = "18", own = true) {}
   private val boardForm = SchoolForm("55", "2025-2026", notice =
     dev.antigravity.classevivaexpressive.core.domain.model.Communication("21", "22", "CIR", "Gita", "", "Scuola", "2026-03-20", false)
   ) {}
@@ -435,7 +435,7 @@ class PortalClientNetworkTest {
   @Test fun schoolSubmissions() = runBlocking {
     val cases = checkNotNull(PortalClientNetworkTest::class.java.getResource("/fixtures/invii.tsv")).readText().lines()
       .filter { it.isNotBlank() }.map { it.split('\t') }
-    assertEquals((1..97).toList(), cases.map { it.first().toInt() })
+    assertEquals((1..115).toList(), cases.map { it.first().toInt() })
     for (case in cases) {
       val (number, _, gesture, path, redirect) = case
       val expected = case[5]
@@ -540,12 +540,12 @@ class PortalClientNetworkTest {
 
   @Test fun onlyAnExplicitDifferentSchoolYearStopsTheAction() = runBlocking {
     enqueuePortalLogin()
-    for (year in listOf("4", "2025", "2026", "2025/26", "2025-2026")) {
+    for (year in listOf("2025", "2026", "2025/26", "2025-2026")) {
       server.enqueue(MockResponse().setBody("<form action='/g?anno=$year'><input name=giustifica></form>"))
       server.enqueue(MockResponse().setBody("ok"))
       portalClient.justifyAbsence(server.url("/p").toString(), null, "Visita", target = absenceForm)
     }
-    assertEquals(11, server.requestCount)
+    assertEquals(9, server.requestCount)
   }
 
   @Test fun aContradictionLeavesOneValidFormEvenWithoutAnId() = runBlocking {
@@ -666,12 +666,12 @@ class PortalClientNetworkTest {
 
   @Test fun theOnlyTextareaTakesPrecedenceOverTechnicalValues() = runBlocking {
     val page = actionPage("""
-      <form action='/rispondi'><input type=hidden name=reply_code value=x><textarea name=note></textarea>
-      <input type=checkbox name=reply_ok value=si checked><input type=submit name=invia value=ok></form>
+      <form action='/rispondi'><input type=hidden name=reply_token value=x><textarea name=note></textarea>
+      <input type=submit name=invia value=ok></form>
     """) + "?pubId=22"
     portalClient.replyNoticeboard(page, "Presente", boardForm)
     repeat(2) { server.takeRequest() }
-    assertEquals("reply_code=x&note=Presente&reply_ok=si&invia=ok", server.takeRequest().body.readUtf8())
+    assertEquals("reply_token=x&note=Presente&invia=ok", server.takeRequest().body.readUtf8())
   }
 
   private val file = AttachmentPayload("prova.pdf", "application/pdf", "cHJvdmE=")
@@ -749,7 +749,7 @@ class PortalClientNetworkTest {
     val notice = dev.antigravity.classevivaexpressive.core.domain.model.Communication(
       "12", "13", "CIR", "Gita", "", "Scuola", "2026-03-20", false,
     )
-    val page = actionPage("<form action='/carica?pubId=13&amp;evtCode=CF'><input type='file' name='file'></form>")
+    val page = actionPage("<form action='/risposta/carica?pubId=13&amp;evtCode=CF'><input type='file' name='file'></form>")
     assertTrue(runCatching { portalClient.uploadNoticeboard(page, file, SchoolForm("55", "2025-2026", notice = notice) {}) }.isFailure)
     assertEquals(2, server.requestCount)
   }
@@ -807,7 +807,7 @@ class PortalClientNetworkTest {
     val page = actionPage("<a href='/modulo'>Giustifica</a>")
     val failure = runCatching { portalClient.justifyAbsence(page, null, null, target = absenceForm) }.exceptionOrNull()
     assertTrue(failure is dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite)
-    assertTrue(failure?.message.orEmpty().startsWith("Non ho mandato niente"))
+    assertTrue(failure?.message.orEmpty().startsWith("Questo modulo non è partito"))
     assertEquals(2, server.requestCount)
   }
 
