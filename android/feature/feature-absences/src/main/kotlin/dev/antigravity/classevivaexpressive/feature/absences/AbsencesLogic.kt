@@ -3,7 +3,6 @@ package dev.antigravity.classevivaexpressive.feature.absences
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceWarningRatio
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
-import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.Homework
 import dev.antigravity.classevivaexpressive.core.domain.model.Lesson
@@ -24,28 +23,7 @@ enum class AbsencesViewMode(val label: String) {
   Calendar("Calendario"),
 }
 
-/** Le assenze a cui si sta scrivendo la giustificazione: una, o tutte quelle giustificabili insieme. */
-data class JustificationTarget(
-  val absences: List<AbsenceRecord>,
-  val reason: String = absences.singleOrNull()?.justificationReason.orEmpty(),
-  val site: String? = null,
-) {
-  val blocked get() = absences.any { it.blocked }
-  val isBatch: Boolean get() = absences.size > 1
-  val ids: Set<String> get() = absences.mapTo(LinkedHashSet()) { it.id }
-}
-
-internal fun attachmentSizeLabel(bytes: Int): String = when {
-  bytes >= 1024 * 1024 -> String.format(italianLocale, "%.1f MB", bytes / (1024.0 * 1024.0))
-  bytes >= 1024 -> "${(bytes / 1024.0).roundToInt()} KB"
-  else -> "$bytes B"
-}
-
 // ─── Liste ─────────────────────────────────────────────────────────────────
-
-internal val AbsenceRecord.blocked get() = check != null && check != AbsenceCheck.NOT_FOUND
-internal fun AbsenceRecord.sameRow(other: AbsenceRecord) =
-  id == other.id && date == other.date && type == other.type && source == other.source
 
 /** Quelle che aspettano una giustificazione dall'app, dalla piu' recente. */
 internal fun pendingAbsences(absences: List<AbsenceRecord>): List<AbsenceRecord> =
@@ -170,56 +148,7 @@ internal fun missedOnDay(
   return MissedDay(date = day, lessons = dayLessons, homeworks = dayHomeworks, materials = dayMaterials)
 }
 
-// ─── Giustificazione multipla ──────────────────────────────────────────────
-
-/** Com'e' andato un invio di piu' giustificazioni, una alla volta. */
-data class BatchJustificationOutcome(
-  val succeeded: List<AbsenceRecord>,
-  val failed: List<Pair<AbsenceRecord, String>>,
-) {
-  /** «3 giustificate», «1 giustificata · 2 non riuscite: …». */
-  val summary: String
-    get() {
-      val ok = succeeded.size
-      val ko = failed.size
-      val okText = if (ok == 1) "1 giustificata" else "$ok giustificate"
-      if (ko == 0) return okText
-      val koText = if (ko == 1) "1 non riuscita" else "$ko non riuscite"
-      val reason = failed.first().second
-      return if (ok == 0) "Nessuna giustificata: $reason" else "$okText · $koText: $reason"
-    }
-}
-
-/** Le assenze che «Giustifica tutte» invia: compare solo da due in su. */
-internal fun justifiableInBatch(pending: List<AbsenceRecord>): List<AbsenceRecord> =
-  pending.filter { !it.justified && it.canJustify && !it.blocked }.takeIf { it.size >= 2 }.orEmpty()
-
-internal fun justificationTitle(target: JustificationTarget): String =
-  if (target.isBatch) {
-    "Giustifica ${target.absences.size} registrazioni"
-  } else {
-    "Giustifica ${absenceLabel(target.absences.first().type).lowercase(italianLocale)}"
-  }
-
-/** «Assenza · Lun 3 nov 2026», o per tante: «3 registrazioni: 3 nov 2026 · 5 nov 2026 · 10 nov 2026». */
-internal fun justificationSummary(target: JustificationTarget): String {
-  if (!target.isBatch) {
-    val absence = target.absences.first()
-    return "${absenceKindLabel(absence)} · ${absence.date.toRowDate()}"
-  }
-  val dates = target.absences.sortedBy { it.date }.joinToString(" · ") { it.date.toReadableDate() }
-  return "${target.absences.size} registrazioni: $dates"
-}
-
 // ─── Testi ─────────────────────────────────────────────────────────────────
-
-internal val JustificationReasonPresets = listOf(
-  "Malattia",
-  "Motivi di famiglia",
-  "Visita medica",
-  "Trasporti",
-  "Motivi personali",
-)
 
 internal fun absenceLabel(type: AbsenceType): String = when (type) {
   AbsenceType.ABSENCE -> "Assenza"
@@ -246,7 +175,6 @@ internal fun hoursLabel(type: AbsenceType, hour: Int): String = when (type) {
 
 /** Lo stato di una registrazione, detto una volta (nel dettaglio), non su ogni riga. */
 internal fun absenceStatusLabel(absence: AbsenceRecord): String = when {
-  absence.blocked -> "Da verificare"
   absence.justified -> absence.justifiedLabel()
   absence.canJustify -> "Da giustificare"
   else -> "Solo portale"

@@ -29,8 +29,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import retrofit2.HttpException
 
 private val NoticeboardAttachmentIndexedUrl = Regex("""(.*/noticeboard/attach/[^/]+/[^/?#]+)/(\d+)([?#].*)?$""")
@@ -248,31 +246,22 @@ class ClassevivaRestClient @Inject constructor(
     }
   }
 
-  private fun JsonObject.absences(student: String, requireResponse: Boolean): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
+  private fun JsonObject.absences(): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
     val keys = arrayOf("events", "absences", "items")
-    val rows = extractExpectedArray(validatedSchoolPayload(this, *keys), *keys)
-    // La scelta dell'elenco non cambia. Per confermare devono concordare anche gli altri.
-    fun agrees(value: JsonElement): Boolean = when (value) {
-      is JsonArray -> value == rows
-      is JsonObject -> value.matchesStudent(student) && !value.reportsFailure() && (keys + "data").mapNotNull { value[it] }.all(::agrees)
-      else -> false
-    }
-    val clear = agrees(this)
-    if (requireResponse && !clear && rows.isEmpty()) throw ClassevivaUnrecognizedPayloadException()
-    return rows.map { normalizeAbsence(it, student).let { row -> if (clear) row else row.copy(explicit = false) } }
+    return extractExpectedArray(validatedSchoolPayload(this, *keys), *keys).map(::normalizeAbsence)
   }
 
-  suspend fun getAbsences(requireResponse: Boolean = false) = withContext(Dispatchers.IO) {
+  suspend fun getAbsences() = withContext(Dispatchers.IO) {
     val session = requireSession()
-    apiCall { apiService.getAbsences(session.studentId).toPayload().absences(session.studentId, requireResponse) }
+    apiCall { apiService.getAbsences(session.studentId).toPayload().absences() }
   }
 
-  suspend fun getAbsences(startDate: String, endDate: String, requireResponse: Boolean = false): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
+  suspend fun getAbsences(startDate: String, endDate: String): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
     val session = requireSession()
     try {
       apiCall {
         apiService.getAbsencesInRange(session.studentId, toApiDateParam(startDate), toApiDateParam(endDate))
-          .toPayload().absences(session.studentId, requireResponse)
+          .toPayload().absences()
       }
     } catch (exception: ClassevivaNetworkException) {
       // Il registro risponde 404 all'intervallo quando nell'anno non c'e' ancora nessun evento — a
@@ -281,9 +270,9 @@ class ClassevivaRestClient @Inject constructor(
       // 404, non ci sono assenze; se risponde, si tiene la parte dentro l'intervallo.
       if (!exception.isHttpNotFound() || isStrictSchoolRead()) throw exception
       try {
-        getAbsences(requireResponse).filter { absence -> absence.date.take(10) in startDate.take(10)..endDate.take(10) }
+        getAbsences().filter { absence -> absence.date.take(10) in startDate.take(10)..endDate.take(10) }
       } catch (fallback: ClassevivaNetworkException) {
-        if (fallback.isHttpNotFound() && !requireResponse && !isStrictSchoolRead()) emptyList() else throw fallback
+        if (fallback.isHttpNotFound() && !isStrictSchoolRead()) emptyList() else throw fallback
       }
     }
   }
@@ -427,7 +416,7 @@ class ClassevivaRestClient @Inject constructor(
       joinReply = join?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.joinReply,
       signReply = sign?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.signReply,
     )
-    normalizeCommunicationDetail(root, answered, session.studentId).withOfficialAttachmentUrls(session.studentId)
+    normalizeCommunicationDetail(root, answered).withOfficialAttachmentUrls(session.studentId)
   }
 
   suspend fun downloadAttachmentBytes(
@@ -760,7 +749,7 @@ class ClassevivaRestClient @Inject constructor(
         pubId = communication.pubId,
         body = noticeboardDetailPayload(communication),
       ).toPayload()
-      normalizeCommunicationDetail(root, communication, session.studentId).withOfficialAttachmentUrls(session.studentId)
+      normalizeCommunicationDetail(root, communication).withOfficialAttachmentUrls(session.studentId)
     }
   }
 

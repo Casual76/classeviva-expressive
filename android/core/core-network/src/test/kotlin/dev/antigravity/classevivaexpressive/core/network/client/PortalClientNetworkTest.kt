@@ -2,7 +2,6 @@ package dev.antigravity.classevivaexpressive.core.network.client
 
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStorage
 import dev.antigravity.classevivaexpressive.core.datastore.StoredCredentials
-import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
 import kotlinx.coroutines.runBlocking
 import okhttp3.logging.HttpLoggingInterceptor
@@ -426,25 +425,6 @@ class PortalClientNetworkTest {
     }
   }
 
-  @Test fun nothingForTheSchoolLeavesTheApp() = runBlocking {
-    val target = SchoolForm("55", "2025-2026") { fail("Non c'e' niente da mandare") }
-    val sends = listOf<suspend (String) -> Unit>(
-      { portalClient.justifyAbsence(it, null, "Visita", file, target) },
-      { portalClient.justifyAbsence(null, it, null, target = target) },
-      { portalClient.replyNoticeboard(it, "Presente", target) },
-      { portalClient.uploadNoticeboard(it, file, target) },
-    )
-    val page = server.url("/pagina?pubId=22").toString()
-    for (send in sends) {
-      val here = runCatching { send(page) }.exceptionOrNull() as dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
-      assertEquals(page, here.url)
-      assertTrue(here.message.orEmpty().startsWith("Questo modulo non è partito"))
-      val elsewhere = runCatching { send("https://example.org/g") }.exceptionOrNull() as dev.antigravity.classevivaexpressive.core.domain.model.CompleteOnSite
-      assertTrue("example.org" !in elsewhere.url)
-    }
-    assertEquals(0, server.requestCount)
-  }
-
   private fun RecordedRequest.submission(): String {
     val type = checkNotNull(getHeader("Content-Type"))
     val content = body.readUtf8()
@@ -484,8 +464,6 @@ class PortalClientNetworkTest {
     assertEquals(2, server.requestCount)
     assertEquals("Dall'app non è riuscito: prova sul sito di ClasseViva.", error?.message)
   }
-
-  private val file = AttachmentPayload("prova.pdf", "application/pdf", "cHJvdmE=")
 
   private fun actionPage(html: String, answer: String = "ok"): String {
     enqueuePortalLogin()

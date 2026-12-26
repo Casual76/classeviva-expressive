@@ -1,6 +1,5 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
-import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
 import android.content.Context
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
@@ -39,7 +38,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Bozze di risposta, allegati senza dialogo e «Aggiungi all'agenda» nel ViewModel della bacheca. */
+/** Risposte in corso, allegati senza dialogo e «Aggiungi all'agenda» nel ViewModel della bacheca. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CommunicationsInteractionStateTest {
   private val dispatcher = UnconfinedTestDispatcher(TestCoroutineScheduler())
@@ -111,17 +110,17 @@ class CommunicationsInteractionStateTest {
   }
 
   @Test
-  fun failedReplyAndCancelledSignatureBothReleaseTheirOwnIndicator() = runTest(dispatcher) {
-    val original = detail("c1").copy(communication = communication("c1").copy(needsAck = true, needsReply = true))
-    val reply = CompletableDeferred<Result<CommunicationDetail>>()
+  fun failedJoinAndCancelledSignatureBothReleaseTheirOwnIndicator() = runTest(dispatcher) {
+    val original = detail("c1").copy(communication = communication("c1").copy(needsAck = true, needsJoin = true))
+    val join = CompletableDeferred<Result<CommunicationDetail>>()
     val signature = CompletableDeferred<Result<CommunicationDetail>>()
-    coEvery { communications.replyToCommunication(original, "Testo") } coAnswers { reply.await() }
+    coEvery { communications.joinCommunication(original, true) } coAnswers { join.await() }
     coEvery { communications.acknowledgeCommunication(original, false) } coAnswers { signature.await() }
     val vm = subscribed()
 
-    vm.reply(original, "Testo")
-    assertEquals(PendingAnswer("c1", NoticeboardActionType.REPLY), vm.state.value.pendingAnswer)
-    reply.complete(Result.failure(IllegalStateException("Offline")))
+    vm.join(original, accept = true)
+    assertEquals(PendingAnswer("c1", NoticeboardActionType.JOIN, true), vm.state.value.pendingAnswer)
+    join.complete(Result.failure(IllegalStateException("Offline")))
     assertNull(vm.state.value.pendingAnswer)
     assertFalse(vm.state.value.isSubmittingAction)
     assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
@@ -135,118 +134,7 @@ class CommunicationsInteractionStateTest {
     assertNull(vm.state.value.lastMessage)
   }
 
-  @Test
-  fun replyDraft_survivesSwitchingCircularsAndClosingTheDetail() = runTest(dispatcher) {
-    coEvery { communications.getCommunicationDetail("c1", "CIR") } returns Result.success(detail("c1"))
-    coEvery { communications.getCommunicationDetail("c2", "CIR") } returns Result.success(detail("c2"))
-    val vm = subscribed()
-
-    vm.openCommunication("c1", "CIR")
-    vm.updateReplyDraft("c1", "Mio figlio parteciperà")
-    // Il dettaglio passa dal pop-up al pannello, o si apre un'altra circolare: la bozza resta.
-    vm.dismissDetail()
-    vm.openCommunication("c2", "CIR")
-    vm.updateReplyDraft("c2", "Altra risposta")
-    vm.openCommunication("c1", "CIR")
-
-    val drafts = vm.state.value.replyDrafts
-    assertEquals("Mio figlio parteciperà", drafts["c1"])
-    assertEquals("Altra risposta", drafts["c2"])
-    assertEquals("c1", vm.state.value.selectedCommunication?.communication?.id)
-  }
-
-  @Test
-  fun replyDraft_isClearedOnlyForTheCircularThatWasAnswered() = runTest(dispatcher) {
-    val answered = detail("c1")
-    coEvery { communications.replyToCommunication(answered, "Sì") } returns
-      Result.success(answered.copy(replyText = "Sì"))
-    val vm = subscribed()
-
-    vm.updateReplyDraft("c1", "Sì")
-    vm.updateReplyDraft("c2", "Bozza da tenere")
-    vm.reply(answered, "Sì")
-
-    assertNull(vm.state.value.replyDrafts["c1"])
-    assertEquals("Bozza da tenere", vm.state.value.replyDrafts["c2"])
-  }
-
-  @Test
-  fun replyDraft_staysWhenSendingFails() = runTest(dispatcher) {
-    val target = detail("c1")
-    coEvery { communications.replyToCommunication(target, "Sì") } returns Result.failure(Exception("Offline"))
-    val vm = subscribed()
-
-    vm.updateReplyDraft("c1", "Sì")
-    vm.reply(target, "Sì")
-
-    assertEquals("Sì", vm.state.value.replyDrafts["c1"])
-    assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
-  }
-
-  @Test
-  fun emptyDraft_isForgotten() = runTest(dispatcher) {
-    val vm = subscribed()
-
-    vm.updateReplyDraft("c1", "Ciao")
-    vm.updateReplyDraft("c1", "")
-
-    assertFalse("c1" in vm.state.value.replyDrafts)
-  }
-
   // ─── Allegati senza dialogo bloccante ──────────────────────────────────────
-
-  @Test
-  fun upload_consumesItsTargetBeforeReadingAndNeverUsesTheCurrentNotice() = runTest(dispatcher) {
-    val first = detail("c1")
-    val file = CompletableDeferred<PickedAttachment>()
-    coEvery { communications.getCommunicationDetail("c2", "CIR") } returns Result.success(detail("c2"))
-    coEvery { communications.uploadCommunicationFile(any(), any(), any(), any()) } returns Result.success(first)
-    val vm = subscribed()
-
-    assertTrue(vm.beginUpload(first))
-    assertFalse(vm.beginUpload(detail("c2")))
-    vm.openCommunication("c2", "CIR")
-    vm.upload(checkNotNull(vm.uploadChoice.value).first) { file.await() }
-    assertTrue(vm.state.value.isSubmittingAction)
-    file.complete(PickedAttachment("modulo.pdf", null, byteArrayOf(1)))
-    vm.upload("vecchio") { error("Non deve rileggere il file") }
-
-    coVerify(exactly = 1) { communications.uploadCommunicationFile(first, "modulo.pdf", null, any()) }
-    coVerify(exactly = 1) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
-    assertEquals("c2", vm.state.value.selectedCommunication?.communication?.id)
-    assertEquals(CommunicationsMessageKind.Info, vm.state.value.lastMessage?.kind)
-  }
-
-  @Test
-  fun emptyAndOversizedFilesAreReportedBeforeUpload() = runTest(dispatcher) {
-    val vm = subscribed()
-    for ((size, message) in listOf(0 to "vuoto", (5 * 1024 * 1024 + 1) to "5 MB")) {
-      assertTrue(vm.beginUpload(detail("c1")))
-      vm.upload(checkNotNull(vm.uploadChoice.value).first) { PickedAttachment("modulo.pdf", null, ByteArray(size)) }
-      assertTrue(vm.state.value.lastMessage?.text.orEmpty().contains(message))
-      assertFalse(vm.state.value.isSubmittingAction)
-      vm.clearMessage()
-    }
-    coVerify(exactly = 0) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
-  }
-
-  @Test
-  fun upload_reportsMissingTargetAndUnreadableFilesButNotCancellation() = runTest(dispatcher) {
-    val vm = subscribed()
-    vm.beginUpload(detail("c1"))
-    vm.upload(checkNotNull(vm.uploadChoice.value).first, null)
-    assertNull(vm.state.value.lastMessage)
-    vm.upload("annullato") { error("Nessuna circolare") }
-    assertNull(vm.state.value.lastMessage)
-    for (providerThrows in listOf(true, false)) {
-      vm.clearMessage()
-      assertTrue(vm.beginUpload(detail("c1")))
-      vm.upload(checkNotNull(vm.uploadChoice.value).first) { if (providerThrows) throw SecurityException() else null }
-      assertEquals(CommunicationsMessageKind.Error, vm.state.value.lastMessage?.kind)
-      assertFalse(vm.state.value.isSubmittingAction)
-    }
-    coVerify(exactly = 0) { communications.uploadCommunicationFile(any(), any(), any(), any()) }
-  }
 
   @Test
   fun attachmentFailure_isShownOnTheAttachment_withoutBlockingActions() = runTest(dispatcher) {

@@ -664,9 +664,6 @@ data class AbsenceRecord(
   val justificationReason: String? = null,
   val justifyUrl: String? = null,
   val detailUrl: String? = null,
-  @Transient val explicit: Boolean = true,
-  @Transient val source: Pair<String, String>? = null,
-  @Transient val check: AbsenceCheck? = null,
 )
 
 /** Quante sono da giustificare, dall'app o sul sito: un conto solo per Home, «Altro», widget, orologio e assistente. */
@@ -804,18 +801,10 @@ data class CommunicationDetail(
   val fileUploadUrl: String? = null,
   val actions: List<NoticeboardAction> = emptyList(),
   @Transient val downloadUrls: Set<String> = emptySet(),
-  @Transient val replyForComparison: String? = null,
-  @Transient val replyChecked: Boolean = false,
-  @Transient val replyCheck: BoardAttempt? = null,
-  @Transient val fileCheck: BoardAttempt? = null,
-  @Transient val fileConfirmed: Boolean = false,
-  @Transient val siteActions: Map<NoticeboardActionType, String> = emptyMap(),
   @kotlinx.serialization.Transient val signatureChecked: Boolean = false,
   @kotlinx.serialization.Transient val sourceStudentId: String? = null,
   @kotlinx.serialization.Transient val sourceSchoolYearId: String? = null,
 ) {
-  val verifyReply get() = replyCheck != null && replyText == null
-  val verifyFile get() = fileCheck != null
   val canSignFromList: Boolean
     get() = signatureChecked && communication.needsAck && communication.signReply == NoticeboardReply.PENDING
 }
@@ -1287,15 +1276,8 @@ interface CommunicationsRepository {
   suspend fun resolveAttachmentLocalPath(attachment: RemoteAttachment): Result<String>
   /** Firma la circolare ([accept] vero) o rifiuta la firma ([accept] falso). */
   suspend fun acknowledgeCommunication(detail: CommunicationDetail, accept: Boolean = true): Result<CommunicationDetail>
-  suspend fun replyToCommunication(detail: CommunicationDetail, text: String): Result<CommunicationDetail>
   /** Aderisce alla circolare ([accept] vero) o dice di non aderire ([accept] falso). */
   suspend fun joinCommunication(detail: CommunicationDetail, accept: Boolean = true): Result<CommunicationDetail>
-  suspend fun uploadCommunicationFile(
-    detail: CommunicationDetail,
-    fileName: String,
-    mimeType: String?,
-    bytes: ByteArray,
-  ): Result<CommunicationDetail>
 }
 
 interface MaterialsRepository {
@@ -1316,40 +1298,10 @@ interface DocumentsRepository {
   suspend fun queueDownload(document: DocumentItem): Result<DocumentAsset>
 }
 
-const val MissingSubmission = "L'ultimo invio non risulta ancora sul registro."
-const val UnknownJustification = "Non so se la scuola ha ricevuto la giustificazione. Aggiorna le assenze e controlla prima di mandarla di nuovo."
-const val UnknownReply = "Non so se la risposta è arrivata. Riapri la circolare e controlla prima di mandarla di nuovo."
-const val UnknownFile = "Non so se il file è arrivato. Controlla sul registro prima di mandarlo di nuovo."
-
-const val SentFile = "File mandato. Controlla sul sito che ci sia."
-const val WaitingReply = "Testo mandato, ma sul registro la risposta non risulta ancora. Ricontrolla più tardi."
-
-/** L'identità dell'oggetto lega la conferma al singolo tentativo, anche fra due pagine. */
-class BoardAttempt(val message: String)
-
-enum class AbsenceCheck(val message: String) {
-  SENDING(UnknownJustification), UNKNOWN(UnknownJustification), NOT_FOUND(MissingSubmission),
-  WAITING("Richiesta mandata, ma sul registro l'assenza non risulta ancora giustificata. Ricontrolla più tardi."),
-  STALE("Aggiorna le assenze prima di giustificare questa voce.")
-}
-
-class SubmissionUncertain(
-  message: String, cause: Throwable? = null, val registered: CommunicationDetail? = null,
-  val absences: List<AbsenceRecord>? = null,
-) : Exception(message, cause)
-
-/** Non e' partito niente: il modulo non si riconosce con certezza, o e' solo un collegamento. */
-class CompleteOnSite(val url: String) : Exception("Questo modulo non è partito: si completa sul sito.")
-
 interface AbsencesRepository {
   fun observeAbsences(): Flow<List<AbsenceRecord>>
   fun observeAbsencesStuckSince(): Flow<Long?> = flowOf(null)
   suspend fun refreshAbsences(force: Boolean = false): Result<List<AbsenceRecord>>
-  suspend fun justifyAbsence(
-    record: AbsenceRecord,
-    reason: String? = null,
-    request: AbsenceJustificationRequest = AbsenceJustificationRequest(absenceId = record.id, reasonText = reason),
-  ): Result<List<AbsenceRecord>>
 }
 
 data class PortalCookieDto(val name: String, val value: String) {

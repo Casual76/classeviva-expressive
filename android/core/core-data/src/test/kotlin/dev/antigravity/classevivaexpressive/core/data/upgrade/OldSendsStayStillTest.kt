@@ -170,9 +170,6 @@ class OldSendsStayStillTest {
   private fun assertNothingSent() {
     assertEquals(emptyList<String>(), sent())
     coVerify(exactly = 0) { portal.submitHomework(any(), any(), any()) }
-    coVerify(exactly = 0) { portal.justifyAbsence(any(), any(), any(), any(), any()) }
-    coVerify(exactly = 0) { portal.replyNoticeboard(any(), any(), any()) }
-    coVerify(exactly = 0) { portal.uploadNoticeboard(any(), any(), any()) }
   }
 
   private fun queuedWork(failures: Int): SchoolSyncWorker {
