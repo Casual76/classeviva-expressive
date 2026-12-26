@@ -1083,6 +1083,20 @@ class SchoolSyncCoordinatorTest {
   }
 
   @Test
+  fun a429ReopeningTheNoticeKeepsTheCachedDetailAndStopsUploads() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val entity = communicationEntity(id = "2690", pubId = "2690", evtCode = "CIR")
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns entity
+    coEvery { restClient.getCommunicationDetail(any<Communication>()) } throws
+      dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L)
+    val cached = sync.getCommunicationDetail("2690", "CIR").getOrThrow()
+    assertFalse(cached.replyChecked)
+    assertTrue(sync.uploadCommunicationFile(cached.copy(fileUploadUrl = "/pagina"), "x", null, byteArrayOf(1)).isFailure)
+    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
   fun oldScopeCannotSubmitAReplyOrFile() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")

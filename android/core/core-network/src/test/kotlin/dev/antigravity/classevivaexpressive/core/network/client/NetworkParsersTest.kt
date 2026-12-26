@@ -212,6 +212,16 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun anAttachmentInTheItemCannotBecomeTheFileAction() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita","attachments":[{"link":"/vecchio.pdf"}]},
+       "uploadAction":{"path":"/carica"}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/carica", detail.fileUploadUrl)
+  }
+
+  @Test
   fun normalizeCommunicationDetail_keepsOfficialRestUrls() {
     val payload = Json.parseToJsonElement(
       """

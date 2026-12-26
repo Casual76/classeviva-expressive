@@ -663,6 +663,12 @@ class PortalClientNetworkTest {
     assertEquals(2, server.requestCount)
   }
 
+  @Test fun aKnownNoticeboardPathCannotPointToAnotherPublication() = runBlocking {
+    val page = actionPage("<form action='/rest/v1/students/55/noticeboard/reply/CIR/99/101'><textarea name='reply'></textarea></form>")
+    assertTrue(runCatching { portalClient.replyNoticeboard(page, "Presente", boardForm) }.isFailure)
+    assertEquals(2, server.requestCount)
+  }
+
   @Test fun anOptionalCheckboxDoesNotSendConsent() = runBlocking {
     val page = actionPage("<form><input name='giustifica'><input type='checkbox' name='consenso' value='si'></form>")
     portalClient.justifyAbsence(page, null, "Visita", target = absenceForm)
