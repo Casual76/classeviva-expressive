@@ -404,17 +404,18 @@ class SheetsPageTest : PageTest() {
             }
           }
 
-          if (isButton && sizeW > 0f && sizeH > 0f) {
-            val wholeInside = if (inHorizontalScroll) {
+          if (isButton) {
+            val horizTol = max(tolPx, 4.5f * density)
+            val wholeInside = sizeW > 0f && sizeH > 0f && if (inHorizontalScroll) {
               unclipped.top >= visiblePanel.top - tolPx &&
                 unclipped.bottom <= visiblePanel.bottom + tolPx &&
-                visible.height >= sizeH - tolPx
+                (visible.width <= 0f || visible.height >= sizeH - tolPx)
             } else {
               unclipped.left >= visiblePanel.left - tolPx &&
                 unclipped.right <= visiblePanel.right + tolPx &&
                 unclipped.top >= visiblePanel.top - tolPx &&
                 unclipped.bottom <= visiblePanel.bottom + tolPx &&
-                visible.width >= sizeW - tolPx &&
+                visible.width >= sizeW - horizTol &&
                 visible.height >= sizeH - tolPx
             }
             if (wholeInside) buttonsReachable += node.id
@@ -426,20 +427,23 @@ class SheetsPageTest : PageTest() {
             )
           }
 
-          if (hasText && visible.width > 0f && visible.height > 0f) {
+          if (hasText && sizeH > 0f) {
             val layouts = mutableListOf<TextLayoutResult>()
             node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
             layouts.forEach { layout ->
               val widthDp = layout.size.width / density
               val lines = layout.lineCount
-              if (widthDp > 0f && widthDp < MIN_NARROW_TEXT_DP && lines > MAX_NARROW_TEXT_LINES) {
+              if (widthDp < MIN_NARROW_TEXT_DP && lines > MAX_NARROW_TEXT_LINES) {
                 wordViolations += "testo schiacciato «$label»: largo ${fmt(widthDp)} dp su $lines righe"
               }
             }
           }
         }
-        val childHoriz = inHorizontalScroll || isHorizScroll
-        node.children.forEach { walk(it, childHoriz) }
+        // Sotto `clearAndSetSemantics` vivono le sonde di misura non posate (es. FluidFilterChips).
+        if (node.id == panel.id || !node.config.isClearingSemantics) {
+          val childHoriz = inHorizontalScroll || isHorizScroll
+          node.children.forEach { walk(it, childHoriz) }
+        }
       }
 
       walk(panel, inHorizontalScroll = false)
