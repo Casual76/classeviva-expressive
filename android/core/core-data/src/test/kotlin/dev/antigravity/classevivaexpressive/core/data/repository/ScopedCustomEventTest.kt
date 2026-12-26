@@ -62,6 +62,22 @@ class ScopedCustomEventTest {
     coVerify(exactly = 0) { events.getById(any()) }
     coVerify(exactly = 0) { events.upsert(any()) }
   }
+  @Test fun addingNoticeAgainPreservesEditsUntilTheEventIsDeleted() = runTest {
+    coEvery { events.deleteById(any()) } answers { persisted.remove(firstArg<String>()); Unit }
+    val notice = event.copy(id = "communication-agenda:c1", createdAt = "2026-11-01T10:00")
+    val edited = notice.copy(title = "Riunione", date = "2026-11-14", time = "16:00", description = "Portare la delega")
+    repository().addCustomEvent(notice)
+    repository().updateCustomEvent(edited)
+    val recreated = repository()
+    recreated.addCustomEvent(notice.copy(createdAt = "2026-11-03T11:00"))
+
+    assertEquals(edited, recreated.observeCustomEvents().first().single())
+    coVerify(exactly = 2) { events.upsert(any()) }
+    recreated.removeCustomEvent(notice.id)
+    recreated.addCustomEvent(notice)
+    assertEquals(notice, recreated.observeCustomEvents().first().single())
+  }
+
   @Test fun legacyEventRemainsEditable() = runTest {
     val legacy = event.copy(id = "legacy-ui-event")
     repository().addCustomEvent(legacy)
