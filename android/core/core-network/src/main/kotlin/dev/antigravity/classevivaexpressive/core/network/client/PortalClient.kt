@@ -99,6 +99,7 @@ class SchoolForm(
 
 private data class FormPost(
   val url: String, val fields: List<Pair<String, String>>, val fileName: String?, val elements: List<Element>,
+  val extraIds: List<Pair<String, String>> = emptyList(),
 )
 
 private fun String.parameters() = toHttpUrl().let { url ->
@@ -143,7 +144,7 @@ private fun SchoolForm.choose(posts: List<FormPost>, page: String, location: Str
       element.attributes().asList().filter { it.key != "id" }.map { it.key to it.value } +
         element.absUrl("action").takeIf(String::isNotBlank)?.parameters().orEmpty()
     }
-    matches(ids + post.fields + post.url.parameters(), posts.size > 1)
+    matches(ids + post.extraIds + post.fields + post.url.parameters(), posts.size > 1)
   } ?: unsupportedForm()
 }
 
@@ -1062,8 +1063,11 @@ class PortalClient private constructor(
     val forms = matchingForms(doc, formKeywords)
     val kind = if (fileAttachment != null || "upload" in formKeywords) "file" else "testo"
     val buttons = doc.select(".rispondi_$kind[relazione_id]").toList().filter { it.attr("relazione_id").isNotBlank() }
-    val link = findMatchingLink(doc, formKeywords)
+    val links = doc.select("a[href]").toList().filter { link ->
+      formKeywords.any { (link.text() + " " + link.attr("href")).contains(it, true) }
+    }.mapNotNull { link -> link.absUrl("href").takeIf(String::isNotBlank)?.let { FormPost(it, emptyList(), null, listOf(link)) } }
     if (homework && buttons.isEmpty()) {
+      val link = links.firstOrNull()?.url
       val form = forms.firstOrNull()
       if (form != null) submitForm(form, responseUrl, formKeywords, textValue, fileAttachment)
       else if (link != null) executePortalRequest(portalRequest().url(link).header("User-Agent", PortalUserAgent).build())
@@ -1074,10 +1078,16 @@ class PortalClient private constructor(
       val fields = mutableListOf("action" to "insert_risposta_$kind", "relazione_id" to button.attr("relazione_id"))
       if (textValue != null && fileAttachment == null) fields += "testo_risposta" to textValue
       val url = portalOrigin.newBuilder().encodedPath(PortalNoticeboardPath).query(null).build().toString()
-      FormPost(button.absUrl("formaction").ifBlank { url }, fields, "file_risposta", listOfNotNull(button, button.closest("form")))
+      val container = button.closest("form")
+      val hidden = container?.select("input[type=hidden][name]")?.map { it.attr("name") to it.`val`() }.orEmpty()
+      val address = if (homework) url else button.absUrl("formaction").ifBlank { url }
+      FormPost(address, fields, "file_risposta", listOfNotNull(button, container), hidden)
     } else forms.flatMap { schoolPosts(it, responseUrl, formKeywords, textValue, fileAttachment != null) }
     if (posts.isEmpty()) {
-      if (forms.isEmpty() && link != null && link.toHttpUrlOrNull()?.let(::isPortalOrigin) == true) throw CompleteOnSite(link)
+      if (forms.isEmpty() && links.isNotEmpty()) {
+        val link = checkNotNull(target).choose(links, pageUrl, responseUrl, portalStudentId).url
+        if (link.toHttpUrlOrNull()?.let(::isPortalOrigin) == true) throw CompleteOnSite(link)
+      }
       unsupportedForm()
     }
     val post = if (homework) posts.first() else checkNotNull(target).choose(posts, pageUrl, responseUrl, portalStudentId)
@@ -1195,34 +1205,12 @@ class PortalClient private constructor(
       keywords.any { text.contains(it) }
     }
 
-  private fun findMatchingLink(doc: Document, keywords: List<String>): String? {
-    return doc.select("a[href]").firstOrNull { link ->
-      val text = (link.text() + " " + link.attr("href")).lowercase()
-      keywords.any { text.contains(it) }
-    }?.absUrl("href")?.takeIf(String::isNotBlank)
-  }
-
-  private fun findNoticeboardActionUrl(doc: Document, keywords: List<String>): String? {
-    return doc.select("a[href], form[action], button[formaction], input[formaction]").mapNotNull { element ->
-      val text = listOf(
-        element.text(),
-        element.attr("value"),
-        element.attr("title"),
-        element.attr("aria-label"),
-        element.attr("href"),
-        element.attr("action"),
-        element.attr("formaction"),
-      ).joinToString(" ").lowercase()
-      if (keywords.any { text.contains(it) }) {
-        element.absUrl("href")
-          .ifBlank { element.absUrl("action") }
-          .ifBlank { element.absUrl("formaction") }
-          .takeIf(String::isNotBlank)
-      } else {
-        null
-      }
+  private fun findNoticeboardActionUrl(doc: Document, keywords: List<String>): String? =
+    doc.select("a[href], form[action], button[formaction], input[formaction]").mapNotNull { element ->
+      val text = element.text() + " " + listOf("value", "title", "aria-label", "href", "action", "formaction").joinToString(" ") { element.attr(it) }
+      if (keywords.none { text.contains(it, true) }) null
+      else listOf("href", "action", "formaction").firstNotNullOfOrNull { element.absUrl(it).takeIf(String::isNotBlank) }
     }.distinct().singleOrNull()
-  }
 
   private fun hasPortalNoticeboardAcceptance(doc: Document): Boolean {
     return hasPortalNoticeboardClass(doc, ".rispondi_conferma") ||
