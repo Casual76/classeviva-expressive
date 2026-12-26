@@ -74,7 +74,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.ArrowForward
 import dev.antigravity.fluidengine.ui.fluid.icons.EventBusy
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
-import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidCalendarState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScreenMetrics
 import dev.antigravity.fluidengine.ui.theme.FluidEditorialCard
