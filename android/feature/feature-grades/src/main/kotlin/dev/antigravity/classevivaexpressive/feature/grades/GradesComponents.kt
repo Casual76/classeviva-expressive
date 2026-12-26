@@ -213,15 +213,17 @@ internal fun PeriodSelector(
  * L'andamento, un punto per giorno, con la linea del 6 come seconda serie: la soglia della
  * sufficienza si legge senza contare le tacche dell'asse.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GradeTrendChart(grades: List<Grade>, title: String = "Andamento") {
   val trend = remember(grades) { gradeTrendPoints(grades) }
   val latest = trend.lastOrNull() ?: return
   FluidEditorialCard {
-    Row(
+    FlowRow(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+      itemVerticalAlignment = Alignment.CenterVertically,
     ) {
       Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
       Row(
@@ -464,6 +466,7 @@ private fun CategoryCapsule(category: CategoryAverage) {
  * Senza obiettivo e' un tasto pieno come «Simula voto» subito sotto: il chip di vetro nel foglio restava vuoto
  * ([PaintedChips]).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoalRow(goal: SubjectGoalHint?, onSetGoal: () -> Unit) {
   if (goal == null) {
@@ -476,10 +479,12 @@ private fun GoalRow(goal: SubjectGoalHint?, onSetGoal: () -> Unit) {
     )
     return
   }
-  Row(
+  // Il numero sta in fondo alla frase: se non c'e' posto accanto va sotto, tagliata non direbbe niente.
+  FlowRow(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
-    verticalAlignment = Alignment.CenterVertically,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    itemVerticalAlignment = Alignment.CenterVertically,
   ) {
     PaintedChips {
       FluidChip(
@@ -494,9 +499,6 @@ private fun GoalRow(goal: SubjectGoalHint?, onSetGoal: () -> Unit) {
       style = MaterialTheme.typography.bodyMedium,
       fontWeight = FontWeight.SemiBold,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
     )
   }
 }
@@ -647,6 +649,7 @@ private fun DeltaCapsule(delta: Double) {
  * mentre gira dice subito «Serve un 8,2». Il campo di testo chiedeva di scrivere un decimale con la
  * tastiera e di indovinare la virgola.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GoalContent(
   subject: String,
@@ -719,10 +722,10 @@ internal fun GoalContent(
       modifier = Modifier.fillMaxWidth(),
       onClick = { onSave(value.toDouble()) },
     )
-    Row(
+    FlowRow(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      itemVerticalAlignment = Alignment.CenterVertically,
     ) {
       if (hasGoal) {
         FluidButton(text = "Rimuovi", onClick = onClear, style = FluidButtonStyle.Plain, enabled = !working)

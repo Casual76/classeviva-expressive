@@ -2,6 +2,8 @@ package dev.antigravity.classevivaexpressive.core.designsystem.theme
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -112,6 +114,7 @@ fun GradeDetailContent(
  * spostato la media. Sono la risposta alla domanda «quanto conta questo voto?», che il numero da solo
  * non da'.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GradeFacts(weightLabel: String?, periodLabel: String?, impactLabel: String?) {
   val chips = listOfNotNull(weightLabel, periodLabel).filter { it.isNotBlank() }
@@ -119,7 +122,10 @@ private fun GradeFacts(weightLabel: String?, periodLabel: String?, impactLabel: 
   val content = LocalContentColor.current
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     if (chips.isNotEmpty()) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
         chips.forEach { chip ->
           Text(
             text = chip,

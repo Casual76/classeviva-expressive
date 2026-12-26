@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.dashboard
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.DetailScreen
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.LocalDetailPaneClose
 import dev.antigravity.classevivaexpressive.core.designsystem.theme.listPaneSearchBehavior
@@ -701,6 +703,7 @@ private fun SchoolbookRow(book: Schoolbook, onClick: () -> Unit) {
   )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SchoolbookSheet(book: Schoolbook) {
   val context = LocalContext.current
@@ -736,7 +739,11 @@ private fun SchoolbookSheet(book: Schoolbook) {
   ) {
     val badges = book.badges()
     if (badges.isNotEmpty() || book.priceLabel() != null) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+      ) {
         badges.forEach { FluidStatusBadge(it.label.uppercase(), tone = it.tone) }
         book.priceLabel()?.let {
           Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
