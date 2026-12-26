@@ -2,7 +2,9 @@ package dev.antigravity.classevivaexpressive.core.data.repository
 
 import dev.antigravity.classevivaexpressive.core.data.sync.SchoolSyncCoordinator
 import dev.antigravity.classevivaexpressive.core.data.sync.syncStatusCacheKey
+import dev.antigravity.classevivaexpressive.core.data.sync.UserLocalSyncRecorder
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.data.testTimetableStore
 import dev.antigravity.classevivaexpressive.core.database.database.*
 import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
@@ -18,6 +20,8 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
 import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import dev.antigravity.classevivaexpressive.core.domain.model.UserSession
+import dev.antigravity.classevivaexpressive.core.domain.model.newSlotFingerprint
+import dev.antigravity.classevivaexpressive.core.domain.model.overrideFingerprint
 import dev.antigravity.classevivaexpressive.core.domain.usecase.PredictiveTimetableUseCase
 import io.mockk.Called
 import io.mockk.clearMocks
@@ -47,10 +51,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** Uses the real repository/DAO mapping boundary; presentation must not truncate source data. */
 class SchoolDashboardRepositoryTest {
+  @get:Rule val folder = TemporaryFolder()
   private val store = testSessionStore()
   private val currentYear = SchoolYearRef(2026, 2027)
   private val schoolYears = mockk<SchoolYearStore>()
@@ -92,13 +99,15 @@ class SchoolDashboardRepositoryTest {
   private fun repository(
     reminderRefresher: SchoolReminderRefresher = SchoolReminderRefresher.NoOp,
     timetableUseCase: PredictiveTimetableUseCase = timetable,
+    timetableStore: TimetableTemplateStore = templates,
+    recorder: UserLocalSyncRecorder = UserLocalSyncRecorder.NoOp,
   ) = SchoolDataRepository(
     json = Json, snapshotCacheDao = cache, syncMetadataDao = mockk(), customEventDao = customEvents,
     studentScoreDao = mockk(), downloadRecordDao = mockk(), seenGradeDao = seen, subjectGoalDao = mockk(),
     changeHistoryDao = history, gradeDao = grades, agendaDao = agenda, agendaCategoryOverrideDao = overrides, homeworkCompletionDao = completions,
     absenceDao = absences, communicationDao = communications, attachmentCacheDao = mockk(), materialDao = mockk(),
     documentDao = documents, syncCoordinator = sync, downloadManager = mockk(), sessionStore = store,
-    schoolYearStore = schoolYears, timetableTemplateStore = templates, capabilityResolver = mockk(),
+    schoolYearStore = schoolYears, timetableTemplateStore = timetableStore, userLocalSync = recorder, capabilityResolver = mockk(),
     predictiveTimetableUseCase = timetableUseCase, externalDashboardInvalidators = emptySet(), context = mockk(),
     reminderRefresher = reminderRefresher,
   )
@@ -204,6 +213,26 @@ class SchoolDashboardRepositoryTest {
   }
 
   @Test
+  fun archivedTimetableStaysOnItsPageAndOutOfHomeAndWidget() = runTest {
+    val past = SchoolYearRef.previousOf(currentYear)
+    every { schoolYears.observeSelectedSchoolYear() } returns flowOf(past)
+    every { schoolYears.lastSelectedSchoolYear } returns past
+    val before = (1L..4L).map { lesson(LocalDate.of(2025, 12, 15).minusWeeks(it), "08:00", "Storia") }
+    val key = yearScopedCacheKey("student-1", LessonsSection, past)
+    every { cache.observeByKey(key) } returns flowOf(SnapshotCacheEntity(key, Json.encodeToString(before), 1L))
+    val added = slot("09:00", "Greco").copy(dayOfWeek = 1)
+    every { templates.observeTemplate(past.id) } returns flowOf(TimetableTemplate(manualOverrides = mapOf("1:09:00" to added)))
+    val repo = repository(timetableUseCase = PredictiveTimetableUseCase())
+    assertEquals(listOf("Storia", "Greco"), repo.observeTimetableTemplate().first().slots.map { it.subject })
+
+    val monday = LocalDate.of(2026, 12, 14)
+    assertTrue(lessonsShownOn(monday).isEmpty())
+    // Anche senza le correzioni, l'orario che si impara dallo storico è di un altro anno.
+    every { templates.observeTemplate(past.id) } returns flowOf(TimetableTemplate())
+    assertTrue(lessonsShownOn(monday).isEmpty())
+  }
+
+  @Test
   fun homeKeepsItsLessonsEvenIfTheSavedTimetableCannotBeRead() = runTest {
     every { templates.observeTemplate(any()) } returns flow { throw java.io.IOException("disco") }
     lessonsOfTheWeeksBefore()
@@ -274,6 +303,100 @@ class SchoolDashboardRepositoryTest {
 
   private fun lesson(date: LocalDate, time: String, subject: String) =
     Lesson(id = "$date-$time", subject = subject, date = date.toString(), time = time, durationMinutes = 60, teacher = "Docente")
+
+  @Test
+  fun archivedTimetableActionsLeaveTheCurrentYearIntact() = runBlocking<Unit> {
+    val past = SchoolYearRef.previousOf(currentYear)
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    every { schoolYears.observeSelectedSchoolYear() } returns flowOf(past)
+    val file = testTimetableStore(folder.newFolder())
+    val recorder = mockk<UserLocalSyncRecorder>(relaxed = true)
+    val repo = repository(timetableStore = file, recorder = recorder)
+    val key = "3:08:00"
+    val current = TimetableTemplate(slots = listOf(slot("08:00", "Arte")), manualOverrides = mapOf(key to slot("08:00", "Disegno")))
+    val moved = slot("09:00", "Storia")
+    val old = TimetableTemplate(slots = listOf(slot("08:00", "Storia")), manualOverrides = mapOf(key to moved))
+    file.writeAllTemplates(mapOf(currentYear.id to current, past.id to old))
+    val lessonsKey = yearScopedCacheKey("student-1", LessonsSection, past)
+    val lessons = listOf(lesson(LocalDate.of(2025, 10, 15), "08:00", "Storia"))
+    every { cache.observeByKey(lessonsKey) } returns flowOf(SnapshotCacheEntity(lessonsKey, Json.encodeToString(lessons), 1L))
+    every { timetable.generateTimetableTemplate(match { it.singleOrNull()?.subject == "Storia" }) } returns old.copy(
+      sampledWeeks = 1, manualOverrides = emptyMap(),
+    )
+
+    val shown = repo.observeTimetableTemplate().first()
+    val edited = moved.copy(room = "A1")
+    repo.saveSlotOverride(shown.overrideFingerprint(shown.slots.single()), edited)
+    assertEquals(mapOf(key to edited), file.observeTemplate(past.id).first().manualOverrides)
+    assertEquals(current, file.observeTemplate(currentYear.id).first())
+    coVerify { recorder.onTimetableOverrideSaved("student-1", past.id, key, edited) }
+
+    val computed = repo.regenerateTimetableTemplate(past).getOrThrow()
+    assertEquals(listOf(edited), computed.slots)
+    assertEquals(1, file.observeTemplate(past.id).first().sampledWeeks)
+    assertEquals(current, file.observeTemplate(currentYear.id).first())
+
+    repo.deleteSlotOverride(repo.observeTimetableTemplate().first().overrideFingerprint(edited))
+    assertTrue(file.observeTemplate(past.id).first().manualOverrides.isEmpty())
+    assertEquals(current, file.observeTemplate(currentYear.id).first())
+    coVerify { recorder.onTimetableOverrideDeleted("student-1", past.id, key) }
+  }
+
+  @Test
+  fun automaticRecalculationNeverUsesAnOpenArchive() = runBlocking<Unit> {
+    val past = SchoolYearRef.previousOf(currentYear)
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    every { schoolYears.observeSelectedSchoolYear() } returns flowOf(past)
+    val file = testTimetableStore(folder.newFolder())
+    val before = mapOf(
+      currentYear.id to TimetableTemplate(slots = listOf(slot("08:00", "Arte"))),
+      past.id to TimetableTemplate(slots = listOf(slot("08:00", "Storia"))),
+    )
+    file.writeAllTemplates(before)
+
+    repository(timetableStore = file).regenerateTimetableTemplate()
+
+    assertEquals(before, file.readAllTemplates())
+  }
+
+  @Test
+  fun aSlotFromAnotherYearCannotBeSavedOrReset() = runBlocking<Unit> {
+    val past = SchoolYearRef.previousOf(currentYear)
+    val selected = MutableStateFlow(past)
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    every { schoolYears.observeSelectedSchoolYear() } returns selected
+    val file = testTimetableStore(folder.newFolder())
+    val repo = repository(timetableStore = file)
+    val slot = slot("08:00", "Storia")
+    file.writeOverride(past.id, "3:08:00", slot)
+    file.writeOverride(currentYear.id, "3:08:00", slot.copy(subject = "Arte"))
+    val before = file.readAllTemplates()
+    val shown = repo.observeTimetableTemplate().first()
+    val existing = shown.overrideFingerprint(slot)
+    val added = slot.copy(time = "10:00")
+    val newKey = shown.newSlotFingerprint(added)
+
+    selected.value = currentYear
+    assertTrue(runCatching { repo.saveSlotOverride(existing, slot.copy(room = "A1")) }.isFailure)
+    assertTrue(runCatching { repo.saveSlotOverride(newKey, added) }.isFailure)
+    assertTrue(runCatching { repo.deleteSlotOverride(existing) }.isFailure)
+    assertEquals(before, file.readAllTemplates())
+  }
+
+  @Test
+  fun aChangeOfYearDuringRecalculationDiscardsTheResult() = runBlocking<Unit> {
+    val selected = MutableStateFlow(SchoolYearRef.previousOf(currentYear))
+    every { schoolYears.currentSchoolYearRef() } returns currentYear
+    every { schoolYears.observeSelectedSchoolYear() } returns selected
+    val file = testTimetableStore(folder.newFolder())
+    every { timetable.generateTimetableTemplate(any()) } answers {
+      selected.value = currentYear
+      TimetableTemplate(slots = listOf(slot("08:00", "Storia")))
+    }
+
+    assertTrue(repository(timetableStore = file).regenerateTimetableTemplate(selected.value).isFailure)
+    assertTrue(file.readAllTemplates().isEmpty())
+  }
 
   /** Le voci di «Altro» e la sezione da cui ognuna prende il numero: [MoreHubSources] in `app`. */
   @Test

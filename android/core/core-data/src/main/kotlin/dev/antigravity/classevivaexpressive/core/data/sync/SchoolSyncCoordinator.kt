@@ -1093,7 +1093,12 @@ class SchoolSyncCoordinator @Inject constructor(
       }
     }
     if (selectedSections.contains(PeriodsSection)) {
-      syncYearScoped(operation, PeriodsSection, selectedYear, errors) { restClient.getPeriods() }
+      // Come per i voti, il registro risponde solo per l'anno della sessione.
+      if (isPastYear) {
+        unavailableForYear += PeriodsSection
+      } else {
+        syncYearScoped(operation, PeriodsSection, selectedYear, errors) { restClient.getPeriods() }
+      }
     }
     if (selectedSections.contains(SubjectsSection)) {
       syncYearScoped(operation, SubjectsSection, selectedYear, errors) { restClient.getSubjects() }
@@ -2247,8 +2252,6 @@ class SchoolSyncCoordinator @Inject constructor(
   ) {
     val session = operation.session
     ensureSessionUnchanged(operation)
-    val currentTemplate = timetableTemplateStore.observeTemplate(schoolYear.id).first()
-
     val lessons = readYearScopedValue(operation, LessonsSection, schoolYear, emptyList<Lesson>())
     val agenda = agendaDao.getByYearOnce(session.studentId, schoolYear.id).map { entity ->
       AgendaItem(
@@ -2268,11 +2271,10 @@ class SchoolSyncCoordinator @Inject constructor(
     val preparedLessons = buildLessonsWithFallback(lessons, agenda)
     
     val newTemplate = predictiveTimetableUseCase.generateTimetableTemplate(preparedLessons)
-    val merged = newTemplate.copy(manualOverrides = currentTemplate?.manualOverrides ?: emptyMap())
 
     ensureSessionUnchanged(operation)
     commitOperation(operation) {
-      timetableTemplateStore.writeTemplate(schoolYear.id, merged)
+      timetableTemplateStore.writeTemplate(schoolYear.id, newTemplate)
     }
   }
 

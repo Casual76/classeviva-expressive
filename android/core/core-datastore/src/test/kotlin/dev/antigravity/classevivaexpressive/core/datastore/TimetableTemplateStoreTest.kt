@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import dev.antigravity.classevivaexpressive.core.domain.model.TimetableTemplate
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -46,6 +47,26 @@ class TimetableTemplateStoreTest {
     assertEquals(mapOf("1:08:00" to "09:00", "1:09:00" to "10:00"), store.corrections())
     store.deleteOverride(year, "1:09:00")
     assertEquals(mapOf("1:08:00" to "09:00"), store.corrections())
+  }
+
+  @Test
+  fun firstRecalculationFoldsOldMovesBeforeReplacingHoursAndNeverFoldsAgain() = runTest {
+    val file = dataStore()
+    file.edit {
+      it[stringPreferencesKey("timetable_templates")] =
+        """{"templates":{"$year":{"slots":[${json("08:00")}],"manualOverrides":{"1:08:00":${json("09:00")},"1:09:00":${json("10:00")}}}}}"""
+    }
+    val store = TimetableTemplateStore(file)
+    val learned = TimetableTemplate(slots = listOf(slot("08:00"), slot("09:00")))
+    store.writeTemplate(year, learned)
+    assertEquals(mapOf("1:08:00" to "10:00"), store.corrections())
+
+    val earlier = store.observeTemplate(year).first()
+    store.deleteOverride(year, "1:08:00")
+    store.writeOverride(year, "1:09:00", slot("10:00"))
+    store.writeOverride(year, "1:10:00", slot("11:00"))
+    store.writeTemplate(year, earlier)
+    assertEquals(mapOf("1:09:00" to "10:00", "1:10:00" to "11:00"), store.corrections())
   }
 
   @Test

@@ -513,7 +513,10 @@ fun TemplateSlot.slotFingerprint(): String = "${dayOfWeek}:${time}"
  * Con l'ora mostrata, correggere una lezione spostata toccherebbe quella che a quell'ora c'era prima.
  */
 fun TimetableTemplate.overrideFingerprint(shown: TemplateSlot): String =
-  manualOverrides.entries.firstOrNull { it.value == shown }?.key ?: shown.slotFingerprint()
+  actionFingerprint(manualOverrides.entries.firstOrNull { it.value == shown }?.key ?: shown.slotFingerprint())
+
+// Anche Aria passa solo questa stringa alla conferma. L'anno viaggia con la chiave fino al repository, mai su disco.
+private fun TimetableTemplate.actionFingerprint(key: String): String = sourceSchoolYear?.let { "${it.id}/$key" } ?: key
 
 /**
  * La chiave di un'ora aggiunta dove adesso non si vede niente. Se lì c'era una lezione, ora spostata, la sua ora è già la
@@ -521,7 +524,8 @@ fun TimetableTemplate.overrideFingerprint(shown: TemplateSlot): String =
  */
 fun TimetableTemplate.newSlotFingerprint(added: TemplateSlot): String {
   val hour = added.slotFingerprint()
-  return if (hour !in manualOverrides) hour else generateSequence(1) { it + 1 }.map { "$hour+$it" }.first { it !in manualOverrides }
+  val key = if (hour !in manualOverrides) hour else generateSequence(1) { it + 1 }.map { "$hour+$it" }.first { it !in manualOverrides }
+  return actionFingerprint(key)
 }
 
 /** Se questa correzione ha aula e docente di un'altra delle lezioni mostrate alla stessa ora, e non quelli di [lesson]. */
@@ -544,6 +548,9 @@ data class TimetableTemplate(
   /** Se [slots] ha già dentro le correzioni ([withOverridesApplied]). Non si salva: quello su disco è sempre da applicare. */
   @Transient
   val overridesApplied: Boolean = false,
+  /** L'anno della lettura, anche se il selettore cambia mentre il foglio è aperto. */
+  @Transient
+  val sourceSchoolYear: SchoolYearRef? = null,
 ) {
   fun slotsByDay(): Map<DayOfWeek, List<TemplateSlot>> {
     return slots
@@ -1223,6 +1230,8 @@ interface LessonsRepository {
   suspend fun saveSlotOverride(fingerprint: String, slot: TemplateSlot)
   suspend fun deleteSlotOverride(fingerprint: String)
   suspend fun regenerateTimetableTemplate(): Result<TimetableTemplate>
+  suspend fun regenerateTimetableTemplate(year: SchoolYearRef): Result<TimetableTemplate> =
+    regenerateTimetableTemplate()
 }
 
 interface HomeworkRepository {

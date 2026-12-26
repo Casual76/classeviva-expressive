@@ -11,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -136,6 +137,27 @@ class LessonsViewModelTest {
   }
 
   @Test
+  fun theEditorKeepsTheOriginalReferenceWhenTheTimetableChanges() = runTest {
+    val moved = TemplateSlot(dayOfWeek = 1, time = "09:00", durationMinutes = 60, subject = "Arte")
+    val first = TimetableTemplate(slots = listOf(moved), manualOverrides = mapOf("1:08:00" to moved))
+    val shown = MutableStateFlow(first)
+    every { lessonsRepository.observeLessons() } returns flowOf(emptyList())
+    every { lessonsRepository.observeTimetableTemplate() } returns shown
+    val vm = buildViewModel()
+    vm.state.test {
+      while (awaitItem().timetableTemplate != first) Unit
+      vm.openSlot(moved)
+      vm.startEditing(moved)
+      shown.value = TimetableTemplate(slots = listOf(moved))
+      while (awaitItem().timetableTemplate != shown.value) Unit
+      val edited = moved.copy(room = "A1")
+      vm.saveSlotOverride(moved, edited)
+      coVerify(exactly = 1) { lessonsRepository.saveSlotOverride("1:08:00", edited) }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
   fun swipeConfirmsEveryHourOfTheBlock_withoutOpeningTheSheet() = runTest {
     val firstHour = TemplateSlot(
       dayOfWeek = DayOfWeek.MONDAY.value, time = "08:00", endTime = "09:00", durationMinutes = 60,
@@ -176,6 +198,34 @@ class LessonsViewModelTest {
       vm.confirmSlots(listOf(confirmed))
 
       coVerify(exactly = 0) { lessonsRepository.saveSlotOverride(any(), any()) }
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  @Test
+  fun confirmingABlockKeepsEachRoomUnlessTheRoomWasChanged() = runTest {
+    val first = TemplateSlot(
+      dayOfWeek = 1, time = "08:00", endTime = "09:00", durationMinutes = 60,
+      subject = "Fisica", teacher = "Rossi", room = "A1",
+    )
+    val second = first.copy(time = "09:00", endTime = "10:00", room = "Laboratorio")
+    val template = TimetableTemplate(slots = listOf(first, second))
+    val block = buildTimetableDaySections(listOf(DayOfWeek.MONDAY), template.slotsByDay()).single().blocks.single()
+    every { lessonsRepository.observeLessons() } returns flowOf(emptyList())
+    every { lessonsRepository.observeTimetableTemplate() } returns flowOf(template)
+    val vm = buildViewModel()
+
+    vm.state.test {
+      while (awaitItem().timetableTemplate.slots.isEmpty()) Unit
+      vm.openSlot(block.primary)
+      vm.confirmSlotsWithRoom(block.allSlots, block.displayRoom())
+      coVerify(exactly = 1) { lessonsRepository.saveSlotOverride("1:08:00", first.copy(confirmed = true)) }
+      coVerify(exactly = 1) { lessonsRepository.saveSlotOverride("1:09:00", second.copy(confirmed = true)) }
+
+      vm.openSlot(block.primary)
+      vm.confirmSlotsWithRoom(block.allSlots, " B2 ")
+      coVerify(exactly = 1) { lessonsRepository.saveSlotOverride("1:08:00", first.copy(confirmed = true, room = "B2")) }
+      coVerify(exactly = 1) { lessonsRepository.saveSlotOverride("1:09:00", second.copy(confirmed = true, room = "B2")) }
       cancelAndIgnoreRemainingEvents()
     }
   }

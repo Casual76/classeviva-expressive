@@ -4,6 +4,11 @@ import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardActionT
 import dev.antigravity.classevivaexpressive.core.domain.model.NoticeboardReply
 import android.util.Log
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
+import dev.antigravity.classevivaexpressive.core.data.testTimetableStore
+import dev.antigravity.classevivaexpressive.core.domain.model.TemplateSlot
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import dev.antigravity.classevivaexpressive.core.data.repository.AbsencesSection
 import dev.antigravity.classevivaexpressive.core.data.repository.AgendaSection
 import dev.antigravity.classevivaexpressive.core.data.repository.CommunicationsSection
@@ -43,6 +48,9 @@ import dev.antigravity.classevivaexpressive.core.datastore.SchoolYearStore
 import dev.antigravity.classevivaexpressive.core.datastore.SessionStore
 import dev.antigravity.classevivaexpressive.core.datastore.TimetableTemplateStore
 import dev.antigravity.classevivaexpressive.core.domain.model.Grade
+import dev.antigravity.classevivaexpressive.core.domain.model.Period
+import dev.antigravity.classevivaexpressive.core.domain.model.filterGradesByPeriod
+import dev.antigravity.classevivaexpressive.core.domain.model.overallGradeAverage
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentItem
 import dev.antigravity.classevivaexpressive.core.domain.model.DocumentKind
 import dev.antigravity.classevivaexpressive.core.domain.model.GradeVersion
@@ -100,6 +108,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 class SchoolSyncCoordinatorTest {
+  @get:Rule val folder = TemporaryFolder()
 
   private val restClient = mockk<ClassevivaRestClient>(relaxed = true).also { client ->
     // Without this a relaxed mock answers the token route with an empty section.
@@ -146,6 +155,7 @@ class SchoolSyncCoordinatorTest {
     selectedYears: Flow<SchoolYearRef> = flowOf(currentYear),
     calendarCurrentYear: SchoolYearRef = currentYear,
     restClient: ClassevivaRestClient = this.restClient,
+    templates: TimetableTemplateStore = timetableTemplateStore,
   ): SchoolSyncCoordinator {
     sessionStore.writeSession(session)
     every { schoolYearStore.observeSelectedSchoolYear() } returns selectedYears
@@ -159,7 +169,7 @@ class SchoolSyncCoordinatorTest {
       portalClient = portalClient,
       sessionStore = sessionStore,
       schoolYearStore = schoolYearStore,
-      timetableTemplateStore = timetableTemplateStore,
+      timetableTemplateStore = templates,
       snapshotCacheDao = snapshotCacheDao,
       syncMetadataDao = syncMetadataDao,
       gradeDao = gradeDao,
@@ -374,6 +384,30 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 1) { restClient.getNotes() }
     assertEquals(1L, cache.getValue(key).updatedAtEpochMillis)
     assertTrue(metadata.getValue(NotesSection).lastSuccessAtEpochMillis != null)
+  }
+
+  @Test
+  fun recalculationKeepsTheCorrectionSavedWhileReadingAgenda() = runBlocking<Unit> {
+    homeworkTestCache()
+    val before = folder.newFolder()
+    val store = testTimetableStore(before)
+    val coordinator = buildCoordinator(templates = store)
+    val learned = TemplateSlot(dayOfWeek = 1, time = "08:00", durationMinutes = 60, subject = "Arte")
+    val edited = learned.copy(room = "A1")
+    every { predictiveTimetableUseCase.generateTimetableTemplate(any()) } returns TimetableTemplate(slots = listOf(learned))
+    coEvery { restClient.getLessons(any(), any()) } returns emptyList()
+    coEvery { agendaDao.getByYearOnce(session.studentId, currentYear.id) } coAnswers {
+      store.writeOverride(currentYear.id, "1:08:00", edited)
+      emptyList()
+    }
+
+    coordinator.refreshSections(force = true, sections = setOf(LessonsSection))
+
+    val after = folder.newFolder()
+    before.copyRecursively(after)
+    val saved = testTimetableStore(after).readAllTemplates().getValue(currentYear.id)
+    assertEquals(listOf(learned), saved.slots)
+    assertEquals(mapOf("1:08:00" to edited), saved.manualOverrides)
   }
 
   @Test
@@ -1126,6 +1160,32 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 0) { agendaDao.replaceByYear(any(), any(), any()) }
     // Agenda e Compiti leggono la stessa risposta: la richiesta resta una.
     coVerify(exactly = 1) { restClient.getAgenda(any(), any()) }
+  }
+
+  @Test
+  fun archivedPeriodsKeepTheOctoberGradeAndTheirLastSuccess() = runTest {
+    val past = SchoolYearRef(2024, 2025)
+    val first = Period("Q1", 1, "Primo quadrimestre", "Primo", false, "2024-09-10", "2025-01-31")
+    val grade = Grade("1", "Arte", "8", 8.0, date = "2024-10-10", type = "Orale")
+    val cache = homeworkTestCache()
+    val key = yearScopedCacheKey(session.studentId, PeriodsSection, past)
+    val saved = SnapshotCacheEntity(key, Json.encodeToString(listOf(first)), 1L)
+    cache[key] = saved
+    val metadataKey = Triple(session.studentId, past.id, PeriodsSection)
+    metadataRows[metadataKey] = SyncMetadataEntity(session.studentId, past.id, PeriodsSection, 2L, 1L, null)
+    coEvery { restClient.getPeriods() } returns listOf(first.copy(startDate = "2025-09-10", endDate = "2026-01-31"))
+    val coordinator = buildCoordinator(selectedYears = flowOf(past))
+
+    val status = coordinator.refreshSections(force = true, sections = setOf(GradesSection, PeriodsSection))
+
+    val periods = Json.decodeFromString<List<Period>>(cache.getValue(key).payload)
+    assertEquals(8.0, overallGradeAverage(filterGradesByPeriod(listOf(grade), periods, "Q1")))
+    assertEquals(saved, cache[key])
+    coVerify(exactly = 0) { restClient.getPeriods() }
+    assertEquals(null, status.lastSuccessfulSyncEpochMillis)
+    assertTrue(status.message.orEmpty().contains("periodi"))
+    assertEquals(1L, metadataRows.getValue(metadataKey).lastSuccessAtEpochMillis)
+    assertFalse(cache.containsKey(fullRefreshFreshnessCacheKey(session.studentId, PeriodsSection, past)))
   }
 
   /** Voti e Libri di un anno passato il registro non li pubblica: aprirli non li aggiorna, e «adesso» non e' vero. */

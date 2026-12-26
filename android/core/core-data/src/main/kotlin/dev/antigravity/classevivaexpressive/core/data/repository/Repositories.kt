@@ -135,6 +135,7 @@ import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearFallback
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolCalendar
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolDay
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRef
+import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearSelectionPolicy
 import dev.antigravity.classevivaexpressive.core.domain.model.SchoolYearRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SeenGradeState
 import dev.antigravity.classevivaexpressive.core.domain.model.SettingsRepository
@@ -699,16 +700,11 @@ class SchoolDataRepository @Inject constructor(
     return DashboardScope(studentId, schoolYear)
   }
 
-  override fun observeDashboard(): Flow<DashboardSnapshot> = combine(
-    sessionStore.session.map { it?.studentId },
-    schoolYearStore.observeSelectedSchoolYear(),
-    ::DashboardScope,
-  )
-    .distinctUntilChanged()
+  override fun observeDashboard(): Flow<DashboardSnapshot> = observeSchoolScope()
     .flatMapLatest { scope ->
       // Cambiato studente o anno, il quadro di prima non e' piu' di nessuno.
       if (heldDashboard?.scope != scope) heldDashboard = null
-      dashboardSnapshots().map { dashboard ->
+      dashboardSnapshots(scope).map { dashboard ->
         // Account o anno possono cambiare mentre questo quadro si calcola: allora non si sa di chi sia.
         if (currentDashboardScope() == scope) heldDashboard = HeldDashboard(scope, dashboard)
         dashboard.snapshot
@@ -743,12 +739,12 @@ class SchoolDataRepository @Inject constructor(
       .distinctUntilChanged()
       .flowOn(Dispatchers.Default)
 
-  private fun dashboardSnapshots(): Flow<DatedDashboard> {
+  private fun dashboardSnapshots(scope: DashboardScope): Flow<DatedDashboard> {
     val academicFlow = combine(
       observeGrades(),
       observeAgenda(),
       observeAbsences(),
-      observeLessonsWithTimetable(),
+      observeLessonsWithTimetable(scope),
       observeSeenGradeStates(),
     ) { grades, agenda, absences, (lessons, timetable), seenGradeStates ->
       DashboardAcademicState(
@@ -781,7 +777,9 @@ class SchoolDataRepository @Inject constructor(
       observeSchoolDate(),
     ) { profile, academic, school, syncStatus, today ->
       val average = overallGradeAverage(academic.grades)
-      val scheduleForToday = predictiveTimetableUseCase.getScheduleForDate(today, academic.lessons, academic.timetable)
+      // Le righe datate valgono per la loro data. L'orario settimanale vale solo per l'anno di oggi.
+      val timetable = if (scope.schoolYear == SchoolYearSelectionPolicy.current(today)) academic.timetable else TimetableTemplate()
+      val scheduleForToday = predictiveTimetableUseCase.getScheduleForDate(today, academic.lessons, timetable)
       val todayLessonsList = scheduleForToday.map { slot ->
         dev.antigravity.classevivaexpressive.core.domain.model.Lesson(
             id = "${slot.isPredicted}_${slot.time}_${slot.subject}",
@@ -1196,19 +1194,26 @@ class SchoolDataRepository @Inject constructor(
     observeAgenda().firstValue()
   }
 
-  override fun observeLessons(): Flow<List<Lesson>> {
-    return combine(
-      observeYearScopedValue(LessonsSection, emptyList<Lesson>()),
-      observeDbAgenda(),
-    ) { lessons, agenda ->
-      buildLessonsWithFallback(lessons, agenda)
-    }.flowOn(Dispatchers.Default)
-  }
+  private fun observeSchoolScope() = combine(
+    sessionStore.session.map { it?.studentId },
+    schoolYearStore.observeSelectedSchoolYear(),
+    ::DashboardScope,
+  ).distinctUntilChanged()
 
-  private fun observeStoredTimetable(): Flow<TimetableTemplate> =
-    schoolYearStore.observeSelectedSchoolYear().flatMapLatest { schoolYear ->
-      timetableTemplateStore.observeTemplate(schoolYear.id)
+  override fun observeLessons(): Flow<List<Lesson>> = observeSchoolScope()
+    .flatMapLatest { (student, year) -> observeLessons(student, year) }
+    .flowOn(Dispatchers.Default)
+
+  /** Lezioni e ripiego dall'Agenda devono essere dello stesso anno anche durante un cambio. */
+  private fun observeLessons(student: String?, year: SchoolYearRef): Flow<List<Lesson>> {
+    if (student == null) return flowOf(emptyList())
+    val lessons = snapshotCacheDao.observeByKey(yearScopedCacheKey(student, LessonsSection, year)).map { row ->
+      row?.let { runCatching { json.decodeFromString<List<Lesson>>(it.payload) }.getOrNull() }.orEmpty()
     }
+    return combine(lessons, agendaDao.observeByYear(student, year.id)) { rows, agenda ->
+      buildLessonsWithFallback(rows, agenda.map { it.toAgendaItem() })
+    }
+  }
 
   /**
    * Le lezioni e l'orario di Home e widget: quello ricavato dalle lezioni di adesso, con le correzioni fatte a mano. Quello
@@ -1216,12 +1221,11 @@ class SchoolDataRepository @Inject constructor(
    * Se non si legge, la Home si apre lo stesso, senza le correzioni. Non dice di chi e': senza accesso non vale, o dopo
    * «Disconnetti» resterebbero le ore di chi e' uscito.
    */
-  private fun observeLessonsWithTimetable(): Flow<Pair<List<Lesson>, TimetableTemplate>> =
+  private fun observeLessonsWithTimetable(scope: DashboardScope): Flow<Pair<List<Lesson>, TimetableTemplate>> =
     combine(
-      observeLessons(),
-      sessionStore.session.map { it?.studentId }.distinctUntilChanged()
-        .flatMapLatest { student -> if (student == null) flowOf(TimetableTemplate()) else observeStoredTimetable() }
-        .catch { emit(TimetableTemplate()) },
+      observeLessons(scope.studentId, scope.schoolYear),
+      if (scope.studentId == null) flowOf(TimetableTemplate())
+      else timetableTemplateStore.observeTemplate(scope.schoolYear.id).catch { emit(TimetableTemplate()) },
     ) { lessons, stored ->
       val learned = predictiveTimetableUseCase.generateTimetableTemplate(lessons)
       if (stored.manualOverrides.isEmpty()) return@combine lessons to learned
@@ -1231,21 +1235,16 @@ class SchoolDataRepository @Inject constructor(
       ).withOverridesBesideNewLessons(lessons)
     }
 
-  override fun observeTimetableTemplate(): Flow<TimetableTemplate> {
-    return combine(observeStoredTimetable(), observeLessons()) { stored, lessons ->
-      // Mostra subito quello che abbiamo: stored se popolato, fallback a una computazione veloce solo
-      // se non esiste alcun template ancora (primissimo avvio). NON ricomputiamo a ogni refresh.
-      val base = if (stored.slots.isNotEmpty()) {
-        stored
-      } else if (lessons.isNotEmpty()) {
-        predictiveTimetableUseCase.generateTimetableTemplate(lessons)
-      } else {
-        stored
+  override fun observeTimetableTemplate(): Flow<TimetableTemplate> = observeSchoolScope()
+    .flatMapLatest { (student, year) ->
+      combine(timetableTemplateStore.observeTemplate(year.id), observeLessons(student, year)) { stored, lessons ->
+        // Ricalcola solo al primo avvio, quando non c'è ancora un orario salvato.
+        val base = if (stored.slots.isEmpty() && lessons.isNotEmpty()) {
+          predictiveTimetableUseCase.generateTimetableTemplate(lessons)
+        } else stored
+        base.copy(manualOverrides = stored.manualOverrides, sourceSchoolYear = year).withOverridesApplied()
       }
-      // Sempre applica gli override persistiti, anche se la base è ricomputata in volo.
-      base.copy(manualOverrides = stored.manualOverrides).withOverridesApplied()
     }.flowOn(Dispatchers.Default)
-  }
 
   /** Solo i periodi e le voci dell'agenda, senza le versioni di prima ne' i compiti: la Home lo usa insieme a tutto il resto. */
   override fun observeSchoolCalendar(): Flow<SchoolCalendar> =
@@ -1265,33 +1264,45 @@ class SchoolDataRepository @Inject constructor(
       .distinctUntilChanged()
       .flowOn(Dispatchers.Default)
 
-  override suspend fun saveSlotOverride(fingerprint: String, slot: TemplateSlot) {
+  override suspend fun saveSlotOverride(fingerprint: String, slot: TemplateSlot) = changeSlot(fingerprint, slot)
+
+  override suspend fun deleteSlotOverride(fingerprint: String) = changeSlot(fingerprint, null)
+
+  private suspend fun changeSlot(fingerprint: String, slot: TemplateSlot?) {
     val work = sessionStore.captureAccountWork(allowOffline = true)
+    val yearId = fingerprint.substringBefore('/', "").ifEmpty { schoolYearStore.observeSelectedSchoolYear().first().id }
+    val key = fingerprint.substringAfter('/')
     sessionStore.commitAccountWork(work) {
-      val schoolYearId = schoolYearStore.currentSchoolYearRef().id
-      timetableTemplateStore.writeOverride(schoolYearId, fingerprint, slot)
-      userLocalSync.onTimetableOverrideSaved(work.session.studentId, schoolYearId, fingerprint, slot)
+      checkTimetableYear(yearId)
+      if (slot == null) {
+        timetableTemplateStore.deleteOverride(yearId, key)
+        userLocalSync.onTimetableOverrideDeleted(work.session.studentId, yearId, key)
+      } else {
+        timetableTemplateStore.writeOverride(yearId, key, slot)
+        userLocalSync.onTimetableOverrideSaved(work.session.studentId, yearId, key, slot)
+      }
     }
   }
 
-  override suspend fun deleteSlotOverride(fingerprint: String) {
-    val work = sessionStore.captureAccountWork(allowOffline = true)
-    sessionStore.commitAccountWork(work) {
-      val schoolYearId = schoolYearStore.currentSchoolYearRef().id
-      timetableTemplateStore.deleteOverride(schoolYearId, fingerprint)
-      userLocalSync.onTimetableOverrideDeleted(work.session.studentId, schoolYearId, fingerprint)
+  private suspend fun checkTimetableYear(yearId: String) {
+    check(schoolYearStore.observeSelectedSchoolYear().first().id == yearId) {
+      "L’anno scolastico è cambiato. Riapri l’orario e riprova."
     }
   }
 
-  override suspend fun regenerateTimetableTemplate(): Result<TimetableTemplate> = runCatching {
+  // La manutenzione controlla la scadenza dell'anno corrente, anche con un archivio aperto.
+  override suspend fun regenerateTimetableTemplate(): Result<TimetableTemplate> =
+    regenerateTimetableTemplate(schoolYearStore.currentSchoolYearRef())
+
+  override suspend fun regenerateTimetableTemplate(year: SchoolYearRef): Result<TimetableTemplate> = runCatching {
     val work = sessionStore.captureAccountWork(allowOffline = true)
-    val schoolYearId = schoolYearStore.currentSchoolYearRef().id
-    val stored = timetableTemplateStore.observeTemplate(schoolYearId).firstValue()
-    val lessons = observeLessons().firstValue()
+    val lessons = observeLessons(work.session.studentId, year).flowOn(Dispatchers.Default).first()
     val computed = predictiveTimetableUseCase.generateTimetableTemplate(lessons)
-    val merged = computed.copy(manualOverrides = stored.manualOverrides)
-    sessionStore.commitAccountWork(work) { timetableTemplateStore.writeTemplate(schoolYearId, merged) }
-    merged.withOverridesApplied()
+    val saved = sessionStore.commitAccountWork(work) {
+      checkTimetableYear(year.id)
+      timetableTemplateStore.writeTemplate(year.id, computed)
+    }
+    saved.copy(sourceSchoolYear = year).withOverridesApplied()
   }
 
   override suspend fun refreshLessons(force: Boolean): Result<List<Lesson>> = runCatching {
