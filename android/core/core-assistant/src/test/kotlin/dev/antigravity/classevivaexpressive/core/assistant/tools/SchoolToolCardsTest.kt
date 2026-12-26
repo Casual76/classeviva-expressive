@@ -53,7 +53,7 @@ class SchoolToolCardsTest {
 
   @Test fun allCatalogToolsWrapThroughPureAiToolWrapperAndHonorUntrustedRules() = runTest {
     val registry = AllTools.registry()
-    assertEquals(47, registry.tools.size)
+    assertEquals(48, registry.tools.size)
     registry.tools.forEach { tool ->
       assertTrue("${tool.name} must implement AiToolWrapper (F8.123c/F8.138)", tool is AiToolWrapper)
       val unwrapped = (tool as AiToolWrapper).wrapped

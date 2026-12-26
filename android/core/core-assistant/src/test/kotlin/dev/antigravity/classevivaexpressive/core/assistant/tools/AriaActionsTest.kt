@@ -19,6 +19,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,6 +43,7 @@ class AriaActionsTest {
     every { actions } returns sink
     every { communications } returns this@AriaActionsTest.communications
     every { schoolYear.observeSelectedSchoolYear() } returns flowOf(SchoolYearRef(2026, 2027))
+    every { schoolYear.observeAvailableSchoolYears() } returns flowOf(listOf(SchoolYearRef(2026, 2027), SchoolYearRef(2025, 2026)))
     every { auth } returns null
   }
 
@@ -88,5 +91,29 @@ class AriaActionsTest {
     tool.run(section("voti"), context())
     tool.run(section("tutto"), context())
     assertEquals(listOf(AssistantAction.Refresh(RefreshSection.VOTI), AssistantAction.Refresh(RefreshSection.TUTTO)), actions)
+  }
+
+  @Test fun askingWhichYearIsShownNeedsNoConfirmation() = runTest {
+    val tool = AllTools.registry().find("anno_in_uso")!!
+    assertFalse(tool.needsConfirmation)
+    assertFalse(tool.isAction)
+    val answer = tool.run(empty, context()).text
+    assertTrue(answer.contains("2026/27"))
+    assertTrue(answer.contains("2025/26"))
+    assertTrue(actions.isEmpty())
+  }
+
+  @Test fun changingYearAlwaysNamesItInTheConfirmation() = runTest {
+    val tool = AllTools.registry().find("anno_scolastico")!!
+    fun year(value: String) = JsonObject(mapOf("seleziona" to JsonPrimitive(value)))
+    assertTrue(tool.needsConfirmation)
+    assertEquals(listOf(JsonPrimitive("seleziona")), tool.parameters.getValue("required").jsonArray)
+    for (args in listOf(empty, year(" "), year("2019/20"))) {
+      tool.run(args, context())
+      assertTrue(actions.isEmpty())
+    }
+    assertNotNull(tool.describe(year("2025/26"), context())?.title?.takeIf { it.contains("2025/26") })
+    tool.run(year("2025/26"), context())
+    assertEquals(AssistantAction.SelectSchoolYear(SchoolYearRef(2025, 2026)), actions.single())
   }
 }
