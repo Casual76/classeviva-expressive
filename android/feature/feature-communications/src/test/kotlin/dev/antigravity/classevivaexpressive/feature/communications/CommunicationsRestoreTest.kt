@@ -1,5 +1,7 @@
 package dev.antigravity.classevivaexpressive.feature.communications
 
+import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
+import dev.antigravity.classevivaexpressive.core.domain.model.UnknownReply
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
@@ -148,7 +150,7 @@ class CommunicationsRestoreTest {
   fun uncertainPortalResultStaysUncertainUntilTheRegisterAnswers() = runTest(dispatcher) {
     val vm = open()
     coEvery { repository.replyToCommunication(detail, "Sì") } returns
-      Result.failure(Exception("Invio da verificare. Controlla il registro prima di riprovare."))
+      Result.failure(SubmissionUncertain(UnknownReply))
     vm.reply(detail, "Sì")
     val restored = restore(vm)
     assertEquals("Sì", restored.state.value.replyDrafts["c1"])
@@ -159,6 +161,37 @@ class CommunicationsRestoreTest {
     assertTrue(restored.state.value.replyDrafts.isEmpty())
     assertTrue(saved.keys().isEmpty())
     coVerify(exactly = 1) { repository.replyToCommunication(any(), any()) }
+  }
+
+  @Test
+  fun aChangedMessageAndAnOfflineReopeningCannotRepeatAnUncertainReply() = runTest(dispatcher) {
+    val vm = open()
+    coEvery { repository.replyToCommunication(any(), any()) } returns Result.failure(SubmissionUncertain("Esito ignoto"))
+    vm.reply(detail, "Sì")
+    vm.updateReplyDraft(detail, "")
+    vm.reply(detail, "Sì")
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.failure(Exception("Offline"))
+    val reopened = restore(vm)
+    reopened.reply(detail, "Sì")
+    assertEquals("Sì", reopened.state.value.replyDrafts["c1"])
+    coVerify(exactly = 1) { repository.replyToCommunication(any(), any()) }
+    coEvery { repository.getCommunicationDetail("c1", "CIR") } returns Result.success(detail.copy(replyChecked = true))
+    reopened.openCommunication("c1", "CIR")
+    assertEquals("L'ultimo invio non risulta ancora sul registro.", reopened.state.value.lastMessage?.text)
+    reopened.reply(detail, "Sì")
+    coVerify(exactly = 2) { repository.replyToCommunication(any(), any()) }
+  }
+
+  @Test
+  fun aDifferentRegisteredTextIsShownWithoutAnnouncingSuccess() = runTest(dispatcher) {
+    val vm = open()
+    coEvery { repository.replyToCommunication(detail, "Sì") } returns Result.failure(
+      SubmissionUncertain("Registro", registered = detail.copy(replyText = "No")),
+    )
+    vm.reply(detail, "Sì") { error("Non è stata confermata") }
+    assertEquals("No", vm.state.value.selectedCommunication?.replyText)
+    assertTrue(vm.state.value.replyDrafts.isEmpty())
+    assertTrue(vm.state.value.repliesToVerify.isEmpty())
   }
 
   @Test

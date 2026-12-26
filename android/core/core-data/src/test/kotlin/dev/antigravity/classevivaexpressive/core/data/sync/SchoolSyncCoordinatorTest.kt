@@ -805,7 +805,7 @@ class SchoolSyncCoordinatorTest {
     val detail = answerableDetail().copy(replyUrl = "/rispondi")
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "No")
     val result = coordinator.replyToCommunication(detail, "Sì")
-    assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("da verificare"))
+    assertEquals("No", (result.exceptionOrNull() as? SubmissionUncertain)?.registered?.replyText)
     coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
     coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
   }
@@ -824,6 +824,37 @@ class SchoolSyncCoordinatorTest {
     coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
     coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
     coVerify(exactly = 3) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun failedDetailAfterPostBlocksAnotherReplyAndFileEvenFromAnotherPage() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(any<Communication>()) } throws ClassevivaNetworkException("500")
+    repeat(2) {
+      assertTrue(coordinator.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain)
+      assertTrue(coordinator.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).exceptionOrNull() is SubmissionUncertain)
+    }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 2) { restClient.getCommunicationDetail(detail.communication) }
+  }
+
+  @Test
+  fun onlyAnExplicitNewReadingCanReleaseTheUncertainReply() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    val comm = detail.communication
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
+    assertTrue(coordinator.replyToCommunication(detail, "Sì").isFailure)
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } returns
+      detail andThen detail.copy(replyChecked = true)
+    repeat(2) {
+      val reread = coordinator.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow()
+      assertTrue(coordinator.replyToCommunication(reread, "Sì").isFailure)
+    }
+    coVerify(exactly = 2) { portalClient.replyNoticeboard(any(), any(), any()) }
   }
 
   @Test
