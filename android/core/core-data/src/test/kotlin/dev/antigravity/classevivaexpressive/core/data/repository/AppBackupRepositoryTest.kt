@@ -1178,8 +1178,10 @@ class AppBackupRepositoryTest {
     val imported = repository(store).importBackupFrom(epoch) { "personal-data secret malformed payload" }
     assertEquals("Esportazione backup non riuscita.", exported.exceptionOrNull()?.message)
     assertEquals("Il file non è un backup valido o è danneggiato.", imported.exceptionOrNull()?.message)
-    assertEquals(null, exported.exceptionOrNull()?.cause)
-    assertEquals(null, imported.exceptionOrNull()?.cause)
+    // Nelle prove le coroutine ricopiano l'errore e tengono il primo come causa: conta che nessuno dei due riporti i dati.
+    for (error in listOf(exported, imported)) generateSequence(error.exceptionOrNull()) { it.cause }.take(5).forEach {
+      assertFalse(it.toString(), "personal-data" in it.toString() || "content://" in it.toString())
+    }
   }
 
   @Test

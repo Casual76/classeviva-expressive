@@ -292,8 +292,10 @@ class DefaultAppBackupRepository @Inject constructor(
       val summary = importSummary(backup, studentId, decoded.subjectGoals.size - backup.subjectGoals.size)
       checkFreeSpace(payload)
       userLocalSync.beginLocalBulkWrite()
+      var admitted = false
       try {
         val (dataEpoch, snapshot, partial) = sessionStore.commitAccountWork(work) {
+          admitted = true
           // Dopo l'ammissione terminiamo anche se la schermata si chiude al ritorno da Room.
           val failure = withContext(NonCancellable) {
             writeRoom(backup)
@@ -316,13 +318,13 @@ class DefaultAppBackupRepository @Inject constructor(
           }.getOrNull()
           Triple(sessionStore.dataEpoch.value, captured, failure)
         }
-        // Il ricalcolo riacquisisce il blocco dell'accesso. Va eseguito fuori da commitAccountWork.
-        withContext(NonCancellable) { runCatching { reminderRefresher.refreshFromCache() } }
         if (partial != null) throw partial
         if (snapshot != null) runCatching { userLocalSync.onBackupImported(studentId, dataEpoch, snapshot) }
         currentCoroutineContext().ensureActive()
         summary
       } finally {
+        // Il ricalcolo riacquisisce il blocco dell'accesso: va fatto fuori da commitAccountWork, anche se la schermata si e' chiusa.
+        if (admitted) withContext(NonCancellable) { runCatching { reminderRefresher.refreshFromCache() } }
         runCatching { userLocalSync.endLocalBulkWrite() }
       }
     } }

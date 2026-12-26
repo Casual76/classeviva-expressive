@@ -9,6 +9,7 @@ import dev.antigravity.classevivaexpressive.core.data.repository.NotesSection
 import dev.antigravity.classevivaexpressive.core.data.testSessionStore
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
+import dev.antigravity.classevivaexpressive.core.database.database.BackupTransactionRunner
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationDao
 import dev.antigravity.classevivaexpressive.core.database.database.CommunicationEntity
@@ -412,6 +413,9 @@ class RequestPauseTest {
       parts.firstOrNull(type::isInstance) ?: mockkClass(type.kotlin, relaxed = true)
     }
     return (constructor.newInstance(*arguments.toTypedArray()) as SchoolSyncCoordinator).also {
+      it.snapshotTransactions = object : BackupTransactionRunner {
+        override suspend fun <T> inTransaction(block: suspend () -> T): T = block()
+      }
       it.attachSession(store.readCurrentSession())
       it.requestPauseClock = { now }
     }
