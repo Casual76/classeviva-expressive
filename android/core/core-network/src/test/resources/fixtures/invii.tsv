@@ -1,0 +1,63 @@
+01	801	G	/p	-	/giustifica U token=18&giustifica=Visita	<form action='/giustifica'><input name=token value=18><input name=giustifica></form>
+02	801	G	/p	-	/p U giustificazione=Visita	<form><textarea name=giustificazione></textarea></form>
+03	801	G	/p	-	/p U motivo_giustifica=Visita	<form><input name=motivo_giustifica></form>
+04	801	T	/p	-	/p U risposta_testo=S%C3%AC%2BA	<form><input name=risposta_testo></form>
+05	801	GC	/p	-	/p M nota=Visita, pdf=@prova.pdf(application/pdf)=prova	<form><textarea name=nota placeholder=Giustificazione></textarea><input type=file name=pdf></form>
+06	802	G	/p	-	/giustifica U giustifica=Visita	<form action='/giustifica'><input name=giustifica><input type=checkbox name=opzione value=si></form>
+07	801	T	/p	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button>
+08	801	T	/p	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea></form><form action='/invia'><input name=cerca></form>
+09	801	F	/p	-	/altra M pdf=@prova.pdf(application/pdf)=prova	<form action='/altra'>Carica il documento<input type=file name=pdf></form>
+10	801	F	/p	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<button class=rispondi_file relazione_id=31 ></button>
+11	801	G	/p	-	/g U giustifica=Visita&opzione=si	<form action='/g'><input name=giustifica><input type=checkbox name=opzione value=si checked></form>
+12	802	G	/p	-	/g U giustifica=Visita&tipo=a	<form action='/g'><input name=giustifica><input type=radio name=tipo value=a checked><input type=radio name=tipo value=b></form>
+13	802	G	/p	-	STOP	<form action='/g'><input name=giustifica><input type=checkbox name=ok required></form>
+14	801	G	/p	-	/g U giustifica=Visita	<form action='/g'><input name=giustifica><button>Invia</button><button>Annulla</button></form>
+15	801	T	/p	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea><button formaction=/annulla name=op value=no>Annulla</button></form>
+16	801	G	/p	-	/g U giustifica=Visita&annulla=no	<form action='/g'><input name=giustifica><input type=submit name=annulla value=no><button formaction="/ok?id=18" name=op value=si>Giustifica</button></form>
+17	801	G	/p	-	/g U giustifica=Visita	<form action='/g'><input name=giustifica><button formaction="/ok?id=17">Giustifica</button></form>
+18	802	G	/p	-	/g?id=18 U giustifica=Visita	<form action='/g?id=17'><input name=giustifica></form><form action='/g?id=18'><input name=giustifica></form>
+19	802	T	/p	-	STOP	<form action='/a'><textarea name=reply></textarea></form><form action='/b'><textarea name=reply></textarea></form>
+20	802	T	/p?relazione_id=32	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=32&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><button class=rispondi_testo relazione_id=32 ></button>
+21	802	T	/p	-	STOP	<button class=rispondi_testo relazione_id=31 ></button><button class=rispondi_testo relazione_id=32 ></button>
+22	802	F	/p	-	STOP	<button class=rispondi_file relazione_id=31 data-pub-id=23></button>
+23	802	T	/p	-	STOP	<form action='/reply'><input name=studentId type=hidden value=56><textarea name=reply></textarea></form>
+24	802	F	/p	-	STOP	<form action='/upload?year=2024-2025'><input type=file name=pdf></form>
+25	802	T	/p	-	SITO /rispondi	<a href=/rispondi>Rispondi</a>
+26	802	F	/p	-	STOP	<form action='/upload'>Carica</form>
+27	802	GC	/p	-	STOP	<form action='/giustifica'><input type=file name=pdf></form>
+28	802	G	/p	-	/ok U motivo=Visita	<form action='/ok'>Conferma<input name=motivo value=altro></form>
+29	801	T	/p	-	/reply U risposta_testo=S%C3%AC%2BA	<form action='/reply'><input type=search name=risposta_testo></form>
+30	801	T	/p	-	/reply U risposta_testo=S%C3%AC%2BA	<form action='/reply'><input type=hidden name=risposta_testo></form>
+31	801	G	/p	-	/g U giustifica=Visita&sede=2	<form action='/g'><input name=giustifica><input name=sede value=2 disabled></form>
+32	801	G	/p	-	/g U giustifica=Visita&pdf=	<form action='/g'><input name=giustifica><input type=file name=pdf></form>
+33	802	T	/p	-	/invia U reply_id=17&reply=S%C3%AC%2BA	<form action='/invia'><input type=hidden name=reply_id value=17><textarea name=reply></textarea></form>
+34	802	GC	/p	-	/g M giustifica=Visita, pdf=@prova.pdf(application/pdf)=prova	<button class=rispondi_file relazione_id=31 ></button><form action='/g'><input name=giustifica><input type=file name=pdf></form>
+35	802	G	/p	-	STOP	<button class=rispondi_testo relazione_id=31 ></button>
+36	801	T	/p	/dest	/ok U reply=S%C3%AC%2BA	<form action='/ok'><textarea name=reply></textarea></form>
+37	802	F	/p	/dest?relazione_id=32	STOP	<button class=rispondi_file relazione_id=31 ></button>
+38	802	F	/p	-	STOP	<button class=rispondi_file relazione_id=31 name=pubId value=23></button>
+39	802	F	/p	-	STOP	<form action='/carica'><input type=hidden data-pub-id=23 name=x value=1><button class=rispondi_file relazione_id=31 ></button></form>
+40	801	T	/p	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea><button>Invia</button><button>Invia</button></form>
+41	801	T	/p	-	/reply U reply=S%C3%AC%2BA	<form action='/reply'><textarea name=reply></textarea></form><form action='/invia'><input name=message></form>
+42	801	G	/p	/dest?id=17	/giustifica U giustifica=Visita	<form action='/giustifica'><input name=giustifica></form>
+43	801	F	/p	-	/upload M reset=no, pdf=@prova.pdf(application/pdf)=prova	<form action='/upload'><input type=reset name=reset value=no><input type=file name=pdf></form>
+44	801	T	/p	-	/rispondi U reply=S%C3%AC%2BA&reply=S%C3%AC%2BA	<form action='/rispondi'><textarea name=reply></textarea><textarea name=reply></textarea></form>
+45	801	G0	/p	-	/g U	<form action='/g'>Conferma iscrizione<button formaction=/iscrivi>Conferma</button></form>
+46	802	T	/p	-	STOP	<form action='/reply?pubId=23'><textarea name=reply></textarea></form>
+47	801	F	/p	-	/upload M pdf=@prova.pdf(application/pdf)=prova	<form action='/upload'><input type=file name=pdf></form>
+48	802	G	/p	-	/g U giustifica=Visita&conferma=ok	<form action='/g'><input name=giustifica><input type=submit name=conferma value=ok></form>
+49	802	T	/p	-	STOP	<a class=rispondi_testo relazione_id=31 href='/reply?pubId=23'>Rispondi</a>
+50	802	G	/p	-	STOP	<form action='/g'><input name=giustifica_id value=17><input name=giustifica></form>
+51	802	T	/p	-	/salva U testo=S%C3%AC%2BA	<form action='/salva'>Rispondi<textarea name=testo></textarea></form>
+52	802	G	/p	-	/g U giustifica_id=18&giustifica=Visita	<form action='/g'><input name=giustifica_id value=18><input name=giustifica></form>
+53	801	T	/p	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><button class=rispondi_testo relazione_id=31 ></button>
+54	801	T	/p	-	/reply U op=Invia&reply=S%C3%AC%2BA	<form action='/reply'><input type=submit name=op value=Invia><textarea name=reply></textarea></form>
+55	801	F	/p	-	/upload M originale=@prova.pdf(application/pdf)=prova	<form action='/upload'><input type=file disabled name=originale><input type=file name=pdf></form>
+56	801	T	/p	-	/salva U codice=4&reply_extra=S%C3%AC%2BA	<form action='/salva'>Rispondi<input name=codice value=4><textarea name=reply_extra></textarea></form>
+57	801	F	/p	-	/x M cod=09, pdf=@prova.pdf(application/pdf)=prova	<form action='/x'>Allega<input type=hidden name=cod value=09><input type=file name=pdf></form>
+58	801	T	/p	/dest	/dest U reply=S%C3%AC%2BA	<form><textarea name=reply></textarea></form>
+59	801	G	/p?id=19	-	/g U giustifica=Visita	<form action='/g'><input name=giustifica></form>
+60	801	T	/p	-	/reply U risposta=S%C3%AC%2BA	<form action='/reply'><input name=risposta readonly></form>
+61	801	T	/p	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<a class=rispondi_testo relazione_id=31 href='#'>Rispondi</a>
+62	801	T	/p	-	/sif/app/default/bacheca_personale.php U action=insert_risposta_testo&relazione_id=31&testo_risposta=S%C3%AC%2BA	<button class=rispondi_testo relazione_id=31 ></button><form action='/finestra'><textarea name=testo_risposta></textarea></form>
+63	801	F	/p	-	/sif/app/default/bacheca_personale.php M action=insert_risposta_file, relazione_id=31, file_risposta=@prova.pdf(application/pdf)=prova	<a class=rispondi_file relazione_id=31 href='javascript:void(0)'>Carica</a><form action='/finestra'><input type=file name=file_risposta></form>

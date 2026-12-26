@@ -76,13 +76,18 @@ internal fun AdaptiveListDetail(
   // Indietro chiude prima la cosa aperta accanto, come sul telefono chiude la pagina di dettaglio:
   // il gesto significa "torna all'elenco" su tutti e due i formati, e solo dall'elenco esce.
   BackHandler(enabled = twoPane && paneId != null) { paneId = null }
+  val close = remember(closeLabel) { DetailPaneClose(closeLabel) { paneId = null } }
   FluidListDetailScaffold(
     ambient = ambient,
     list = { isTwoPane ->
       if (twoPane != isTwoPane) twoPane = isTwoPane
       if (!measured) measured = true
-      list(isTwoPane, paneId.takeIf { isTwoPane }) { id ->
-        if (isTwoPane) paneId = id else onOpenPage(id)
+      val selected = paneId.takeIf { isTwoPane }
+      // Anche l'elenco può chiudere il dettaglio, per esempio cambiando scheda.
+      CompositionLocalProvider(LocalDetailPaneClose provides close.takeIf { selected != null }) {
+        list(isTwoPane, selected) { id ->
+          if (isTwoPane) paneId = id else onOpenPage(id)
+        }
       }
     },
     detail = {
@@ -93,7 +98,6 @@ internal fun AdaptiveListDetail(
           // Chiudere il pannello senza dover scegliere un'altra riga o usare il gesto indietro: sul tablet il
           // dettaglio non ha il suo tasto indietro, e senza questo restava aperto. La «X» sta nella barra della
           // pagina ([paneClose]), dove sul telefono c'e' l'indietro: disegnata sopra, copriva «Condividi».
-          val close = remember(closeLabel) { DetailPaneClose(closeLabel) { paneId = null } }
           CompositionLocalProvider(LocalDetailPaneClose provides close) { detail(id) }
         }
       }

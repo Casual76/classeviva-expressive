@@ -54,6 +54,20 @@ class PasswordLoginBootstrapTest {
     coVerify(exactly = 0) { settings.update(any()) }
   }
 
+  @Test fun evenIdenticalLoginResponsesHaveDifferentLifetimesAfterLogout() = runTest {
+    val persistence = MemoryPersistence()
+    val store = SessionStore(persistence)
+    val rest = mockk<ClassevivaRestClient>(relaxed = true)
+    coEvery { rest.login(any(), any()) } returns loginResult()
+    coEvery { rest.getProfile() } throws ClassevivaNetworkException("Scheda non disponibile")
+    val sync = coordinator(store, rest)
+    val first = sync.login("student", "demo")
+    assertEquals(first, SessionStore(persistence).readCurrentSession())
+    assertEquals(first, sync.login("student", "demo"))
+    store.clear()
+    assertNotEquals(first, sync.login("student", "demo"))
+  }
+
   @Test fun optionalCardEnrichmentPreservesTokenRotatedDuringItsRequest() = runTest {
     val store = SessionStore(MemoryPersistence())
     val rest = mockk<ClassevivaRestClient>(relaxed = true)

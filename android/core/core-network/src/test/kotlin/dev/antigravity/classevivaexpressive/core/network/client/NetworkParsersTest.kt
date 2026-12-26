@@ -199,6 +199,91 @@ class NetworkParsersTest {
   }
 
   @Test
+  fun aSavedReplyFileAndAnAttachmentAreNotSubmissionAddresses() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita"},"reply":{"replText":"Presente","replFile":{"url":"/file.php"}},
+       "attachments":[{"name":"PDF","link":"/vecchio.pdf"}],"replyAction":{"url":"/rispondi"},
+       "uploadAction":{"path":"/carica"}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/rispondi", detail.replyUrl)
+    assertEquals("https://web.spaggiari.eu/carica", detail.fileUploadUrl)
+    assertNull(detail.portalDetailUrl)
+  }
+
+  @Test fun actionsNextToTheListAreNotDownloads() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"files":{"items":[],"uploadUrl":"/carica.php","replyAction":{"url":"/rispondi.php"}}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/carica.php", detail.fileUploadUrl)
+    assertEquals("https://web.spaggiari.eu/rispondi.php", detail.replyUrl)
+    assertTrue(detail.downloadUrls.isEmpty())
+  }
+
+  @Test fun falseIsNotAReplyWrittenByTheFamily() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"reply":{"replText":false},"replyUrl":"/rispondi.php"}
+    """).obj(), base)
+    assertNull(detail.replyText)
+    assertFalse(detail.replyChecked)
+    assertEquals("https://web.spaggiari.eu/rispondi.php", detail.replyUrl)
+  }
+
+  @Test
+  fun aReplyTextCannotRemoveAnActionWithTheSameAddress() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"uploadAction":{"form":{"href":"/carica"}},"reply":{"replText":"/carica"}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/carica", detail.fileUploadUrl)
+  }
+
+  @Test
+  fun anAttachmentInTheItemCannotBecomeTheFileAction() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita","attachments":[{"link":"/vecchio.pdf"}]},
+       "uploadAction":{"path":"/carica"}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/carica", detail.fileUploadUrl)
+  }
+
+  @Test
+  fun nestedFormsSkipDownloadsEvenWhenTheSameAddressIsRepeated() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"files":[{"url":"/vecchio.pdf"}],"reply":{"replFile":{"url":"/inviato.pdf"}},
+       "replyAction":[{"href":"/inviato.pdf"},{"form":{"href":"/rispondi"}}],
+       "uploadAction":[{"href":"/vecchio.pdf"},{"form":{"href":"/carica"}}]}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/rispondi", detail.replyUrl)
+    assertEquals("https://web.spaggiari.eu/carica", detail.fileUploadUrl)
+  }
+
+  @Test
+  fun nestedActionsRetainTheHistoricalReplyAndDetailLinks() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita","link":"/avviso"},"actions":{"reply":{"url":"/rispondi"}}}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/avviso", detail.portalDetailUrl)
+    assertEquals("https://web.spaggiari.eu/rispondi", detail.replyUrl)
+  }
+
+  @Test
+  fun theFirstActionIsStillTheOneOpened() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"item":{"text":"Gita"},"replyAction":[{"url":"/a?relazione_id=7"},{"url":"/b?relazione_id=8"}],
+       "uploadAction":[{"url":"/c?pubId=3"},{"url":"/d?pubId=2"}]}
+    """).obj(), base)
+    assertEquals("https://web.spaggiari.eu/a?relazione_id=7", detail.replyUrl)
+    assertEquals("https://web.spaggiari.eu/c?pubId=3", detail.fileUploadUrl)
+  }
+
+  @Test
   fun normalizeCommunicationDetail_keepsOfficialRestUrls() {
     val payload = Json.parseToJsonElement(
       """
@@ -392,6 +477,34 @@ class NetworkParsersTest {
       local,
     ).communication
 
+    for (payload in listOf(
+      """{"status":"error","reply":{"replText":"Sì"}}""",
+      """{"ok":false,"reply":{"replText":"Sì"}}""",
+      """{"status":"errore","reply":{"replText":"Sì"}}""",
+      """{"result":"ko","reply":{"replText":null}}""",
+      """{"reply":{"replText":null,"text":"No"}}""",
+      """{"reply":{"replText":"Sì","replyText":"No"}}""",
+      """{"reply":{"replText":1}}""",
+      """{"item":{"pubId":"99"},"reply":{"replText":"Sì"}}""",
+      """{}""",
+    )) {
+      assertFalse(normalizeCommunicationDetail(Json.parseToJsonElement(payload).obj(), base).replyChecked)
+    }
+    val written = Json.parseToJsonElement("""{"reply":{"replText":"No"}}""").obj()
+    assertEquals("No", normalizeCommunicationDetail(written, base).replyText)
+    assertTrue(normalizeCommunicationDetail(written, base).replyChecked)
+    // A capo e date iniziali spariscono dal testo mostrato: non e' una risposta diversa.
+    val long = Json.parseToJsonElement("""{"reply":{"replText":"2026-12-20 va bene\nGrazie &amp; saluti"}}""").obj()
+    assertTrue(normalizeCommunicationDetail(long, base).replyChecked)
+    assertFalse(normalizeCommunicationDetail(Json.parseToJsonElement("""{"reply":{"replText":"-"}}""").obj(), base).replyChecked)
+    val old = Json.parseToJsonElement("""{"reply":{"description":"<b>Sì</b>"}}""").obj()
+    assertEquals("Sì", normalizeCommunicationDetail(old, base).replyText)
+    val conflict = Json.parseToJsonElement("""{"item":{"text":"Gita"},"reply":{"text":"No","replText":"Sì"}}""").obj()
+    val shown = normalizeCommunicationDetail(conflict, base)
+    assertEquals("Gita", shown.content)
+    assertEquals("No", shown.replyText)
+    assertFalse(shown.replyChecked)
+
     // Nessuna risposta: `replJoin` e' il suo `false` di serie, `replSign` e' null.
     val open = detail("""{ "replJoin": false, "replSign": null }""")
     assertEquals(NoticeboardReply.PENDING, open.joinReply)
@@ -420,6 +533,19 @@ class NetworkParsersTest {
     ).communication
     assertEquals(NoticeboardReply.YES, noReply.joinReply)
     assertNull(noReply.signReply)
+  }
+
+  @Test fun changingTheDateChangesTheReply() {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    val detail = normalizeCommunicationDetail(Json.parseToJsonElement("""
+      {"reply":{"replText":"2026-12-20 ore 15"}}
+    """).obj(), base)
+    assertTrue(detail.replyChecked)
+    assertTrue(isSameReply(detail, "2026-12-20\nore 15"))
+    assertFalse(isSameReply(detail, "2026-12-21 ore 15"))
+    assertFalse(isSameReply(detail, "ore 15"))
+    val conflict = Json.parseToJsonElement("""{"reply":{"replText":"2026-12-20 ore 15","text":"2026-12-21 ore 15"}}""")
+    assertFalse(normalizeCommunicationDetail(conflict.obj(), base).replyChecked)
   }
 
   @Test
@@ -459,6 +585,57 @@ class NetworkParsersTest {
 
     assertEquals("9357479", communication.id)
     assertEquals("24510451", communication.pubId)
+  }
+
+  @Test fun additionalChecksCannotBreakAnOtherwiseReadablePayload() = kotlinx.coroutines.runBlocking {
+    val base = normalizeCommunication(Json.parseToJsonElement("""{"cntId":"1","pubId":"2","evtCode":"CIR"}"""))
+    withStrictSchoolRead {
+      val row = normalizeAbsence(Json.parseToJsonElement(
+        """{"evtId":"a","evtDate":"2026-03-25","evtCode":"ABA0","data":{},"justified":true}""",
+      ))
+      assertEquals("2026-03-25", row.date)
+      val payload = Json.parseToJsonElement("""{"item":{"text":"Gita"},"reply":{"replText":{}}}""").obj()
+      val detail = normalizeCommunicationDetail(payload, base)
+      assertEquals("Gita", detail.content)
+      assertFalse(detail.replyChecked)
+    }
+  }
+
+  @Test(expected = java.time.format.DateTimeParseException::class)
+  fun anInvalidMainDateStillFailsLikeTheOriginalReading() {
+    normalizeAbsence(Json.parseToJsonElement("""{"evtId":"a","evtDate":"20261340"}"""))
+  }
+
+  @Test
+  fun aReadStatusIsDisplayedAsBeforeButCannotConfirmAJustification() {
+    for (value in listOf("-1", "2", "\"read\"", "\"unread\"", "\"done\"", "true,\"giustificata\":false")) {
+      val row = normalizeAbsence(Json.parseToJsonElement(
+        """{"evtId":"a","evtDate":"20260325","evtCode":"ABA0","justified":$value,"justifyUrl":"/giustifica"}""",
+      ))
+      assertFalse(row.explicit)
+      assertEquals(value in listOf("-1", "\"read\"", "\"done\""), row.justified)
+      assertTrue(row.canJustify)
+    }
+  }
+
+  @Test
+  fun missingIdentityDoesNotDisableTheOriginalActionOrConfirmIt() {
+    for (fields in listOf(
+      """"evtId":"a","evtCode":"ABA0" """,
+      """"evtId":"a","evtDate":"20260325" """,
+      """"evtCode":"ABA0","evtDate":"20260325" """,
+      """"evtId":"a","evtCode":"ABA0","evtDate":"2026-02-31" """,
+    )) {
+      val row = normalizeAbsence(Json.parseToJsonElement("""{$fields,"justified":false,"justifyUrl":"/giustifica"}"""))
+      assertTrue(row.canJustify)
+      assertFalse(row.explicit)
+    }
+    val row = normalizeAbsence(Json.parseToJsonElement(
+      """{"id":"a","evtDate":"20260325","type":"EXIT","justifyUrl":"/giustifica"}""",
+    ))
+    assertEquals(AbsenceType.ABSENCE, row.type)
+    assertTrue(row.canJustify)
+    assertFalse(row.explicit)
   }
 
   @Test

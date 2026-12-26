@@ -1,6 +1,12 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AttachmentTooLargeException
+import dev.antigravity.classevivaexpressive.core.data.sync.JustificationPausedException
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
+import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
+import dev.antigravity.classevivaexpressive.core.domain.model.UnknownJustification
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceCheck
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsencesRepository
@@ -267,6 +273,34 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun aLinkAndAnUnchangedListCannotSayJustificationSent() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23").copy(justifyUrl = "/pagina")
+    absencesFlow.value = listOf(a)
+    // Dopo il GET del solo collegamento la vecchia strada restituiva l'elenco invariato come successo.
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns Result.success(listOf(a))
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertFalse(vm.state.value.justificationSent)
+    assertFalse(vm.state.value.lastMessage == "Giustificazione inviata.")
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, "Visita", any()) }
+  }
+
+  @Test
+  fun anOpenSheetCannotSendARemovedOrJustifiedRow() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23")
+    absencesFlow.value = listOf(a)
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    absencesFlow.value = listOf(a.copy(justified = true))
+    vm.justify("Visita")
+    absencesFlow.value = emptyList()
+    vm.justify("Visita")
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
   fun justify_callsRepositoryWithReasonAndClearsSelection() = runTest(testDispatcher) {
     val target = absence("a4", "2026-03-23")
     absencesFlow.value = listOf(target)
@@ -279,7 +313,7 @@ class AbsencesViewModelTest {
 
     val state = vm.state.value
     assertNull(state.selectedAbsence)
-    assertEquals("Giustificazione inviata.", state.lastMessage)
+    assertEquals("Risulta giustificata.", state.lastMessage)
     assertTrue(state.justificationSent)
     assertNull(state.justificationErrorAbsenceId)
     assertFalse(state.isSubmitting)
@@ -307,6 +341,52 @@ class AbsencesViewModelTest {
     assertNull(vm.state.value.selectedAbsence)
     assertNull(vm.state.value.lastMessage)
     assertNull(vm.state.value.justificationErrorAbsenceId)
+  }
+
+  @Test
+  fun unconfirmedIsNeitherSuccessNorRetryEvenAfterReopening() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    val b = absence("b", "2026-11-18")
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } coAnswers {
+      absencesFlow.value = listOf(a.copy(check = AbsenceCheck.UNKNOWN), b)
+      Result.failure(SubmissionUncertain(UnknownJustification))
+    }
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertFalse(vm.state.value.justificationSent)
+    assertEquals("Visita", vm.state.value.justification?.reason)
+    assertEquals(2, vm.state.value.pending.size)
+    assertTrue(vm.state.value.batchJustifiable.isEmpty())
+    vm.justify()
+    val reopened = buildViewModel()
+    reopened.requestJustification(a)
+    reopened.requestBatchJustification()
+    reopened.justify()
+    assertNull(reopened.state.value.justification)
+    absencesFlow.value = listOf(a.copy(justified = true), b)
+    advanceUntilIdle()
+    assertEquals(listOf(b), reopened.state.value.pending)
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
+  fun verificationBelongsToTheRowEvenWhenTheSheetMessageWasDismissed() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23")
+    absencesFlow.value = listOf(a)
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    vm.updateReason("Visita")
+    absencesFlow.value = listOf(a.copy(check = AbsenceCheck.UNKNOWN))
+    vm.clearMessage()
+    assertEquals(a.id, vm.state.value.justificationErrorAbsenceId)
+    assertEquals(UnknownJustification, vm.state.value.lastMessage)
+    absencesFlow.value = listOf(a.copy(check = AbsenceCheck.NOT_FOUND))
+    assertEquals("L'ultimo invio non risulta ancora sul registro.", vm.state.value.lastMessage)
+    assertEquals("Visita", vm.state.value.justification?.reason)
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(any(), any(), any()) }
   }
 
   @Test
@@ -349,17 +429,95 @@ class AbsencesViewModelTest {
 
   // ─── Allegato ────────────────────────────────────────────────────────────
 
+  private fun TestScope.pickCertificate(vm: AbsencesViewModel, read: suspend () -> Result<PickedAttachment>) {
+    assertTrue(vm.beginAttachmentPick())
+    vm.onAttachmentPicked(checkNotNull(vm.pickerId.value)) { read().getOrThrow() }
+  }
+
+  @Test
+  fun aLateCertificateCannotMoveToAnotherSheetEvenForTheSameAbsence() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    val b = absence("b", "2026-11-18")
+    absencesFlow.value = listOf(a, b)
+    val vm = buildViewModel()
+    for (next in listOf(b, a)) {
+      val release = CompletableDeferred<Unit>()
+      vm.requestJustification(a)
+      pickCertificate(vm) {
+        release.await()
+        Result.success(PickedAttachment("a.pdf", "application/pdf", byteArrayOf(1)))
+      }
+      vm.dismissJustification()
+      vm.requestJustification(next)
+      release.complete(Unit)
+      advanceUntilIdle()
+      assertNull(vm.state.value.attachment)
+      assertNull(vm.state.value.attachmentError)
+      vm.dismissJustification()
+    }
+  }
+
+  @Test
+  fun aCancelledChoiceCannotSupplyTheNextCertificate() = runTest(testDispatcher) {
+    val a = absence("a", "2026-03-23")
+    absencesFlow.value = listOf(a)
+    val vm = buildViewModel()
+    vm.requestJustification(a)
+    assertTrue(vm.beginAttachmentPick())
+    val old = checkNotNull(vm.pickerId.value)
+    vm.onAttachmentPicked(old, null)
+    assertTrue(vm.beginAttachmentPick())
+    vm.onAttachmentPicked(old) { error("Scelta annullata") }
+    assertTrue(vm.state.value.isReadingAttachment)
+    vm.onAttachmentPicked(checkNotNull(vm.pickerId.value)) { PickedAttachment("nuovo.pdf", null, byteArrayOf(2)) }
+    assertEquals("nuovo.pdf", vm.state.value.attachment?.fileName)
+  }
+
+  @Test
+  fun readingACertificateBlocksSubmissionUntilItArrives() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    absencesFlow.value = listOf(a)
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } returns Result.success(listOf(a.copy(justified = true)))
+    val vm = buildViewModel()
+    val release = CompletableDeferred<Unit>()
+    vm.requestJustification(a)
+    pickCertificate(vm) {
+      release.await()
+      Result.success(PickedAttachment("a.pdf", "application/pdf", byteArrayOf(1)))
+    }
+    vm.justify("Visita")
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(any(), any(), any()) }
+    release.complete(Unit)
+    advanceUntilIdle()
+    vm.justify("Visita")
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, "Visita", match { it.attachment?.fileName == "a.pdf" }) }
+  }
+
+  @Test
+  fun theFirstJustificationOnlyNeedsTheOriginalAction() = runTest(testDispatcher) {
+    val row = absence("a", "2026-11-17").copy(explicit = false, justifyUrl = "/pagina")
+    absencesFlow.value = listOf(row)
+    coEvery { absencesRepository.justifyAbsence(row, any(), any()) } returns
+      Result.success(listOf(row.copy(justified = true)))
+    val vm = buildViewModel()
+    vm.requestJustification(row)
+    vm.justify("Visita")
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(row, "Visita", any()) }
+    assertFalse(vm.state.value.justificationSent)
+  }
+
   @Test
   fun justify_sendsThePickedCertificate() = runTest(testDispatcher) {
     val target = absence("a1", "2026-11-17")
     absencesFlow.value = listOf(target)
     val request = slot<AbsenceJustificationRequest>()
-    coEvery { absencesRepository.justifyAbsence(target, any(), capture(request)) } returns Result.success(emptyList())
+    coEvery { absencesRepository.justifyAbsence(target, any(), capture(request)) } returns Result.success(listOf(target.copy(justified = true)))
     val vm = buildViewModel()
     val bytes = "pdf-bytes".toByteArray()
 
     vm.requestJustification(target)
-    vm.onAttachmentPicked(Result.success(PickedAttachment("cert.pdf", "application/pdf", bytes)))
+    pickCertificate(vm) { Result.success(PickedAttachment("cert.pdf", "application/pdf", bytes)) }
     advanceUntilIdle()
     assertEquals("cert.pdf", vm.state.value.attachment?.fileName)
 
@@ -382,12 +540,12 @@ class AbsencesViewModelTest {
     val vm = buildViewModel()
 
     vm.requestJustification(target)
-    vm.onAttachmentPicked(Result.failure(AttachmentTooLargeException()))
+    pickCertificate(vm) { Result.failure(AttachmentTooLargeException()) }
     advanceUntilIdle()
     assertNull(vm.state.value.attachment)
     assertTrue(vm.state.value.attachmentError!!.contains("5 MB"))
 
-    vm.onAttachmentPicked(Result.success(PickedAttachment("ok.jpg", "image/jpeg", ByteArray(4))))
+    pickCertificate(vm) { Result.success(PickedAttachment("ok.jpg", "image/jpeg", ByteArray(4))) }
     advanceUntilIdle()
     assertNull(vm.state.value.attachmentError)
     vm.removeAttachment()
@@ -404,7 +562,11 @@ class AbsencesViewModelTest {
     val c = absence("c", "2026-11-05")
     val portal = absence("p", "2026-11-06", canJustify = false)
     absencesFlow.value = listOf(a, b, c, portal)
-    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } returns Result.success(emptyList())
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
+      val posted = firstArg<AbsenceRecord>()
+      absencesFlow.value = absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it }
+      Result.success(absencesFlow.value)
+    }
     val vm = buildViewModel()
 
     assertEquals(setOf("a", "b", "c"), vm.state.value.batchJustifiable.map { it.id }.toSet())
@@ -429,12 +591,39 @@ class AbsencesViewModelTest {
   }
 
   @Test
+  fun onlyTheLastReadingCountsIfTheGroupContradictsItself() = runTest(testDispatcher) {
+    val rows = listOf(absence("a", "2026-11-03"), absence("b", "2026-11-04"), absence("c", "2026-11-05"))
+    absencesFlow.value = rows
+    val sent = mutableSetOf<String>()
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
+      val posted = firstArg<AbsenceRecord>()
+      sent += posted.id
+      val latest = rows.map { it.copy(justified = it.id == posted.id) }
+      absencesFlow.value = latest.map { if (it.id in sent && !it.justified) it.copy(check = AbsenceCheck.UNKNOWN) else it }
+      Result.success(latest)
+    }
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertEquals("1 giustificata · 2 da ricontrollare", vm.state.value.lastMessage)
+    assertFalse(vm.state.value.justificationSent)
+    assertEquals(setOf("b", "c"), vm.state.value.justification?.ids)
+    vm.justify()
+    coVerify(exactly = 3) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
   fun justifyAll_keepsOnlyTheFailedOnesInTheSheet() = runTest(testDispatcher) {
     val a = absence("a", "2026-11-03")
     val b = absence("b", "2026-11-04")
     val c = absence("c", "2026-11-05")
     absencesFlow.value = listOf(a, b, c)
-    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } returns Result.success(emptyList())
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } answers {
+      val posted = firstArg<AbsenceRecord>()
+      absencesFlow.value = absencesFlow.value.map { if (it.id == posted.id) posted.copy(justified = true) else it }
+      Result.success(absencesFlow.value)
+    }
     coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.failure(Exception("Errore server"))
     val vm = buildViewModel()
 
@@ -448,6 +637,128 @@ class AbsencesViewModelTest {
     assertEquals(listOf("b"), state.justification?.absences?.map { it.id })
     assertEquals("b", state.justificationErrorAbsenceId)
     coVerify(exactly = 3) { absencesRepository.justifyAbsence(any(), "Trasporti", any()) }
+  }
+
+  @Test
+  fun aPauseStopsTheBatchAndLeavesTheOthersUntouched() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-17")
+    val b = absence("b", "2026-11-16")
+    val c = absence("c", "2026-11-15")
+    absencesFlow.value = listOf(a, b, c)
+    val vm = buildViewModel()
+    coEvery { absencesRepository.justifyAbsence(any(), any(), any()) } returns
+      Result.failure(JustificationPausedException("Attendi")) andThen
+      Result.failure(SubmissionUncertain(UnknownJustification))
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(any(), any(), any()) }
+    assertEquals(setOf("a", "b", "c"), vm.state.value.justification?.ids)
+    assertEquals("Attendi", vm.state.value.lastMessage)
+    assertFalse(vm.state.value.justificationSent)
+    // Dopo la pausa l'invio parte, ma questa volta si ferma la rilettura.
+    vm.justify()
+    advanceUntilIdle()
+    coVerify(exactly = 2) { absencesRepository.justifyAbsence(a, "Visita", any()) }
+    coVerify(exactly = 2) { absencesRepository.justifyAbsence(any(), any(), any()) }
+    assertEquals(setOf("a", "b", "c"), vm.state.value.justification?.ids)
+    assertEquals("Visita", vm.state.value.justification?.reason)
+    assertEquals(UnknownJustification, vm.state.value.lastMessage)
+    assertFalse(vm.state.value.justificationSent)
+  }
+
+  @Test
+  fun theFirstReadBackCanAlreadyExcludeTheSecondAbsence() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    absencesFlow.value = listOf(a, b)
+    val updated = listOf(a.copy(justified = true), b.copy(justified = true))
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } coAnswers {
+      absencesFlow.value = updated
+      Result.success(updated)
+    }
+    coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.success(updated)
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.updateReason("Visita")
+    vm.justify()
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, "Visita", any()) }
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(b, any(), any()) }
+  }
+
+  @Test
+  fun aPartialReadingCannotSendTheMissingSecondAbsence() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns Result.success(listOf(a.copy(justified = true)))
+    coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.success(listOf(b.copy(justified = true)))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertFalse(vm.state.value.justificationSent)
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(b, any(), any()) }
+  }
+
+  @Test
+  fun aChangedAddressInTheReadingStopsTheGroup() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03").copy(justifyUrl = "/vecchio")
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns
+      Result.success(listOf(a.copy(justified = true), b.copy(justifyUrl = "/nuovo")))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertFalse(vm.state.value.justificationSent)
+    coVerify(exactly = 0) { absencesRepository.justifyAbsence(b, any(), any()) }
+  }
+
+  @Test
+  fun aGroupStopsAtAnAlreadyJustifiedRowBeforeContinuingWithC() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    val c = absence("c", "2026-11-02")
+    absencesFlow.value = listOf(a, b, c)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns
+      Result.success(listOf(a.copy(justified = true), b.copy(justified = true), c))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.justify("Visita")
+    advanceUntilIdle()
+    assertEquals(setOf("c"), vm.state.value.justification?.ids)
+    assertFalse(vm.state.value.justificationSent)
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(any(), any(), any()) }
+  }
+
+  @Test
+  fun aPartialSuccessKeepsTheWrittenReasonOnlyForThisSheet() = runTest(testDispatcher) {
+    val a = absence("a", "2026-11-04")
+    val b = absence("b", "2026-11-03")
+    val c = absence("c", "2026-11-05")
+    absencesFlow.value = listOf(a, b)
+    coEvery { absencesRepository.justifyAbsence(a, any(), any()) } returns Result.success(listOf(a.copy(justified = true), b))
+    coEvery { absencesRepository.justifyAbsence(b, any(), any()) } returns Result.failure(Exception("Errore"))
+    val vm = buildViewModel()
+    vm.requestBatchJustification()
+    vm.updateReason("Visita di controllo")
+    vm.justify()
+    advanceUntilIdle()
+
+    val remaining = checkNotNull(vm.state.value.justification)
+    assertEquals(setOf("b"), remaining.ids)
+    vm.justify()
+    advanceUntilIdle()
+    coVerify(exactly = 1) { absencesRepository.justifyAbsence(a, any(), any()) }
+    coVerify(exactly = 2) { absencesRepository.justifyAbsence(b, "Visita di controllo", any()) }
+    vm.dismissJustification()
+    absencesFlow.value = listOf(b, c)
+    vm.requestJustification(c)
+    advanceUntilIdle()
+    assertEquals("", vm.state.value.justification?.reason)
   }
 
   @Test

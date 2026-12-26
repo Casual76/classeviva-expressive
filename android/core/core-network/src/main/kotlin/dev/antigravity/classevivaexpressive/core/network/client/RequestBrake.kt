@@ -2,6 +2,7 @@ package dev.antigravity.classevivaexpressive.core.network.client
 
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
@@ -27,6 +28,18 @@ private val currentBrake = ThreadLocal<RequestBrake>()
  */
 suspend fun <T> withRequestBrake(block: suspend () -> T): T =
   withContext(currentBrake.asContextElement(RequestBrake())) { block() }
+
+/** Anche fuori da un giro, il primo 429 dell'accesso al portale deve fermare i ripieghi. */
+internal suspend fun <T> checkingPortalLimit(block: suspend () -> T): T =
+  withContext(currentBrake.asContextElement(currentBrake.get() ?: RequestBrake())) {
+    try {
+      block().also { ensureRequestsAllowed() }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      throw requestsStoppedBy() ?: error
+    }
+  }
 
 /** Il 429 che ha fermato il giro in corso, se c'e' stato. */
 fun requestsStoppedBy(): ClassevivaRateLimitedException? = currentBrake.get()?.stoppedBy

@@ -98,8 +98,7 @@ internal fun suggestAgendaDate(title: String, body: String, today: LocalDate): A
 /**
  * L'evento personale che ricorda la circolare.
  *
- * L'id e' derivato dalla circolare: toccare due volte «Aggiungi all'agenda» riscrive lo stesso evento
- * invece di crearne un doppione (`addCustomEvent` e' idempotente per id).
+ * L'id stabile permette al repository di riconoscere una circolare anche dopo una modifica in agenda.
  */
 internal fun buildAgendaEvent(
   detail: CommunicationDetail,

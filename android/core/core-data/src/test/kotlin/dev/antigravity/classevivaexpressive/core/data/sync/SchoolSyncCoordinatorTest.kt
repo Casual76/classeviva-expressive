@@ -25,6 +25,7 @@ import dev.antigravity.classevivaexpressive.core.data.repository.yearScopedCache
 import dev.antigravity.classevivaexpressive.core.data.preview.PrivateAssetStore
 import dev.antigravity.classevivaexpressive.core.data.preview.CachedPrivateAsset
 import dev.antigravity.classevivaexpressive.core.database.database.AbsenceDao
+import dev.antigravity.classevivaexpressive.core.database.database.AbsenceEntity
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaDao
 import dev.antigravity.classevivaexpressive.core.database.database.AgendaItemEntity
 import dev.antigravity.classevivaexpressive.core.database.database.BackupTransactionRunner
@@ -39,6 +40,11 @@ import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCache
 import dev.antigravity.classevivaexpressive.core.database.database.SnapshotCacheDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataDao
 import dev.antigravity.classevivaexpressive.core.database.database.SyncMetadataEntity
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceJustificationRequest
+import dev.antigravity.classevivaexpressive.core.domain.model.SubmissionUncertain
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord
+import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceType
+import dev.antigravity.classevivaexpressive.core.domain.model.AttachmentPayload
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaCategory
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItem
 import dev.antigravity.classevivaexpressive.core.domain.model.AgendaItemVersion
@@ -76,9 +82,11 @@ import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaSchool
 import dev.antigravity.classevivaexpressive.core.network.client.ClassevivaUnrecognizedPayloadException
 import dev.antigravity.classevivaexpressive.core.network.client.NetworkDocumentStream
 import dev.antigravity.classevivaexpressive.core.network.client.PortalClient
+import dev.antigravity.classevivaexpressive.core.network.client.PortalSubmissionUnconfirmedException
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import io.mockk.coEvery
+import io.mockk.Called
 import io.mockk.coVerify
 import dev.antigravity.classevivaexpressive.core.network.client.NoticeboardServerReplies
 import io.mockk.every
@@ -93,6 +101,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
@@ -312,11 +321,336 @@ class SchoolSyncCoordinatorTest {
     assertEquals(SyncState.PARTIAL, coordinator.syncStatus.value.state)
   }
 
+  private val absence = AbsenceRecord("a", "2025-11-17", AbsenceType.ABSENCE, justified = false, canJustify = true, source = session.studentId to currentYear.id)
+
+  private fun keepSnapshots(): Map<String, SnapshotCacheEntity> {
+    val cache = mutableMapOf<String, SnapshotCacheEntity>()
+    val local = MutableStateFlow(listOf("a", "b", "c", "ok").map {
+      AbsenceEntity(it, session.studentId, currentYear.id, absence.date, "ABSENCE", null, false, true, null, null, null, null)
+    })
+    every { absenceDao.observeByYear(any(), any()) } returns local
+    coEvery { absenceDao.replaceByYear(any(), any(), any()) } answers { local.value = thirdArg() }
+    coEvery { snapshotCacheDao.getByKey(any()) } answers { cache[firstArg()] }
+    coEvery { snapshotCacheDao.upsert(any()) } answers {
+      firstArg<SnapshotCacheEntity>().let { cache[it.cacheKey] = it }
+    }
+    return cache
+  }
+
+  @Test
+  fun acceptedJustificationWithFailedReadCannotBePostedAgainBeforeRefresh() = runTest {
+    stubLog()
+    val cache = keepSnapshots()
+    val coordinator = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
+    val request = AbsenceJustificationRequest(
+      absence.id, "Visita di controllo", AttachmentPayload("cert.pdf", "application/pdf", "Y2VydA=="),
+    )
+    val first = coordinator.justifyAbsence(absence, request = request)
+    assertTrue(first.exceptionOrNull() is SubmissionUncertain)
+    assertFalse(cache.values.any { "Visita di controllo" in it.payload })
+    assertFalse(cache.values.any { "Y2VydA==" in it.payload || "cert.pdf" in it.payload })
+    assertTrue(coordinator.justifyAbsence(absence, request = request).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
+
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(coordinator.refreshAbsences(force = true).getOrThrow().single().justified)
+    assertFalse(cache.values.any { "Visita di controllo" in it.payload })
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coVerify(exactly = 2) { restClient.getAbsences(any(), any(), any()) }
+  }
+
+  @Test
+  fun retryAfterFailedReadDoesNotRepeatThePost() = runTest {
+    stubLog()
+    keepSnapshots()
+    val coordinator = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
+    repeat(2) { assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
+  }
+
+  @Test
+  fun a429StillStopsTheGroupWithFullStorage() = runTest {
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } coAnswers {
+      coEvery { snapshotCacheDao.upsert(any()) } throws IllegalStateException("disco pieno")
+      throw dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L)
+    }
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is JustificationPausedException)
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any(), any()) }
+  }
+
+  @Test
+  fun aFreshNegativeReadingReleasesOnlyTheMatchingAttempt() = runTest {
+    stubLog()
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
+    coordinator.justifyAbsence(absence, "Visita")
+    for (other in listOf(absence.copy(explicit = false), absence.copy(type = AbsenceType.EXIT), absence.copy(date = "2025-11-18"))) {
+      coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(other)
+      coordinator.refreshAbsences(force = true)
+      assertTrue(coordinator.attempts.value.keys.any { it.third == absence.id })
+      assertTrue(coordinator.justifyAbsence(absence, "Visita").isFailure)
+    }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence)
+    coordinator.refreshAbsences(force = true)
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").isSuccess)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aVerifiedEmptyYearRemovesTheMissingRowAndItsBlock() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
+    assertTrue(sync.justifyAbsence(absence).exceptionOrNull() is SubmissionUncertain)
+    assertTrue(sync.refreshAbsences(force = true).getOrThrow().isEmpty())
+    assertTrue(sync.attempts.value.isEmpty())
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun anotherReceiptCanResolveAnEarlierUncertainSubmission() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true), b.copy(justified = true))
+    assertTrue(sync.justifyAbsence(b).isSuccess)
+    assertTrue(sync.attempts.value.keys.none { it.third in listOf("a", "b") })
+    assertTrue(sync.justifyAbsence(absence).getOrThrow().single { it.id == "a" }.justified)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun noPostForAnAbsenceNowMissingOrAlreadyJustified() = runTest {
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    every { absenceDao.observeByYear(any(), any()) } returns flowOf(emptyList())
+    assertTrue(coordinator.justifyAbsence(absence).isFailure)
+    val row = AbsenceEntity(
+      "a", session.studentId, currentYear.id, absence.date, "ABSENCE", null, true, true, null, null, null, null,
+    )
+    every { absenceDao.observeByYear(any(), any()) } returns flowOf(listOf(row))
+    assertTrue(coordinator.justifyAbsence(absence).getOrThrow().single().justified)
+    coVerify(exactly = 0) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun onlyTheSameJustifiedAbsenceIsAReceipt() = runTest {
+    val coordinator = buildCoordinator()
+    keepSnapshots()
+    val another = absence.copy(id = "altra", justified = true)
+    val ok = absence.copy(id = "ok")
+    val c = absence.copy(id = "c")
+    val replies = listOf(listOf(absence, another, absence.copy(id = "b"), c, ok), listOf(another, c, ok), listOf(ok), listOf(ok.copy(justified = true)))
+    coEvery { restClient.getAbsences(any(), any(), any()) } returnsMany replies
+    for (id in listOf("a", "b", "c")) {
+      val result = coordinator.justifyAbsence(absence.copy(id = id), "Visita")
+      assertTrue(result.exceptionOrNull() is SubmissionUncertain)
+    }
+    assertTrue(coordinator.justifyAbsence(absence.copy(id = "ok"), "Visita").isSuccess)
+    coVerify(exactly = 4) { restClient.getAbsences(any(), any(), any()) }
+    coVerify(exactly = 4) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun missingAStillProtectsAlreadyJustifiedBOnAnotherPage() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(b.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).exceptionOrNull() is SubmissionUncertain)
+    assertTrue(sync.justifyAbsence(b).getOrThrow().single { it.id == "b" }.justified)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun bCannotUseTheAddressSupersededByTheReceiptOfA() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns
+      listOf(absence.copy(justified = true), b.copy(justifyUrl = "/nuova"))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    assertTrue(sync.justifyAbsence(b).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aLaterContradictionBlocksTheEarlierJustificationOnEverySheet() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns
+      listOf(absence.copy(justified = true), b) andThen listOf(absence, b.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    assertTrue(sync.justifyAbsence(b).isSuccess)
+    assertFalse(absenceDao.observeByYear(session.studentId, currentYear.id).first().single { it.id == "a" }.justified)
+    assertTrue(sync.justifyAbsence(absence).exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun immediateNegativeIsNotPermissionToRepeatThePost() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence)
+    val first = sync.justifyAbsence(absence).exceptionOrNull()
+    assertTrue(first is SubmissionUncertain)
+    assertEquals("Giustificazione mandata, ma sul registro non risulta ancora. Ricontrolla più tardi.", first?.message)
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    sync.refreshAbsences(force = true)
+    sync.justifyAbsence(absence)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun anOmittedRowCannotBePostedOnSecondTapOrAnotherSheet() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    repeat(2) { assertTrue(sync.justifyAbsence(b).isFailure) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(b)
+    sync.refreshAbsences(force = true)
+    sync.justifyAbsence(b)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aSchoolThatNeverWritesTheStateStillGetsEveryAbsenceOnce() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(explicit = false), b.copy(explicit = false))
+    for (row in listOf(absence, b)) assertTrue(sync.justifyAbsence(row).exceptionOrNull() is SubmissionUncertain)
+    sync.refreshAbsences(force = true).getOrThrow()
+    for (row in listOf(absence, b)) assertTrue(sync.justifyAbsence(row).exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun anOmittedRowComesBackAfterARefreshEvenWithoutItsState() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true))
+    assertTrue(sync.justifyAbsence(absence).isSuccess)
+    assertTrue(sync.justifyAbsence(b).isFailure)
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(absence.copy(justified = true), b.copy(explicit = false))
+    sync.refreshAbsences(force = true).getOrThrow()
+    sync.justifyAbsence(b)
+    coVerify(exactly = 2) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aChangedUnconfirmedRowDoesNotBlockAnotherVerifiedRow() = runTest {
+    stubLog()
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws ClassevivaNetworkException("500")
+    sync.justifyAbsence(absence)
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns
+      listOf(absence.copy(date = "2025-11-18"), b.copy(justified = true))
+    sync.refreshAbsences(force = true)
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    assertTrue(sync.justifyAbsence(b).getOrThrow().single { it.id == "b" }.justified)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun diskFailureWhileSavingTheCheckCannotResendB() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val b = absence.copy(id = "b")
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns listOf(b.copy(justified = true))
+    coEvery { absenceDao.replaceByYear(any(), any(), any()) } throws IllegalStateException("Disco pieno")
+    assertTrue(sync.justifyAbsence(absence).isFailure)
+    assertTrue(sync.justifyAbsence(b).isFailure)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun missingTargetInTheReceiptCannotClearTheSavedYear() = runTest {
+    val coordinator = buildCoordinator()
+    val cache = keepSnapshots()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
+    assertTrue(coordinator.justifyAbsence(absence, "Visita").exceptionOrNull() is SubmissionUncertain)
+    assertFalse(cache.values.any { "Visita" in it.payload })
+    coVerify(exactly = 0) { absenceDao.replaceByYear(any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
+  }
+
+  @Test
+  fun activePostBlocksAnotherSheetEvenIfTheFirstIsCancelled() = runTest {
+    keepSnapshots()
+    val coordinator = buildCoordinator()
+    val started = CompletableDeferred<Unit>()
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } coAnswers {
+      arg<dev.antigravity.classevivaexpressive.core.network.client.SchoolForm>(4).beforePost()
+      started.complete(Unit)
+      awaitCancellation()
+    }
+    val first = async { coordinator.justifyAbsence(absence) }
+    started.await()
+    assertTrue(coordinator.justifyAbsence(absence).isFailure)
+    first.cancelAndJoin()
+    assertTrue(coordinator.justifyAbsence(absence).exceptionOrNull() is SubmissionUncertain)
+    coVerify(exactly = 1) { portalClient.justifyAbsence(any(), any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun aYearChangedDuringTheFormGetCannotReachThePost() = runTest {
+    keepSnapshots()
+    val year = MutableStateFlow(currentYear)
+    val coordinator = buildCoordinator(year)
+    var posts = 0
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } coAnswers {
+      year.value = SchoolYearRef(2024, 2025)
+      arg<dev.antigravity.classevivaexpressive.core.network.client.SchoolForm>(4).beforePost()
+      posts++
+      Unit
+    }
+    assertTrue(coordinator.justifyAbsence(absence).isFailure)
+    assertEquals(0, posts)
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any(), any()) }
+  }
+
+  @Test
+  fun aRejectedFormLeavesTheAbsenceAvailableAndDoesNotReread() = runTest {
+    val coordinator = buildCoordinator()
+    val cache = keepSnapshots()
+    coEvery { portalClient.justifyAbsence(any(), any(), any(), any(), any()) } throws ClassevivaNetworkException("Modulo assente")
+    assertEquals("Modulo assente", coordinator.justifyAbsence(absence, "Visita").exceptionOrNull()?.message)
+    assertFalse(cache.values.any { "Visita" in it.payload })
+    coVerify(exactly = 0) { restClient.getAbsences(any(), any(), any()) }
+  }
+
   /** Assenze appena aggiornate non si richiedono: quello che torna e' lo stato dell'app, che puo' parlare di altro. */
   @Test
   fun refreshAbsences_doesNotReportTheFailureOfAnotherSection() = runTest {
     stubLog()
-    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
     val coordinator = buildCoordinator()
     fun failed(section: String) = dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus(
       state = SyncState.PARTIAL,
@@ -330,7 +664,7 @@ class SchoolSyncCoordinatorTest {
 
     coordinator.syncStatus.value = failed(AbsencesSection)
     assertTrue(coordinator.refreshAbsences(force = false).isFailure)
-    coVerify(exactly = 1) { restClient.getAbsences(any(), any()) }
+    coVerify(exactly = 1) { restClient.getAbsences(any(), any(), any()) }
   }
 
   @Test
@@ -600,7 +934,7 @@ class SchoolSyncCoordinatorTest {
   fun portalRefreshKeepsTheOriginOfTheDetail() = runTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
-    val remote = detail.copy(sourceStudentId = null, sourceSchoolYearId = null)
+    val remote = detail.copy(sourceStudentId = null, sourceSchoolYearId = null, replyChecked = true, replyText = "Risposta")
     coEvery { restClient.getCommunicationDetail(detail.communication) } returns remote
     val replied = coordinator.replyToCommunication(detail, "Risposta").getOrThrow()
     val uploaded = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1)).getOrThrow()
@@ -615,13 +949,241 @@ class SchoolSyncCoordinatorTest {
     val coordinator = buildCoordinator()
     val detail = answerableDetail().copy(portalDetailUrl = "https://web.spaggiari.eu/circolare")
     coEvery { communicationDao.markRead(any(), any(), any()) } throws IllegalStateException("disk full")
-    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "Risposta")
     val reply = coordinator.replyToCommunication(detail, "Risposta")
     val upload = coordinator.uploadCommunicationFile(detail, "file.txt", "text/plain", byteArrayOf(1))
     assertEquals("Risposta", reply.getOrThrow().replyText)
     assertTrue(upload.isSuccess)
-    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any()) }
-    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any()) }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun aDifferentRegisteredReplyIsNeverOverwrittenByTheDraft() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "No")
+    val result = coordinator.replyToCommunication(detail, "Sì")
+    assertEquals("No", (result.exceptionOrNull() as? SubmissionUncertain)?.registered?.replyText)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
+  }
+
+  @Test
+  fun aReplyOnTwoLinesIsTheSameReplyWhenTheRegisterCleansItUp() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "Va bene. Grazie")
+    assertTrue(coordinator.replyToCommunication(detail, "Va bene.\nGrazie ").isSuccess)
+  }
+
+  @Test
+  fun ambiguousPortalReplyNeedsTheSameTextInTheExistingDetailRead() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/rispondi")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true, replyText = "Sì")
+    assertEquals("Sì", coordinator.replyToCommunication(detail, "Sì").getOrThrow().replyText)
+    assertTrue(coordinator.replyToCommunication(detail, "Sì").isFailure)
+    val other = detail.copy(communication = detail.communication.copy(id = "2", pubId = "3"))
+    coEvery { restClient.getCommunicationDetail(other.communication) } returns other
+    assertTrue(coordinator.replyToCommunication(other, "No").isFailure)
+    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
+    assertTrue(coordinator.replyToCommunication(other, "Forse").isFailure)
+    coVerify(exactly = 2) { restClient.getCommunicationDetail(any<Communication>()) }
+    coVerify(exactly = 0) { restClient.markNoticeboardRead(any(), any()) }
+    coVerify(exactly = 2) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun aStalePageCannotReplyAgainAfterAnotherPageFindsTheText() = runTest {
+    val sync = buildCoordinator()
+    val stale = answerableDetail().copy(replyUrl = "/pagina")
+    val comm = stale.communication
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
+    assertTrue(sync.replyToCommunication(stale, "Sì").isFailure)
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } returns
+      stale.copy(replyChecked = true, replyText = "Sì")
+    assertEquals("Sì", sync.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow().replyText)
+    assertTrue(sync.replyToCommunication(stale, "Sì").isFailure)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun failedDetailAfterPostBlocksAnotherReplyEvenFromAnotherPage() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(any<Communication>()) } throws ClassevivaNetworkException("500")
+    repeat(2) {
+      assertTrue(coordinator.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain)
+    }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 1) { restClient.getCommunicationDetail(detail.communication) }
+  }
+
+  @Test
+  fun aRejectedSecondFileDoesNotResolveTheLostFirstResponse() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(fileUploadUrl = "/pagina")
+    var first = true
+    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } coAnswers {
+      if (!first) throw ClassevivaNetworkException("403")
+      first = false
+      throw PortalSubmissionUnconfirmedException()
+    }
+    suspend fun send(page: CommunicationDetail) = sync.uploadCommunicationFile(page, "a.pdf", null, byteArrayOf(1)).exceptionOrNull()
+    val pending = checkNotNull((send(detail) as SubmissionUncertain).registered)
+    assertEquals("403", send(pending.copy(fileConfirmed = true))?.message)
+    assertTrue(send(detail) is SubmissionUncertain)
+    coVerify(exactly = 2) { portalClient.uploadNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 0) { restClient.getCommunicationDetail(any<Communication>()) }
+  }
+
+  @Test
+  fun onlyAnExplicitNewReadingCanReleaseTheUncertainReply() = runTest {
+    val coordinator = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    val comm = detail.communication
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { portalClient.replyNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
+    assertTrue(coordinator.replyToCommunication(detail, "Sì").isFailure)
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } returns
+      detail andThen detail.copy(replyChecked = true)
+    repeat(2) {
+      val reread = coordinator.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow()
+      assertTrue(coordinator.replyToCommunication(reread, "Sì").isFailure)
+    }
+    coVerify(exactly = 2) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun anAmbiguousReadingCannotConfirmEvenAnIdenticalReply() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyText = "Sì")
+    repeat(2) { assertTrue(sync.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain) }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun aPortalOkWithoutTheTextDoesNotConfirmOrAllowAnotherReply() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    repeat(2) { assertTrue(sync.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain) }
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun anImmediateEmptyReplyIsNotPermissionToSendAgain() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail.copy(replyChecked = true)
+    val result = sync.replyToCommunication(detail, "Sì")
+    assertEquals("Risposta mandata, ma sul registro non risulta ancora. Ricontrolla più tardi.", result.exceptionOrNull()?.message)
+    assertTrue(sync.replyToCommunication(detail, "Sì").isFailure)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun fileConsentBelongsToOneAttemptEvenWithTwoPages() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(fileUploadUrl = "/pagina")
+    val comm = detail.communication
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } returns detail
+    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } throws PortalSubmissionUnconfirmedException()
+    suspend fun send(page: CommunicationDetail) = sync.uploadCommunicationFile(page, "a.pdf", null, byteArrayOf(1))
+    assertTrue(send(detail).isFailure)
+    val first = sync.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow().copy(fileConfirmed = true)
+    val second = sync.getCommunicationDetail(comm.pubId, comm.evtCode).getOrThrow().copy(fileConfirmed = true)
+    assertTrue(send(first).isFailure)
+    assertTrue(send(second).isFailure)
+    coVerify(exactly = 2) { portalClient.uploadNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun fileWithA2xxRequiresANewChoiceWithoutAnotherRead() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(fileUploadUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } returns detail
+    assertTrue(sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).getOrThrow().verifyFile)
+    assertTrue(sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).isFailure)
+    coVerify(exactly = 1) { portalClient.uploadNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 0) { restClient.getCommunicationDetail(any<Communication>()) }
+  }
+
+  @Test
+  fun aFile429BehindARedirectStopsTheQueuedReplyEvenWithFullStorage() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "/pagina")
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    coEvery { portalClient.uploadNoticeboard(any(), any(), any()) } coAnswers {
+      entered.complete(Unit)
+      release.await()
+      coEvery { snapshotCacheDao.upsert(any()) } throws IllegalStateException("Disco pieno")
+      throw PortalSubmissionUnconfirmedException(
+        dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L),
+      )
+    }
+    val first = async { sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)) }
+    entered.await()
+    val queued = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { sync.replyToCommunication(detail, "Sì") }
+    release.complete(Unit)
+    assertTrue(first.await().exceptionOrNull() is SubmissionUncertain)
+    assertTrue(queued.await().isFailure)
+    coVerify(exactly = 0) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun a429ReadingTheReplyAlsoStopsTheFile() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(portalDetailUrl = "/pagina")
+    coEvery { restClient.getCommunicationDetail(detail.communication) } throws
+      dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L)
+    assertTrue(sync.replyToCommunication(detail, "Sì").exceptionOrNull() is SubmissionUncertain)
+    assertTrue(sync.uploadCommunicationFile(detail, "a.pdf", null, byteArrayOf(1)).isFailure)
+    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun anEarlierReadCannotClearTheReplyFoundByThePost() = runTest {
+    val sync = buildCoordinator()
+    val detail = answerableDetail().copy(replyUrl = "/pagina")
+    val comm = detail.communication
+    val entered = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns null
+    coEvery { restClient.getCommunicationDetail(comm.pubId, comm.evtCode) } coAnswers {
+      entered.complete(Unit)
+      release.await()
+      detail.copy(replyChecked = true)
+    }
+    val old = async { sync.getCommunicationDetail(comm.pubId, comm.evtCode) }
+    entered.await()
+    coEvery { restClient.getCommunicationDetail(comm) } returns detail.copy(replyChecked = true, replyText = "Sì")
+    assertTrue(sync.replyToCommunication(detail, "Sì").isSuccess)
+    release.complete(Unit)
+    assertTrue(old.await().isFailure)
+    assertTrue(sync.replyToCommunication(detail, "Sì").isFailure)
+    coVerify(exactly = 1) { portalClient.replyNoticeboard(any(), any(), any()) }
+  }
+
+  @Test
+  fun a429ReopeningTheNoticeKeepsTheCachedDetailAndStopsUploads() = runTest {
+    keepSnapshots()
+    val sync = buildCoordinator()
+    val entity = communicationEntity(id = "2690", pubId = "2690", evtCode = "CIR")
+    coEvery { communicationDao.getByPubIdAndEvtCode(any(), any(), any(), any()) } returns entity
+    coEvery { restClient.getCommunicationDetail(any<Communication>()) } throws
+      dev.antigravity.classevivaexpressive.core.network.client.ClassevivaRateLimitedException(600_000L)
+    val cached = sync.getCommunicationDetail("2690", "CIR").getOrThrow()
+    assertFalse(cached.replyChecked)
+    assertTrue(sync.uploadCommunicationFile(cached.copy(fileUploadUrl = "/pagina"), "x", null, byteArrayOf(1)).isFailure)
+    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any(), any()) }
   }
 
   @Test
@@ -632,8 +1194,8 @@ class SchoolSyncCoordinatorTest {
       assertTrue(coordinator.replyToCommunication(stale, "Risposta").isFailure)
       assertTrue(coordinator.uploadCommunicationFile(stale, "file.txt", "text/plain", byteArrayOf(1)).isFailure)
     }
-    coVerify(exactly = 0) { portalClient.replyNoticeboard(any(), any()) }
-    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any()) }
+    coVerify(exactly = 0) { portalClient.replyNoticeboard(any(), any(), any()) }
+    coVerify(exactly = 0) { portalClient.uploadNoticeboard(any(), any(), any()) }
   }
 
   @Test
@@ -665,7 +1227,7 @@ class SchoolSyncCoordinatorTest {
       )
     }
     // Il portale e' un ripiego: con ClasseViva che risponde non si tocca.
-    coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any()) }
+    verify { portalClient wasNot Called }
   }
 
   @Test
@@ -718,7 +1280,7 @@ class SchoolSyncCoordinatorTest {
     val sign = coordinator.acknowledgeCommunication(detail)
 
     assertTrue(joinYes.isFailure && joinNo.isFailure && sign.isFailure)
-    coVerify(exactly = 0) { portalClient.submitPortalAction(any(), any(), any(), any()) }
+    verify { portalClient wasNot Called }
     coVerify(exactly = 0) { communicationDao.saveRead(any(), any(), any()) }
     coVerify(exactly = 0) { communicationDao.markRead(any(), any(), any()) }
   }
@@ -1075,7 +1637,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getSubjects() } throws unrecognized
     coEvery { restClient.getLessons(any(), any()) } throws unrecognized
     coEvery { restClient.getAgenda(any(), any()) } throws unrecognized
-    coEvery { restClient.getAbsences(any(), any()) } throws unrecognized
+    coEvery { restClient.getAbsences(any(), any(), any()) } throws unrecognized
     coEvery { restClient.getCommunications() } throws unrecognized
     coEvery { restClient.getNotes() } throws unrecognized
     coEvery { restClient.getMaterials() } throws unrecognized
@@ -1451,7 +2013,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getLessons(any(), any()) } returns emptyList()
     coEvery { restClient.getHomeworks() } returns emptyList()
     coEvery { restClient.getAgenda(any(), any()) } returns emptyList()
-    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
     coEvery { restClient.getCommunications() } returns emptyList()
     coEvery { restClient.getNotes() } returns emptyList()
     coEvery { restClient.getMaterials() } returns emptyList()
@@ -2479,7 +3041,7 @@ class SchoolSyncCoordinatorTest {
     coEvery { restClient.getLessons(any(), any()) } returns emptyList()
     coEvery { restClient.getHomeworks() } returns emptyList()
     coEvery { restClient.getAgenda(any(), any()) } returns agenda
-    coEvery { restClient.getAbsences(any(), any()) } returns emptyList()
+    coEvery { restClient.getAbsences(any(), any(), any()) } returns emptyList()
     coEvery { restClient.getCommunications() } returns emptyList()
     coEvery { restClient.getNotes() } returns emptyList()
     coEvery { restClient.getMaterials() } returns emptyList()

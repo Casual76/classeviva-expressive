@@ -385,7 +385,20 @@ private fun normalizeHomeworkLinks(data: JsonElement?): List<RemoteAttachment> {
   }
 }
 
-internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
+private fun JsonObject.scalar(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+
+internal fun JsonObject.reportsFailure(): Boolean =
+  declaresError(this) || listOf("success", "ok", "result").any { bool(it) == false } ||
+    listOf("status", "result").any {
+      scalar(it)?.lowercase() in setOf("ko", "error", "errore", "failed", "failure", "false", "rejected")
+    }
+
+internal fun JsonObject.matchesStudent(student: String?): Boolean {
+  val id = scalar("studentId") ?: return true
+  return student == null || id == student || normalizeStudentId(id) == student
+}
+
+internal fun normalizeAbsence(data: JsonElement, student: String? = null): AbsenceRecord {
   val obj = data.obj()
   val evtCode = obj.string("evtCode", "code", "eventCode", "type").orEmpty().uppercase()
   val typeSource = listOfNotNull(
@@ -410,14 +423,33 @@ internal fun normalizeAbsence(data: JsonElement): AbsenceRecord {
   val rawDate = normalizeDate(obj.string("evtDate", "data", "date"))
   val rawId = obj.string("id", "evtId", "absenceId")?.takeIf(String::isNotBlank)
     ?: "${rawDate}_${evtCode}_${obj.int("evtHPos", "hours", "ore") ?: 0}"
+  val justified = obj.bool("isJustified", "giustificata", "justified")
+  // Le altre chiavi servono soltanto a verificare la risposta, mai a scegliere la riga.
+  fun codeType(code: String): AbsenceType? = when {
+    code.startsWith("ABR") || code in setOf("RTD", "LATE", "RITARDO") -> AbsenceType.LATE
+    code.startsWith("ABU") || code in setOf("UXC", "USC", "EXIT", "USCITA") -> AbsenceType.EXIT
+    code.startsWith("ABA") || code in setOf("AB0", "ABSENCE", "ASSENZA") -> AbsenceType.ABSENCE
+    else -> null
+  }
+  val types = listOf("evtCode", "code", "eventCode", "type", "tipo", "eventType")
+    .mapNotNull { obj.scalar(it)?.uppercase()?.let(::codeType) }
+  val dates = listOf("evtDate", "data", "date").mapNotNull(obj::scalar).map { runCatching { normalizeDate(it) }.getOrNull() }
+  val ids = listOf("id", "evtId", "absenceId").mapNotNull(obj::scalar)
+  val states = listOf("isJustified", "giustificata", "justified").filter { it in obj }
+  val explicit = justified != null && states.all {
+    obj.bool(it) == justified && obj.scalar(it)?.lowercase() in setOf("true", "1", "s", "si", "yes", "y", "false", "0", "no", "n")
+  } && ids.distinct().singleOrNull() == rawId && dates.distinct().singleOrNull() == rawDate &&
+    types.distinct().singleOrNull() == type && runCatching { LocalDate.parse(rawDate) }.isSuccess &&
+    obj.matchesStudent(student) && !obj.reportsFailure()
   return AbsenceRecord(
     id = rawId,
     date = rawDate,
     type = type,
     hours = absenceHours(obj, type, evtCode),
-    justified = obj.bool("isJustified", "giustificata", "justified") ?: false,
+    justified = justified ?: false,
     canJustify = justifyUrl != null,
-    justificationDate = normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")),
+    explicit = explicit,
+    justificationDate = runCatching { normalizeDateOrNull(obj.string("dataGiustificazione", "justificationDate")) }.getOrNull(),
     justificationReason = sanitizeRegisterText(obj.string("justifReasonDesc", "motivoGiustificazione", "justificationReason")),
     justifyUrl = justifyUrl,
     detailUrl = detailUrl,
@@ -443,6 +475,23 @@ private fun absenceHours(obj: JsonObject, type: AbsenceType, evtCode: String): I
   return if (evtCode == "ABR1") lessonHour?.takeIf { it > 1 } ?: 0 else lessonHour
 }
 
+// Anche un link ripetuto fuori dall'elenco degli allegati resta un download.
+private fun JsonElement.downloadUrls(): Set<String> = buildSet {
+  fun visit(value: JsonElement, file: Boolean) {
+    when (value) {
+      is JsonArray -> value.forEach { visit(it, file) }
+      is JsonObject -> value.forEach { (key, child) ->
+        // Il contenitore può avere sia l'elenco dei file sia le azioni accanto.
+        val name = key.lowercase()
+        val action = name.startsWith("upload") || name.startsWith("reply") || name.startsWith("risposta")
+        visit(child, (file && !action) || name in setOf("attachments", "allegati", "files", "replfile"))
+      }
+      is JsonPrimitive -> if (file) normalizeUrlCandidate(value.contentOrNull)?.let { add(it) }
+    }
+  }
+  visit(this@downloadUrls, false)
+}
+
 internal fun normalizeCommunication(data: JsonElement): Communication {
   val obj = data.obj()
   val needsAck = obj.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") ?: false
@@ -454,15 +503,16 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
     noticeboardAttachments.map(::toRemoteAttachment) +
       normalizeAttachments(obj["attachments"] ?: obj["allegati"])
     ).distinctBy { "${it.id}:${it.url.orEmpty()}" }
+  val downloads = data.downloadUrls()
   val actions = buildNoticeboardActions(
     needsAck = needsAck,
     needsReply = needsReply,
     needsJoin = needsJoin,
     needsFile = needsFile,
     acknowledgeUrl = findActionUrl(data, "sign", "ack", "presa", "visione", "confirm"),
-    replyUrl = findActionUrl(data, "reply", "response", "risposta"),
+    replyUrl = findActionUrl(data, "reply", "response", "risposta", skip = downloads),
     joinUrl = findActionUrl(data, "join", "ades", "particip"),
-    fileUploadUrl = findActionUrl(data, "upload", "file", "attach", "alleg"),
+    fileUploadUrl = findActionUrl(data, "upload", "file", "attach", "alleg", skip = downloads),
   )
   return Communication(
     id = obj.string("cntId", "evento_id", "id", "commId", "pubId").orEmpty(),
@@ -492,14 +542,26 @@ internal fun normalizeCommunication(data: JsonElement): Communication {
   )
 }
 
-internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication): CommunicationDetail {
+internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication, student: String? = null): CommunicationDetail {
   val item = firstNoticeboardDetailObject(root)
   val reply = root["reply"].obj()
-  val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link")
+  val replyText = sanitizeRegisterText(reply.string("text", "replyText", "description") ?: (reply["replText"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+  val texts = listOf("text", "replyText", "replText").mapNotNull { reply[it] }
+  val comparison = (texts.firstOrNull() as? JsonPrimitive)?.contentOrNull?.plainReply()
+  val replyChecked = texts.isNotEmpty() && (texts + listOfNotNull(reply["description"])).all {
+    val text = (it as? JsonPrimitive)?.contentOrNull
+    (it is JsonNull || it is JsonPrimitive && it.isString) && text.isNullOrBlank() == (replyText == null) &&
+      (text.isNullOrBlank() || text.plainReply() == comparison)
+  } && listOf(root, item, reply).none {
+    it.reportsFailure() || !it.matchesStudent(student) || it.scalar("pubId")?.let { id -> id != base.pubId } == true ||
+      it.scalar("cntId")?.let { id -> id != base.id } == true || it.scalar("evtCode")?.let { code -> code != base.evtCode } == true
+  }
+  val downloads = root.downloadUrls() + base.attachments.mapNotNull { it.url } + base.noticeboardAttachments.mapNotNull { it.url }
+  val portalDetailUrl = findActionUrl(root, "detail", "notice", "view", "href", "link", skip = downloads)
   val acknowledgeUrl = findActionUrl(root, "sign", "ack", "presa", "visione", "confirm")
-  val replyUrl = findActionUrl(root, "reply", "response", "risposta")
+  val replyUrl = findActionUrl(root, "reply", "response", "risposta", skip = downloads)
   val joinUrl = findActionUrl(root, "join", "ades", "particip")
-  val fileUploadUrl = findActionUrl(root, "upload", "file", "attach", "alleg")
+  val fileUploadUrl = findActionUrl(root, "upload", "file", "attach", "alleg", skip = downloads)
   val detailText = noticeboardText(item) ?: noticeboardText(root)
   val needsAck = item.bool("needSign", "needsAck", "cntValidInSign", "cntValidSign") ?: base.needsAck
   val needsReply = base.needsReply || item.bool("needReply", "needsReply", "cntValidInReply", "cntValidReply") == true
@@ -543,7 +605,10 @@ internal fun normalizeCommunicationDetail(root: JsonObject, base: Communication)
   return CommunicationDetail(
     communication = communication,
     content = detailText ?: base.contentPreview,
-    replyText = sanitizeRegisterText(reply.string("text", "replyText", "description")),
+    replyText = replyText,
+    replyForComparison = comparison,
+    replyChecked = replyChecked,
+    downloadUrls = downloads,
     portalDetailUrl = portalDetailUrl,
     acknowledgeUrl = acknowledgeUrl,
     replyUrl = replyUrl,
@@ -1224,7 +1289,7 @@ private fun requiresGatewayUrl(value: String?): Boolean {
   return !value.isNullOrBlank() && !isOfficialRestUrl(value)
 }
 
-private fun findActionUrl(root: JsonElement?, vararg keywords: String): String? {
+private fun findActionUrl(root: JsonElement?, vararg keywords: String, skip: Set<String> = emptySet()): String? {
   val loweredKeywords = keywords.map(String::lowercase)
 
   fun visit(element: JsonElement?): String? {
@@ -1233,7 +1298,7 @@ private fun findActionUrl(root: JsonElement?, vararg keywords: String): String? 
         element.entries.forEach { (key, value) ->
           val loweredKey = key.lowercase()
           if (loweredKeywords.any { loweredKey.contains(it) }) {
-            extractNestedUrl(value)?.let { return it }
+            extractNestedUrl(value, skip)?.let { return it }
           }
           visit(value)?.let { return it }
         }
@@ -1247,16 +1312,12 @@ private fun findActionUrl(root: JsonElement?, vararg keywords: String): String? 
   return visit(root)
 }
 
-private fun extractNestedUrl(element: JsonElement?): String? {
-  return when (element) {
-    is JsonPrimitive -> normalizeUrlCandidate(element.contentOrNull)
-    is JsonObject -> {
-      element.string("url", "href", "link", "action", "path")?.let(::normalizeUrlCandidate)
-        ?: element.entries.firstNotNullOfOrNull { (_, value) -> extractNestedUrl(value) }
-    }
-    is JsonArray -> element.firstNotNullOfOrNull(::extractNestedUrl)
-    else -> null
-  }
+private fun extractNestedUrl(element: JsonElement?, skip: Set<String>): String? = when (element) {
+  is JsonPrimitive -> normalizeUrlCandidate(element.contentOrNull)?.takeUnless { it in skip }
+  is JsonObject -> element.string("url", "href", "link", "action", "path")?.let(::normalizeUrlCandidate)?.takeUnless { it in skip }
+    ?: element.values.firstNotNullOfOrNull { extractNestedUrl(it, skip) }
+  is JsonArray -> element.firstNotNullOfOrNull { extractNestedUrl(it, skip) }
+  else -> null
 }
 
 private fun normalizeUrlCandidate(value: String?): String? {
@@ -1342,6 +1403,12 @@ internal fun preview(value: String, fallback: String): String {
   val source = value.ifBlank { fallback }
   return if (source.length > 150) "${source.take(147)}..." else source
 }
+
+private fun String.plainReply() = Jsoup.parse(this).text().replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+
+/** A capo e spazi non contano. Una data si': puo' essere la risposta, anche se a schermo si toglie. */
+fun isSameReply(detail: CommunicationDetail, written: String): Boolean =
+  (detail.replyForComparison ?: detail.replyText) == written.plainReply()
 
 internal fun sanitizeRegisterText(value: String?): String? {
   val raw = value?.trim()?.takeIf { it.isNotBlank() } ?: return null

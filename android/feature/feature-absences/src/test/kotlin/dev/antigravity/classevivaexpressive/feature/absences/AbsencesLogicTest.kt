@@ -1,5 +1,8 @@
 package dev.antigravity.classevivaexpressive.feature.absences
 
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.PickedAttachment
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.AttachmentTooLargeException
+import dev.antigravity.classevivaexpressive.core.designsystem.theme.readBounded
 import dev.antigravity.classevivaexpressive.core.domain.math.AttendanceBudgetSnapshot
 import dev.antigravity.classevivaexpressive.core.domain.math.calculateAttendanceBudget
 import dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord

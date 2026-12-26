@@ -6,14 +6,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
-import dev.antigravity.classevivaexpressive.core.domain.model.AgendaRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.CapabilityState
 import dev.antigravity.classevivaexpressive.core.domain.model.Communication
 import dev.antigravity.classevivaexpressive.core.domain.model.CommunicationsRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.DashboardRepository
 import dev.antigravity.classevivaexpressive.core.domain.model.SyncStatus
 import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsRoute
-import dev.antigravity.classevivaexpressive.feature.communications.CommunicationsViewModel
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -50,7 +48,7 @@ class BoardSelectionUiTest : PageTest() {
     val dashboard = mockk<DashboardRepository>(relaxed = true)
     every { dashboard.observeSyncStatus() } returns flowOf(SyncStatus())
     every { dashboard.latestDashboard() } returns null
-    val viewModel = CommunicationsViewModel(repository, dashboard, mockk<AgendaRepository>(relaxed = true))
+    val viewModel = boardViewModel(repository, dashboard)
     show(fontScale, direction) {
       TopLevelNavigationSuite(currentRoute = "communications", showNavigationSuite = true, onNavigateRoute = { left++ }) {
         CommunicationsRoute(viewModel = viewModel)

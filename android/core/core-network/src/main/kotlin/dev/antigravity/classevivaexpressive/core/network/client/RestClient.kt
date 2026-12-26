@@ -29,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import retrofit2.HttpException
 
 private val NoticeboardAttachmentIndexedUrl = Regex("""(.*/noticeboard/attach/[^/]+/[^/?#]+)/(\d+)([?#].*)?$""")
@@ -246,28 +248,31 @@ class ClassevivaRestClient @Inject constructor(
     }
   }
 
-  suspend fun getAbsences(): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
-    val session = requireSession()
-    apiCall {
-      extractExpectedArray(apiService.getAbsences(session.studentId).toPayload().let { validatedSchoolPayload(it, "events", "absences", "items") }, "events", "absences", "items")
-        .map(::normalizeAbsence)
+  private fun JsonObject.absences(student: String, requireResponse: Boolean): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> {
+    val keys = arrayOf("events", "absences", "items")
+    val rows = extractExpectedArray(validatedSchoolPayload(this, *keys), *keys)
+    // La scelta dell'elenco non cambia. Per confermare devono concordare anche gli altri.
+    fun agrees(value: JsonElement): Boolean = when (value) {
+      is JsonArray -> value == rows
+      is JsonObject -> value.matchesStudent(student) && !value.reportsFailure() && (keys + "data").mapNotNull { value[it] }.all(::agrees)
+      else -> false
     }
+    val clear = agrees(this)
+    if (requireResponse && !clear && rows.isEmpty()) throw ClassevivaUnrecognizedPayloadException()
+    return rows.map { normalizeAbsence(it, student).let { row -> if (clear) row else row.copy(explicit = false) } }
   }
 
-  suspend fun getAbsences(startDate: String, endDate: String): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
+  suspend fun getAbsences(requireResponse: Boolean = false) = withContext(Dispatchers.IO) {
+    val session = requireSession()
+    apiCall { apiService.getAbsences(session.studentId).toPayload().absences(session.studentId, requireResponse) }
+  }
+
+  suspend fun getAbsences(startDate: String, endDate: String, requireResponse: Boolean = false): List<dev.antigravity.classevivaexpressive.core.domain.model.AbsenceRecord> = withContext(Dispatchers.IO) {
     val session = requireSession()
     try {
       apiCall {
-        extractExpectedArray(
-          apiService.getAbsencesInRange(
-            studentId = session.studentId,
-            begin = toApiDateParam(startDate),
-            end = toApiDateParam(endDate),
-          ).toPayload().let { validatedSchoolPayload(it, "events", "absences", "items") },
-          "events",
-          "absences",
-          "items",
-        ).map(::normalizeAbsence)
+        apiService.getAbsencesInRange(session.studentId, toApiDateParam(startDate), toApiDateParam(endDate))
+          .toPayload().absences(session.studentId, requireResponse)
       }
     } catch (exception: ClassevivaNetworkException) {
       // Il registro risponde 404 all'intervallo quando nell'anno non c'e' ancora nessun evento — a
@@ -276,9 +281,9 @@ class ClassevivaRestClient @Inject constructor(
       // 404, non ci sono assenze; se risponde, si tiene la parte dentro l'intervallo.
       if (!exception.isHttpNotFound() || isStrictSchoolRead()) throw exception
       try {
-        getAbsences().filter { absence -> absence.date.take(10) in startDate.take(10)..endDate.take(10) }
+        getAbsences(requireResponse).filter { absence -> absence.date.take(10) in startDate.take(10)..endDate.take(10) }
       } catch (fallback: ClassevivaNetworkException) {
-        if (fallback.isHttpNotFound() && !isStrictSchoolRead()) emptyList() else throw fallback
+        if (fallback.isHttpNotFound() && !requireResponse && !isStrictSchoolRead()) emptyList() else throw fallback
       }
     }
   }
@@ -304,6 +309,7 @@ class ClassevivaRestClient @Inject constructor(
     runCatching {
       readCommunicationDetail(session, base)
     }.getOrElse { firstError ->
+      if (firstError is ClassevivaUnrecognizedPayloadException || firstError is ClassevivaRateLimitedException) throw firstError
       val refreshed = findCommunication(base.pubId, base.evtCode)
       if (refreshed == null || refreshed.id == base.id) throw firstError
       // L'elenco non porta le risposte: quelle note all'app (un «no» dato qui) restano.
@@ -421,7 +427,7 @@ class ClassevivaRestClient @Inject constructor(
       joinReply = join?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.joinReply,
       signReply = sign?.let { if (it) NoticeboardReply.YES else NoticeboardReply.NO } ?: communication.signReply,
     )
-    normalizeCommunicationDetail(root, answered).withOfficialAttachmentUrls(session.studentId)
+    normalizeCommunicationDetail(root, answered, session.studentId).withOfficialAttachmentUrls(session.studentId)
   }
 
   suspend fun downloadAttachmentBytes(
@@ -754,10 +760,7 @@ class ClassevivaRestClient @Inject constructor(
         pubId = communication.pubId,
         body = noticeboardDetailPayload(communication),
       ).toPayload()
-      normalizeCommunicationDetail(
-        root,
-        communication,
-      ).withOfficialAttachmentUrls(session.studentId)
+      normalizeCommunicationDetail(root, communication, session.studentId).withOfficialAttachmentUrls(session.studentId)
     }
   }
 
