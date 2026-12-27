@@ -1,4 +1,4 @@
-<!-- Testi confermati da Alessio il 26/12/2026, dal riquadro. Non ancora pubblicata. Solo per noi: niente su più studenti sullo stesso telefono. Un backup della
+<!-- Testi confermati da Alessio il 26/12/2026, dal riquadro. Pubblicata il 27/12/2026. Solo per noi: niente su più studenti sullo stesso telefono. Un backup della
 7.17.1 può contenere eventi di un altro studente che usava lo stesso telefono, e si importa senza una domanda in più (deciso il 26/12).
 L'avviso per chi arriva dalla 7.17.1 sta anche nel testo breve: lo Store mostra solo quello dell'ultima versione. -->
 # Classeviva Expressive 8.0.3
