@@ -15,24 +15,35 @@
       "ref": "main"
     },
     "stable": {
-      "version": "8.0.2",
-      "releaseDate": "2026-12-26",
-      "changelog": "Correzioni.\n\n- **Sul sito:** risposte, file e giustificazioni, con «Apri il sito». Firma e adesione restano nell'app.\n- **Voti:** quelli blu, annullati o che non fanno media non contano più. La tua media può cambiare.\n- **Orario:** se con la 7.17.1 l'avevi corretto a mano e hai già la 8.0.0, controllalo: raramente un'ora può essersi scambiata.\n- **Home e widget** contano anche le assenze da giustificare sul sito: per ora in Assenze le trovi nello storico.",
-      "releaseTag": "stable-classeviva-expressive-v8.0.2",
-      "apkAsset": "classeviva-expressive-8.0.2.apk",
+      "version": "8.0.3",
+      "versionCode": 2026122603,
+      "releaseDate": "2026-12-27",
+      "changelog": "Correzioni.\n\n- **Arrivi dalla 7.17.1?** Esporta prima un backup, da Impostazioni › Dati e backup: dalla 8.0 non si torna indietro senza disinstallare.\n- **Assenze:** «Da giustificare» le mostra tutte, come Home.\n- **Backup:** il file si controlla tutto prima di scrivere.\n- **Widget e promemoria** seguono il tipo che scegli in agenda.\n- **Voti:** il minimo per l'obiettivo si arrotonda per eccesso.\n- **Testo grande:** nei fogli si arriva a tutti i tasti.",
+      "releaseTag": "stable-classeviva-expressive-v8.0.3",
+      "apkAsset": "classeviva-expressive-8.0.3.apk",
       "sizeBytes": 50896226,
-      "sha256": "fc46a3d5a77658f4ef1951f305ca2a9cbf7f77d76240d8c3ff7582b721bb383b"
+      "sha256": "f1110c89fa6c0b87ca3a0e983876f31117c62792f048273d06d1d846bd82141a"
     },
     "beta": {
-      "version": "8.0.2",
-      "releaseDate": "2026-12-26",
-      "changelog": "Correzioni.\n\n- **Sul sito:** risposte, file e giustificazioni, con «Apri il sito». Firma e adesione restano nell'app.\n- **Voti:** quelli blu, annullati o che non fanno media non contano più. La tua media può cambiare.\n- **Orario:** se con la 7.17.1 l'avevi corretto a mano e hai già la 8.0.0, controllalo: raramente un'ora può essersi scambiata.\n- **Home e widget** contano anche le assenze da giustificare sul sito: per ora in Assenze le trovi nello storico.",
-      "releaseTag": "stable-classeviva-expressive-v8.0.2",
-      "apkAsset": "classeviva-expressive-8.0.2.apk",
+      "version": "8.0.3",
+      "versionCode": 2026122603,
+      "releaseDate": "2026-12-27",
+      "changelog": "Correzioni.\n\n- **Arrivi dalla 7.17.1?** Esporta prima un backup, da Impostazioni › Dati e backup: dalla 8.0 non si torna indietro senza disinstallare.\n- **Assenze:** «Da giustificare» le mostra tutte, come Home.\n- **Backup:** il file si controlla tutto prima di scrivere.\n- **Widget e promemoria** seguono il tipo che scegli in agenda.\n- **Voti:** il minimo per l'obiettivo si arrotonda per eccesso.\n- **Testo grande:** nei fogli si arriva a tutti i tasti.",
+      "releaseTag": "stable-classeviva-expressive-v8.0.3",
+      "apkAsset": "classeviva-expressive-8.0.3.apk",
       "sizeBytes": 50896226,
-      "sha256": "fc46a3d5a77658f4ef1951f305ca2a9cbf7f77d76240d8c3ff7582b721bb383b"
+      "sha256": "f1110c89fa6c0b87ca3a0e983876f31117c62792f048273d06d1d846bd82141a"
     },
     "history": [
+      {
+        "version": "8.0.2",
+        "releaseDate": "2026-12-26",
+        "changelog": "Correzioni.\n\n- **Sul sito:** risposte, file e giustificazioni, con «Apri il sito». Firma e adesione restano nell'app.\n- **Voti:** quelli blu, annullati o che non fanno media non contano più. La tua media può cambiare.\n- **Orario:** se con la 7.17.1 l'avevi corretto a mano e hai già la 8.0.0, controllalo: raramente un'ora può essersi scambiata.\n- **Home e widget** contano anche le assenze da giustificare sul sito: per ora in Assenze le trovi nello storico.",
+        "releaseTag": "stable-classeviva-expressive-v8.0.2",
+        "apkAsset": "classeviva-expressive-8.0.2.apk",
+        "sizeBytes": 50896226,
+        "sha256": "fc46a3d5a77658f4ef1951f305ca2a9cbf7f77d76240d8c3ff7582b721bb383b"
+      },
       {
         "version": "8.0.0",
         "releaseDate": "2026-12-25",
